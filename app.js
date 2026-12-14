@@ -246,6 +246,8 @@ function settings() {
     `<p>12주 동안 한여름을 키워 프로 투어에 도전하세요.</p>
     <p>요일별 카드를 눌러 훈련을 바꿀 수 있어요. 훈련이 어려우면 추천 편성을 눌러 보세요. 다음 주에는 체력이 15 회복됩니다.</p>
     <p>진행 상황은 이 브라우저에 자동 저장됩니다.</p>
+    ${$('install').hidden ? '' : '<button class="secondary full" data-do="install">홈 화면에 추가</button>'}
+    ${actions.update ? '<button class="secondary full" data-do="update">최신 버전 불러오기</button>' : ''}
     <button class="secondary full" data-do="restart">처음부터 다시 시작</button>${back()}`,
   )
 }

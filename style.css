@@ -1278,3 +1278,49 @@ h3 {
     transition: none !important;
   }
 }
+
+/* Keep the install shortcut out of the playing area and hide it after installation. */
+[hidden] {
+  display: none !important;
+}
+#install,
+#update {
+  display: flex;
+  margin: 0 auto 12px;
+  min-height: 44px;
+  padding-inline: 16px;
+}
+#install {
+  display: none;
+}
+#install img {
+  border-radius: 6px;
+}
+#update {
+  position: fixed;
+  bottom: max(8px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  z-index: 2;
+  background: var(--ink);
+  color: white;
+  box-shadow: 0 3px #122e4144;
+}
+.install-steps {
+  padding-left: 1.6em;
+  line-height: 1.85;
+  margin: 0;
+}
+body {
+  min-height: 100svh;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+@media (max-width: 760px) {
+  #install {
+    display: flex;
+  }
+  main:has(#install:not([hidden])) {
+    padding-bottom: 4px;
+  }
+}

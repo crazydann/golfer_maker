@@ -4,12 +4,19 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>골퍼 메이커</title>
-    <link rel="icon" href="assets/item-2.webp" />
+    <meta name="theme-color" content="#fffdf2" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="골퍼 메이커" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" type="image/png" href="assets/app/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="assets/app/apple-touch-icon.png" />
     <link rel="preload" href="assets/coast.webp" as="image" />
     <link rel="stylesheet" href="style.css" />
     <script src="icons.js" defer></script>
     <script src="engine.js" defer></script>
     <script src="app.js" defer></script>
+    <script src="pwa.js" defer></script>
   </head>
   <body>
     <header>
@@ -29,6 +36,11 @@
         <section id="profile" class="panel" aria-label="선수 정보"></section>
         <section id="schedule" class="panel" aria-label="주간 일정"></section>
       </div>
+      <button id="install" class="secondary" data-do="install" hidden>
+        <img src="assets/app/icon-192.png" alt="" width="26" height="26" />
+        홈 화면에 추가
+      </button>
+      <button id="update" class="secondary" data-do="update" hidden>새 버전으로 업데이트</button>
       <p id="save-status" role="status"></p>
     </main>
     <dialog aria-labelledby="title" id="popup"></dialog>

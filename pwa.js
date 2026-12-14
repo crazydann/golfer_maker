@@ -1,0 +1,91 @@
+;(() => {
+  if (location.protocol === 'file:') return
+
+  const standalone = matchMedia('(display-mode: standalone)')
+  let installPrompt
+  let installed = standalone.matches || navigator.standalone === true
+  $('install').hidden = installed
+
+  function markInstalled() {
+    installed = true
+    installPrompt = null
+    $('install').hidden = true
+    if (popup.open && popup.querySelector('[data-do="install"]')) popup.close()
+  }
+  window.addEventListener('appinstalled', markInstalled)
+  window.addEventListener('beforeinstallprompt', event => {
+    event.preventDefault()
+    installPrompt = event
+  })
+
+  actions.install = async () => {
+    if (installed) return
+    if (installPrompt) {
+      const prompt = installPrompt
+      installPrompt = null
+      popup.close()
+      try {
+        await prompt.prompt()
+        if ((await prompt.userChoice).outcome === 'accepted') markInstalled()
+        return
+      } catch {
+        // The browser may have withdrawn the one-time prompt.
+      }
+    }
+    const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+    const android = /Android/.test(navigator.userAgent)
+    const steps = apple
+      ? ['Safari에서 이 페이지를 열고 공유 버튼을 누르세요.', '‘홈 화면에 추가’를 선택하세요. 보이지 않으면 ‘동작 편집’에서 추가하세요.', '‘웹 앱으로 열기’가 보이면 켜고 ‘추가’를 누르세요.']
+      : android
+        ? ['Chrome에서 이 페이지를 열고 오른쪽 위 ⋮ 메뉴를 누르세요.', '‘홈 화면에 추가’ 또는 ‘앱 설치’를 선택하세요.', '‘설치’ 또는 ‘추가’를 누르세요.']
+        : ['휴대폰에서 이 페이지를 열어 주세요.', 'iPhone은 Safari 공유 메뉴에서, Android는 Chrome ⋮ 메뉴에서 ‘홈 화면에 추가’를 누르세요.']
+    show('홈 화면에 추가', `
+      <ol class="install-steps">${steps.map(text => '<li>' + text + '</li>').join('')}</ol>
+      <p>첫 플레이는 홈 화면 아이콘으로 시작하세요. 기기에 따라 브라우저와 앱은 진행 상황을 따로 저장해요.</p>
+      <button class="secondary full" data-do="close">확인</button>`)
+  }
+
+  actions.update = () => {
+    popup.close()
+    if ($('save-status').textContent) return toast('저장 상태를 먼저 확인해 주세요.')
+    if (!navigator.onLine) return toast('인터넷 연결 후 다시 시도해 주세요.')
+    location.reload()
+  }
+
+  if (!('serviceWorker' in navigator) || !window.isSecureContext) return
+  navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' })
+    .catch(error => console.warn('오프라인 모드를 준비하지 못했습니다.', error))
+
+  // Home-screen apps can resume an old page rather than navigating. Check the deployed
+  // file validators and offer a reload without interrupting a round or a decision.
+  async function watchRelease() {
+    const worker = await navigator.serviceWorker.ready
+    const sources = ['./', 'app.js', 'engine.js', 'style.css', 'pwa.js', 'icons.js']
+    const stamp = r => r?.headers.get('etag') || r?.headers.get('last-modified')
+    const versions = await Promise.all(sources.map(async path => stamp(await caches.match(path))))
+    let checking = false
+    async function check() {
+      if (document.hidden || checking || !navigator.onLine || !$('update').hidden) return
+      checking = true
+      worker.update().catch(() => {})
+      try {
+        await Promise.all(sources.map(async (path, i) => {
+          if (!versions[i]) return
+          const response = await fetch(path, { method: 'HEAD', cache: 'no-cache' })
+          if (response.ok && stamp(response) && stamp(response) !== versions[i]) {
+            $('update').hidden = false
+          }
+        }))
+      } catch {
+        // Keep playing offline. A new navigation always checks the network again.
+      } finally {
+        checking = false
+      }
+    }
+    window.addEventListener('online', check)
+    document.addEventListener('visibilitychange', check)
+    window.addEventListener('pageshow', event => { if (event.persisted) check() })
+  }
+  watchRelease().catch(error => console.warn('자동 업데이트 확인을 시작하지 못했습니다.', error))
+})()

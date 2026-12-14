@@ -119,10 +119,13 @@ const Golf = (() => {
     { name: '근력형', tip: '파워 +5 · 정확도 -5' },
   ]
   const ageTier = (age) => (age < 25 ? 0 : age < 35 ? 1 : age < 55 ? 2 : 3)
+  const validLook = (look) => Number.isInteger(look) && look >= 0 && look <= 3
+  // Saves and replays made before the slider keep their original portrait.
+  const lookOf = (player) => (validLook(player.look) ? player.look : ageTier(player.age))
   const recovery = (s) => (s.player?.personality === 2 ? 20 : 15)
 
   function normalizePlayer(player) {
-    const { name, gender, age, personality, body } = player ?? {}
+    const { name, gender, age, personality, body, look } = player ?? {}
     const cleanName =
       typeof name === 'string'
         ? name
@@ -139,6 +142,7 @@ const Golf = (() => {
       age: Number.isFinite(years) ? Math.max(18, Math.min(80, Math.trunc(years))) : 22,
       personality: [0, 1, 2].includes(personality) ? personality : 0,
       body: [0, 1, 2].includes(body) ? body : 1,
+      ...(validLook(look) && { look }),
     }
   }
 
@@ -335,6 +339,7 @@ const Golf = (() => {
     bodies,
     normalizePlayer,
     ageTier,
+    lookOf,
     recovery,
     specialties,
     mastery,

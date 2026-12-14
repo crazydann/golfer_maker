@@ -140,6 +140,26 @@ def check(page, temp, ref):
     for url in page.eval_on_selector_all("script[src], link[rel=stylesheet]", "els => els.map(e => e.src || e.href)"):
         assert url in cached, ("Missing offline asset", url)
     assert site + "assets/audio.js" in cached and page.evaluate("mixer === CourseAudio && !!mixer")
+    if old == "15":
+        # A player created before appearance selection gets one optional choice.
+        page.tap("#profile [data-do=player]")
+        assert page.input_value("#saved-look") == "2"
+        page.fill("#saved-look", "3")
+        assert page.locator("dialog .bio img").get_attribute("src").endswith("/3-4.webp")
+        page.tap("dialog [data-do=close] >> nth=0")
+        assert saved(page) == before, "Previewing a different face changed the save"
+        page.tap("#profile [data-do=player]")
+        assert page.input_value("#saved-look") == "2"
+        page.fill("#saved-look", "0")
+        page.tap("dialog [data-do=saveLook]")
+        assert page.locator("#saved-look").count() == 0
+        expected = json.loads(before)
+        expected["game"]["player"]["look"] = 0
+        assert json.loads(saved(page)) == expected, "Appearance changed other player data"
+        page.reload()
+        ready(page, site, new)
+        assert json.loads(saved(page)) == expected
+        assert page.locator(".club-home .player").get_attribute("src").endswith("/0-4.webp")
     page.tap("[data-do=near]")
     page.tap("#near-hit")
     page.wait_for_selector(".near-result")

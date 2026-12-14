@@ -359,3 +359,18 @@ test('personal album deduplicates retries and never evicts a shot without an exp
   assert.deepEqual(journey.favorites(s), [shot, kept[0], ...kept.slice(2)])
   assert.deepEqual(s.journey.cards, full.journey.cards)
 })
+
+test('birthdays preserve the selected or legacy portrait without rewriting the old season', () => {
+  for (const age of [24, 34, 54, 80]) {
+    for (const look of [0, 1, 2, 3, undefined]) {
+      const s = game.create({ ...player, age, look })
+      s.phase = 'end'
+      const original = reload(s)
+      const next = journey.nextYear(s)
+      assert.equal(next.player.age, Math.min(80, age + 1))
+      assert.equal(next.player.look, look ?? game.ageTier(age))
+      assert.deepEqual(next.stats, s.stats)
+      assert.deepEqual(s, original)
+    }
+  }
+})

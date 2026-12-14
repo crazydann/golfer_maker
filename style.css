@@ -472,6 +472,107 @@ body:not(.planning) #schedule {
 .full {
   width: 100%;
 }
+#athlete {
+  transform-origin: 57% top;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #athlete {
+    transition: transform 0.25s ease-out;
+  }
+}
+#creator:has(.look-scale:focus-within) #athlete {
+  transform: scale(1.55);
+}
+@media (min-width: 415px) and (max-width: 900px) and (max-height: 860px) {
+  #creator:has(.look-scale:focus-within) #athlete {
+    transform: scale(1.24);
+  }
+}
+.look-control > div:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  flex-wrap: wrap;
+  font-weight: 570;
+}
+.look-control small {
+  font-size: 0.86rem;
+  color: var(--muted);
+  font-weight: 440;
+}
+.look-scale {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding-top: 44px;
+  margin-bottom: -16px;
+}
+/* Centre the thumb's four stops on the labels, including at either edge. */
+.look-scale::before,
+.look-scale input {
+  position: absolute;
+  left: 12.5%;
+}
+.look-scale::before {
+  content: '';
+  width: 75%;
+  height: 3px;
+  top: 20.5px;
+  background: linear-gradient(to right, var(--green) var(--fill), #49635a var(--fill));
+}
+.look-scale input {
+  top: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  margin: 0 -12px;
+  width: calc(75% + 24px);
+  height: 44px;
+  cursor: pointer;
+  touch-action: pan-y;
+  z-index: 1;
+}
+.look-scale :focus-visible {
+  outline-offset: -2px;
+  border-radius: 12px;
+}
+.look-scale input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 5px solid var(--green);
+  background: var(--pine);
+  box-shadow: 0 0 0 4px #95edce20;
+}
+.look-scale input::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 5px solid var(--green);
+  background: var(--pine);
+  box-shadow: 0 0 0 4px #95edce20;
+}
+.look-scale button {
+  position: relative;
+  align-items: flex-start;
+  color: var(--muted);
+  font-size: 0.92rem;
+  font-weight: 490;
+}
+.look-scale button::before {
+  content: '';
+  position: absolute;
+  top: -26px;
+  width: 8px;
+  height: 8px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.look-scale button[aria-pressed='true'] {
+  color: var(--green);
+  font-weight: 680;
+}
 .basics,
 .start-buttons {
   gap: 16px;
@@ -1099,6 +1200,18 @@ dialog::backdrop {
   object-position: 62% top;
   -webkit-mask-image: linear-gradient(90deg, black 66%, transparent);
   mask-image: linear-gradient(90deg, black 66%, transparent);
+}
+.bio-face {
+  flex: 0 0 40%;
+  align-self: stretch;
+  overflow: hidden;
+  mask-image: linear-gradient(90deg, black 75%, transparent);
+}
+.bio-face img {
+  width: 100%;
+  transform-origin: 57% top;
+  transform: scale(2.6);
+  mask-image: none;
 }
 .bio > div,
 .week-result > div,
@@ -1736,7 +1849,7 @@ dialog::backdrop {
     content: '';
     position: absolute;
     inset: 0 0 auto;
-    height: calc(var(--art-top) + 16px);
+    height: calc(var(--art-top) + 24px);
     background: #77f8cd;
   }
   .cover::after {
@@ -1753,7 +1866,7 @@ dialog::backdrop {
       linear-gradient(43deg, #031711ec, #0d191666 23%, transparent 56%);
   }
   .scouting {
-    padding: clamp(172px, min(32svh, 100svh - 455px), 345px) var(--panel) 20px;
+    padding: clamp(172px, min(32svh, 100svh - 633px), 345px) var(--panel) 20px;
   }
   .scouting .identity {
     margin-bottom: 6px;

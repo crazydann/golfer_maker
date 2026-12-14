@@ -10,7 +10,7 @@ function swingPlayer(player, stats) {
     ink = '#17213b',
     green = '#06533f'
   const female = player.gender === 'female',
-    tier = Golf.ageTier(player.age)
+    tier = Golf.lookOf(player)
   const [shirt, trim, pants, seam, belt] = [
     ['#d3e4c9', ivory, navy, ink, ink],
     [ivory, green, navy, ink, ink],

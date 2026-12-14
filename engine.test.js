@@ -287,3 +287,20 @@ test('saved positive golfers recover 20 once per week, capped at 100', () => {
   assert.equal(s.energy, 100)
   assert.deepEqual(s.player, player)
 })
+
+test('apparent age is cosmetic, including the first slider stop and older saves', () => {
+  for (const age of [18, 30, 54, 80]) {
+    const original = Golf.create({ age })
+    for (const look of [0, 1, 2, 3]) {
+      const { player, stats } = Golf.create({ age, look })
+      assert.equal(player.look, look)
+      assert.equal(Golf.lookOf(player), look)
+      assert.deepEqual(stats, original.stats)
+    }
+    for (const look of [undefined, null, -1, 0.5, '1', 4]) {
+      const profile = Golf.normalizePlayer({ age, look })
+      assert.deepEqual(profile, original.player)
+      assert.equal(Golf.lookOf(profile), Golf.ageTier(age))
+    }
+  }
+})

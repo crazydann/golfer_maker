@@ -214,3 +214,16 @@ test('all signature trajectories preserve tournament, practice and near-pin endp
     }
   }
 })
+
+test('apparent age changes the rendered golfer while the actual age drives the swing', () => {
+  const stats = Golf.create(golfer).stats
+  const pose = motion.at(motion.top, form(stats))
+  const render = (look) => {
+    const player = { ...golfer, look }
+    assert.deepEqual(motion.at(motion.top, form(stats, {}, player)), pose)
+    const { vertices, count } = swingPlayer(player, stats)(pose)
+    return vertices.subarray(0, count * 9)
+  }
+  assert.deepEqual(render(2), render(undefined))
+  assert.notDeepEqual(render(0), render(3))
+})

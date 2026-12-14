@@ -132,7 +132,7 @@ def check_season(browser, width, height):
     click("guide")
     click("close")
     name = page.locator("#golfer-name")
-    # Start with the approved default, then check both genders and all four ages.
+    # Start with the approved default, then check both genders and all four independent looks.
     assert name.input_value() == "강하준"
     click("select", 0, "gender")
     assert name.input_value() == "한여름"
@@ -140,20 +140,28 @@ def check_season(browser, width, height):
     click("begin")
     assert creator.is_visible() and name.evaluate("input => !input.validity.valid")
 
-    player = {"name": "유하늘", "age": 35, "gender": "male", "body": 2, "personality": 2}
+    player = {"name": "유하늘", "age": 35, "look": 3, "gender": "male", "body": 2, "personality": 2}
     name.fill(player["name"])
     assert page.input_value("#golfer-age") == "45"
     portraits = [portrait()]
     page.select_option("#golfer-age", "80")
+    assert portrait() == portraits[-1]
+    page.fill("#golfer-look", "3")
     portraits.append(portrait())
     assert page.locator('[data-do="older"]').is_disabled()
     page.select_option("#golfer-age", "24")
+    assert portrait() == portraits[-1]
+    page.fill("#golfer-look", "0")
     portraits.append(portrait())
     click("select", 1, "gender")
     portraits.append(portrait())
     page.select_option("#golfer-age", "34")
+    assert portrait() == portraits[-1]
+    page.fill("#golfer-look", "1")
     portraits.append(portrait())
     click("older")
+    assert portrait() == portraits[-1]
+    page.fill("#golfer-look", "3")
     portraits.append(portrait())
     creator.locator("details.customize > summary").click()
     click("select", 2, "body")
@@ -300,16 +308,18 @@ def check_season(browser, width, height):
     click("settings")
     click("player")
     page.fill("#golfer-name", "최지우")
+    page.fill("#golfer-look", "0")
     creator.locator("details.customize > summary").click()
     click("select", 0, "body")
     preview(compare=True)
     click("begin")
     page.reload()
     registered = game()
-    assert registered.pop("player")["name"] == "최지우"
+    profile = registered.pop("player")
+    assert profile["name"] == "최지우" and profile["look"] == 0
     registration = registered.pop("journey")
     assert registration["first"]["stats"] == [45, 50, 42, 38]
-    assert registration["first"]["player"]["name"] == "최지우"
+    assert registration["first"]["player"] == profile
     assert registered == legacy and not page.evaluate("sound")
     assert not errors, errors
     page.close()

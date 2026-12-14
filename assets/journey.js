@@ -337,7 +337,11 @@ const Journey = (() => {
   }
   function nextYear(s) {
     if (s.phase !== 'end' || !s.player) return null
-    const year = game.create({ ...s.player, age: Math.min(80, s.player.age + 1) })
+    const year = game.create({
+      ...s.player,
+      look: game.lookOf(s.player),
+      age: Math.min(80, s.player.age + 1),
+    })
     year.stats = s.stats.slice()
     year.money = s.money
     year.owned = s.owned.slice()

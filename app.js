@@ -4,7 +4,7 @@ const g = Golf
 const playerName = () => state.player?.name || '한여름'
 function portrait(player) {
   if (!player) return 'assets/players/0-1.webp'
-  return `assets/players/${g.ageTier(player.age)}-${player.body + (player.gender === 'male' ? 3 : 0)}.webp`
+  return `assets/players/${g.lookOf(player)}-${player.body + (player.gender === 'male' ? 3 : 0)}.webp`
 }
 let graduates = []
 let hasSeason = false
@@ -950,18 +950,22 @@ function yearOffer() {
   show(
     '다음 시즌',
     `
-    <div class="bio"><img width="108" src="${portrait({ ...state.player, age: nextAge })}" alt="">
+    <div class="bio"><span class="bio-face"><img width="108" src="${portrait(state.player)}" alt=""></span>
       <div><h2>${playerName()}</h2>${nextAge}세 · ${Journey.season(state) + 1}번째 시즌</div></div>
+    ${state.player.look == null ? lookControl('year-look', '다음 시즌부터 유지돼요') : ''}
     <p>${words}</p>
     <p>이번 시즌을 보관하고 새 12주를 시작해요. 능력치, 장비, 잔액, 주특기와 개인 기록은 이어져요.</p>
     <p class="life-hint">대회 순위와 훈련 일정은 새로 시작해요. 다음 활동은 원래 확인 시각에 열려요.</p>
     <button class="primary" data-do="newYear">같은 선수로 시작</button>` + back('conclude'),
     false,
   )
+  if (state.player.look == null)
+    bindLook('year-look', { ...state.player }, popup.querySelector('.bio img'))
 }
 function newYear() {
   const next = Journey.nextYear(state)
   if (!next) return
+  if ($('year-look')) next.player.look = $('year-look').valueAsNumber
   archiveSeason()
   state = next
   Routine.reset(true)
@@ -1117,6 +1121,13 @@ const actions = {
   },
   guide: guideDialog,
   player: () => (state.player ? playerDialog() : openCreator('legacy')),
+  saveLook: () => {
+    if (!state.player || state.player.look != null || !$('saved-look')) return
+    state.player.look = $('saved-look').valueAsNumber
+    save()
+    render()
+    playerDialog()
+  },
   restart: () => openCreator('replace'),
   abandon: () => {
     creating = null
@@ -1176,11 +1187,39 @@ function guideDialog() {
     <p>홈에서 ‘필드 연습’이나 주특기 이름을 눌러 보세요. 클럽과 구질을 고르고 그린을 좌우로 밀어 조준해요. 핀 15 m 안에서는 퍼팅을 이어가고, 3 m 안에 붙이면 하루 한 번 기록할 수 있어요. 샷 노트에서 이름을 짓고 주특기를 바꿀 수 있어요. 관련 훈련까지 마치면 샷 레벨이 올라요. 대회마다 세 홀 중 한 곳에서 쓸 수 있어요.</p>
     <p>홈의 ‘스윙 보기’에서 파워가 오르면 백스윙이 커지고, 정확도가 오르면 공이 덜 휘어요. 지구력이 높으면 피니시가 더 안정적이에요. 훈련으로 이 수치가 달라지면 ‘백스윙 톱’이나 ‘피니시’에서 멈추고 ‘기본 보기’와 ‘현재 보기’를 번갈아 눌러 보세요.</p>
     <p>퍼팅 연습장에서 경사와 거리를 읽어 보세요. 매주 첫 퍼트에 100 G, 홀인하면 200 G를 받아요.</p>
-    <p>성별은 외모에만 영향을 줘요. 나이와 체형에 따라 시작 능력치가 달라져요. 모든 선수의 능력치 합은 175예요.</p>
+    <p>처음 고른 외모는 시즌이 바뀌어도 그대로예요. 시작 능력치는 실제 나이와 체형에 따라 달라져요. 모든 선수의 능력치 합은 175예요.</p>
     ${g.ages.map((a) => `<div class="row">${a.name}<b>${a.tip}</b></div>`).join('')}
     <p>성격에 따라 스윙 준비 동작과 퍼팅 템포가 달라져요. 대회 전략이나 주간 체력 회복에도 영향을 줘요. 시즌이 시작되면 선택한 특성이 유지돼요.</p>
     ${back()}`,
   )
+}
+
+const lookLabels = ['20세', '30세', '45세', '65세']
+function lookControl(id, hint) {
+  return `<div class="look-control">
+    <div><label for="${id}">외모 나이</label><small id="${id}-hint">${hint}</small></div>
+    <div class="look-scale">
+      <input type="range" id="${id}" min="0" max="${lookLabels.length - 1}" step="1" aria-describedby="${id}-hint">
+      ${lookLabels.map((label) => `<button type="button">${label}</button>`).join('')}
+    </div>
+  </div>`
+}
+
+// Only update the draft and portrait while dragging. The ratings and age stay put.
+function bindLook(id, player, image) {
+  const slider = $(id)
+  const labels = slider.parentElement.querySelectorAll('button')
+  function select(look) {
+    player.look = look
+    slider.value = look
+    slider.setAttribute('aria-valuetext', lookLabels[look])
+    slider.parentElement.style.setProperty('--fill', (look * 100) / slider.max + '%')
+    labels.forEach((button, i) => button.setAttribute('aria-pressed', String(i === look)))
+    image.src = portrait(player)
+  }
+  slider.oninput = () => select(slider.valueAsNumber)
+  labels.forEach((button, i) => (button.onclick = () => select(i)))
+  select(g.lookOf(player))
 }
 
 function playerDialog() {
@@ -1188,9 +1227,15 @@ function playerDialog() {
   show(
     `${icon('records')} 선수 정보`,
     `
-    <div class="bio"><img width="106" src="${portrait(p)}" alt="" />
+    <div class="bio"><span class="bio-face"><img width="106" src="${portrait(p)}" alt="" /></span>
       <div><h2>${p.name}</h2>${p.gender === 'male' ? '남성' : '여성'} · ${p.age}세 · Lv. ${g.level(state)}</div>
     </div>
+    ${
+      p.look == null
+        ? lookControl('saved-look', '한 번만 정할 수 있어요') +
+          '<button class="primary" data-do="saveLook">이 모습으로 저장</button>'
+        : ''
+    }
     <div class="row">${icon(traits.personality.icons[p.personality])}
       ${g.personalities[p.personality].name} <b>${g.personalities[p.personality].tip}</b></div>
     <div class="row">${icon(traits.body.icons[p.body])}${g.bodies[p.body].name}
@@ -1198,6 +1243,7 @@ function playerDialog() {
     ${GolfStory.link(state)}
     <button class="secondary full" data-do="growth">${icon('medal')}특기와 성장 보기</button>${back()}`,
   )
+  if (p.look == null) bindLook('saved-look', { ...p }, popup.querySelector('.bio img'))
 }
 
 function choices(field, label) {
@@ -1215,9 +1261,11 @@ function choices(field, label) {
 function openCreator(mode) {
   draftGoal = null
   creating = mode
-  draft = g.normalizePlayer(
-    mode === 'legacy' ? { age: 45 } : { age: 45, gender: 'male', name: namePool.male[0] },
-  )
+  draft = g.normalizePlayer({
+    age: 45,
+    look: 2,
+    ...(mode !== 'legacy' && { gender: 'male', name: namePool.male[0] }),
+  })
   customName = false
   popup.close()
   document.body.classList.remove('planning')
@@ -1241,15 +1289,16 @@ function openCreator(mode) {
         <h2>${mode === 'legacy' ? '선수 등록' : '나의 골퍼 만들기'}</h2>
         <button class="shuffle" data-do="roll">${icon('dice', 20)} 무작위</button>
       </div>
+      ${lookControl('golfer-look', '시즌이 바뀌어도 유지돼요')}
       <div class="basics">
         <label class="name-field">선수 이름
           <span>${icon('pencil', 21)}<input id="golfer-name" aria-label="선수 이름" autocomplete="off"
           maxlength="6" spellcheck="false" placeholder="이름 입력" value="${draft.name}" /></span>
         </label>
-        <div class="age-field"><span>나이 <small id="age-bonus"></small></span>
+        <div class="age-field"><span>실제 나이 <small id="age-bonus"></small></span>
           <span class="age-input">
             <button data-do="younger" aria-label="한 살 줄이기">${icon('minus', 19)}</button>
-            <select id="golfer-age" aria-label="나이">
+            <select id="golfer-age" aria-label="실제 나이">
               ${Array.from({ length: 63 }, (_, i) => `<option value="${18 + i}">${18 + i}세</option>`).join('')}
             </select>
             <button data-do="older" aria-label="한 살 늘리기">${icon('plus', 19)}</button>
@@ -1274,6 +1323,7 @@ function openCreator(mode) {
         <button class="primary" data-do="begin">${mode === 'legacy' ? '등록하고 이어하기' : '이 선수로 시작'} ${icon('arrow', 23)}</button>
       </div>
     </section>`
+  bindLook('golfer-look', draft, $('athlete'))
   $('golfer-name').addEventListener('input', (e) => {
     e.target.setCustomValidity('')
     customName = true
@@ -1317,13 +1367,13 @@ function rollPlayer() {
   customName = false
   const random = (n) => Math.floor(Math.random() * n)
   const gender = genders[random(2)]
-  draft = {
+  Object.assign(draft, {
     name: namePool[gender][random(namePool[gender].length)],
     gender,
     age: 18 + random(63),
     personality: random(3),
     body: random(3),
-  }
+  })
   $('golfer-name').value = draft.name
   $('golfer-name').setCustomValidity('')
   drawPlayer()

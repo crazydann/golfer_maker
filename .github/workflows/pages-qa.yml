@@ -62,6 +62,9 @@ jobs:
       - name: Play a new golfer on the published site
         if: matrix.suite == 'mobile'
         run: python onboarding_smoke.py
+      - name: Verify portrait selection, saves and birthdays
+        if: matrix.suite == 'mobile'
+        run: python look_smoke.py
       - name: Save and replay favorite shots
         if: matrix.suite == 'mobile'
         run: python favorites_smoke.py
@@ -100,6 +103,10 @@ jobs:
         env:
           GOLFER_BROWSER: webkit
         run: python coaching_smoke.py
+      - name: Verify portrait selection and birthdays on WebKit
+        env:
+          GOLFER_BROWSER: webkit
+        run: python look_smoke.py
       - name: Verify Korean dates on WebKit
         env:
           GOLFER_BROWSER: webkit

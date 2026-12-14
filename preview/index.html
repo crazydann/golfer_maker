@@ -18,19 +18,27 @@
     }
     a { color: inherit; text-underline-offset: .24em }
     a:focus-visible { outline: 3px solid #338967; outline-offset: 2px }
-    main, header { width: min(100% - 64px, 1226px); margin-inline: auto }
+    main, header { width: min(100% - 64px, 1644px); margin-inline: auto }
     header { display: flex; align-items: center; justify-content: space-between; padding: 32px 0 }
     h1 { font-size: clamp(20px, 3vw, 29px); letter-spacing: -.04em; margin: 0 }
     header a { display: flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 16px;
                font-weight: 600; border-radius: 30px; color: white; background: #153e34; text-decoration: none }
     header span { font-size: 14px; letter-spacing: .11em; font-weight: 650; color: #505f58 }
-    main { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 28px }
+    main { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 28px }
     figure { margin: 0 }
     figure a, img { display: block; width: 100% }
     img { height: auto; box-shadow: 0 8px 24px -10px #0c291d30; border-radius: 12px }
     figcaption { margin: 20px 4px 8px; color: #45514a; font-size: 16px }
-    nav {display: none}
+    nav { display: none }
     footer { text-align: center; color: #495c54; margin: 28px 16px; font-size: 15px }
+    @media (min-width: 881px) {
+      figure { scroll-margin-top: 25px }
+      figure:target img { outline: 2px solid #135b43; outline-offset: 4px }
+    }
+    @media (min-width: 881px) and (max-width: 1179px) {
+      main { grid-template-columns: repeat(2, minmax(0,1fr)) }
+      header, main { max-width: 848px }
+    }
     @media (max-width: 880px) {
       header, main, nav { width: min(100%, 480px); margin-inline: auto }
       header { padding: 15px 16px 10px; gap: 8px }
@@ -39,12 +47,13 @@
       main { display: block }
       nav { position: sticky; top: 0; background: #f4f5f2; z-index: 1;
             display: flex; justify-content: space-evenly; border-bottom: 1px solid #d4d9d4 }
-      nav a { display: grid; place-items: center; height: 52px; text-decoration: none; font-weight: 600; flex: 1 }
+      nav a { display: grid; place-items: center; height: 52px; text-decoration: none; font-weight: 600;
+              font-size: clamp(14px, 4vw, 16px); flex: 1 }
       figure { scroll-margin-top: 52px }
       img { border-radius: 0; box-shadow: none }
       figcaption { margin: 18px 20px 34px }
       body:has(#d:target) a[href="#d"], body:has(#e:target) a[href="#e"],
-      body:has(#f:target) a[href="#f"] { box-shadow: inset 0 -3px #135b43 }
+      body:has(#f:target) a[href="#f"], body:has(#g:target) a[href="#g"] { box-shadow: inset 0 -3px #135b43 }
     }
   </style>
 </head>
@@ -55,6 +64,7 @@
   </header>
   <nav aria-label="시안 바로가기">
     <a href="#d">D 화이트</a><a href="#e">E 딥 그린</a><a href="#f">F 민트</a>
+    <a href="#g">G 조합</a>
   </nav>
   <main>
     <figure id="d">
@@ -68,6 +78,10 @@
     <figure id="f">
       <a href="./Golf-F.jpg"><img src="./Golf-F.jpg" width="780" height="1804" alt="F 민트 확대. 스윙 일러스트 아래 네 가지 능력치와 첫 샷 버튼이 나란히 보입니다."></a>
       <figcaption>스윙 장면을 선명한 색으로 그렸습니다. 거리와 첫 샷 버튼을 한 줄에 모았습니다.</figcaption>
+    </figure>
+    <figure id="g">
+      <a href="./Golf-G.jpg"><img src="./Golf-G.jpg" width="780" height="1804" alt="G 딥 그린과 민트 조합 확대. E의 짙은 녹색 화면에 F의 강하준 선수가 스윙을 마친 모습입니다."></a>
+      <figcaption>E의 딥 그린 화면에 F의 선수를 넣었습니다. 스윙을 따라 민트빛을 남기고, 첫 샷 버튼과 능력치는 E와 같은 자리에 두었습니다.</figcaption>
     </figure>
   </main>
   <footer>이미지를 누르면 크게 열립니다.<br>가상 선수로 만든 검토용 시안입니다. 게임과 저장 기록은 그대로입니다.</footer>

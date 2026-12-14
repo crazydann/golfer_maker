@@ -66,11 +66,26 @@ def check_season(browser, width, height):
     def portrait():
         return page.locator("#athlete").evaluate("async img => { await img.decode(); return img.src }")
 
-    def preview(replay=False):
+    def preview(replay=False, compare=False):
         before = game()
         saved = page.evaluate("localStorage.getItem(saveKey)")
         click("preview")
         swing.wait_for()
+        page.wait_for_selector('#swing-play:enabled')
+        assert dialog.locator('#swing-compare').is_visible() == compare
+        if compare:
+            values = dialog.locator('#swing-stats b')
+            current = [str(before['stats'][i]) for i in [0, 1, 3]]
+            assert values.all_text_contents() == current
+            dialog.locator('.moments button').nth(1).click()
+            top = swing.evaluate('c => c.toDataURL()')
+            page.click('#swing-compare')
+            assert values.all_text_contents() != current
+            assert page.input_value('#swing-time') == '1.36'
+            assert swing.evaluate('c => c.toDataURL()') != top
+            page.click('#swing-compare')
+            assert values.all_text_contents() == current
+            assert swing.evaluate('c => c.toDataURL()') == top
         # Manual playback still works under reduced motion. Sample small frames to check movement.
         if replay:
             frame = """source => {
@@ -198,6 +213,8 @@ def check_season(browser, width, height):
             for history in legacy["weeks"]:
                 del history["days"]
         click("home")
+        if week == 2:
+            preview(compare=True)
         for _ in range(4):
             previous = page.locator("#speech").inner_text()
             click("talk")
@@ -285,6 +302,7 @@ def check_season(browser, width, height):
     page.fill("#golfer-name", "최지우")
     creator.locator("details.customize > summary").click()
     click("select", 0, "body")
+    preview(compare=True)
     click("begin")
     page.reload()
     registered = game()

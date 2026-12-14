@@ -122,12 +122,11 @@ const Clubhouse = (() => {
       paint,
       position = 0
     const draw = (t = 0) => paint?.(t)
+    const player = g.normalizePlayer(state.player)
+    const form = typeof Swing !== 'undefined' && SwingMotion.form(player, state)
     const scene = (error) => {
       if (typeof Swing !== 'undefined' && window.Path2D && course.naturalWidth) {
-        paint = Swing.scene(canvas, course, g.normalizePlayer(state.player), hole, 0, true, {
-          error,
-          distance,
-        })
+        paint = Swing.scene(canvas, course, player, hole, { form, near: { error, distance } })
       }
     }
     course.onload = () => {

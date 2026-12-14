@@ -61,9 +61,11 @@ test('all 24 golfer variants produce complete, finite meshes at each replay stop
   for (const age of [22, 30, 45, 64])
     for (const gender of ['male', 'female'])
       for (const body of [0, 1, 2]) {
-        const build = swingPlayer(Object.freeze(Golf.normalizePlayer({ gender, age, body })))
+        const player = Object.freeze(Golf.normalizePlayer({ gender, age, body }))
+        const trained = motion.form(player, { stats: [92, 86, 74, 95] })
+        const build = swingPlayer(player, trained.stats)
         for (const t of [0, motion.top, motion.impact, motion.finish]) {
-          const { vertices, indices, count, length } = build(motion.at(t))
+          const { vertices, indices, count, length } = build(motion.at(t, trained))
           assert.ok(
             count > 0 && count * 9 <= vertices.length && length > 0 && length <= indices.length,
           )
@@ -72,4 +74,100 @@ test('all 24 golfer variants produce complete, finite meshes at each replay stop
           assert.ok(indices.subarray(0, length).every((i) => i < count))
         }
       }
+})
+
+const Swing = vm.runInContext(
+  fs.readFileSync(require.resolve('./assets/swing.js'), 'utf8') + '\n;Swing',
+  context,
+)
+const golfer = Golf.normalizePlayer({ age: 45, gender: 'male' })
+const form = (stats, condition = {}, player = golfer) =>
+  motion.form(player, { stats, ...condition })
+const speed = (profile) =>
+  distance(motion.iron(-0.001, profile).sweet, motion.iron(0.001, profile).sweet) / 0.2
+
+test('power, accuracy and endurance affect different phases of the same swing', () => {
+  const stats = [45, 46, 46, 38]
+  const base = form(stats)
+  const power = form([95, 46, 46, 38])
+  const control = form([45, 98, 46, 38])
+  const endurance = form([45, 46, 46, 95])
+  assert.ok(speed(power) > speed(base) * 1.15)
+  assert.ok(motion.at(motion.top, power).turn < motion.at(motion.top, base).turn)
+  assert.ok(motion.at(motion.top, control).head[0] > motion.at(motion.top, base).head[0])
+  assert.ok(
+    motion.at(motion.finish, endurance).club.grip[1] > motion.at(motion.finish, base).club.grip[1],
+  )
+  const spent = form(stats, { energy: 0, life: { fatigue: 100, focus: 0 } })
+  assert.ok(speed(spent) < speed(base) && spent.drift > base.drift && spent.tired > base.tired)
+  // Putting has its own stroke. Replay data stays stable when a season advances.
+  assert.deepEqual(motion.at(1.4, base), motion.at(1.4, form([45, 46, 100, 38])))
+  stats[0] = 100
+  assert.equal(base.stats[0], 45)
+})
+
+test('age, build and personality personalize stance and address with equal mechanics across genders', () => {
+  const stats = Golf.create(golfer).stats
+  const profile = (changes) => form(stats, {}, { ...golfer, ...changes })
+  const stance = (changes) => motion.at(0, profile(changes)).legs[0].base[0]
+  assert.ok(stance({ body: 0 }) < stance({ body: 2 }))
+  assert.notEqual(stance({ age: 18 }), stance({ age: 80 }))
+  const ready = [0, 1, 2].map((personality) => motion.at(0.19, profile({ personality })))
+  assert.ok(ready[0].pelvis[0] > ready[1].pelvis[0])
+  assert.ok(ready[1].gaze[2][0] > ready[2].gaze[2][0])
+  assert.ok(ready[2].club.grip[0] < ready[0].club.grip[0])
+  assert.deepEqual(profile({ gender: 'female' }), profile({ gender: 'male' }))
+})
+
+test('even extreme profiles keep contact, club length, clearance and joint continuity', () => {
+  for (const age of [18, 80])
+    for (const value of [0, 100]) {
+      const f = form(
+        [value, 100 - value, 0, value],
+        { energy: value, life: { fatigue: 100 - value, focus: value } },
+        { ...golfer, age, body: age === 18 ? 0 : 2, personality: value ? 0 : 2 },
+      )
+      assert.deepEqual(motion.at(motion.impact, f).club, motion.iron(0))
+      assert.ok(
+        motion.iron(-0.005, f).sweet[0] < motion.ball[0] &&
+          motion.iron(0.005, f).sweet[0] > motion.ball[0],
+      )
+      let last = motion.at(0, f)
+      for (let i = 1; i <= Swing.duration * 240; i++) {
+        const p = motion.at(i / 240, f)
+        const { grip, hosel, shaft } = p.club
+        assert.ok(Math.abs(distance(grip, hosel) - 88) < 1e-6)
+        for (const [j, arm] of p.arms.entries())
+          assert.ok(distance(arm.elbow, last.arms[j].elbow) < 4)
+        for (const point of [p.head, p.chest]) {
+          const along = Math.max(0, Math.min(88, M.dot(M.sub(point, grip), shaft)))
+          assert.ok(distance(point, M.along(grip, shaft, along)) > 12)
+        }
+        last = p
+      }
+    }
+})
+
+test('training changes carry and curve but cannot reroll a tournament or move a near-pin result', () => {
+  const start = form([45, 46, 46, 38])
+  const strong = form([95, 46, 46, 38])
+  const trained = form([95, 98, 46, 95])
+  for (const hole of [0, 1, 2]) {
+    const practice = Swing.shot(hole, start, {})
+    assert.ok(Swing.shot(hole, strong, {}).endX > practice.endX)
+    assert.ok(Math.abs(Swing.shot(hole, trained, {}).bend) < Math.abs(practice.bend))
+    for (const options of [
+      { score: -1 },
+      { score: 0 },
+      { score: 1, aggressive: false },
+      ...[-12, 0, 3, 8, 10].map((error) => ({ near: { distance: 120, error } })),
+    ]) {
+      const first = Swing.shot(hole, start, options)
+      const second = Swing.shot(hole, trained, options)
+      assert.notEqual(first.loft, second.loft)
+      assert.equal(first.endX, second.endX)
+      assert.equal(first.endY, second.endY)
+      if (options.near?.error === 0) assert.ok(second.target.sunk && second.endX === second.cupX)
+    }
+  }
 })

@@ -540,8 +540,17 @@ function playSwing(id, result, aggressive = true) {
     return toast('스윙 화면을 불러오지 못했어요. 앱을 다시 열어 주세요.')
   }
   const hole = g.holes[id]
+  // An unregistered legacy golfer keeps the season's trained stats even
+  // while trying a new appearance. Other drafts start with their own stats.
+  const initial = g.create(player)
+  const season = creating && creating !== 'legacy' ? initial : state
+  const current = SwingMotion.form(player, season)
+  const skills = [0, 1, 3]
+  const compare = practice && skills.some((i) => current.stats[i] !== initial.stats[i])
+  const basic = compare && SwingMotion.form(player, { ...season, stats: initial.stats })
+  let showBasic = compare && !!currentSwing?.basic
   const title = practice
-    ? player.name + ' · 연습 스윙'
+    ? `<img class="swing-portrait" src="${portrait(player)}" alt=""><span>${player.name} · 연습 스윙<small>${player.age}세 · ${g.personalities[player.personality].name} · ${g.bodies[player.body].name}</small></span>`
     : `HOLE ${state.round.length} · ${hole.name}`
   const courses = g.holes
     .map(
@@ -569,7 +578,11 @@ function playSwing(id, result, aggressive = true) {
     </div>
     ${
       practice
-        ? `<div class="transport">
+        ? `<div class="swing-readout">
+        <div id="swing-stats" aria-live="polite"></div>
+        ${compare ? '<button disabled id="swing-compare"></button>' : ''}
+      </div>
+      <div class="transport">
         <button id="swing-play" aria-label="일시 정지" data-playing disabled>${icon('play', 20)}</button>
         <input type="range" id="swing-time" aria-label="스윙 재생 위치" min="0" max="${Swing.duration}" step="0.01" value="0" disabled>
         <button id="swing-slow" aria-label="느리게 재생, 0.4배속" aria-pressed="${rate < 1}" disabled>${rate < 1 ? '0.4배속' : '느리게'}</button>
@@ -597,6 +610,23 @@ function playSwing(id, result, aggressive = true) {
     seek = $('swing-time'),
     slow = $('swing-slow')
   const stops = popup.querySelectorAll('.moments button')
+  const toggle = $('swing-compare')
+  function loadSwing() {
+    const form = showBasic ? basic : current
+    paint = Swing.scene(canvas, course, player, id, { form, score: result, aggressive })
+    if (!practice) return
+    $('swing-stats').innerHTML =
+      `<span class="sr-only">${showBasic ? '기본' : '현재'} 능력치</span>` +
+      skills.map((i) => `<span>${g.activities[i].stat} <b>${form.stats[i]}</b></span>`).join('')
+    if (toggle) {
+      toggle.textContent = showBasic ? '현재 보기' : '기본 보기'
+      toggle.setAttribute(
+        'aria-label',
+        showBasic ? '현재 능력치로 보기' : '같은 선수의 기본 능력치로 보기',
+      )
+      toggle.closest('.swing-readout').classList.toggle('baseline', showBasic)
+    }
+  }
   let frame,
     last,
     paint,
@@ -661,6 +691,9 @@ function playSwing(id, result, aggressive = true) {
     get rate() {
       return rate
     },
+    get basic() {
+      return showBasic
+    },
     replay() {
       draw(0)
       run(true)
@@ -678,12 +711,20 @@ function playSwing(id, result, aggressive = true) {
   }
   course.onload = () => {
     if (sound && audio) prepareSwingSound(audio)
-    paint = Swing.scene(canvas, course, player, id, result ?? -1, aggressive)
+    loadSwing()
     // Load the first pose before starting the clock, even on a cold renderer.
     draw(0)
     canvas.parentElement.setAttribute('aria-busy', 'false')
     if (practice) {
       for (const control of popup.querySelectorAll(':disabled')) control.disabled = false
+      if (toggle)
+        toggle.onclick = () => {
+          showBasic = !showBasic
+          loadSwing()
+          // Compare exactly the same position when paused, otherwise replay.
+          if (play.hasAttribute('data-playing') || at >= Swing.duration) currentSwing.replay()
+          else draw(at)
+        }
       play.onclick = () => {
         if (at >= Swing.duration) draw(0)
         run(!play.hasAttribute('data-playing'))
@@ -854,6 +895,8 @@ const actions = {
     if (typeof Putting === 'undefined')
       return toast('인터넷에 연결한 뒤 최신 버전을 다시 불러와 주세요.')
     Putting.open({
+      player: g.normalizePlayer(state.player),
+      stats: state.stats,
       week: state.week,
       previous: state.practice?.[state.week],
       resolve: (holed) => {
@@ -994,10 +1037,11 @@ function guideDialog() {
     <p>평일에는 하루 한 번 훈련하거나 쉬어요. 생활 관리에서 나이별 회복 규칙과 주간 목표를 보고, 남은 날을 자동으로 채울 수 있어요.</p>
     <p>첫 활동은 바로 확인할 수 있어요. 다음 활동은 한국 시간 오전 6시, 낮 12시, 오후 6시에 차례로 열려요. 직접 확인할 때만 진행돼요.</p>
     <p>‘주간 훈련’에서 남은 주를 미리 계획하세요. 한 주의 훈련 방향을 고르고 요일별로 바꿔 보세요. 능력치가 55, 70, 85에 도달하면 특기가 올라 대회에 유리해져요.</p>
+    <p>홈의 ‘스윙 보기’에서 파워가 오르면 백스윙이 커지고, 정확도가 오르면 공이 덜 휘어요. 지구력이 높으면 피니시가 더 안정적이에요. 훈련으로 이 수치가 달라지면 ‘백스윙 톱’이나 ‘피니시’에서 멈추고 ‘기본 보기’와 ‘현재 보기’를 번갈아 눌러 보세요.</p>
     <p>퍼팅 연습장에서 경사와 거리를 읽어 보세요. 매주 첫 퍼트에 100 G, 홀인하면 200 G를 받아요.</p>
     <p>성별은 외모에만 영향을 줘요. 나이와 체형에 따라 시작 능력치가 달라져요. 모든 선수의 능력치 합은 175예요.</p>
     ${g.ages.map((a) => `<div class="row">${a.name}<b>${a.tip}</b></div>`).join('')}
-    <p>성격은 대회 전략이나 주말 체력 회복에 영향을 줘요. 시즌이 시작되면 선택한 특성이 유지돼요.</p>
+    <p>성격에 따라 스윙 준비 동작과 퍼팅 템포가 달라져요. 대회 전략이나 주말 체력 회복에도 영향을 줘요. 시즌이 시작되면 선택한 특성이 유지돼요.</p>
     ${back()}`,
   )
 }

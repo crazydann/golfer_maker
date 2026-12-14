@@ -101,11 +101,69 @@ const SwingMotion = (() => {
     return a.map((val, k) => val + (b[k] - val) * v + l * (b[k] - p[k]) - r * (q[k] - val))
   }
 
-  function iron(t) {
-    const k = sample(club, t)
-    const grip = k.slice(1, 4),
-      shaft = unit(k.slice(4, 7))
-    const face = unit(cross(k.slice(7), shaft)),
+  // Take a snapshot once per shot. In particular, a second replay or a seek
+  // must not sample the live season or draw another random tournament result.
+  function form(player, season) {
+    const stats = season.stats.slice()
+    const [power, accuracy, , endurance] = stats.map((n) => n / 100)
+    const { fatigue = 10, focus = 60 } = season.life || {}
+    const strain =
+      ((1 - 0.65 * endurance) * (0.55 * fatigue + 0.45 * (100 - (season.energy ?? 80)))) / 100
+    const build = player.body - 1
+    const mobility = (player.age - 35) / 60
+    // Smaller arcs leave the club more upright at the top. Build and age
+    // affect posture but don't confer a second bonus to the shot outcome.
+    const compact = 0.68 * (1 - power) + 0.21 * strain + 0.13 * mobility + 0.07 * build
+    const drift = (1 - accuracy) * (1.25 - focus / 200)
+    const tired = 0.52 * (1 - endurance) + 0.64 * strain
+    const speed = 0.69 + 0.47 * power - 0.08 * strain
+    const rhythm = [-0.044, 0.054, 0.014][player.personality] - mobility * 0.025
+    return {
+      stats,
+      build,
+      mobility,
+      compact,
+      drift,
+      tired,
+      speed,
+      rhythm,
+      personality: player.personality,
+    }
+  }
+
+  // Warp the cadence locally rather than speeding up the entire clip. Each
+  // curve returns to zero at the review stops. The derivative at contact is
+  // the speed multiplier, shared by the body, club and shutter trail.
+  function clock(t, f) {
+    if (!f) return t
+    const load = smooth((t + 1.4) / 0.55) * (1 - smooth((t + 0.85) / 0.56))
+    const release = 1 - smooth(Math.abs(t) / 0.24)
+    return t + f.rhythm * load + (f.speed - 1) * t * release
+  }
+  const address = (t) => smooth((t + impact) / 0.19) * (1 - smooth((t + 1.46) / 0.23))
+  const coil = (t) => smooth((t + 0.69) / 0.39) * (1 - smooth((t + 0.29) / 0.25))
+  const hold = (t) => smooth((t - 0.31) / 0.48) + 0.47 * smooth((t - 0.8) / 0.86)
+
+  function iron(t, f) {
+    const k = sample(club, clock(t, f))
+    const grip = k.slice(1, 4)
+    let shaft = unit(k.slice(4, 7)),
+      blade = k.slice(7)
+    if (f) {
+      const arc = coil(t) * f.compact
+      const wander = f.drift * (smooth((t + 1.25) / 0.54) - smooth((t + 0.72) / 0.58))
+      const settle = f.tired * hold(t)
+      const waggle = address(t) * [1, 0, -1][f.personality]
+      grip[0] += 3.2 * waggle - 7 * arc - 4 * settle
+      grip[1] -= 21 * arc + 6 * settle - 1.6 * Math.abs(waggle)
+      grip[2] += 8 * arc + 6 * wander
+      // Rotate the grip and blade together. All changes vanish at the strike,
+      // so the sweet spot always passes through the same ball.
+      const axis = rotation(0, -6 * wander, 55 * arc - 4 * settle - 2 * waggle)
+      shaft = rotate(axis, shaft)
+      blade = rotate(axis, blade)
+    }
+    const face = unit(cross(blade, shaft)),
       toe = cross(shaft, face)
     const hosel = along(grip, shaft, shaftLength)
     // The blade lies at a 61 degree angle to the shaft.
@@ -127,9 +185,35 @@ const SwingMotion = (() => {
   const contact = iron(0)
   const ball = along(contact.sweet, contact.face, 3.35)
   ball[1] = 3.1
-  function at(time) {
+  function at(time, f) {
     const t = time - impact
-    const [, px, py, pz, hips, sx, sy, sz, turn, heel, look, bow] = sample(body, t)
+    const phase = clock(t, f)
+    let [, px, py, pz, hips, sx, sy, sz, turn, heel, look, bow] = sample(body, phase)
+    if (f) {
+      const ready = address(t)
+      const arc = f.compact * coil(t)
+      const sway = f.drift * (smooth((t + 1.16) / 0.73) - smooth((t + 0.43) / 0.42))
+      const settle = f.tired * hold(t)
+      // A forward press, a look down the line, or a light wrist waggle.
+      if (f.personality === 0) {
+        px += 2.1 * ready
+        sy -= 1.55 * ready
+      } else if (f.personality === 1) {
+        look += 33 * ready
+        bow -= 19 * ready
+      } else {
+        sx -= 1.8 * ready
+        turn -= 5 * ready
+      }
+      hips += 11 * arc - 9 * settle
+      turn += 24 * arc - 11 * settle
+      sx -= 5.2 * sway + 2.8 * settle
+      px -= 2.1 * sway + 2.5 * settle
+      sy -= 3.4 * settle
+      py -= 1.6 * settle
+      heel -= 12 * settle
+      bow += 6.5 * settle
+    }
     const pelvis = [px, py, pz],
       chest = [sx, sy, sz]
     const hip = rotation(hips, 10 - 9 * smooth(t / 0.45), hips * 0.07)
@@ -144,7 +228,7 @@ const SwingMotion = (() => {
       bow,
       3 - 6 * smooth((t + 1.2) / 0.85) + 6 * smooth((t + 0.23) / 0.26),
     )
-    const club = iron(t)
+    const club = iron(t, f)
     const wind = smooth((t + 0.15) / 0.38) * (1 - smooth((t - 0.24) / 0.55))
     // Feet are in contact with the ground at all times. Rotate the trailing
     // shoe over the forefoot and then the toe as weight moves to the lead leg.
@@ -152,11 +236,12 @@ const SwingMotion = (() => {
       arms = []
     for (const side of [1, -1]) {
       const left = side === 1
-      const yaw = rotation(left ? 21 : -5 + heel * 0.31)
+      const stance = f ? 3.1 * f.build + 1.4 * f.mobility : 0
+      const yaw = rotation(left ? 21 + 7 * (f?.mobility ?? 0) : -5 + heel * 0.31)
       const roll = left ? 0 : heel
       const shoe = rotation(0, roll).map((axis) => rotate(yaw, axis))
       const toe = 15.15 + 4.85 * smooth(roll / 35)
-      const base = left ? [23.5, 0, 0] : sub([-24.5, 0, toe], mul(shoe[2], toe))
+      const base = left ? [23.5 + stance, 0, 0] : sub([-24.5 - stance, 0, toe], mul(shoe[2], toe))
       base[1] = Math.max(
         15.15 * Math.sin(roll * rad),
         20 * Math.sin(roll * rad) - 2.35 * Math.cos(roll * rad),
@@ -205,5 +290,5 @@ const SwingMotion = (() => {
       turn: turn * rad,
     }
   }
-  return { at, iron, top, impact, finish, ball, smooth }
+  return { at, iron, top, impact, finish, ball, smooth, form }
 })()

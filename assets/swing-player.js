@@ -2,7 +2,7 @@
 
 // Tailor the same kit as the 24 portraits to a moving skeleton. All pieces,
 // including the shaft and both hands, are in one depth-tested scene.
-function swingPlayer(player) {
+function swingPlayer(player, stats) {
   const { Model, add, sub, mul, cross, unit, mix, along, rotate } = SwingMesh
   const s = new Model()
   const ivory = '#fffaf0',
@@ -26,6 +26,17 @@ function swingPlayer(player) {
   }
   const size = player.body - 1
   const build = 1 + size * 0.105 - (female ? 0.11 : 0)
+  // Only training gains change the silhouette. The starting build already
+  // includes the player's age and body type. Keep all joint anchors fixed.
+  const start = stats && Golf.create(player).stats
+  const gain = (i) =>
+    Number.isFinite(stats?.[i])
+      ? Math.max(0, Math.min(1, (stats[i] - start[i]) / (100 - start[i])))
+      : 0
+  const strength = gain(0)
+  const endurance = gain(3)
+  const shoulderWidth = build * (1 + 0.055 * strength)
+  const sleeveWidth = build * (1 + 0.08 * strength)
   const world = (p, axes, q) => add(p, rotate(axes, q))
   function frame(axis, guide) {
     const y = unit(axis),
@@ -46,15 +57,15 @@ function swingPlayer(player) {
       [5.1, 6, 6.4],
       [7.3, 6.4, 6.6],
       [11, 6.1, 6.4],
-      [23, 7, 7.3],
-      [33, 7.3, 7.5],
-      [38, 7.2, 7.3],
+      [23, 7 + 0.4 * endurance, 7.3 + 0.6 * endurance],
+      [33, 7.3 + 0.55 * endurance, 7.5 + 0.8 * endurance],
+      [38, 7.2 + 0.16 * endurance, 7.3 + 0.3 * endurance],
       [41, 7.6, 7.5],
       [44, 7.4, 7.7],
       [48, 7.9, 8.3],
-      [52, 7.9, 8.4],
-      [63, 8.8, 9.7],
-      [75, 9.7, 11.1],
+      [52, 7.9 + 0.2 * endurance, 8.4 + 0.3 * endurance],
+      [63, 8.8 + 0.5 * endurance, 9.7 + 0.8 * endurance],
+      [75, 9.7 + 0.3 * endurance, 11.1 + 0.4 * endurance],
       [85, 9.9, 11.8],
       [91, 9.6, 11.5],
     ].map(([d, r, h], j) => {
@@ -159,11 +170,11 @@ function swingPlayer(player) {
       [0.395, w - 0.33, h - 0.55],
       [0.48, w - taper, h - 1.1],
       [0.58, w + 0.25 - taper, h - 0.55],
-      [0.68, 19.8 * build, h + 0.56],
-      [0.8, 21.3 * build, h + 1.4],
-      [0.919, 22 * build, h + 0.8],
-      [0.99, 21 * build, h - 0.3],
-      [1.056, 17.3 * build, 10.1],
+      [0.68, 19.8 * build + 0.5 * strength, h + 0.56],
+      [0.8, 21.3 * shoulderWidth, h + 1.4],
+      [0.919, 22 * shoulderWidth, h + 0.8],
+      [0.99, 21 * shoulderWidth, h - 0.3],
+      [1.056, 17.3 * shoulderWidth, 10.1],
       [1.119, 8.2, 7.8],
     ]
     const rings = rows.map(([d, r, f], j) => {
@@ -243,9 +254,20 @@ function swingPlayer(player) {
     s.tube(
       skin,
       [u(-21), u(-18), u(-12), u(-6), u(-3), elbow, l(3.8), l(8), l(14), l(22), wrist, hand],
-      [6.4, 6.2, 5.91, 4.88, 4.43, 4.32, 4.66, 4.93, 4.45, 3.61, 2.98, 2.83].map(
-        (r) => r * thickness,
-      ),
+      [
+        6.4 + 0.45 * strength,
+        6.2 + 0.65 * strength,
+        5.91 + 0.75 * strength,
+        4.88 + 0.35 * strength,
+        4.43,
+        4.32,
+        4.66 + 0.45 * strength,
+        4.93 + 0.75 * strength,
+        4.45 + 0.54 * strength,
+        3.61 + 0.16 * strength,
+        2.98,
+        2.83,
+      ].map((r) => r * thickness),
       14,
     )
     s.ball(
@@ -267,13 +289,13 @@ function swingPlayer(player) {
         along(sleeve, up, -4),
         sleeve,
       ],
-      [4.7, 7.7, 8.43, 8.3, 7.56, 7.64].map((r) => r * build),
+      [4.7, 7.7, 8.43, 8.3, 7.56, 7.64].map((r) => r * sleeveWidth),
       16,
     )
     s.tube(
       player.body === 1 ? shirt : trim,
       [along(sleeve, up, -1.6), sleeve, along(sleeve, up, 0.3)],
-      [7.73 * build, 7.76 * build, 7.53 * build],
+      [7.73 * sleeveWidth, 7.76 * sleeveWidth, 7.53 * sleeveWidth],
       16,
     )
     if (side === 1) {

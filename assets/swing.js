@@ -195,11 +195,11 @@ const Swing = (() => {
 
   // A short shutter exposure for the fast-moving club. Every point comes
   // from the same swing as the visible shaft; no painted, fixed-path arc.
-  function release(ctx, camera, t) {
+  function release(ctx, camera, t, form) {
     if (t < -0.19 || t > 0.29) return
     const alpha = ease((t + 0.19) / 0.17) * ease((0.29 - t) / 0.26)
     const trace = []
-    for (let i = 0; i <= 11; i++) trace.push(iron(t - (11 - i) * 0.002))
+    for (let i = 0; i <= 11; i++) trace.push(iron(t - (11 - i) * 0.002, form))
     for (let i = 1; i < trace.length; i++) {
       const a = trace[i - 1],
         b = trace[i]
@@ -217,18 +217,42 @@ const Swing = (() => {
     }
   }
 
-  function scene(canvas, course, player, hole, score, aggressive, near) {
-    const c = canvas.getContext('2d')
-    const { draw, oval, local } = artist(c)
-    const model = swingPlayer(player)
-    const soft = backdrop(course)
-    const shadow = surface(480, 83)
+  // Power and accuracy determine carry and dispersion in free practice.
+  // A scored shot already has a result. Its arc may change but the endpoint
+  // must still describe exactly that result, including a sunk near-pin shot.
+  function shot(hole, form, { score, aggressive = true, near }) {
     const [cupX, cupY] = cups[hole]
     const target = near && practiceTarget(hole, near)
-    const endX = cupX + (target ? target.dx : score === -1 ? 6 : score === 0 ? -36 : -111)
-    const endY = cupY + (target ? target.dy - 3 : score === -1 ? 2 : score === 0 ? 12 : 32)
+    const short = 78 * clamp((1.13 - form.speed) / 0.52)
+    const side = hole === 1 ? -1 : 1
+    const miss = 20 * form.drift ** 1.35 * side
+    let dx, dy
+    if (target) {
+      dx = target.dx
+      dy = target.dy - 3
+    } else if (score != null) {
+      ;[dx, dy] = score === -1 ? [6, 2] : score === 0 ? [-36, 12] : [-111, 32]
+    } else {
+      // Keep lateral misses perpendicular to the carry line.
+      dx = -short + miss * 0.42
+      dy = short * 0.42 + miss - 3
+    }
+    const endX = cupX + dx
+    const endY = cupY + dy
+    const loft = ((aggressive ? 208 : 162) - 10 * hole) * (0.36 + 0.7 * form.speed)
+    const bend = 46 * form.drift * side
+    return { cupX, cupY, target, endX, endY, loft, bend, pace: 0.35 + 0.93 * form.speed }
+  }
+
+  function scene(canvas, course, player, hole, options) {
+    const c = canvas.getContext('2d')
+    const { draw, oval, local } = artist(c)
+    const { near, form } = options
+    const model = swingPlayer(player, form.stats)
+    const soft = backdrop(course)
+    const shadow = surface(480, 83)
+    const { cupX, cupY, target, endX, endY, loft, bend, pace } = shot(hole, form, options)
     const launch = framing(impact, 960, 540, near).camera
-    const loft = (aggressive ? 208 : 162) - 10 * hole
 
     return (seconds) => {
       const t = seconds - impact
@@ -238,23 +262,23 @@ const Swing = (() => {
         canvas.height,
         near,
       )
-      const p = at(seconds)
+      const p = at(seconds, form)
       const [startX, startY] = position(t > 0 ? launch : camera, ball)
       const radius = camera.scale * 2.45
       const pinX = mix(camera.x, endX, zoom),
         pinY = mix(camera.y, endY, zoom)
       const flight = (time) => {
         const f = clamp(time / 1.35)
-        const depth = 1 + 1.2 * f
-        const progress = (2.2 * f) / depth
+        const depth = 1 + pace * f
+        const progress = ((1 + pace) * f) / depth
         const roll = clamp((time - 1.35) / 0.4)
         const bounce = Math.abs(Math.sin(2 * Math.PI * roll)) * 17 * (1 - roll) ** 1.45
         const run = (1 - roll) ** 2
         const ground = pinY + 5 * run
         return [
-          mix(startX, pinX - 15, progress) + 15 * (1 - run),
+          mix(startX, pinX - 15, progress) + 15 * (1 - run) + 4 * f * (1 - f) * bend,
           mix(startY, ground, progress) - (4 * loft * f * (1 - f)) / depth - bounce,
-          radius / depth,
+          radius / (1 + 1.2 * f),
           ground,
         ]
       }
@@ -270,7 +294,7 @@ const Swing = (() => {
       if (target) rings(c, cupX, cupY, target)
       c.restore()
       castShadow(c, camera, p, shadow)
-      release(c, camera, t)
+      release(c, camera, t, form)
       const layer = golfer(model(p), screen, canvas.width, canvas.height)
       c.save()
       c.resetTransform()
@@ -328,5 +352,5 @@ const Swing = (() => {
     }
   }
 
-  return { scene, duration, top, impact, finish, landing }
+  return { scene, shot, duration, top, impact, finish, landing }
 })()

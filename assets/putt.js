@@ -17,7 +17,7 @@ const Putting = (() => {
   const metres = (n) => n.toFixed(1) + ' m'
 
   function green(x, y) {
-    return `<svg viewBox="0 0 500 250" aria-hidden="true">
+    return `<svg viewBox="0 0 500 284" aria-hidden="true">
       <defs>
         <radialGradient id="putt-ball" cx="35%" cy="22%" r="76%">
           <stop stop-color="#fff"/><stop offset=".53" stop-color="#fdfbf2"/>
@@ -26,6 +26,10 @@ const Putting = (() => {
         <linearGradient id="putt-flag">
           <stop stop-color="#a5251e"/><stop offset=".37" stop-color="#ff5b38"/>
           <stop offset=".68" stop-color="#d42c24"/><stop offset="1" stop-color="#ff6040"/>
+        </linearGradient>
+        <linearGradient id="putt-steel" x2=".18" y2="1">
+          <stop stop-color="#fffef5"/><stop offset=".34" stop-color="#aab7bf"/>
+          <stop offset=".66" stop-color="#f7fbfd"/><stop offset="1" stop-color="#697983"/>
         </linearGradient>
         <pattern id="putt-dimples" width="6" height="5" patternUnits="userSpaceOnUse" fill="#43565e">
           <circle cx="1" cy="1" r=".86"/><circle cx="4" cy="3.5" r=".86"/>
@@ -45,6 +49,17 @@ const Putting = (() => {
       </g>
       <path class="putt-route" fill="none" stroke-linecap="round" stroke-width="4" stroke="#fff" stroke-dasharray="1 10"/>
       <ellipse class="putt-target" rx="10" ry="5" stroke="#fff" stroke-width="2.5" fill="#184c4566"/>
+      <g class="putt-head">
+        <ellipse cx="5" cy="13" rx="32" ry="5" fill="#203c1e" opacity=".38"/>
+        <path d="M-30 0H30L29 12Q28 15 22 15H-22Q-28 15-29 12Z" fill="#27343d" stroke="#15232a"/>
+        <path d="M-30 0H30L29 10Q28 13 23 13H16L13 7H-13L-16 13H-23Q-28 13-29 10Z" fill="url(#putt-steel)"/>
+        <path d="M-27 1H27" stroke="white" stroke-width="1.6"/>
+        <path d="M0 3V13" stroke="#fff4ba" stroke-width="2.3"/>
+        <circle cx="21" cy="7" r="2.5" fill="#b3975d" stroke="#65552f"/>
+        <path d="M-22 7L-27 3L-300-143" fill="none" stroke="#26373b" stroke-width="6"/>
+        <path d="M-22 7L-27 3L-300-143" fill="none" stroke="#b2c0c8" stroke-width="4"/>
+        <path d="M-23 5L-300-144" stroke="#fffef2" stroke-width="1.35"/>
+      </g>
       <g class="putt-ball">
         <ellipse cx="4" rx="14" ry="4.5" fill="#144c18" opacity=".46"/>
         <circle cy="-11" r="12" fill="url(#putt-ball)" stroke="#395342" stroke-opacity=".45"/>
@@ -53,11 +68,13 @@ const Putting = (() => {
     </svg>`
   }
 
-  function open({ week, previous, resolve }) {
+  function open({ week, previous, resolve, player, stats }) {
     const [distance, drift, grade] = greens[(week - 1) % greens.length]
     const x = 255 + ((week % 3) - 1) * 32
     const y = 123 - (distance - 2.5) * 10
-    const slope = drift ? (drift > 0 ? '오른쪽' : '왼쪽') + '으로 1컵 흘러요.' : '좌우 경사가 없어요.'
+    const slope = drift
+      ? (drift > 0 ? '오른쪽' : '왼쪽') + '으로 1컵 흘러요.'
+      : '좌우 경사가 없어요.'
     const pace =
       grade > 0 ? '오르막이라 0.5 m 길게' : grade < 0 ? '내리막이라 0.5 m 짧게' : '평지라 거리만큼'
     show(
@@ -91,6 +108,9 @@ const Putting = (() => {
     const find = (s) => root.querySelector(s)
     const hit = find('#putt-hit')
     const ball = find('.putt-ball')
+    const head = find('.putt-head')
+    const touch = (stats?.[2] ?? 42) / 100
+    const tempo = [310, 420, 365][player?.personality] ?? 365
     const target = find('.putt-target')
     const route = find('.putt-route')
     const result = find('#putt-result')
@@ -108,6 +128,16 @@ const Putting = (() => {
       return [200 + (x - 200 + 32 * aim) * t + bend + lip, 223 + (y - 223) * t]
     }
     const travel = () => (power - grade) / distance
+    // Follow the tangent before the green starts to break. Only the takeaway
+    // opens the face; at contact every player delivers the line they chose.
+    function address(offset) {
+      const angle = (Math.atan2(x - 200 + 32 * aim, 223 - y) * 180) / Math.PI
+      const arc = ((1 - touch) * offset) / 25
+      head.setAttribute(
+        'transform',
+        `translate(200 212) rotate(${angle}) translate(${-4 * arc * arc} ${12 + offset}) rotate(${12 * arc})`,
+      )
+    }
     function preview() {
       root
         .querySelectorAll('[data-aim]')
@@ -122,6 +152,7 @@ const Putting = (() => {
       )
       target.setAttribute('transform', `translate(${point(travel())})`)
       ball.setAttribute('transform', 'translate(200 223)')
+      address(4)
     }
 
     function finish(holed, reward, unlocked) {
@@ -134,7 +165,8 @@ const Putting = (() => {
               ? '오른쪽으로 벗어났어요'
               : '왼쪽으로 벗어났어요'
       const line = drift ? (drift > 0 ? '왼쪽' : '오른쪽') + ' 1컵' : '홀 중앙'
-      find('h3').textContent = (holed ? '나이스 퍼트!' : miss) + (reward ? ` · +${reward.prize} G` : '')
+      find('h3').textContent =
+        (holed ? '나이스 퍼트!' : miss) + (reward ? ` · +${reward.prize} G` : '')
       find('.putt-feedback').textContent =
         `${line}, ${metres(distance + grade)}${holed ? '로 홀인했어요.' : '로 다시 도전해 보세요.'}`
       if (unlocked) find('.putt-feedback').insertAdjacentHTML('beforeend', Clubhouse.badge(3))
@@ -154,18 +186,41 @@ const Putting = (() => {
       root.querySelectorAll('.putt-controls button').forEach((b) => (b.disabled = true))
       target.style.display = 'none'
       route.style.opacity = '0.4'
-      hit.textContent = '공이 구르는 중…'
+      hit.textContent = '퍼팅 중…'
       const start = performance.now()
       const dimples = find('#putt-dimples')
       const motion = matchMedia('(prefers-reduced-motion: reduce)')
+      const stroke = tempo * (1.12 - 0.24 * touch)
+      const backswing = 11 + 2 * power + 6 * (1 - touch)
+      let following = true
       function roll(now) {
         if (!root.isConnected || !root.closest('dialog').open) return
-        const t = motion.matches ? 1 : Math.min(1, (now - start) / (830 + 100 * power))
+        const elapsed = motion.matches ? Infinity : Math.max(0, now - start)
+        const sinceHit = elapsed - stroke
+        if (sinceHit < 0) {
+          const phase = elapsed / stroke
+          address(
+            phase < 0.64
+              ? 4 + ((backswing - 4) * (1 - Math.cos((Math.PI * phase) / 0.64))) / 2
+              : backswing * Math.sin((Math.PI * (1 - phase)) / 0.72),
+          )
+          return requestAnimationFrame(roll)
+        }
+        if (following) {
+          const follow = Math.min(1, sinceHit / 200)
+          address(-9 * Math.sin((follow * Math.PI) / 2))
+          head.style.opacity = 1 - follow ** 2
+          following = follow < 1
+        }
+        const t = Math.min(1, sinceHit / (830 + 100 * power))
         const progress = Math.min(1, holed ? t / 0.88 : t)
         const drop = holed ? Math.max(0, (t - 0.88) / 0.12) : 0
         const rolled = travel() * (1 - (1 - progress) ** 2)
         const position = point(rolled)
-        dimples.setAttribute('patternTransform', `translate(${position[0] - 200} ${position[1] - 223})`)
+        dimples.setAttribute(
+          'patternTransform',
+          `translate(${position[0] - 200} ${position[1] - 223})`,
+        )
         ball.setAttribute(
           'transform',
           `translate(${position}) scale(${(1 - drop) * (1 - 0.4 * progress)})`,
@@ -191,7 +246,7 @@ const Putting = (() => {
         }),
     )
     hit.onclick = putt
-    find('#putt-retry').onclick = () => open({ week, previous, resolve })
+    find('#putt-retry').onclick = () => open({ week, previous, resolve, player, stats })
     preview()
   }
 

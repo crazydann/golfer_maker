@@ -4,12 +4,15 @@ const g = Golf
 const days = ['월', '화', '수', '목', '금']
 const playerName = () => state.player?.name || '한여름'
 function portrait(player) {
-  if (!player) return 'assets/player.webp'
+  if (!player) return 'assets/players/0-1.webp'
   return `assets/players/${g.ageTier(player.age)}-${player.body + (player.gender === 'male' ? 3 : 0)}.webp`
 }
 let hasSeason = false
 let creating = null
 const saveKey = 'golfer-maker-season-1'
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+const swingKey = 'golfer-maker-swing'
+let autoSwing = true
 const popup = $('popup')
 const art = (i, size = 32) =>
   `<img class="art" width="${size}" height="${size}" alt="" src="assets/item-${i}.webp">`
@@ -24,6 +27,7 @@ let state = g.create(),
   timer,
   audio
 try {
+  autoSwing = localStorage.getItem(swingKey) !== 'off'
   const saved = JSON.parse(localStorage.getItem(saveKey))
   if (saved?.game && saved.game.week >= 1 && saved.game.week <= 12) {
     state = saved.game
@@ -51,9 +55,9 @@ function chime(notes = [660]) {
       const osc = audio.createOscillator(),
         gain = audio.createGain()
       const t = audio.currentTime + i * 0.085
-      osc.type = 'square'
+      osc.type = 'triangle'
       osc.frequency.value = freq
-      gain.gain.setValueAtTime(0.028, t)
+      gain.gain.setValueAtTime(0.062, t)
       gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.14)
       osc.connect(gain).connect(audio.destination)
       osc.start(t)
@@ -61,6 +65,35 @@ function chime(notes = [660]) {
     })
   } catch {
     sound = false
+  }
+}
+// Short filtered rush of air followed by the metallic ping at impact.
+function swingSound(context) {
+  const now = context.currentTime
+  const noise = context.createBuffer(1, Math.floor(0.215 * context.sampleRate), context.sampleRate)
+  const samples = noise.getChannelData(0)
+  for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1
+  const whoosh = context.createBufferSource()
+  whoosh.buffer = noise
+  const filter = context.createBiquadFilter()
+  filter.type = 'bandpass'
+  filter.frequency.setValueAtTime(440, now)
+  filter.frequency.exponentialRampToValueAtTime(5300, now + 0.16)
+  const volume = context.createGain()
+  volume.gain.setValueAtTime(0, now)
+  volume.gain.linearRampToValueAtTime(0.13, now + 0.14)
+  volume.gain.exponentialRampToValueAtTime(0.0001, now + 0.21)
+  whoosh.connect(filter).connect(volume).connect(context.destination)
+  whoosh.start(now)
+  for (const frequency of [1740, 2780, 4210]) {
+    const ping = context.createOscillator(),
+      gain = context.createGain()
+    ping.frequency.value = frequency
+    gain.gain.setValueAtTime(0.052, now + 0.15)
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.34)
+    ping.connect(gain).connect(context.destination)
+    ping.start(now + 0.15)
+    ping.stop(now + 0.35)
   }
 }
 function toast(msg) {
@@ -131,7 +164,6 @@ function renderHeader() {
   )
   const image = document.querySelector('.player')
   image.src = portrait(state.player)
-  image.classList.toggle('legacy-photo', !state.player)
   image.alt = '골프 선수 ' + playerName()
   const temp = [22, 20, 21, 23, 24, 22, 23, 25, 26, 25, 28, 27][state.week - 1]
   $('date').innerHTML = `<div>${icon('calendar', 26)}1년차 <b>${g.date(state.week)}</b></div>
@@ -282,6 +314,11 @@ function settings() {
     `<p>12주 동안 훈련하고 프로 투어에 도전하세요.</p>
     <p>요일별 카드를 눌러 훈련을 바꿀 수 있어요. 훈련이 어려우면 추천 편성을 눌러 보세요. 다음 주에는 체력이 ${g.recovery(creating ? { player: draft } : state)} 회복됩니다.</p>
     <p>진행 상황은 이 브라우저에 자동 저장됩니다.</p>
+    ${
+      reducedMotion.matches
+        ? '<p>기기의 동작 줄이기가 켜져 있어요. 스윙은 ‘스윙 보기’를 누를 때만 재생됩니다.</p>'
+        : `<button class="secondary full" data-do="autoSwing" aria-pressed="${autoSwing}">대회 스윙 자동 재생 · ${autoSwing ? '켜짐' : '꺼짐'}</button>`
+    }
     ${$('install').hidden ? '' : '<button class="secondary full" data-do="install">홈 화면에 추가</button>'}
     ${actions.update ? '<button class="secondary full" data-do="update">최신 버전 불러오기</button>' : ''}
     ${
@@ -348,6 +385,88 @@ function round() {
         .join(''),
     false,
   )
+}
+// Practice never writes a save. Tournament results are committed before the first frame.
+let stopSwing
+function playSwing(id, result, aggressive = true) {
+  const practice = result == null
+  const player = g.normalizePlayer(creating ? draft : state.player)
+  if (typeof Swing === 'undefined' || !window.Path2D) {
+    if (!practice) return renderCareer()
+    return toast('스윙 화면을 불러오지 못했어요. 앱을 다시 열어 주세요.')
+  }
+  const hole = g.holes[id]
+  const title = practice ? player.name + ' · 연습 스윙' : `HOLE ${state.round.length} · ${hole.name}`
+  const courses = g.holes
+    .map(
+      (h, i) => `<button data-do="preview" data-n="${i}" aria-pressed="${i === id}">${h.name}</button>`,
+    )
+    .join('')
+  stopSwing?.()
+  popup.classList.add('cinematic')
+  show(
+    title,
+    `
+    <div class="film" aria-busy="true">
+      <canvas width="960" height="540" id="swing" role="img" aria-label="${hole.name}에서 ${player.name} 선수의 스윙"></canvas>
+      <strong id="verdict" role="status"></strong>
+    </div>
+    ${
+      practice
+        ? `<div class="reel">${courses}
+      <button data-do="replay" data-n="${id}" disabled>${icon('reset', 18)}다시 보기</button></div>`
+        : ''
+    }`,
+    false,
+  )
+  popup
+    .querySelector('.dialog-head')
+    .insertAdjacentHTML('beforeend', `<button data-do="skip">${practice ? '닫기' : '건너뛰기'}</button>`)
+  popup.querySelector('[data-do=skip]').focus({ preventScroll: true })
+  const canvas = $('swing')
+  const course = new Image()
+  let frame,
+    start,
+    hit = false,
+    shown = false
+  stopSwing = () => {
+    cancelAnimationFrame(frame)
+    course.onload = course.onerror = null
+    stopSwing = null
+  }
+  course.onerror = () => {
+    finishSwing()
+    toast('코스 그림을 불러오지 못했어요.')
+  }
+  course.onload = () => {
+    canvas.parentElement.setAttribute('aria-busy', 'false')
+    const paint = Swing.scene(canvas, course, player, id, result ?? -1, aggressive)
+    function tick(now) {
+      start ??= now
+      const t = (now - start) / 1000
+      paint(t)
+      if (!hit && t >= Swing.impact - 0.15) {
+        hit = true
+        if (t < Swing.impact && sound && audio?.state === 'running') swingSound(audio)
+      }
+      if (!practice && !shown && t >= 2.87) {
+        shown = true
+        $('verdict').textContent = ['버디! −1', '파', '보기 +1'][result + 1]
+      }
+      if (t < Swing.duration) frame = requestAnimationFrame(tick)
+      else if (practice) popup.querySelector('[data-do=replay]').disabled = false
+      else finishSwing()
+    }
+    frame = requestAnimationFrame(tick)
+  }
+  course.src = `assets/holes/${id}.webp`
+}
+function finishSwing() {
+  if (!stopSwing) return
+  stopSwing()
+  popup.classList.remove('cinematic')
+  if (creating || state.phase === 'plan') popup.close()
+  else renderCareer()
 }
 function podium() {
   const r = state.results.at(-1)
@@ -469,8 +588,24 @@ const actions = {
     refresh()
   },
   shot: (n) => {
+    const hole = g.holeId(state)
     g.play(state, n)
-    refresh()
+    save()
+    if (autoSwing && !reducedMotion.matches) playSwing(hole, state.round.at(-1), Boolean(n))
+    else renderCareer()
+  },
+  preview: (id) => playSwing(id || 0),
+  replay: (id) => playSwing(id),
+  skip: finishSwing,
+  autoSwing: () => {
+    autoSwing = !autoSwing
+    try {
+      localStorage.setItem(swingKey, autoSwing ? 'on' : 'off')
+    } catch {
+      toast('이 설정은 앱을 닫을 때까지 유지돼요.')
+    }
+    settings()
+    popup.querySelector('[data-do=autoSwing]')?.focus()
   },
   guide: guideDialog,
   player: () => (state.player ? playerDialog() : openCreator('legacy')),
@@ -489,6 +624,7 @@ const actions = {
 }
 popup.addEventListener('cancel', (e) => {
   if (!canClose) e.preventDefault()
+  if (stopSwing) finishSwing()
 })
 document.addEventListener('click', (e) => {
   if (e.target === popup && canClose) {
@@ -500,7 +636,7 @@ document.addEventListener('click', (e) => {
   if (!b || b.disabled) return
   const { do: action, n, day, field } = b.dataset
   actions[action](Number(n), Number(day), field)
-  chime(['train', 'shot', 'confirm'].includes(action) ? [523, 659, 784, 1047] : [659])
+  chime(['train', 'confirm'].includes(action) ? [523, 659, 784, 1047] : [659])
 })
 
 // Keep the draft separate from the saved season until the player confirms.
@@ -571,6 +707,7 @@ function openCreator(mode) {
       <div class="portrait">
         <span class="glint"></span><span class="glint"></span><span class="glint"></span>
         <img id="athlete" alt="" />
+        <button class="watch" data-do="preview">스윙 보기</button>
       </div>
       <section class="panel scouting" aria-label="능력치 미리보기">
         <div class="identity"><b id="preview-name"></b><span id="preview-age"></span>

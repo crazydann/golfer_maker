@@ -103,8 +103,7 @@ svg {
   object-fit: contain;
   user-select: none;
 }
-.pixel,
-.art {
+.pixel {
   image-rendering: pixelated;
 }
 .wrap {
@@ -1656,9 +1655,6 @@ body {
 .player {
   bottom: -5%;
 }
-.legacy-photo {
-  bottom: -1px;
-}
 .hole {
   background-position: center;
 }
@@ -1993,4 +1989,163 @@ body {
     gap: 4px;
     padding-inline: 6px;
   }
+}
+
+/* The practice shortcut stays next to the golfer, outside the speech bubble. */
+.watch {
+  position: absolute;
+  bottom: 16px;
+  left: 2%;
+  color: #fffbe6;
+  background: #1e5042;
+  border: 2px solid #fff4d6;
+  border-radius: 22px;
+  padding: 8px 15px;
+  font-size: 15px;
+  font-weight: 700;
+  box-shadow:
+    0 2px 0 #0e392fcf,
+    0 3px 7px #1c342555;
+}
+.watch:before {
+  content: '';
+  border: 6px solid transparent;
+  border-left: 10px solid #ffdb79;
+  border-right: none;
+}
+.scene .watch {
+  left: 17%;
+}
+.cinematic {
+  width: min(960px, 96vw, calc(160dvh - 200px));
+  max-width: 96vw;
+  overflow: hidden;
+  border-color: #213e36;
+  border-radius: 16px;
+}
+.cinematic::backdrop {
+  background: #102f30b8;
+}
+.cinematic .content {
+  display: block;
+  padding: 0;
+}
+.cinematic .dialog-head {
+  position: static;
+  background: #1f5649;
+  color: #fffbe6;
+  padding: 0 18px;
+  min-height: 56px;
+  border: 0;
+}
+.cinematic .dialog-head button {
+  width: auto;
+  height: 44px;
+  font-size: 16px;
+  color: #ffe6a2;
+}
+.cinematic h2 {
+  font-size: 20px;
+}
+.film {
+  position: relative;
+  background: #aacdcc;
+}
+#swing {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+#verdict:not(:empty) {
+  position: absolute;
+  top: 20%;
+  right: 18%;
+  color: #fffafa;
+  font-size: clamp(24px, 5.5vw, 52px);
+  line-height: 1.4;
+  filter: drop-shadow(0 3px 1px #12362f);
+  text-shadow:
+    2px 2px #133830,
+    -2px -2px #133830,
+    2px -2px #133830,
+    -2px 2px #133830;
+  animation: verdict 0.32s cubic-bezier(0.1, 0.93, 0.6, 1.5);
+}
+@keyframes verdict {
+  from {
+    transform: translateY(18px) scale(0.65);
+    opacity: 0;
+  }
+}
+.reel {
+  display: flex;
+  padding: 8px 14px 10px;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+}
+.reel button {
+  min-height: 42px;
+  padding: 0 14px;
+  border-radius: 9px;
+}
+.reel [aria-pressed='true'] {
+  color: #fffdf4;
+  background: #22705a;
+}
+.reel button:last-child {
+  margin-left: auto;
+}
+@media (max-width: 760px) {
+  .watch,
+  .scene .watch {
+    left: 1%;
+    bottom: 10px;
+    padding: 6px 10px;
+    gap: 5px;
+    font-size: 12px;
+    min-height: 32px;
+  }
+  .watch:before {
+    border-width: 5px 0 5px 8px;
+  }
+  .portrait .watch {
+    bottom: 19px;
+  }
+}
+@media (max-width: 540px), (max-height: 400px) {
+  .cinematic .dialog-head {
+    min-height: 42px;
+    padding-inline: 12px;
+  }
+  .cinematic h2 {
+    font-size: 16px;
+  }
+  .cinematic .dialog-head button {
+    font-size: 14px;
+  }
+  .reel {
+    padding: 4px 6px;
+    font-size: clamp(12px, 3.5vw, 15px);
+    gap: 1px;
+    justify-content: space-around;
+  }
+  .reel button {
+    padding: 0 6px;
+    gap: 3px;
+  }
+  .reel button:last-child {
+    margin-left: 0;
+  }
+  .reel svg {
+    width: 14px;
+  }
+}
+.film[aria-busy='true']::before {
+  content: '코스를 준비하고 있어요…';
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  background: #fffdf2;
 }

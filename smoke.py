@@ -1,18 +1,23 @@
-"""Run against the local development server with Python Playwright and Chromium."""
+"""Run with Playwright and Chromium. Set GOLFER_URL to override the local server URL."""
 
+from os import getenv
 from shutil import which
 
 from playwright.sync_api import sync_playwright
 
 
 def check_season(browser, width, height):
-    page = browser.new_page(viewport={"width": width, "height": height})
+    reduced = width == 320
+    page = browser.new_page(
+        viewport={"width": width, "height": height},
+        reduced_motion="reduce" if reduced else "no-preference",
+    )
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("requestfailed", lambda request: errors.append(request.url))
     page.on("response", lambda response: errors.append((response.status, response.url)) if response.status >= 400 else None)
     page.set_default_timeout(5000)
-    page.goto("http://127.0.0.1:8000/")
+    page.goto(getenv("GOLFER_URL", "http://127.0.0.1:8000/"))
     page.evaluate("document.fonts.ready")
     assert page.title() == "골퍼 메이커"
 
@@ -23,7 +28,7 @@ def check_season(browser, width, height):
         if field:
             selector += f'[data-field="{field}"]'
         scope = dialog if dialog.is_visible() else page
-        scope.locator(selector).first.click()
+        scope.locator(selector + ":visible").first.click()
         assert page.evaluate("""() => {
           const dlg = document.querySelector('dialog')
           return document.body.scrollWidth <= innerWidth && dlg.scrollWidth <= dlg.clientWidth
@@ -35,7 +40,42 @@ def check_season(browser, width, height):
     def portrait():
         return page.locator("#athlete").evaluate("async img => { await img.decode(); return img.src }")
 
+    def preview(replay=False):
+        before = game()
+        saved = page.evaluate("localStorage.getItem(saveKey)")
+        click("preview")
+        swing.wait_for()
+        # Manual playback still works under reduced motion. Sample small frames to check movement.
+        if replay:
+            frame = """source => {
+              const sample = document.createElement('canvas')
+              sample.width = 96
+              sample.height = 54
+              sample.getContext('2d').drawImage(source, 0, 0, 96, 54)
+              return sample.toDataURL()
+            }"""
+            page.wait_for_function(
+                f"first => first !== ({frame})(document.querySelector('#swing'))",
+                arg=swing.evaluate(frame),
+            )
+            click("replay")
+            swing.wait_for()
+        click("skip")
+        assert not dialog.is_visible()
+        assert game() == before and page.evaluate("localStorage.getItem(saveKey)") == saved
+
+    def shoot(strategy):
+        click("shot", strategy)
+        after_shot = game()
+        assert page.evaluate("JSON.parse(localStorage.getItem(saveKey)).game") == after_shot
+        if reduced:
+            assert not swing.is_visible()
+        else:
+            swing.wait_for()
+        return after_shot
+
     dialog = page.locator("dialog")
+    swing = page.locator("dialog#popup.cinematic canvas#swing")
     creator = page.locator("#creator")
     assert creator.is_visible() and not page.locator("#career").is_visible()
     click("guide")
@@ -63,11 +103,13 @@ def check_season(browser, width, height):
     assert page.locator("#ratings").evaluate("el => el.scrollWidth <= el.clientWidth"), (
         width, "clipped player ratings",
     )
+    preview(replay=reduced)
     click("begin")
     page.reload()
     assert not creator.is_visible() and game()["player"] == player
     assert game()["stats"] == [50, 41, 46, 38]
     assert page.locator(".player").evaluate("img => img.src") == portraits[-1]
+    preview()
     click("settings")
     assert "20 회복" in dialog.inner_text()
     click("player")
@@ -116,11 +158,20 @@ def check_season(browser, width, height):
         if week in (2, 5, 7, 10):
             click("choice", 1)
         if week % 4 == 0:
-            click("shot", 1)
+            first = shoot(1)
             page.reload()
+            assert game() == first and not swing.is_visible()
             assert len(game()["round"]) == 1 and game()["player"] == player
-            click("shot", 0)
-            click("shot", 0)
+            second = shoot(0)
+            if not reduced and not (week == 4 and width == 1366):
+                click("skip")
+            # Let one swing finish naturally, then verify the next hole opens only once.
+            dialog.locator('[data-do="shot"]').first.wait_for()
+            assert game() == second and len(second["round"]) == 2
+            third = shoot(0)
+            if not reduced:
+                click("skip")
+            assert game() == third and third["phase"] == "podium"
             assert page.locator(".standings li").count() == 8
             assert player["name"] in page.locator(".standings .mine").inner_text()
             click("proceed")
@@ -164,7 +215,7 @@ def check_season(browser, width, height):
     assert registered == legacy and not page.evaluate("sound")
     assert not errors, errors
     page.close()
-    print(f"PASS {width}x{height} — creation, season, reload, reset and legacy registration", flush=True)
+    print(f"PASS {width}x{height} — creation, swings, season, reload, reset and legacy registration", flush=True)
 
 
 if __name__ == "__main__":

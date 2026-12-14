@@ -1,7 +1,7 @@
 // Only handle this game's files. Other projects on the same Pages origin are independent.
 const root = self.registration.scope
 const prefix = 'golfer-maker:' + root + ':'
-const cacheName = prefix + '2'
+const cacheName = prefix + '3'
 const shell = [
   './',
   'style.css',
@@ -11,7 +11,9 @@ const shell = [
   'pwa.js',
   'manifest.webmanifest',
   'assets/coast.webp',
-  'assets/player.webp',
+  'assets/breeze.js',
+  'assets/blink.js',
+  'assets/swing.js',
   ...Array.from({ length: 3 }, (_, i) => 'assets/holes/' + i + '.webp'),
   ...Array.from({ length: 18 }, (_, i) => `assets/players/${Math.floor(i / 6)}-${i % 6}.webp`),
   ...Array.from({ length: 6 }, (_, i) => 'assets/item-' + i + '.webp'),

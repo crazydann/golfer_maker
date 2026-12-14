@@ -1,0 +1,35 @@
+name: Pages QA
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: published-game
+  cancel-in-progress: true
+jobs:
+  mobile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GOLFER_URL: https://crazydann.github.io/golfer_maker/
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Game rules and save compatibility
+        run: node --test
+      - name: Prepare mobile browser
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pw"
+          "$RUNNER_TEMP/pw/bin/pip" install playwright==1.55.0
+          echo "$RUNNER_TEMP/pw/bin" >> "$GITHUB_PATH"
+          ln -s "$(command -v google-chrome)" "$RUNNER_TEMP/pw/bin/chromium"
+      - name: Verify live files, save and offline play
+        env:
+          PAGES_WAIT_SECONDS: 690
+        run: python tools/check_release.py
+      - name: Play a new golfer on the published site
+        run: python onboarding_smoke.py

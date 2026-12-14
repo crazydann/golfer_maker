@@ -1,7 +1,6 @@
 'use strict'
 const $ = (id) => document.getElementById(id)
 const g = Golf
-const days = g.life.names
 const playerName = () => state.player?.name || '한여름'
 function portrait(player) {
   if (!player) return 'assets/players/0-1.webp'
@@ -175,7 +174,7 @@ function speech() {
       intent ||
       (g.isMatch(state) ? '대회 전엔 체력을 아껴 두죠!' : `첫 홀은 ${why}`),
     state.energy < 60 ? '체력이 낮아요. 쉬어 갈까요?' : '오늘은 어떤 샷을 연습할까요?',
-    `주말에 체력을 ${g.recovery(state)} 회복할 수 있어요.`,
+    `다음 주에 체력을 ${g.recovery(state)} 회복할 수 있어요.`,
     state.practice?.[state.week]
       ? '퍼팅 그린에서 한 번 더 연습할까요?'
       : '이번 주 퍼팅에 도전해 볼까요?',
@@ -217,6 +216,7 @@ function ratings(stats) {
     .join('')
 }
 function profile(day) {
+  const date = g.life.dateInfo(day)
   const worn = Club.worn(state)
   return `<section id="profile" aria-label="선수 정보">
     <div class="identity">
@@ -225,7 +225,7 @@ function profile(day) {
         <b class="player-label">${playerName()}</b>
         <span>${state.player ? 'Lv. ' + g.level(state) : '선수 등록'}</span>${icon('chevron', 16)}
       </button>
-      <span>${g.date(state.week)} <i></i> ${days[day]}요일</span>
+      <span><time datetime="${date.iso}">${date.md} <i></i> ${date.weekday}요일</time></span>
     </div>
     <button class="ratings" data-do="growth">${ratings(state.stats)}<span class="sr-only">특기와 성장 보기</span></button>
   </section>`
@@ -256,7 +256,7 @@ function forecast(p, selected) {
       <b>${prob(skill)}% → ${prob({ ...skill, ...p })}%</b>
     </div>`
 }
-function schedule() {
+function schedule(now = Date.now()) {
   const home = Routine.isToday()
   document.body.classList.toggle('planning', !home)
   for (const button of $('nav').querySelectorAll('button')) {
@@ -269,10 +269,10 @@ function schedule() {
     return
   }
   if (home) {
-    $('schedule').innerHTML = Checkin.panel()
+    $('schedule').innerHTML = Checkin.panel(now)
   } else {
-    planView()
-    $('schedule').querySelector('.schedule-tabs').insertAdjacentHTML('afterend', Checkin.panel())
+    planView(now)
+    $('schedule').querySelector('.schedule-tabs').insertAdjacentHTML('afterend', Checkin.panel(now))
     $('schedule').insertAdjacentHTML(
       'beforeend',
       `<div class="plan-links">
@@ -282,9 +282,9 @@ function schedule() {
   }
   Checkin.update()
 }
-function planView() {
+function planView(now) {
   if (Routine.isDaily()) {
-    $('schedule').innerHTML = Routine.daily()
+    $('schedule').innerHTML = Routine.daily(now)
     return
   }
   const start = g.life.start(state)
@@ -298,9 +298,9 @@ function planView() {
   $('schedule').innerHTML =
     Routine.tabs() +
     `
-    <div class="section-top"><h2>${start ? '남은 일정' : '이번 주'}</h2><span class="date">${icon('calendar', 19)}${g.date(state.week)} <small>${state.week} / 12주</small></span></div>
+    <div class="section-top"><h2>${start ? '남은 일정' : '이번 주'}</h2><span class="date">${icon('calendar', 19)}${g.life.dateInfo(g.life.koreaDay(now)).md} <small>${state.week} / 12주</small></span></div>
     <button class="upcoming" data-do="tour">${art(5, 50)}
-      <span><small>${left ? left + '주 후 개막' : '이번 주말 개막'} · 첫 홀은 ${focusNames[tournament.focus]} 중심</small>
+      <span><small>${left ? left + '주 후 개막' : '이번 주 개막'} · 첫 홀은 ${focusNames[tournament.focus]} 중심</small>
       ${tournament.name}</span>${icon('chevron', 20)}</button>
     <section><div class="trait-header">훈련 방향<button data-do="clear" ${done ? 'disabled' : ''}>${icon('reset', 17)}비우기</button></div>
       <div class="focus" role="group" aria-label="훈련 방향 선택">
@@ -311,7 +311,7 @@ function planView() {
       .map(
         (i, d) => `
       <button data-do="edit" ${d < start ? 'disabled' : ''} data-n="${d}" class="day type${i} ${p.tired === d ? 'warning' : ''}">
-        <b>${days[d]}${d < start ? ' ✓' : ''}</b>
+        <b>${Routine.dayStamp(d, now)}${d < start ? icon('check', 14) : ''}</b>
         ${
           i === null
             ? `${icon('plus', 34)}<strong>선택</strong>`
@@ -347,7 +347,7 @@ function show(title, content, dismissible = true) {
 function edit(day) {
   if (day < g.life.start(state)) return
   show(
-    `${icon('calendar', 26)} ${days[day]}요일 훈련 선택`,
+    `${icon('calendar', 26)} ${Routine.dayName(day)} 훈련 선택`,
     Routine.moveOptions(day) +
       g.activities
         .map(
@@ -364,11 +364,11 @@ function edit(day) {
 function showTour() {
   show(
     `${art(5)} 대회 일정`,
-    `<p>4주마다 주말에 3홀 대회가 열려요. 시즌 마지막 대회에서 3위 안에 들면 프로 투어에 진출합니다.</p>` +
+    `<p>4주 훈련을 마칠 때마다 3홀 대회가 열려요. 시즌 마지막 대회에서 3위 안에 들면 프로 투어에 진출합니다.</p>` +
       g.tour
         .map(
           (t, i) => `<div class="option ${i === g.tourIndex(state) ? 'selected' : ''}">
-      ${art(5, 46)}<span><b>${t.name}</b><br>${i + 4}월 4주차 · ${t.course}<br>첫 홀은 ${g.activities[t.focus].stat} · 우승 ${money(t.prize)}</span>
+      ${art(5, 46)}<span><b>${t.name}</b><br>시즌 ${(i + 1) * 4}주차 · ${t.course}<br>첫 홀은 ${g.activities[t.focus].stat} · 우승 ${money(t.prize)}</span>
       <strong>${state.results[i] ? state.results[i].rank + '위' : i === g.tourIndex(state) ? '다음' : '예정'}</strong></div>`,
         )
         .join('') +
@@ -393,7 +393,7 @@ function shop() {
 function records() {
   const current = state.life ? g.life.history(state.life) : []
   const rows = state.weeks.map(
-    (w, i) => `<div class="record"><b>${g.date(i + 1)}</b>
+    (w, i) => `<div class="record"><b>${i + 1}주차</b>
     <div>${w.plan.map((n) => art(n, 28)).join('')}</div>
     <small>${
       w.gains
@@ -401,7 +401,7 @@ function records() {
         .filter(Boolean)
         .join(' · ') || '휴식'
     }<br>
-    체력 ${w.before} → ${w.energy}${w.event ? ' · ' + w.event : ''}</small>${Routine.details(w.days)}</div>`,
+    체력 ${w.before} → ${w.energy}${w.event ? ' · ' + w.event : ''}</small>${Routine.details(w.days, i + 1)}</div>`,
   )
   show(
     `${icon('records')} 기록실`,
@@ -413,7 +413,7 @@ function records() {
     <p>훈련 ${rows.length}주 · 대회 ${state.results.length}회 · 누적 상금 ${money(state.results.reduce((n, r) => n + r.prize, 0))}</p>` +
       (state.results.length ? results() : '') +
       (current.length
-        ? `<h3>${g.date(state.week)} · 진행 중</h3>${Routine.details(current)}`
+        ? `<h3>${state.week}주차 · 진행 중</h3>${Routine.details(current)}`
         : '') +
       (rows.reverse().join('') ||
         (current.length ? '' : '<p>활동을 확인하면 이곳에 기록이 쌓여요.</p>')) +
@@ -438,7 +438,7 @@ function settings() {
         : ''
     }
     ${creating ? '' : `<button class="secondary full" data-do="tour">${icon('trophy', 21)} 대회 일정</button>`}
-    <p>주말마다 체력이 ${g.recovery(creating ? { player: draft } : state)} 회복됩니다. 진행 상황은 이 브라우저에 자동 저장됩니다.</p>
+    <p>매주 체력이 ${g.recovery(creating ? { player: draft } : state)} 회복됩니다. 진행 상황은 이 브라우저에 자동 저장됩니다.</p>
     <button class="secondary full" data-do="guide">${icon('info', 20)} 게임 안내</button>
     <div class="offline" role="status">${icon('info', 20)}<span id="offline-status">${offlineStatus}</span></div>
     <button class="secondary full" data-do="textSize" aria-pressed="${document.documentElement.classList.contains('large')}">${icon('text')}큰 글씨 · ${document.documentElement.classList.contains('large') ? '켜짐' : '꺼짐'}</button>
@@ -502,7 +502,7 @@ function summary() {
     })
     .join('')
   show(
-    `${icon('check')} ${g.date(state.week)} 훈련 완료`,
+    `${icon('check')} ${state.week}주차 훈련 완료`,
     `
     <div class="week-result">
       <img width="104" height="104" src="${portrait(state.player)}" alt="">
@@ -516,8 +516,8 @@ function summary() {
     ${w.gains.map((v, i) => (v ? `<div class="row gain type${i}">${icon(g.activities[i].icon, 23)}${focusNames[i]}<b>${before[i]} → ${state.stats[i]}</b><strong>+${v}</strong></div>` : '')).join('')}
     <div class="row">${icon('heart')}체력 <b>${w.before} → ${w.energy}</b></div>
     ${Routine.weekResult(w.days)}
-    <p>${g.isMatch(state) ? '이번 주말은 ' + g.tour[g.tourIndex(state)].name + '입니다.' : `다음 주 시작 체력은 ${Math.min(100, state.energy + g.recovery(state))}입니다.${g.events[state.week] ? ' 주말 선택에 따라 달라질 수 있어요.' : ''}`}</p>` +
-      next(g.isMatch(state) ? '대회 출전' : g.events[state.week] ? '주말 이벤트' : '다음 주로'),
+    <p>${g.isMatch(state) ? '이번 주 대회는 ' + g.tour[g.tourIndex(state)].name + '입니다.' : `다음 주 시작 체력은 ${Math.min(100, state.energy + g.recovery(state))}입니다.${g.events[state.week] ? ' 이벤트 선택에 따라 달라질 수 있어요.' : ''}`}</p>` +
+      next(g.isMatch(state) ? '대회 출전' : g.events[state.week] ? '주간 이벤트' : '다음 주로'),
     false,
   )
 }
@@ -951,7 +951,7 @@ function yearOffer() {
     '다음 시즌',
     `
     <div class="bio"><img width="108" src="${portrait({ ...state.player, age: nextAge })}" alt="">
-      <div><h2>${playerName()}</h2>${nextAge}세 · ${Journey.season(state) + 1}번째 봄</div></div>
+      <div><h2>${playerName()}</h2>${nextAge}세 · ${Journey.season(state) + 1}번째 시즌</div></div>
     <p>${words}</p>
     <p>이번 시즌을 보관하고 새 12주를 시작해요. 능력치, 장비, 잔액, 주특기와 개인 기록은 이어져요.</p>
     <p class="life-hint">대회 순위와 훈련 일정은 새로 시작해요. 다음 활동은 원래 확인 시각에 열려요.</p>
@@ -1170,7 +1170,7 @@ function guideDialog() {
     <p>처음엔 홈에서 느낌표가 있는 버튼을 눌러 보세요. 니어핀 한 번, 일정 확인 한 번, 오늘의 한 수 한 문제를 마치면 단풍 마커와 100 G를 받아요.</p>
     <p>‘오늘의 한 수’를 푼 뒤 원포인트 레슨을 받아 보세요. 게임 속 한 주에 한 번, 고른 장면에서 직접 치면 파워·정확도·퍼팅 중 하나가 1 올라요. 다음 일정의 시간과 체력은 그대로예요.</p>
     <p>‘일정’을 열고 ‘하루 일정’에서 요일과 시간을 눌러 수면과 아침·낮·저녁을 고르세요. ‘하루 예상’을 누르면 어떤 활동이 성장에 도움을 주는지 볼 수 있어요.</p>
-    <p>평일에는 하루 한 번 훈련하거나 쉬어요. 생활 관리에서 나이별 회복 규칙과 주간 목표를 보고, 남은 날을 자동으로 채울 수 있어요.</p>
+    <p>한 주의 첫 5일은 하루 한 번 훈련하거나 쉬어요. 생활 관리에서 나이별 회복 규칙과 주간 목표를 보고, 남은 날을 자동으로 채울 수 있어요.</p>
     <p>첫 활동은 바로 확인할 수 있어요. 다음 활동은 한국 시간 오전 6시, 낮 12시, 오후 6시에 차례로 열려요. 직접 확인할 때만 진행돼요.</p>
     <p>‘주간 훈련’에서 남은 주를 미리 계획하세요. 한 주의 훈련 방향을 고르고 요일별로 바꿔 보세요. 능력치가 55, 70, 85에 도달하면 특기가 올라 대회에 유리해져요.</p>
     <p>홈에서 ‘필드 연습’이나 주특기 이름을 눌러 보세요. 클럽과 구질을 고르고 그린을 좌우로 밀어 조준해요. 핀 15 m 안에서는 퍼팅을 이어가고, 3 m 안에 붙이면 하루 한 번 기록할 수 있어요. 샷 노트에서 이름을 짓고 주특기를 바꿀 수 있어요. 관련 훈련까지 마치면 샷 레벨이 올라요. 대회마다 세 홀 중 한 곳에서 쓸 수 있어요.</p>
@@ -1178,7 +1178,7 @@ function guideDialog() {
     <p>퍼팅 연습장에서 경사와 거리를 읽어 보세요. 매주 첫 퍼트에 100 G, 홀인하면 200 G를 받아요.</p>
     <p>성별은 외모에만 영향을 줘요. 나이와 체형에 따라 시작 능력치가 달라져요. 모든 선수의 능력치 합은 175예요.</p>
     ${g.ages.map((a) => `<div class="row">${a.name}<b>${a.tip}</b></div>`).join('')}
-    <p>성격에 따라 스윙 준비 동작과 퍼팅 템포가 달라져요. 대회 전략이나 주말 체력 회복에도 영향을 줘요. 시즌이 시작되면 선택한 특성이 유지돼요.</p>
+    <p>성격에 따라 스윙 준비 동작과 퍼팅 템포가 달라져요. 대회 전략이나 주간 체력 회복에도 영향을 줘요. 시즌이 시작되면 선택한 특성이 유지돼요.</p>
     ${back()}`,
   )
 }
@@ -1194,7 +1194,7 @@ function playerDialog() {
     <div class="row">${icon(traits.personality.icons[p.personality])}
       ${g.personalities[p.personality].name} <b>${g.personalities[p.personality].tip}</b></div>
     <div class="row">${icon(traits.body.icons[p.body])}${g.bodies[p.body].name}
-      <b>주말 체력 회복 +${g.recovery(state)}</b></div>
+      <b>주간 체력 회복 +${g.recovery(state)}</b></div>
     ${GolfStory.link(state)}
     <button class="secondary full" data-do="growth">${icon('medal')}특기와 성장 보기</button>${back()}`,
   )

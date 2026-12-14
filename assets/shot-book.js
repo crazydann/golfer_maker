@@ -59,7 +59,7 @@ const ShotBook = (() => {
         <b>${p.title}</b></span>
       </div>
       <div class="shot-achievements">
-        <span>첫 기록<b>${g.date(p.week)}</b></span>
+        <span>첫 기록<b>${p.firstDay == null ? p.week + '주차' : g.life.dateInfo(p.firstDay).md}</b></span>
         <span>기록일<b>${p.count}일</b></span>
         <span>핀까지 최단<b>${metres(p.best)}</b></span>
       </div>

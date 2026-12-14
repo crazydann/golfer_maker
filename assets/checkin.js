@@ -10,7 +10,7 @@ const Checkin = (() => {
         ? g.tour[g.tourIndex(state)].name
         : g.events[state.week][0]
       : (g.activities[id] || L.actions[id])?.name || '훈련을 선택하세요'
-  const title = (d, k) => L.names[d] + '요일 ' + L.times[k]
+  const title = (d, k, now) => L.dateInfo(L.planDay(state, d, now)).weekday + '요일 ' + L.times[k]
   function koreaTime(time, now) {
     const delta = L.koreaDay(time) - L.koreaDay(now)
     const day =
@@ -95,7 +95,7 @@ const Checkin = (() => {
       live: ready && !!p.stats,
       glyph: ['sunrise', 'sun', 'moon'][k],
       title: name(id),
-      tag: (ready ? '지금 확인' : '다음 일정') + '<i></i>' + title(d, k),
+      tag: (ready ? '지금 확인' : '다음 일정') + '<i></i>' + title(d, k, now),
       tip: !p.stats
         ? '일정을 고쳐 주세요.'
         : ready
@@ -133,7 +133,7 @@ const Checkin = (() => {
         ${p.stats ? '' : Routine.warning(p, true)}
       </div>
       <div class="club-details">
-        ${profile(d)}
+        ${profile(target.day)}
         <div class="club-choices">${others.map(item).join('')}</div>
         ${ShotBook.home(target.day)}
         ${Clubhouse.collectionLink()}
@@ -165,7 +165,7 @@ const Checkin = (() => {
     return `<section class="checkin" aria-label="현재 확인할 일정" data-ready="${ready}" data-date="${L.koreaDay(now)}">
       <div class="checkin-art">
         <div class="checkin-main">
-          <small>${tag} · ${title(d, k)}</small>
+          <small>${tag} · ${title(d, k, now)}</small>
           <h2>${name(id)}</h2>
           <span>${message}</span>
         </div>
@@ -186,7 +186,14 @@ const Checkin = (() => {
     if (!el || document.hidden || creating || state.phase !== 'plan') return
     const now = Date.now()
     const at = state.checkin?.readyAt || 0
-    if (el.dataset.ready !== String(now >= at) || Number(el.dataset.date) !== L.koreaDay(now)) {
+    if (Number(el.dataset.date) !== L.koreaDay(now)) {
+      // The day strip and workout cards sit outside the check-in panel.
+      schedule(now)
+      Routine.updateDates(now)
+      if (popup.open && popup.querySelector('#check-info')) info()
+      return
+    }
+    if (el.dataset.ready !== String(now >= at)) {
       el.outerHTML = panel(now)
       el = document.querySelector('#schedule .checkin')
     }
@@ -215,17 +222,17 @@ const Checkin = (() => {
     const { d, k, id, at, ready } = status(now)
     show(
       '일정 확인',
-      `<div class="routine-scene scene-${k}"><div><span>${title(d, k)} · ${name(id)}</span>
+      `<div id="check-info" class="routine-scene scene-${k}"><div><span>${title(d, k, now)} · ${name(id)}</span>
       <h2>${ready ? '지금 확인할 수 있어요' : koreaTime(at, now) + '에 확인'}</h2></div></div>
       ${
         last
-          ? `<h3>최근 확인</h3><div class="life-note">${title(last.d, last.k)} · ${last.id === 'reserved' ? '주말 일정' : name(last.id)}<br>${rewardLine(last.gains, last.net, last.energy)}</div>
+          ? `<h3>최근 확인</h3><div class="life-note">${L.dateInfo(L.koreaDay(state.checkin.confirmedAt)).label} ${L.times[last.k]} · ${last.id === 'reserved' ? '주간 일정' : name(last.id)}<br>${rewardLine(last.gains, last.net, last.energy)}</div>
       ${last.notes.map((n) => `<p>${n}</p>`).join('')}`
           : ''
       }
       <h3>하루 세 번, 한 번에 한 가지</h3>
       <p>현실의 한국 시간으로 오전 6시, 낮 12시, 오후 6시에 다음 확인 기회가 열려요. 처음에는 바로 시작할 수 있어요.</p>
-      <p>게임 속 요일과 현실의 날짜는 따로 흘러요. 오래 자리를 비워도 확인을 기다리던 활동은 그대로예요. 직접 확인할 때만 결과가 반영됩니다.</p>
+      <p>날짜와 요일은 한국 시간 자정에 바뀌어요. 자리를 비운 동안에도 미완료 활동은 그대로 기다려요. 직접 확인할 때만 결과가 반영됩니다.</p>
       <p>아침에 전날 수면이 함께 반영돼요. 하루 일정 탭에서 앞으로의 활동은 자유롭게 바꿀 수 있어요.</p>` +
         back(),
     )

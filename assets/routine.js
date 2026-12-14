@@ -3,7 +3,28 @@
 const Routine = (() => {
   const L = Golf.life
   const currentDay = () => L.today(state)
-  const dayName = (d) => L.names[d] + '요일'
+  function dateFor(d, now) {
+    const day = L.planDay(state, d, now)
+    return day == null ? null : L.dateInfo(day)
+  }
+  const weekday = (d, now) => {
+    const date = dateFor(d, now)
+    return date ? date.weekday + '요일' : d + 1 + '일차'
+  }
+  // Date-bearing dialogs can stay open while a home-screen app is suspended.
+  const dayName = (d) => `<span data-weekday="${d}">${weekday(d, Date.now())}</span>`
+  function updateDates(now) {
+    for (const el of popup.querySelectorAll('[data-weekday]'))
+      el.textContent = weekday(Number(el.dataset.weekday), now)
+    for (const el of popup.querySelectorAll('[data-plan-date]')) {
+      const d = Number(el.dataset.planDate)
+      el.textContent = dateFor(d, now)?.md || d + 1 + '일차'
+    }
+  }
+  function dayStamp(d, now) {
+    const date = dateFor(d, now)
+    return date ? `${date.weekday} ${date.number}` : d + 1 + '일차'
+  }
   let selected = null
   let view = 'today'
   function reset(newSeason = false) {
@@ -19,7 +40,7 @@ const Routine = (() => {
   const picture = (n) => `<img width="46" height="46" src="assets/daily/${n}.webp" alt="">`
   const lifeArt = (a) => (a.art != null ? picture(a.art) : art(a.item, 46))
   const activityName = (id) =>
-    id === 'reserved' ? '주말 일정' : (g.activities[id] || L.actions[id])?.name || '훈련 선택'
+    id === 'reserved' ? '주간 일정' : (g.activities[id] || L.actions[id])?.name || '훈련 선택'
   const effectText = (a) =>
     `체력 ${signed(a.energy)} · 집중 ${signed(a.focus)} · 피로 ${signed(a.fatigue)}`
   function summaryEffect(a) {
@@ -93,9 +114,13 @@ const Routine = (() => {
       <span><b>${locked ? '하루 기록' : '하루 예상'}</b><strong>${gains(row) || '컨디션 관리'}</strong>${icon('chevron', 18)}</span>
       <span class="life-deltas">${changes(row)}</span></button>`
   }
-  function daily() {
+  function daily(now) {
     const today = currentDay()
-    const d = selected ?? today
+    const dates = L.names.map((_, i) => L.planDay(state, i, now))
+    const actual = L.koreaDay(now)
+    const current = dates.indexOf(actual)
+    const initial = current < 0 ? today : current
+    const d = selected ?? initial
     const locked = d < today
     const plans = L.calendar(state)
     const plan = plans[d]
@@ -107,12 +132,24 @@ const Routine = (() => {
         ? state.life?.late
         : d > 0 && L.cell(state, d - 1, plans[d - 1], 2) === 'dinner'
     const sleep =
-      row?.sleep ?? (d === today ? state.life?.partial?.sleep : undefined) ?? (late ? 6 : plan.sleep)
-    const date = g.date(state.week)
+      row?.sleep ??
+      (d === today ? state.life?.partial?.sleep : undefined) ??
+      (late ? 6 : plan.sleep)
+    const date = dateFor(d, now)
     const badges =
-      d === today ? [state.life?.video ? '영상 복습 대기' : '', state.life?.late ? '늦은 귀가' : ''] : []
+      d === today
+        ? [state.life?.video ? '영상 복습 대기' : '', state.life?.late ? '늦은 귀가' : '']
+        : []
     const caption = [
-      locked ? '기록' : d === today ? '오늘' : '계획',
+      d === current
+        ? locked
+          ? '오늘 완료'
+          : '오늘'
+        : locked
+          ? '기록'
+          : dates[d] === actual + 1
+            ? '내일'
+            : '계획',
       badges.some(Boolean) ? '' : state.week + ' / 12주',
       ...badges,
     ]
@@ -121,15 +158,20 @@ const Routine = (() => {
     return (
       tabs() +
       `<div class="routine-scene scene-${locked ? 2 : d === today ? 0 : 1}">
-      <div><span>${caption}</span><h2>${date} ${dayName(d)}</h2></div>
+      <div><span>${caption}</span><h2>${date?.label || d + 1 + '일차'}</h2></div>
       <button data-do="manageLife">생활 관리 ${icon('chevron', 17)}</button></div>
       <div class="day-strip" role="group" aria-label="이번 주 일정을 볼 요일">
-      ${L.names.map((n, i) => `<button data-do="selectDay" data-n="${i}" aria-label="${dayName(i)}${i < today ? ' 완료' : i === today ? ' 오늘' : ''}" aria-pressed="${d === i}" ${i === today ? 'aria-current="date"' : ''}>${n}${i < today ? icon('check', 14) : ''}</button>`).join('')}</div>
+      ${dates
+        .map((day, i) => {
+          const stamp = day == null ? null : L.dateInfo(day)
+          return `<button data-do="selectDay" data-n="${i}" data-weekday-name="${stamp?.weekday || ''}" aria-label="${stamp?.label || i + 1 + '일차'}${i === current ? ' 오늘' : ''}${i < today ? ' 완료' : ''}" aria-pressed="${d === i}" ${i === current ? 'aria-current="date"' : ''}>${stamp ? `<small>${stamp.weekday}</small>${stamp.number}` : `${i + 1}<small>일차</small>`}${i < today ? icon('check', 14) : ''}</button>`
+        })
+        .join('')}</div>
       <div class="timeline">
       ${timelineEntry(-1, d, '수면', picture(6), sleep + '시간', late ? '전날 모임' : '체력 +' + L.sleepEffect(state, sleep).energy, L.locked(state, d, -1))}
       ${ids.map((id, k) => slot(d, k, id, L.locked(state, d, k))).join('')}</div>
       ${prediction(d, row, p, locked)}
-      ${d === today ? '' : `<button class="secondary full" data-do="selectDay" data-n="${today}">오늘로 돌아가기 · ${dayName(today)}</button>`}`
+      ${d === initial ? '' : `<button class="secondary full" data-do="selectDay" data-n="${initial}">${current < 0 ? '다음 일정으로' : '오늘로 돌아가기'} · ${dayName(initial)}</button>`}`
     )
   }
   function report(d) {
@@ -139,12 +181,13 @@ const Routine = (() => {
     if (!row) return
     const notes = [...row.notes]
     if (row.slots.includes('dinner')) notes.push('늦은 귀가로 다음 날은 6시간만 잘 수 있어요.')
-    if (p.life.video && !locked) notes.push('다음 드라이버·아이언 훈련에 영상 복습 +1이 남아 있어요.')
+    if (p.life.video && !locked)
+      notes.push('다음 드라이버·아이언 훈련에 영상 복습 +1이 남아 있어요.')
     show(
       dayName(d) + (locked ? ' 하루 기록' : ' 예상 결과'),
       scene(
         2,
-        `<div><span>${g.date(state.week)} · 수면 ${row.sleep}시간</span><h2>${gains(row) || '컨디션을 다듬는 날'}</h2></div>`,
+        `<div><span><span data-plan-date="${d}">${dateFor(d, Date.now())?.md || d + 1 + '일차'}</span> · 수면 ${row.sleep}시간</span><h2>${gains(row) || '컨디션을 다듬는 날'}</h2></div>`,
       ) +
         `<div class="life-deltas receipt">${changes(row)}</div>
       <p>${row.slots.map(activityName).join(' → ')}</p>
@@ -174,12 +217,19 @@ const Routine = (() => {
       )
       .join('')}</div>`
   }
-  function details(rows) {
+  function recordedDate(week, d) {
+    const day =
+      week === state.week && d === currentDay() && state.life?.partial && state.checkin
+        ? L.koreaDay(state.checkin.confirmedAt)
+        : L.completedOn(state, week, d)
+    return day == null ? d + 1 + '일차' : L.dateInfo(day).label
+  }
+  function details(rows, week = state.week) {
     if (!rows?.length) return ''
     return `<details class="days-log"><summary>하루 기록 · ${rows.length}일</summary>
     ${rows
       .map(
-        (r, d) => `<div><b>${dayName(d)} · 수면 ${r.sleep}시간</b> ${gains(r)}
+        (r, d) => `<div><b>${recordedDate(week, d)} · 수면 ${r.sleep}시간</b> ${gains(r)}
     <p>${r.slots.map(activityName).join(' → ')}</p>
     <small>체력 ${r.energy} · 집중 ${r.focus} · 피로 ${r.fatigue}</small>
     ${r.notes.map((t) => `<small>${t}</small>`).join('')}</div>`,
@@ -227,7 +277,7 @@ const Routine = (() => {
     const name = L.presets[key].name
     show(
       name,
-      `<p>${dayName(currentDay())}부터 일요일까지 수면과 생활 일정을 바꾸고 남은 평일 훈련은 저녁으로 옮길까요? 훈련 종목과 이미 확인한 활동은 그대로예요. 이 생활 일정은 다음 주에도 이어져요.</p>
+      `<p>남은 기간의 수면과 생활 일정을 바꾸고 훈련은 저녁으로 옮길까요? 훈련 종목과 이미 확인한 활동은 그대로예요. 이 생활 일정은 다음 주에도 이어져요.</p>
       <button class="primary" data-do="applyPreset" data-field="${key}">${name} 적용</button>` +
         back('manageLife'),
     )
@@ -248,7 +298,10 @@ const Routine = (() => {
         d === currentDay() ? state.life?.late : L.cell(state, d - 1, plans[d - 1], 2) === 'dinner'
       show(
         dayName(d) + ' 아침까지의 수면',
-        scene(2, `<div><span>${L.age(state)}세 수면 기준</span><h2>${L.sleepGuide(state)}</h2></div>`) +
+        scene(
+          2,
+          `<div><span>${L.age(state)}세 수면 기준</span><h2>${L.sleepGuide(state)}</h2></div>`,
+        ) +
           (late
             ? `<p>전날 저녁 모임으로 늦게 귀가해서 6시간만 잘 수 있어요. ${d > currentDay() ? '수면을 늘리려면 전날 저녁 일정을 바꿔 보세요.' : ''}</p>`
             : '') +
@@ -292,8 +345,9 @@ const Routine = (() => {
   }
   function switchView(nextView, d = null) {
     view = nextView
-    selected = d
-    schedule()
+    const now = Date.now()
+    selected = d != null && L.planDay(state, d, now) === L.koreaDay(now) ? null : d
+    schedule(now)
   }
   const actions = {
     todayTab: () => switchView('today'),
@@ -324,6 +378,9 @@ const Routine = (() => {
     actions,
     tabs,
     daily,
+    dayStamp,
+    dayName,
+    updateDates,
     isDaily: () => view === 'daily',
     isToday: () => view === 'today',
     moveOptions,

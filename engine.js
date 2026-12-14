@@ -94,7 +94,6 @@ const Golf = (() => {
     ],
   }
   const clamp = (n) => Math.max(0, Math.min(100, n))
-  const date = (week) => `${4 + Math.floor((week - 1) / 4)}월 ${((week - 1) % 4) + 1}주차`
   const tourIndex = (s) => Math.floor((s.week - 1) / 4)
   const isMatch = (s) => s.week % 4 === 0
   const cost = (s, i) => activities[i].energy + (i === 4 && s.owned.includes(i) ? 10 : 0)
@@ -350,7 +349,6 @@ const Golf = (() => {
     fields,
     holes,
     events,
-    date,
     tourIndex,
     isMatch,
     cost,

@@ -66,11 +66,21 @@
   color: var(--ink);
   border: 1px solid var(--rule);
   border-radius: 24px;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 53px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .day-strip button[aria-current='date'] {
   border-color: var(--lime);
 }
-.day-strip button:nth-child(7) {
+.day-strip button small {
+  font-size: 0.79rem;
+  color: inherit;
+  font-weight: 500;
+}
+.day-strip button[data-weekday-name='일'] {
   color: #ffa694;
 }
 .day-strip button[aria-pressed='true'] {
@@ -79,6 +89,7 @@
   color: var(--pine);
   font-weight: 680;
 }
+.day b .glyph,
 .day-strip .glyph {
   position: absolute;
   top: -3px;

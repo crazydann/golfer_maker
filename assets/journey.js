@@ -166,13 +166,17 @@ const Journey = (() => {
       ...clip(s, target, receipt.error, trip),
       season: season(s),
       weekday: game.life.today(s),
+      recordedOn: trip ? game.life.koreaDay(Date.now()) : target.day,
     }
   }
   // Compare the complete, fixed-shape replay data. An identical retry should
   // not occupy a second slot, but a changed swing or partner is another shot.
   function favoriteIndex(s, shot) {
-    const key = JSON.stringify(shot)
-    return favorites(s).findIndex((entry) => JSON.stringify(entry) === key)
+    if (!shot) return -1
+    // A date label does not make an otherwise identical replay a new shot.
+    const key = ({ recordedOn, ...replay }) => JSON.stringify(replay)
+    const match = key(shot)
+    return favorites(s).findIndex((entry) => key(entry) === match)
   }
   function addFavorite(s, shot) {
     if (

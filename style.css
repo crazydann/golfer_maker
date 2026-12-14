@@ -677,6 +677,7 @@ footer .secondary {
   gap: 9px;
 }
 .day {
+  position: relative;
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
@@ -688,6 +689,7 @@ footer .secondary {
   font-size: 1rem;
 }
 .day b {
+  white-space: nowrap;
   font-weight: 550;
   color: var(--muted);
   font-size: 0.92rem;
@@ -2083,7 +2085,7 @@ dialog::backdrop {
   }
   .large .cards .day {
     display: grid;
-    grid-template-columns: 11% 18% 1fr 23%;
+    grid-template-columns: 2.65em 48px 1fr 23%;
     padding: 6px 10px;
     text-align: left;
     gap: 4px;

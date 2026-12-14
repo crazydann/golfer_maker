@@ -76,6 +76,7 @@ function createSignature(life) {
       next: levels[level],
       best: entry?.best,
       week: entry?.week,
+      firstDay: entry?.firstDay,
       title: nickname || type.name,
       nickname,
     }
@@ -127,7 +128,7 @@ function createSignature(life) {
     const shot = attempt(s, id, aim, now)
     if (!shot || shot.day !== day || Math.abs(shot.error) > 3) return false
     const log = (s.signature ??= { book: {}, rounds: [] })
-    const entry = (log.book[id] ??= { count: 0, week: s.week, best: Infinity })
+    const entry = (log.book[id] ??= { count: 0, week: s.week, firstDay: day, best: Infinity })
     entry.count++
     entry.best = Math.min(entry.best, Math.abs(shot.error))
     log.active = id

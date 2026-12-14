@@ -26,7 +26,14 @@ function createLife({ activities, cost, gain, clamp, events, isMatch }) {
       fatigue: -5,
       tip: '피로를 풀고 무게중심을 잡아요.',
     },
-    meal: { name: '아침 식사', art: 2, energy: 4, focus: 1, fatigue: -1, tip: '훈련할 체력을 채워요.' },
+    meal: {
+      name: '아침 식사',
+      art: 2,
+      energy: 4,
+      focus: 1,
+      fatigue: -1,
+      tip: '훈련할 체력을 채워요.',
+    },
     work: {
       name: '업무 집중',
       art: 3,
@@ -107,7 +114,7 @@ function createLife({ activities, cost, gain, clamp, events, isMatch }) {
   }
   const presets = {
     balanced: { name: '균형 생활', tip: '세 번의 출근과 운동, 가족 시간을 고르게 배분해요.' },
-    office: { name: '직장 생활', tip: '평일에 일하고 퇴근 후 훈련해요. 토요일에는 저녁 모임이 있어요.' },
+    office: { name: '직장 생활', tip: '5일은 퇴근 후 훈련하고, 6일째에는 저녁 모임이 있어요.' },
     active: { name: '필드 준비', tip: '걷기와 균형 운동, 영상 분석, 스크린 라운드를 섞어요.' },
     rest: { name: '회복 주간', tip: '수면과 가족 시간을 확보하고 피로를 낮춰요.' },
   }
@@ -326,7 +333,8 @@ function createLife({ activities, cost, gain, clamp, events, isMatch }) {
         energy = clamp(energy + rest.energy)
         life.focus = clamp(life.focus + rest.focus)
         life.fatigue = clamp(life.fatigue + rest.fatigue)
-        if (sleep < 7) notes.push((life.late ? '전날 모임으로 ' : '') + '수면 6시간 · 집중 −8, 피로 +6')
+        if (sleep < 7)
+          notes.push((life.late ? '전날 모임으로 ' : '') + '수면 6시간 · 집중 −8, 피로 +6')
         life.late = false
       }
       let immersed = prior?.immersed ?? false
@@ -356,7 +364,8 @@ function createLife({ activities, cost, gain, clamp, events, isMatch }) {
           life.fatigue = clamp(life.fatigue + a.fatigue)
           if (a.late) life.late = true
           if (id === 'video') life.video = true
-          if (id === 'screen' && last.screen < 2) improve(stats[1] <= stats[2] ? 1 : 2, 1, '스크린 실전')
+          if (id === 'screen' && last.screen < 2)
+            improve(stats[1] <= stats[2] ? 1 : 2, 1, '스크린 실전')
         } else if (id === 4) {
           life.focus = clamp(life.focus + 6)
           life.fatigue = clamp(life.fatigue - 20)
@@ -448,12 +457,54 @@ function createLife({ activities, cost, gain, clamp, events, isMatch }) {
   const hour = 3600000
   const dayMs = 24 * hour
   const koreaDay = (now) => Math.floor((now + 9 * hour) / dayMs)
+  // Day numbers use the same Korean midnight as the daily rewards. UTC
+  // accessors keep a travelling player's calendar independent of device zone.
+  function dateInfo(day) {
+    const date = new Date(day * dayMs)
+    const number = date.getUTCDate()
+    const weekday = names[(date.getUTCDay() + 6) % 7]
+    const md = `${date.getUTCMonth() + 1}월 ${number}일`
+    return {
+      md,
+      number,
+      weekday,
+      label: md + ' ' + weekday + '요일',
+      iso: date.toISOString().slice(0, 10),
+    }
+  }
+  const dayIndex = (week, d) => (week - 1) * 7 + d
+  function completedOn(s, week, d) {
+    if (week < 1) return
+    const index = dayIndex(week, d)
+    const saved = s.completedOn?.[index]
+    if (Number.isInteger(saved)) return saved
+    // Older seasons kept only the most recent receipt. Never guess old dates.
+    const last = s.checkin
+    if (index === dayIndex(s.week, today(s)) - 1 && last?.result?.k === 2 && last.result.d === d)
+      return koreaDay(last.confirmedAt)
+  }
+  // Advance the date independently of the queue. Missing a window must
+  // never skip a pending activity or give the golfer an automatic reward.
+  function planDay(s, d, now) {
+    const current = today(s)
+    if (d < current) return completedOn(s, s.week, d)
+    const day = koreaDay(now)
+    const previous =
+      current > 0 ? completedOn(s, s.week, current - 1) : completedOn(s, s.week - 1, 6)
+    const start = previous === day ? day + 1 : day
+    return start + d - current
+  }
   function nextOpening(now) {
     const midnight = koreaDay(now) * dayMs - 9 * hour
     return midnight + [6, 12, 18, 30].find((h) => midnight + h * hour > now) * hour
   }
   function confirm(s, now) {
-    if (s.phase !== 'plan' || !Number.isSafeInteger(now) || now < 0 || now < (s.checkin?.readyAt ?? 0))
+    if (
+      s.phase !== 'plan' ||
+      !Number.isSafeInteger(now) ||
+      now < 0 ||
+      now < (s.checkin?.readyAt ?? 0)
+    )
       return false
     const d = today(s),
       k = cursor(s)
@@ -461,6 +512,7 @@ function createLife({ activities, cost, gain, clamp, events, isMatch }) {
       cash = s.money,
       stats = s.stats,
       seen = s.life?.partial?.notes.length ?? 0
+    const previous = s.checkin
     if (!commit(s, d, k)) return false
     const row = s.life.partial ?? s.life.log[d]
     const result = {
@@ -471,6 +523,15 @@ function createLife({ activities, cost, gain, clamp, events, isMatch }) {
       net: s.money - cash,
       gains: s.stats.map((v, i) => v - stats[i]),
       notes: row.notes.slice(seen),
+    }
+    // Keep calendar metadata outside the deterministic training simulation.
+    const index = dayIndex(s.week, d)
+    if (k === 0 && index > 0 && previous?.result?.k === 2 && !s.completedOn) {
+      s.completedOn = { [index - 1]: koreaDay(previous.confirmedAt) }
+    }
+    if (k === 2) {
+      s.completedOn ??= {}
+      s.completedOn[index] = koreaDay(now)
     }
     s.checkin = { confirmedAt: now, readyAt: nextOpening(now), result }
     return result
@@ -504,6 +565,9 @@ function createLife({ activities, cost, gain, clamp, events, isMatch }) {
     locked,
     confirm,
     koreaDay,
+    dateInfo,
+    planDay,
+    completedOn,
     nextOpening,
     // Batch simulation remains available to compare forecasts in deterministic tests.
     step: (s) => !s.checkin && commit(s, today(s)),

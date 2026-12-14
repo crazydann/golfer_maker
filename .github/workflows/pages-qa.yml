@@ -65,6 +65,9 @@ jobs:
       - name: Save and replay favorite shots
         if: matrix.suite == 'mobile'
         run: python favorites_smoke.py
+      - name: Verify the Korean calendar and midnight rollover
+        if: matrix.suite == 'mobile'
+        run: python calendar_smoke.py
       - name: Simulate daily check-ins
         if: matrix.suite == 'mobile'
         run: python daily_smoke.py
@@ -97,6 +100,10 @@ jobs:
         env:
           GOLFER_BROWSER: webkit
         run: python coaching_smoke.py
+      - name: Verify Korean dates on WebKit
+        env:
+          GOLFER_BROWSER: webkit
+        run: python calendar_smoke.py
       - name: Play a complete field practice on WebKit
         env:
           GOLFER_BROWSER: webkit

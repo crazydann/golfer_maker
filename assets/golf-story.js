@@ -250,7 +250,10 @@ const GolfStory = (() => {
           const course = trip ? J.courses[hole].name : g.holes[hole].name
           const src = trip ? `assets/escape-${hole}.svg` : `assets/holes/${hole}.webp`
           const title = `${course}${near.partner ? ' 팀' : ''} · ${near.distance} m`
-          const when = `${shot.season}시즌 ${shot.week}주(${g.life.names[shot.weekday]})`
+          const when =
+            shot.recordedOn == null
+              ? `${shot.season}시즌 ${shot.week}주 ${shot.weekday + 1}일차`
+              : g.life.dateInfo(shot.recordedOn).label
           const miss = Math.abs(near.error)
           const score =
             miss <= 0.1 ? '홀인원' : distance(miss) + (near.error < 0 ? ' 짧게' : ' 길게')
@@ -482,7 +485,7 @@ const GolfStory = (() => {
     const trips = J.courses.filter((_, i) => J.card(s, i))
     const index = graduates.indexOf(s)
     return `<div class="story-year">
-      <div>${icon('flag', 20)} ${J.season(s)}번째 봄${interest ? ' · ' + interest.short + ' ' + count(s, interest.id) + '/3' : ''}</div>
+      <div>${icon('flag', 20)} ${J.season(s)}번째 시즌${interest ? ' · ' + interest.short + ' ' + count(s, interest.id) + '/3' : ''}</div>
       ${
         s.journey?.pin || trips.length
           ? `<details><summary>베스트 샷 다시 보기</summary><div class="story-clips">

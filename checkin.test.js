@@ -72,7 +72,10 @@ for (const key of ['balanced', 'office', 'active', 'rest']) {
       }
       const receipt = confirm(s)
       assert.deepEqual(receipt, s.checkin.result)
-      assert.deepEqual([receipt.d, receipt.k, receipt.id], [day, slot, weekly.life.log[day].slots[slot]])
+      assert.deepEqual(
+        [receipt.d, receipt.k, receipt.id],
+        [day, slot, weekly.life.log[day].slots[slot]],
+      )
       assert.equal(receipt.net, s.money - before.money)
       assert.equal(receipt.energy, s.energy - before.energy)
       assert.deepEqual(
@@ -263,4 +266,62 @@ test('daily course choices are independent of activities, rotate at midnight, an
   assert.equal(L.cursor(s), 1)
   const afterBreak = monday + 50 * 86400000
   assert.equal(g.answerLesson(s, L.koreaDay(afterBreak), 0, afterBreak).visits, lessons.length + 1)
+})
+
+test('Korean dates cross year and leap-day boundaries without moving the training queue', () => {
+  const s = golfer()
+  const initial = reload(s)
+  for (const [instant, today, tomorrow] of [
+    ['2026-12-31T14:59:59.999Z', '12월 31일 목요일', '1월 1일 금요일'],
+    ['2026-12-31T15:00:00Z', '1월 1일 금요일', '1월 2일 토요일'],
+    ['2028-02-28T15:00:00Z', '2월 29일 화요일', '3월 1일 수요일'],
+  ]) {
+    const now = Date.parse(instant)
+    assert.equal(L.dateInfo(L.planDay(s, 0, now)).label, today)
+    assert.equal(L.dateInfo(L.planDay(s, 1, now)).label, tomorrow)
+    assert.deepEqual(s, initial)
+  }
+})
+
+test('training receipts keep their dates when future activities move after a break', () => {
+  const s = golfer()
+  for (let i = 0; i < 3; i++) confirm(s)
+  const evening = s.checkin.confirmedAt
+  const mondayDay = L.koreaDay(monday)
+  const next = s.checkin.readyAt
+  assert.equal(L.planDay(s, 0, evening), mondayDay)
+  assert.equal(L.planDay(s, 1, evening), mondayDay + 1)
+  assert.equal(L.planDay(s, 1, next), mondayDay + 1)
+  const gap = next + 8 * 86400000
+  const saved = reload(s)
+  assert.equal(L.planDay(s, 1, gap), L.koreaDay(gap))
+  assert.equal(L.planDay(s, 6, gap), L.koreaDay(gap) + 5)
+  assert.equal(L.planDay(s, 0, gap), mondayDay)
+  assert.deepEqual(s, saved)
+  confirm(s, gap)
+  confirm(s)
+  confirm(s)
+  const last = L.koreaDay(s.checkin.confirmedAt)
+  assert.equal(L.completedOn(s, 1, 1), last)
+  // Before v15 only the most recent check-in can be dated reliably.
+  delete s.completedOn
+  assert.equal(L.planDay(s, 0, gap), undefined)
+  assert.equal(L.planDay(s, 1, gap), last)
+  confirm(s)
+  assert.equal(L.completedOn(reload(s), 1, 1), last)
+})
+
+test('week rollover retains each completion date and leaves daily rewards on real time', () => {
+  const s = golfer()
+  for (let i = 0; i < 21; i++) confirm(s)
+  const now = s.checkin.confirmedAt
+  const day = L.koreaDay(now)
+  assert.equal(L.completedOn(s, 1, 6), day)
+  g.proceed(s)
+  assert.equal(L.planDay(s, 0, now), day + 1)
+  assert.equal(L.dateInfo(day).iso, '2026-12-20')
+  assert.ok(g.answerLesson(s, day, 0, now))
+  assert.equal(g.answerLesson(s, day, 0, now), false)
+  assert.ok(g.answerLesson(s, day + 1, 0, Date.parse('2026-12-20T15:00:00Z')))
+  assert.equal(L.completedOn(s, 1, 6), day)
 })

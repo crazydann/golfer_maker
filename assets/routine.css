@@ -378,3 +378,192 @@
     margin-right: 3px;
   }
 }
+
+/* The live action stays in sight above both planning views. */
+.checkin {
+  border-radius: 16px;
+  background: #f2f2e6;
+  box-shadow: inset 0 0 0 1px #e7e5d7;
+  overflow: hidden;
+}
+.checkin-art {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 125px;
+  padding: 15px 18px;
+  background:
+    linear-gradient(96deg, #052f28f2, #0b2e21ab 43%, #09261705 88%),
+    url(daily/range.webp) center 58% / cover;
+  color: #fff;
+}
+.checkin-main {
+  display: grid;
+  gap: 4px;
+  text-shadow: 0 1px 3px #082b22c9;
+}
+.checkin-main small {
+  color: #ffe1a1;
+  font-size: 0.94rem;
+  font-weight: 720;
+  line-height: 1.3;
+}
+.checkin-main h2 {
+  font-size: 1.46rem;
+}
+.checkin-main span {
+  font-size: 0.94rem;
+  font-weight: 630;
+}
+.confirm-slot {
+  flex: none;
+  min-height: 48px;
+  padding: 10px 15px;
+  background: linear-gradient(112deg, #ffe5a7, #f7ca76);
+  color: #183930;
+  gap: 5px;
+  box-shadow:
+    0 3px 14px #0e352a55,
+    inset 0 1px 0 0 #ffeccb;
+  border-radius: 13px;
+  font-size: 1.06rem;
+  font-weight: 780;
+  align-self: flex-end;
+}
+.confirm-slot:disabled {
+  background: #0d382fec;
+  color: white;
+  opacity: 1;
+  border: 1px solid #f2e8ccbb;
+  box-shadow: none;
+  font-size: 0.96rem;
+}
+.checkin-links {
+  padding: 1px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.checkin-links button {
+  font-size: 0.93rem;
+  color: var(--muted);
+  gap: 5px;
+}
+.checkin-links .lesson-link {
+  color: var(--green);
+}
+.checkin-links b {
+  font-size: 0.88rem;
+  color: #815107;
+}
+.checkin-track {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: #0d322d99;
+  height: 5px;
+}
+.checkin-track i {
+  display: block;
+  background: #ffda87;
+  height: 100%;
+}
+.life-entry.confirmed {
+  color: var(--muted);
+}
+.life-entry.confirmed small,
+.life-entry.confirmed .glyph {
+  color: var(--green);
+}
+.life-entry.confirmed img {
+  opacity: 0.7;
+}
+.life-entry.up-next {
+  background: #eaf4ea;
+  border-radius: 10px;
+  padding-inline: 7px;
+}
+.lesson-stamps {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+.lesson-stamps span {
+  display: grid;
+  place-items: center;
+  border: 1px dashed #98a89e;
+  border-radius: 50%;
+  aspect-ratio: 1;
+  max-width: 44px;
+  width: 100%;
+  color: var(--muted);
+  justify-self: center;
+}
+.lesson-stamps .stamped {
+  color: white;
+  background: var(--green);
+  border: 1px solid var(--pine);
+}
+.lesson-stamps span:last-child:not(.stamped) {
+  color: #936224;
+  background: #fff3d5;
+  border-color: #dbbb74;
+}
+.option.lesson-option:disabled {
+  opacity: 1;
+  color: var(--green);
+}
+.option.lesson-option:disabled:not(.selected) {
+  background: #f3f2e8;
+  color: var(--muted);
+}
+#toast {
+  bottom: calc(24px + var(--nav, 0px));
+  width: max-content;
+  max-width: 94vw;
+  text-align: center;
+}
+@media (max-width: 560px), (min-width: 901px) and (max-width: 1060px) {
+  .checkin-art {
+    min-height: 110px;
+    padding: 13px 14px;
+  }
+  .checkin-main h2 {
+    font-size: 1.28rem;
+  }
+  .confirm-slot {
+    padding: 9px 12px;
+    font-size: 1.01rem;
+  }
+  .checkin-links {
+    padding-inline: 10px;
+  }
+  .checkin-links button {
+    gap: 3px;
+  }
+}
+@media (max-width: 365px) {
+  .checkin-links {
+    padding-inline: 8px;
+    gap: 3px;
+  }
+  .checkin-links .lesson-link > .glyph:last-child {
+    display: none;
+  }
+  .checkin-links button {
+    font-size: 0.89rem;
+  }
+  .checkin-links b {
+    font-size: 0.86rem;
+  }
+  .checkin-art {
+    padding-inline: 11px;
+  }
+  .confirm-slot {
+    padding-inline: 9px;
+  }
+}

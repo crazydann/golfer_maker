@@ -6,6 +6,32 @@ from shutil import which
 from playwright.sync_api import sync_playwright
 
 
+def confirm_week(page):
+    """Exercise every slot at its scheduled time. daily_smoke.py covers the timed UI."""
+    assert page.locator('button[data-do="step"]:visible').count() == 1
+    page.evaluate("""() => {
+        const week = state.week
+        for (let slot = 1; slot <= 21; slot++) {
+            const now = state.checkin?.readyAt ?? Date.now()
+            if (state.phase !== 'plan') throw Error(`Unexpected phase before week ${week}, slot ${slot}`)
+            g.life.confirm(state, now)
+            const final = slot === 21
+            if (state.week !== week || state.phase !== (final ? 'summary' : 'plan') ||
+                state.weeks.length !== (final ? week : week - 1)) {
+                throw Error(`Unexpected progress after week ${week}, slot ${slot}`)
+            }
+            if (!final && !(state.checkin?.readyAt > now)) {
+                throw Error(`Missing next check-in after week ${week}, slot ${slot}`)
+            }
+        }
+        refresh()
+    }""")
+    assert page.locator('dialog [data-do="proceed"]').is_visible()
+    saved = page.evaluate("JSON.parse(localStorage.getItem(saveKey)).game")
+    assert saved == page.evaluate("state")
+    assert len(saved["weeks"][-1]["days"]) == 7
+
+
 def check_season(browser, width, height):
     reduced = width == 320
     page = browser.new_page(
@@ -129,7 +155,8 @@ def check_season(browser, width, height):
     click("sound")
     click("weekTab")
     click("clear")
-    assert not page.locator('button[data-do="train"]').is_enabled()
+    assert page.locator('[data-do=repairSlot]:visible').count() >= 1
+    assert page.locator('button[data-do="step"]:visible').is_enabled()  # Missing evening training cannot block breakfast.
     click("edit", 1)
     click("set", 3)
     page.reload()
@@ -148,6 +175,7 @@ def check_season(browser, width, height):
             legacy = game()
             del legacy["player"]
             del legacy["life"]
+            legacy.pop("checkin", None)
             for history in legacy["weeks"]:
                 del history["days"]
         for _ in range(4):
@@ -156,7 +184,7 @@ def check_season(browser, width, height):
                 document.querySelector('#profile').getBoundingClientRect().top
             """), (width, week, page.locator("#speech").inner_text())
             click("talk")
-        click("train")
+        confirm_week(page)
         if week == 1:
             page.keyboard.press("Escape")
             assert page.locator("dialog").is_visible()
@@ -290,7 +318,7 @@ def check_practice(browser):
         focus.click()
         assert focus.get_attribute("aria-pressed") == "true"
         assert saved()["plan"].count(n) == 2
-    page.click('[data-do="train"]')
+    confirm_week(page)
     page.click('[data-do="proceed"]')
     trained = saved()
     assert trained["week"] == 2

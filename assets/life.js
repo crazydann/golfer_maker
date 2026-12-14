@@ -171,11 +171,30 @@ function createLife({ activities, cost, gain, clamp, events, isMatch }) {
       options.every((values, k) => values.includes(p.slots[k]))
     )
   }
+  // The partial row is a receipt for the slots already confirmed today.
+  const cursor = (s) => s.life?.partial?.slots.length ?? 0
+  const history = (life) => (life.partial ? [...life.log, life.partial] : life.log)
+  function start(s) {
+    const d = today(s)
+    if (d >= 5) return 5
+    return d + Number(calendar(s)[d].training < cursor(s))
+  }
+  function locked(s, d, k) {
+    return d < today(s) || (d === today(s) && cursor(s) > 0 && k < cursor(s))
+  }
   function set(s, d, patch) {
     if (s.phase !== 'plan' || !Number.isInteger(d) || d < today(s) || d > 6 || !patch) return false
     const plans = calendar(s)
     const p = { ...plans[d], ...patch }
     if (!valid(p, d) || (scheduled(s, d) && p.slots[2] !== plans[d].slots[2])) return false
+    const old = plans[d]
+    if (
+      locked(s, d, -1) &&
+      (old.sleep !== p.sleep ||
+        old.slots.some((id, k) => locked(s, d, k) && id !== p.slots[k]) ||
+        (p.training !== old.training && (locked(s, d, p.training) || locked(s, d, old.training))))
+    )
+      return false
     plans[d] = { sleep: p.sleep, slots: [...p.slots], training: p.training }
     s.life = { ...(s.life || base()), calendar: plans }
     return true
@@ -183,7 +202,16 @@ function createLife({ activities, cost, gain, clamp, events, isMatch }) {
   function preset(s, key) {
     if (s.phase !== 'plan' || !Object.hasOwn(presets, key)) return false
     const plans = calendar(s)
-    for (let d = today(s); d < 7; d++) plans[d] = routine(key, d)
+    for (let d = today(s); d < 7; d++) {
+      const next = routine(key, d)
+      const old = plans[d]
+      if (locked(s, d, -1)) {
+        next.sleep = old.sleep
+        next.slots = next.slots.map((id, k) => (locked(s, d, k) ? old.slots[k] : id))
+        if (locked(s, d, old.training)) next.training = old.training
+      }
+      plans[d] = next
+    }
     s.life = { ...(s.life || base()), calendar: plans }
     return true
   }
@@ -273,7 +301,8 @@ function createLife({ activities, cost, gain, clamp, events, isMatch }) {
   }
 
   // Forecast and commit share one reducer. Invalid weeks never partially spend gold or energy.
-  function preview(s, end = 6) {
+  function preview(s, end = 6, endSlot = 2) {
+    if (!Number.isInteger(endSlot) || endSlot < 0 || endSlot > 2) return { missing: today(s) }
     if (!Number.isInteger(end) || end < 0 || end > 6) return { missing: today(s) }
 
     const plans = calendar(s)
@@ -283,29 +312,34 @@ function createLife({ activities, cost, gain, clamp, events, isMatch }) {
     let { energy, money } = s
     for (let d = today(s); d <= end; d++) {
       const plan = plans[d]
-      const slots = times.map((_, k) => cell(s, d, plan, k))
-      const notes = []
-      const before = energy,
-        cash = money,
-        previous = [...stats],
-        oldFocus = life.focus,
-        oldFatigue = life.fatigue
-      const last = progress(life.log)
-      const sleep = life.late ? 6 : plan.sleep
-      const rest = sleepEffect(s, sleep)
-      energy = clamp(energy + rest.energy)
-      life.focus = clamp(life.focus + rest.focus)
-      life.fatigue = clamp(life.fatigue + rest.fatigue)
-      if (sleep < 7) notes.push((life.late ? '전날 모임으로 ' : '') + '수면 6시간 · 집중 −8, 피로 +6')
-      life.late = false
-      let hard = false,
-        immersed = false
+      const prior = life.partial
+      const slots = [...(prior?.slots || [])]
+      const notes = [...(prior?.notes || [])]
+      const cash = money,
+        previous = [...stats]
+      const before = prior?.before ?? energy,
+        oldFocus = prior?.oldFocus ?? life.focus,
+        oldFatigue = prior?.oldFatigue ?? life.fatigue
+      const sleep = prior?.sleep ?? (life.late ? 6 : plan.sleep)
+      if (!prior) {
+        const rest = sleepEffect(s, sleep)
+        energy = clamp(energy + rest.energy)
+        life.focus = clamp(life.focus + rest.focus)
+        life.fatigue = clamp(life.fatigue + rest.fatigue)
+        if (sleep < 7) notes.push((life.late ? '전날 모임으로 ' : '') + '수면 6시간 · 집중 −8, 피로 +6')
+        life.late = false
+      }
+      let immersed = prior?.immersed ?? false
       function improve(i, v, why) {
         const change = clamp(stats[i] + v) - stats[i]
         stats[i] += change
         notes.push(`${why} · ${activities[i].stat} ${change ? '+' + change : '최고치'}`)
       }
-      for (const [k, id] of slots.entries()) {
+      const until = d === end ? endSlot : 2
+      for (let k = slots.length; k <= until; k++) {
+        const id = cell(s, d, plan, k)
+        const last = progress([...life.log, { slots }])
+        slots.push(id)
         if (id === 'reserved') continue
         if (id == null || (Number.isInteger(id) ? !activities[id] : !Object.hasOwn(actions, id)))
           return { missing: d, slot: k }
@@ -322,89 +356,117 @@ function createLife({ activities, cost, gain, clamp, events, isMatch }) {
           life.fatigue = clamp(life.fatigue + a.fatigue)
           if (a.late) life.late = true
           if (id === 'video') life.video = true
-          if (id === 'screen' && last.screen++ < 2)
-            improve(stats[1] <= stats[2] ? 1 : 2, 1, '스크린 실전')
-          if (id === 'strength') hard = true
-          continue
-        }
-        if (id === 4) {
+          if (id === 'screen' && last.screen < 2) improve(stats[1] <= stats[2] ? 1 : 2, 1, '스크린 실전')
+        } else if (id === 4) {
           life.focus = clamp(life.focus + 6)
           life.fatigue = clamp(life.fatigue - 20)
-          continue
+        } else {
+          const reasons = []
+          let amount = gain(s, id)
+          if (id <= 1 && life.video) {
+            amount++
+            reasons.push('영상 복습 +1')
+            life.video = false
+          }
+          if (life.focus >= 80 && life.log.filter((row) => row.immersed).length < 2) {
+            amount++
+            immersed = true
+            reasons.push('몰입 +1')
+          } else if (life.focus < 40) {
+            amount--
+            reasons.push('집중 부족 −1')
+          }
+          if (life.fatigue >= 35) {
+            amount--
+            reasons.push('피로 누적 −1')
+          }
+          const heavy = id === 0 || id === 3
+          const sequence = heavy && life.hardDays > 0 && !slots.slice(0, k).includes('balance')
+          const extra = sequence ? strain(s) * 2 : 0
+          if (extra) notes.push(`연속 강훈련 · 피로 +${extra}`)
+          const relief = heavy && runs.strength >= 2 ? 2 : 0
+          if (relief) notes.push('근력 습관 · 훈련 피로 2 감소')
+          life.fatigue = clamp(life.fatigue + [11, 7, 4, 10][id] + extra - relief)
+          life.focus = clamp(life.focus - 3)
+          improve(id, Math.max(1, amount), [a.name, ...reasons].join(' · '))
         }
-        const reasons = []
-        let amount = gain(s, id)
-        if (id <= 1 && life.video) {
-          amount++
-          reasons.push('영상 복습 +1')
-          life.video = false
-        }
-        if (life.focus >= 80 && life.log.filter((row) => row.immersed).length < 2) {
-          amount++
-          immersed = true
-          reasons.push('몰입 +1')
-        } else if (life.focus < 40) {
-          amount--
-          reasons.push('집중 부족 −1')
-        }
-        if (life.fatigue >= 35) {
-          amount--
-          reasons.push('피로 누적 −1')
-        }
-        const heavy = id === 0 || id === 3
-        if (heavy) hard = true
-        const sequence = heavy && life.hardDays > 0 && !slots.slice(0, k).includes('balance')
-        const extra = sequence ? strain(s) * 2 : 0
-        if (extra) notes.push(`연속 강훈련 · 피로 +${extra}`)
-        const relief = heavy && runs.strength >= 2 ? 2 : 0
-        if (relief) notes.push('근력 습관 · 훈련 피로 2 감소')
-        life.fatigue = clamp(life.fatigue + [11, 7, 4, 10][id] + extra - relief)
-        life.focus = clamp(life.focus - 3)
-        improve(id, Math.max(1, amount), [a.name, ...reasons].join(' · '))
-      }
-      const gained = () => {
-        const gains = stats.map((v, i) => v - previous[i])
-        return {
-          slots,
-          sleep,
-          immersed,
-          notes,
-          before,
-          energy,
-          net: money - cash,
-          oldFocus,
-          oldFatigue,
-          focus: life.focus,
-          fatigue: life.fatigue,
-          gains,
+        // Grant weekly goals at the slot that reaches the threshold, even before evening.
+        const after = progress([...life.log, { slots }])
+        for (const t of targets(s, after)) {
+          if (last[t.id] < t.goal && t.count >= t.goal)
+            improve(t.skill, t.id === 'balance' && age(s) >= 65 ? 2 : 1, t.label + ' 달성')
         }
       }
-      life.hardDays = hard ? life.hardDays + 1 : 0
-      const beforeGoals = targets(s, progress(life.log))
-      life.log.push(gained())
-      for (const [i, t] of targets(s, progress(life.log)).entries()) {
-        if (t.count >= t.goal && beforeGoals[i].count < t.goal)
-          improve(t.skill, t.id === 'balance' && age(s) >= 65 ? 2 : 1, t.label + ' 달성')
+      const row = {
+        slots,
+        sleep,
+        immersed,
+        notes,
+        before,
+        energy,
+        oldFocus,
+        oldFatigue,
+        focus: life.focus,
+        fatigue: life.fatigue,
+        net: (prior?.net || 0) + money - cash,
+        gains: stats.map((v, i) => (prior?.gains[i] || 0) + v - previous[i]),
       }
-      life.log[d] = gained()
+      if (slots.length === 3) {
+        life.hardDays = slots.some((id) => id === 0 || id === 3 || id === 'strength')
+          ? life.hardDays + 1
+          : 0
+        life.log.push(row)
+        delete life.partial
+      } else life.partial = row
     }
     return { energy, money, stats, life, gains: stats.map((v, i) => v - s.stats[i]) }
   }
-  function commit(s, end) {
+  function commit(s, end, slot = 2) {
     if (s.phase !== 'plan' || today(s) > end || end > 6) return false
-    const p = preview(s, end)
+    const p = preview(s, end, slot)
     if (!p.stats) return false
     s.energy = p.energy
     s.money = p.money
     s.stats = p.stats
     s.life = p.life
-    if (end === 6) {
+    if (end === 6 && slot === 2) {
       const days = p.life.log
       const gains = s.stats.map((_, i) => days.reduce((n, day) => n + day.gains[i], 0))
       s.weeks.push({ plan: [...s.plan], days, gains, before: days[0].before, energy: s.energy })
       s.phase = 'summary'
     }
     return true
+  }
+  // One opportunity per real-world time window. A missed window never consumes an activity.
+  const hour = 3600000
+  const dayMs = 24 * hour
+  const koreaDay = (now) => Math.floor((now + 9 * hour) / dayMs)
+  function nextOpening(now) {
+    const midnight = koreaDay(now) * dayMs - 9 * hour
+    return midnight + [6, 12, 18, 30].find((h) => midnight + h * hour > now) * hour
+  }
+  function confirm(s, now) {
+    if (s.phase !== 'plan' || !Number.isSafeInteger(now) || now < 0 || now < (s.checkin?.readyAt ?? 0))
+      return false
+    const d = today(s),
+      k = cursor(s)
+    const before = s.energy,
+      cash = s.money,
+      stats = s.stats,
+      seen = s.life?.partial?.notes.length ?? 0
+    if (!commit(s, d, k)) return false
+    const row = s.life.partial ?? s.life.log[d]
+    const result = {
+      d,
+      k,
+      id: row.slots[k],
+      energy: s.energy - before,
+      net: s.money - cash,
+      gains: s.stats.map((v, i) => v - stats[i]),
+      notes: row.notes.slice(seen),
+    }
+    s.checkin = { confirmedAt: now, readyAt: nextOpening(now), result }
+    return result
   }
   return {
     names,
@@ -429,8 +491,16 @@ function createLife({ activities, cost, gain, clamp, events, isMatch }) {
     edge,
     streaks,
     activity,
-    step: (s) => commit(s, today(s)),
-    train: (s) => commit(s, 6),
+    cursor,
+    history,
+    start,
+    locked,
+    confirm,
+    koreaDay,
+    nextOpening,
+    // Batch simulation remains available to compare forecasts in deterministic tests.
+    step: (s) => !s.checkin && commit(s, today(s)),
+    train: (s) => !s.checkin && commit(s, 6),
   }
 }
 if (typeof module !== 'undefined') module.exports = createLife

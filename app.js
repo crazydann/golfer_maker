@@ -11,6 +11,7 @@ let graduates = []
 let hasSeason = false
 let creating = null
 const saveKey = 'golfer-maker-season-1'
+let savedSnapshot
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const fontKey = 'golfer-maker-large-text'
 const swingKey = 'golfer-maker-swing'
@@ -32,7 +33,8 @@ let state = g.create(),
 try {
   document.documentElement.classList.toggle('large', localStorage.getItem(fontKey) === 'on')
   autoSwing = localStorage.getItem(swingKey) !== 'off'
-  const saved = JSON.parse(localStorage.getItem(saveKey))
+  savedSnapshot = localStorage.getItem(saveKey)
+  const saved = JSON.parse(savedSnapshot)
   if (saved?.game && saved.game.week >= 1 && saved.game.week <= 12) {
     if (Array.isArray(saved.graduates))
       graduates = saved.graduates.map((s) => ({
@@ -47,10 +49,30 @@ try {
 } catch {
   $('save-status').textContent = '저장한 게임을 불러올 수 없어요.'
 }
+// Another tab or a resumed home-screen app may have confirmed the same activity.
+// Check against the entire saved season so a stale editor cannot undo a later claim.
+function staleSeason() {
+  try {
+    return savedSnapshot !== undefined && localStorage.getItem(saveKey) !== savedSnapshot
+  } catch {
+    return false
+  }
+}
+function resumeSeason() {
+  if (!document.hidden && !creating && !popup.open && staleSeason()) location.reload()
+}
+document.addEventListener('visibilitychange', resumeSeason)
+window.addEventListener('pageshow', resumeSeason)
+window.addEventListener('storage', (e) => {
+  if (e.key === saveKey) resumeSeason()
+})
 function save() {
   if (creating) return
+  if (staleSeason()) return location.reload()
   try {
-    localStorage.setItem(saveKey, JSON.stringify({ game: state, sound, graduates }))
+    const snapshot = JSON.stringify({ game: state, sound, graduates })
+    localStorage.setItem(saveKey, snapshot)
+    savedSnapshot = snapshot
     $('save-status').textContent = ''
   } catch {
     $('save-status').textContent = '자동 저장을 사용할 수 없어요. 새로고침하면 진행 상황을 잃습니다.'
@@ -213,6 +235,13 @@ function forecast(p, selected) {
     </div>`
 }
 function schedule() {
+  planView()
+  if (state.phase === 'plan') {
+    $('schedule').insertAdjacentHTML('afterbegin', Checkin.panel())
+    Checkin.update()
+  }
+}
+function planView() {
   if (state.phase !== 'plan') {
     $('schedule').replaceChildren()
     return
@@ -221,7 +250,7 @@ function schedule() {
     $('schedule').innerHTML = Routine.daily()
     return
   }
-  const start = g.life.today(state)
+  const start = g.life.start(state)
   const done = start >= 5
   const p = g.preview(state)
   const selected = activePlan()
@@ -257,7 +286,6 @@ function schedule() {
       )
       .join('')}</div>
     <div class="forecast ${p.stats ? '' : 'problem'}" role="status">${forecast(p, selected)}</div>
-    <button data-do="train" class="primary" ${p.stats ? '' : 'disabled'}>${g.isMatch(state) ? '일정 후 대회 출전' : start ? '남은 주 진행' : '일주일 진행'}${icon('arrow', 23)}</button>
     <button class="practice" data-do="practice"><span>${icon('flag', 22)}퍼팅 연습장</span>
       <strong>${practice ? '다시 연습' : '주 1회 최대 200 G'} ${icon('chevron', 20)}</strong></button>`
 }
@@ -277,7 +305,7 @@ function show(title, content, dismissible = true) {
   popup.querySelector('button:not(:disabled)')?.focus({ preventScroll: true })
 }
 function edit(day) {
-  if (day < g.life.today(state)) return
+  if (day < g.life.start(state)) return
   show(
     `${icon('calendar', 26)} ${days[day]}요일 훈련 선택`,
     Routine.moveOptions(day) +
@@ -323,6 +351,7 @@ function shop() {
   )
 }
 function records() {
+  const current = state.life ? g.life.history(state.life) : []
   const rows = state.weeks.map(
     (w, i) => `<div class="record"><b>${g.date(i + 1)}</b>
     <div>${w.plan.map((n) => art(n, 28)).join('')}</div>
@@ -340,11 +369,9 @@ function records() {
     ${graduates.length ? `<button class="secondary full" data-do="album">${icon('trophy')}완주 선수 보관함 · ${graduates.length}명</button>` : ''}
     <p>훈련 ${rows.length}주 · 대회 ${state.results.length}회 · 누적 상금 ${money(state.results.reduce((n, r) => n + r.prize, 0))}</p>` +
       (state.results.length ? results() : '') +
-      (g.life.today(state)
-        ? `<h3>${g.date(state.week)} · 진행 중</h3>${Routine.details(state.life.log)}`
-        : '') +
+      (current.length ? `<h3>${g.date(state.week)} · 진행 중</h3>${Routine.details(current)}` : '') +
       (rows.reverse().join('') ||
-        (g.life.today(state) ? '' : '<p>하루를 진행하면 이곳에 기록이 쌓여요.</p>')) +
+        (current.length ? '' : '<p>활동을 확인하면 이곳에 기록이 쌓여요.</p>')) +
       back(),
   )
 }
@@ -352,7 +379,7 @@ function settings() {
   show(
     `${icon('settings')} 설정`,
     `<p>12주 동안 훈련하고 프로 투어에 도전하세요.</p>
-    <p>하루 일정에서 시간대를 눌러 활동을 바꾸세요. 생활 관리에서 목표와 습관을 확인하고, 주간 훈련에서 남은 주를 한 번에 진행할 수 있어요. 다음 주에는 체력이 ${g.recovery(creating ? { player: draft } : state)} 회복됩니다.</p>
+    <p>하루 일정에서 시간대를 눌러 활동을 바꾸세요. 생활 관리에서 목표와 습관을 확인하고, 주간 훈련에서 미리 한 주를 계획하세요. 실제 활동은 시간에 맞춰 하나씩 확인해요. 다음 주에는 체력이 ${g.recovery(creating ? { player: draft } : state)} 회복됩니다.</p>
     <p>진행 상황은 이 브라우저에 자동 저장됩니다.</p>
     <div class="offline" role="status">${icon('info', 20)}<span id="offline-status">${offlineStatus}</span></div>
     <button class="secondary full" data-do="textSize" aria-pressed="${document.documentElement.classList.contains('large')}">${icon('text')}큰 글씨 · ${document.documentElement.classList.contains('large') ? '켜짐' : '꺼짐'}</button>
@@ -375,7 +402,7 @@ function specialtyEffect(i, n) {
   return i === 3 ? `모든 홀 보기 −${n}%p` : `파${g.holes[i].par} 버디 +${n * 2}%p`
 }
 function growth() {
-  const current = state.phase === 'plan' ? state.life?.log || [] : []
+  const current = state.phase === 'plan' && state.life ? g.life.history(state.life) : []
   const total = [...state.weeks, ...current].reduce(
     (sum, row) => sum + row.gains.reduce((a, b) => a + b, 0),
     0,
@@ -646,6 +673,7 @@ function resetDialog() {
 }
 const actions = {
   ...Routine.actions,
+  ...Checkin.actions,
   home: () => window.scrollTo({ top: 0, behavior: reducedMotion.matches ? 'auto' : 'smooth' }),
   sound: () => {
     sound = !sound
@@ -700,18 +728,18 @@ const actions = {
     $('schedule').querySelector(`.focus [data-n="${n}"]`)?.focus({ preventScroll: true })
     if (
       n >= 0 &&
-      state.plan.slice(g.life.today(state)).filter((i) => i === n).length <
-        Math.min(2, 5 - g.life.today(state))
+      state.plan.slice(g.life.start(state)).filter((i) => i === n).length <
+        Math.min(2, 5 - g.life.start(state))
     )
       toast('체력 회복을 위해 휴식을 더 넣었어요.')
   },
   clear: () => {
-    state.plan.fill(null, g.life.today(state))
+    state.plan.fill(null, g.life.start(state))
     save()
     schedule()
   },
   set: (n, d) => {
-    if (d < g.life.today(state)) return
+    if (d < g.life.start(state)) return
     state.plan[d] = n
     popup.close()
     save()
@@ -730,9 +758,6 @@ const actions = {
       render()
       shop()
     }
-  },
-  train: () => {
-    if (g.train(state)) refresh()
   },
   proceed: () => {
     Routine.reset()
@@ -792,6 +817,7 @@ document.addEventListener('click', (e) => {
   }
   const b = e.target.closest('button[data-do]')
   if (!b || b.disabled) return
+  if (staleSeason()) return location.reload()
   const { do: action, n, day, field } = b.dataset
   actions[action](Number(n), Number(day), field)
   chime(['train', 'step', 'confirm'].includes(action) ? [523, 659, 784, 1047] : [659])
@@ -818,7 +844,8 @@ function guideDialog() {
     <p>12주 동안 나만의 골퍼를 키우세요. 마지막 대회에서 3위 안에 들면 프로 투어에 진출해요.</p>
     <p>하루 일정에서 요일과 시간을 눌러 수면과 아침·낮·저녁을 고르세요. ‘하루 예상’을 누르면 어떤 활동이 성장에 도움을 주는지 볼 수 있어요.</p>
     <p>평일에는 하루 한 번 훈련하거나 쉬어요. 생활 관리에서 나이별 회복 규칙과 주간 목표를 보고, 남은 날을 자동으로 채울 수 있어요.</p>
-    <p>‘주간 훈련’에서 남은 일정을 한 번에 진행할 수도 있어요. 한 주의 훈련 방향을 고르고 요일별로 바꿔 보세요. 능력치가 55, 70, 85에 도달하면 특기가 올라 대회에 유리해져요.</p>
+    <p>첫 활동은 바로 확인할 수 있어요. 다음 활동은 한국 시간 오전 6시, 낮 12시, 오후 6시에 차례로 열려요. 직접 확인할 때만 진행돼요.</p>
+    <p>‘주간 훈련’에서 남은 주를 미리 계획하세요. 한 주의 훈련 방향을 고르고 요일별로 바꿔 보세요. 능력치가 55, 70, 85에 도달하면 특기가 올라 대회에 유리해져요.</p>
     <p>퍼팅 연습장에서 경사와 거리를 읽어 보세요. 매주 첫 퍼트에 100 G, 홀인하면 200 G를 받아요.</p>
     <p>성별은 외모에만 영향을 줘요. 나이와 체형에 따라 시작 능력치가 달라져요. 모든 선수의 능력치 합은 175예요.</p>
     ${g.ages.map((a) => `<div class="row">${a.name}<b>${a.tip}</b></div>`).join('')}
@@ -1011,7 +1038,9 @@ function startSeason() {
       const { player, stats, results, owned } = state
       graduates.unshift({ player, stats, results, owned })
     }
+    const lesson = state.lesson
     state = g.create(draft)
+    if (lesson) state.lesson = lesson
   }
   creating = null
   hasSeason = true

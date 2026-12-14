@@ -189,7 +189,7 @@ const Golf = (() => {
       others.sort((a, b) => s.stats[a] - s.stats[b])
       plan.splice(0, 4, focus, focus, others[0], others[1])
     }
-    const start = life.today(s)
+    const start = life.start(s)
     if (start) {
       const finished = s.plan.slice(0, start)
       // A balanced week still covers skills already practised. A new focus starts today.
@@ -212,6 +212,25 @@ const Golf = (() => {
       plan.splice(Math.max(start, Math.min(last, (p.tired ?? last) - Number(beforeSession))), 0, 4)
     }
     return plan
+  }
+
+  const lessons = typeof module === 'undefined' ? RangeLessons : require('./assets/range-lessons.js')
+  function answerLesson(s, day, pick, now) {
+    if (
+      s.phase !== 'plan' ||
+      !Number.isSafeInteger(now) ||
+      now < 0 ||
+      life.koreaDay(now) !== day ||
+      s.lesson?.day >= day ||
+      ![0, 1].includes(pick)
+    )
+      return false
+    const q = lessons[day % lessons.length]
+    const visits = (s.lesson?.visits || 0) + 1
+    const prize = (q.answer === pick ? 60 : 30) + (visits % 7 === 0 ? 200 : 0)
+    s.money += prize
+    s.lesson = { day, pick, visits, prize }
+    return s.lesson
   }
 
   function awardPractice(s, holed) {
@@ -313,6 +332,7 @@ const Golf = (() => {
     specialties,
     mastery,
     awardPractice,
+    answerLesson,
     activities,
     life,
     gear,

@@ -47,8 +47,10 @@ const Routine = (() => {
   }
   function timelineEntry(k, d, label, image, name, tip, readonly) {
     const tag = readonly ? 'div' : 'button'
-    return `<${tag} class="life-entry" ${readonly ? '' : `data-do="lifeSlot" data-n="${k}" data-day="${d}"`}>
-      <span>${label}</span>${image}<b>${name}</b><small>${tip}</small>${readonly ? '' : icon('chevron', 17)}</${tag}>`
+    const complete = L.locked(state, d, k)
+    const active = d === currentDay() && k === L.cursor(state)
+    return `<${tag} class="life-entry${complete ? ' confirmed' : active ? ' up-next' : ''}" ${readonly ? '' : `data-do="lifeSlot" data-n="${k}" data-day="${d}"`}>
+      <span>${label}</span>${image}<b>${name}</b><small>${complete ? '완료' : tip}</small>${complete ? icon('check', 17) : readonly ? '' : icon('chevron', 17)}</${tag}>`
   }
   function slot(d, k, id, locked) {
     const entry = (image, name, tip, readonly = locked) =>
@@ -101,8 +103,11 @@ const Routine = (() => {
     const row = p.life?.log[d]
     const ids = row?.slots ?? L.times.map((_, k) => L.cell(state, d, plan, k))
     const late =
-      d === today ? state.life?.late : d > 0 && L.cell(state, d - 1, plans[d - 1], 2) === 'dinner'
-    const sleep = row?.sleep ?? (late ? 6 : plan.sleep)
+      d === today && !L.cursor(state)
+        ? state.life?.late
+        : d > 0 && L.cell(state, d - 1, plans[d - 1], 2) === 'dinner'
+    const sleep =
+      row?.sleep ?? (d === today ? state.life?.partial?.sleep : undefined) ?? (late ? 6 : plan.sleep)
     const date = g.date(state.week)
     const badges =
       d === today ? [state.life?.video ? '영상 복습 대기' : '', state.life?.late ? '늦은 귀가' : ''] : []
@@ -121,25 +126,20 @@ const Routine = (() => {
       <div class="day-strip" role="group" aria-label="이번 주 일정을 볼 요일">
       ${L.names.map((n, i) => `<button data-do="selectDay" data-n="${i}" aria-label="${dayName(i)}${i < today ? ' 완료' : i === today ? ' 오늘' : ''}" aria-pressed="${d === i}" ${i === today ? 'aria-current="date"' : ''}>${n}${i < today ? icon('check', 14) : ''}</button>`).join('')}</div>
       <div class="timeline">
-      ${timelineEntry(-1, d, '수면', picture(6), sleep + '시간', late ? '전날 모임' : '체력 +' + L.sleepEffect(state, sleep).energy, locked)}
-      ${ids.map((id, k) => slot(d, k, id, locked)).join('')}</div>
+      ${timelineEntry(-1, d, '수면', picture(6), sleep + '시간', late ? '전날 모임' : '체력 +' + L.sleepEffect(state, sleep).energy, L.locked(state, d, -1))}
+      ${ids.map((id, k) => slot(d, k, id, L.locked(state, d, k))).join('')}</div>
       ${prediction(d, row, p, locked)}
-      ${
-        d === today
-          ? `<button class="primary" data-do="step" ${row ? '' : 'disabled'}>${dayName(d)} 진행 ${icon('arrow', 22)}</button>`
-          : `<button class="secondary full" data-do="selectDay" data-n="${today}">오늘로 돌아가기 · ${dayName(today)}</button>`
-      }`
+      ${d === today ? '' : `<button class="secondary full" data-do="selectDay" data-n="${today}">오늘로 돌아가기 · ${dayName(today)}</button>`}`
     )
   }
-  function report(d, completed = false) {
+  function report(d) {
     const locked = d < currentDay()
     const p = g.preview(state, d)
     const row = p.life?.log[d]
     if (!row) return
     const notes = [...row.notes]
     if (row.slots.includes('dinner')) notes.push('늦은 귀가로 다음 날은 6시간만 잘 수 있어요.')
-    if (p.life.video && (!locked || completed))
-      notes.push('다음 드라이버·아이언 훈련에 영상 복습 +1이 남아 있어요.')
+    if (p.life.video && !locked) notes.push('다음 드라이버·아이언 훈련에 영상 복습 +1이 남아 있어요.')
     show(
       dayName(d) + (locked ? ' 하루 기록' : ' 예상 결과'),
       scene(
@@ -149,7 +149,7 @@ const Routine = (() => {
         `<div class="life-deltas receipt">${changes(row)}</div>
       <p>${row.slots.map(activityName).join(' → ')}</p>
       ${notes.map((t) => `<div class="life-note">${icon('check', 19)}${t}</div>`).join('')}
-      ${completed ? `<button data-do="close" class="primary">${dayName(currentDay())} 일정 보기 ${icon('arrow', 20)}</button>` : back()}`,
+      ${back()}`,
     )
   }
   function progressCard(rows, summary = false) {
@@ -194,7 +194,7 @@ const Routine = (() => {
     ${progressCard(rows, true)}${details(rows)}`
   }
   function manage() {
-    const rows = state.life?.log || []
+    const rows = state.life ? L.history(state.life) : []
     const extra = L.strain(state) * 2
     const age = L.age(state)
     show(
@@ -227,7 +227,7 @@ const Routine = (() => {
     const name = L.presets[key].name
     show(
       name,
-      `<p>${dayName(currentDay())}부터 일요일까지 수면과 생활 일정을 바꾸고 평일 훈련은 저녁으로 옮길까요? 훈련 종목과 이미 보낸 날은 그대로예요. 이 생활 일정은 다음 주에도 이어져요.</p>
+      `<p>${dayName(currentDay())}부터 일요일까지 수면과 생활 일정을 바꾸고 남은 평일 훈련은 저녁으로 옮길까요? 훈련 종목과 이미 확인한 활동은 그대로예요. 이 생활 일정은 다음 주에도 이어져요.</p>
       <button class="primary" data-do="applyPreset" data-field="${key}">${name} 적용</button>` +
         back('manageLife'),
     )
@@ -236,11 +236,11 @@ const Routine = (() => {
   function moveOptions(d) {
     const plan = L.calendar(state)[d]
     return `<div class="move-training" role="group" aria-label="훈련 시간">
-    ${L.times.map((name, k) => `<button data-do="moveWorkout" data-n="${k}" data-day="${d}" aria-pressed="${k === plan.training}">${name} 훈련</button>`).join('')}</div>
+    ${L.times.map((name, k) => `<button data-do="moveWorkout" data-n="${k}" data-day="${d}" aria-pressed="${k === plan.training}" ${L.locked(state, d, k) ? 'disabled' : ''}>${name} 훈련</button>`).join('')}</div>
     <p class="life-hint">시간을 바꾸면 해당 시간의 생활 대신 훈련하고, 원래 시간의 생활 일정이 돌아와요.</p>`
   }
   function slotDialog(k, d) {
-    if (d < currentDay()) return
+    if (L.locked(state, d, k)) return
     const plans = L.calendar(state)
     const plan = plans[d]
     if (k === -1) {
@@ -267,7 +267,7 @@ const Routine = (() => {
     if (k === plan.training) return edit(d)
     const current = L.cell(state, d, plan, k)
     if (current === 'reserved') return
-    const canMove = d < 5
+    const canMove = d >= L.start(state) && d < 5
     show(
       dayName(d) + ' ' + L.times[k],
       scene(k, `<div><span>현재 일정</span><h2>${activityName(current)}</h2></div>`) +
@@ -317,14 +317,6 @@ const Routine = (() => {
     applyPreset: (_, d, key) => {
       reset()
       changed(L.preset(state, key))
-    },
-    step: () => {
-      const d = currentDay()
-      if (L.step(state)) {
-        reset()
-        refresh()
-        if (state.phase === 'plan') report(d, true)
-      }
     },
   }
   return {

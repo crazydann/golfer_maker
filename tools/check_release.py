@@ -28,7 +28,7 @@ def check(browser):
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("response", lambda r: errors.append((r.status, r.url)) if r.status >= 400 else None)
-        for path in ["", "sw.js", "app.js"]:
+        for path in ["", "sw.js", "app.js", "preview/field.mp3"]:
             response = context.request.get(urljoin(SITE, path), headers={"Cache-Control": "no-cache"})
             assert response.ok, (response.status, response.url)
             assert hashlib.sha256(response.body()).hexdigest() == digest(path or "index.html"), (

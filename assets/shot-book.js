@@ -250,6 +250,7 @@ const ShotBook = (() => {
       if (busy || !isOpen()) return
       const shot = S.attempt(state, id, range.valueAsNumber, Date.now())
       if (shot.day !== t.day) return changed()
+      swingSound(0, 'iron')
       busy = true
       hit.disabled = range.disabled = $('shot-left').disabled = $('shot-right').disabled = true
       hit.textContent = '샷을 날리는 중…'
@@ -285,7 +286,7 @@ const ShotBook = (() => {
       save()
       render()
       const next = S.profile(state, id)
-      chime([523, 659, 784])
+      playCue('confirm')
       notes(
         id,
         next.level > p.level

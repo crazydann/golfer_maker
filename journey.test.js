@@ -288,3 +288,74 @@ test('best shots capture the golfer, original club conditions, green and impact 
   assert.deepEqual(reload(s.journey.pin), first)
   assert.deepEqual(reload(s.journey.cards[0].clip), trip)
 })
+
+test('chosen misses replay the original swing after reload, records and a change of season', () => {
+  const s = game.create(player)
+  confirm(s)
+  const t = club.target(s, morning)
+  const fire = (position) => {
+    const receipt = club.hit(s, t.day, position, morning)
+    journey.remember(s, t, receipt)
+    return journey.snapshot(s, t, receipt)
+  }
+  fire(t.center)
+  const miss = fire(0)
+  assert.ok(miss.near.error < -3)
+  assert.equal(miss.weekday, game.life.today(s))
+  assert.equal(miss.season, 1)
+  const before = reload(s)
+  assert.equal(journey.addFavorite(s, miss), true)
+  miss.player.age = 70
+  miss.stats[0]++
+  const saved = journey.favorites(s)[0]
+  assert.notEqual(saved.player.age, miss.player.age)
+  assert.deepEqual(saved.stats, before.stats)
+  assert.equal(s.journey.pin.near.error, 0)
+  assert.deepEqual(reload(s), { ...before, journey: { ...before.journey, favorites: [saved] } })
+  const tee = journey.tee(s, 0, true)
+  const team = journey.snapshot(s, tee, journey.play(s, 0, true, 1), true)
+  assert.ok(team.near.error > team.near.limit)
+  assert.equal(team.near.partner, journey.courses[0].friend)
+  assert.equal(journey.addFavorite(s, team), true)
+  journey.play(s, 0, false, tee.center)
+  assert.equal(journey.card(s, 0).best, 0)
+  assert.deepEqual(journey.favorites(reload(s)), [team, saved])
+  s.phase = 'end'
+  const next = journey.nextYear(reload(s))
+  next.stats[0]++
+  assert.deepEqual(journey.favorites(next), [team, saved])
+  assert.equal(journey.removeFavorite(s, 0), false)
+  assert.equal(journey.removeFavorite(next, 0), true)
+  assert.deepEqual(journey.favorites(next), [saved])
+  assert.deepEqual(journey.favorites(s), [team, saved])
+  assert.deepEqual(next.journey.cards, s.journey.cards)
+})
+
+test('personal album deduplicates retries and never evicts a shot without an explicit removal', () => {
+  const s = game.create()
+  const initial = reload(s)
+  assert.deepEqual(journey.favorites(s), [])
+  assert.equal(journey.addFavorite(s, null), false)
+  assert.equal(journey.snapshot(s, club.target(s, morning), false), null)
+  assert.equal(journey.removeFavorite(s, 0), false)
+  assert.deepEqual(s, initial)
+  const tee = journey.tee(s, 0, false)
+  const play = (aim) => journey.snapshot(s, tee, journey.play(s, 0, false, aim), true)
+  for (let i = 0; i < journey.favoriteLimit; i++) {
+    const aim = i / 10
+    assert.equal(journey.addFavorite(s, play(aim)), true)
+    const retry = play(aim)
+    assert.equal(journey.addFavorite(s, retry), false)
+    assert.equal(journey.favoriteIndex(reload(s), retry), 0)
+  }
+  const shot = play(1)
+  const full = reload(s)
+  assert.equal(journey.addFavorite(s, shot), false)
+  for (const index of [-1, 5, 0.1, '1', NaN]) assert.equal(journey.removeFavorite(s, index), false)
+  assert.deepEqual(reload(s), full)
+  assert.equal(journey.removeFavorite(s, 1), true)
+  assert.equal(journey.addFavorite(s, shot), true)
+  const kept = journey.favorites(full)
+  assert.deepEqual(journey.favorites(s), [shot, kept[0], ...kept.slice(2)])
+  assert.deepEqual(s.journey.cards, full.journey.cards)
+})

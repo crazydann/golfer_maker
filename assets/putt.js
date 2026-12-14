@@ -174,7 +174,7 @@ const Putting = (() => {
       result.hidden = false
       if (holed) {
         root.classList.add('holed')
-        if (typeof chime === 'function') chime([523, 659, 784])
+        playCue('cup')
       }
       find('#putt-retry').focus({ preventScroll: true })
     }
@@ -192,7 +192,8 @@ const Putting = (() => {
       const motion = matchMedia('(prefers-reduced-motion: reduce)')
       const stroke = tempo * (1.12 - 0.24 * touch)
       const backswing = 11 + 2 * power + 6 * (1 - touch)
-      let following = true
+      let following = true,
+        struck = false
       function roll(now) {
         if (!root.isConnected || !root.closest('dialog').open) return
         const elapsed = motion.matches ? Infinity : Math.max(0, now - start)
@@ -205,6 +206,10 @@ const Putting = (() => {
               : backswing * Math.sin((Math.PI * (1 - phase)) / 0.72),
           )
           return requestAnimationFrame(roll)
+        }
+        if (!struck) {
+          if (sinceHit < 100 || (motion.matches && !holed)) playCue('putt')
+          struck = true
         }
         if (following) {
           const follow = Math.min(1, sinceHit / 200)

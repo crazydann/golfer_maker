@@ -78,9 +78,17 @@ const Checkin = (() => {
       title: RangeLessons[target.day % RangeLessons.length].title,
       tag: '오늘의 한 수',
       tip: '공략을 고르고 최대 60 G를 받으세요.',
-      summary: done ? '획득 +' + state.lesson.prize + ' G' : '최대 60 G',
+      summary: done
+        ? ReturnShot.canCoach(state)
+          ? '레슨 받기'
+          : '완료 · +' + state.lesson.prize + ' G'
+        : '최대 60 G',
       cta: '풀어보기',
     }
+    const energy = p.stats && p.energy !== state.energy ? `체력 ${state.energy} → ${p.energy}` : ''
+    const detail = p.stats
+      ? [rewardLine(p.gains, p.money - state.money, 0), energy].filter(Boolean).join(' · ')
+      : ''
     const slot = {
       action: 'step',
       label: name(id),
@@ -91,7 +99,7 @@ const Checkin = (() => {
       tip: !p.stats
         ? '일정을 고쳐 주세요.'
         : ready
-          ? [k === 0 ? '수면 포함' : '', estimate || '일정 확인'].filter(Boolean).join(' · ')
+          ? [k === 0 ? '수면 포함' : '', detail || '일정 확인'].filter(Boolean).join(' · ')
           : koreaTime(at, now) + '에 확인',
       summary: !p.stats ? '선택 필요' : estimate || '확인하기',
       cta: !ready ? countdown(at - now) : p.stats ? '확인하기' : '선택 필요',
@@ -107,7 +115,7 @@ const Checkin = (() => {
       <span><b>${t.label}${Clubhouse.flag(t.live)}</b>
       ${
         t === slot && !ready
-          ? `<small class="confirm-slot">${t.cta}</small>`
+          ? `<small class="next-check">${koreaTime(at, now)}<span class="confirm-slot">${t.cta}</span></small>`
           : `<small>${t.summary}</small>`
       }
       </span></button>`
@@ -126,8 +134,8 @@ const Checkin = (() => {
       </div>
       <div class="club-details">
         ${profile(d)}
-        ${ShotBook.home(target.day)}
         <div class="club-choices">${others.map(item).join('')}</div>
+        ${ShotBook.home(target.day)}
         ${Clubhouse.collectionLink()}
         <div class="club-links">
           ${swingButton}
@@ -227,6 +235,7 @@ const Checkin = (() => {
     const before = g.signature.profile(state)
     const result = L.confirm(state, Date.now())
     if (!result) return update()
+    playCue('confirm')
     const bonus = Club.collect(state)
     Routine.reset()
     refresh()
@@ -246,40 +255,59 @@ const Checkin = (() => {
     const q = RangeLessons[day % RangeLessons.length]
     const visits = prior?.visits || 0
     const stamps = done ? ((visits - 1) % 7) + 1 : visits % 7
+    const coached = state.coaching?.week === state.week ? state.coaching : null
+    const review = done
+      ? `<div class="coach-review" role="status">
+        <span>${prior.pick === q.answer ? '좋은 선택이에요' : '코치의 선택'} · +${prior.prize} G</span>
+        <h3>${q.choices[q.answer]}</h3>
+        ${prior.pick === q.answer ? '' : `<small>내 선택 · ${q.choices[prior.pick]}</small>`}
+        <p>${q.why}</p>
+      </div>
+      ${
+        ReturnShot.canCoach(state)
+          ? `<button data-do="coach" class="coach-start">
+          ${icon('golf', 26)}<span><b>원포인트 레슨</b><small>한 타 치고 실력 +1</small></span>${icon('chevron', 22)}
+        </button>`
+          : coached
+            ? `<div class="coach-earned">${icon('check', 18)} 이번 주 레슨 · ${g.activities[coached.stat].stat} ${coached.before} → ${coached.before + 1}</div>`
+            : ''
+      }`
+      : `<p>${q.question}</p>
+        ${q.choices
+          .map(
+            (choice, i) =>
+              `<button class="option lesson-option" data-do="answer" data-day="${day}" data-n="${i}">
+            <span><b>${choice}</b></span>${icon('chevron', 18)}</button>`,
+          )
+          .join('')}
+        <p class="life-hint">코치와 같은 선택은 60 G, 다른 선택은 30 G를 받아요. 한국 시간 자정에 새 문제가 열려요.</p>`
     show(
       '오늘의 한 수',
       `<div class="hole course-${q.hole}"><b>PAR ${g.holes[q.hole].par}</b><span>${q.title}</span></div>
+      ${review}
       ${bonus ? Clubhouse.badge(5) : ''}
-      <p>${q.question}</p>
-      ${q.choices
-        .map(
-          (
-            choice,
-            i,
-          ) => `<button class="option lesson-option ${done && i === q.answer ? 'selected' : ''}" data-do="answer" data-day="${day}" data-n="${i}" ${done ? 'disabled' : ''}>
-        <span><b>${choice}</b></span>${done ? (i === prior.pick ? '내 선택' : '') + (i === q.answer ? icon('check', 22) : '') : icon('chevron', 18)}</button>`,
-        )
-        .join('')}
-      ${
-        done
-          ? `<div class="life-note">${prior.pick === q.answer ? '좋은 선택이에요' : '코치의 추천'} · +${prior.prize} G</div>
-        <p>${q.why}</p>`
-          : '<p class="life-hint">코치와 같은 선택은 60 G, 다른 선택은 30 G를 받아요. 실제 한국 시간 자정에 새 문제가 열려요.</p>'
-      }
       <div class="lesson-stamps" aria-label="참여 도장 ${stamps}개">
       ${Array.from({ length: 7 }, (_, i) => `<span class="${i < stamps ? 'stamped' : ''}">${i < stamps ? icon('check', 19) : i === 6 ? icon('star', 18) : i + 1}</span>`).join('')}</div>
-      <p class="life-hint">${stamps === 7 ? '도장 7개를 모아 보너스 200 G도 받았어요.' : '참여 도장 7개마다 200 G 추가 · 쉬는 날에도 도장이 유지돼요.'}</p>
+      <p class="life-hint">${stamps === 7 ? '도장 7개를 모아 보너스 200 G도 받았어요.' : '도장 7개마다 200 G 추가 · 쉬는 날에도 도장이 유지돼요.'}</p>
       ${done ? back() : ''}`,
     )
+  }
+  function coach() {
+    ReturnShot.open(() => lesson(), true)
   }
   function answer(pick, day) {
     let bonus = false
     if (g.answerLesson(state, day, pick, Date.now())) {
+      playCue('confirm')
       bonus = Club.collect(state)
       save()
       render()
     }
     lesson(bonus)
   }
-  return { panel, update, actions: { step, checkInfo: info, lesson: () => lesson(), answer } }
+  return {
+    panel,
+    update,
+    actions: { step, checkInfo: info, lesson: () => lesson(), answer, coach },
+  }
 })()

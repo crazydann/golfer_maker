@@ -200,15 +200,114 @@ const GolfStory = (() => {
     const p = J.interest(s)
     return `<button class="story-link" data-do="journey">
       ${icon(p?.icon || 'flag', 25)}
-      <span><b>나의 골프</b><small>${p ? p.short + ' · 버킷리스트 ' + count(s, p.id) + '/3' : '버킷리스트와 관심사'}</small></span>${icon('chevron', 18)}</button>`
+      <span><b>나의 골프</b><small>${p ? p.short + ' · 버킷리스트 ' + count(s, p.id) + '/3' : '버킷리스트와 관심사'}</small></span>${icon('chevron', 18)}</button>${album(s)}`
   }
+
+  // One unobtrusive toggle on the result. If the album is full, make room
+  // right here so the new shot is not lost while reviewing an older one.
+  let lastShot
+  function keepShot(container, target, receipt, trip) {
+    lastShot = J.snapshot(state, target, receipt, trip)
+    if (!lastShot) return
+    container.querySelector('.near-end').insertAdjacentHTML('afterend', keepButton())
+  }
+  function keepButton() {
+    const kept = J.favoriteIndex(state, lastShot) !== -1
+    return `<button class="shot-keep" data-do="toggleFavorite" aria-pressed="${kept}" aria-label="이 샷 간직하기">
+      ${icon('star', 19)}${kept ? '기록실에 간직한 샷' : '이 샷 간직하기'}</button>`
+  }
+  function toggleFavorite() {
+    const button = popup.querySelector('.shot-keep')
+    if (!button || !lastShot) return
+    const n = J.favoriteIndex(state, lastShot)
+    if (n === -1 && J.favorites(state).length >= J.favoriteLimit) {
+      let list = popup.querySelector('.shot-album')
+      if (!list) {
+        button.insertAdjacentHTML('afterend', album(state, true))
+        list = button.nextElementSibling
+      }
+      list.open = true
+      list.querySelector('summary').focus()
+      return
+    }
+    const changed = n === -1 ? J.addFavorite(state, lastShot) : J.removeFavorite(state, n)
+    if (!changed) return
+    save()
+    button.outerHTML = keepButton()
+    popup.querySelector('.shot-keep').focus({ preventScroll: true })
+  }
+  function album(s, full = false, confirm = -1) {
+    const shots = J.favorites(s)
+    if (!shots.length) return ''
+    const index = graduates.indexOf(s)
+    const editable = s === state && s.phase === 'plan'
+    return `<details class="shot-album" ${full ? 'open' : ''}>
+      <summary>${icon('star', 18)}간직한 샷 <span>${shots.length} / ${J.favoriteLimit}</span>${icon('down', 17)}</summary>
+      ${full ? '<p>자리가 다 찼어요. 하나를 지우고 이번 샷을 간직해 보세요.</p>' : ''}
+      ${shots
+        .map((shot, n) => {
+          const { hole, trip, near } = shot
+          const course = trip ? J.courses[hole].name : g.holes[hole].name
+          const src = trip ? `assets/escape-${hole}.svg` : `assets/holes/${hole}.webp`
+          const title = `${course}${near.partner ? ' 팀' : ''} · ${near.distance} m`
+          const when = `${shot.season}시즌 ${shot.week}주(${g.life.names[shot.weekday]})`
+          const miss = Math.abs(near.error)
+          const score =
+            miss <= 0.1 ? '홀인원' : distance(miss) + (near.error < 0 ? ' 짧게' : ' 길게')
+          return `<div class="shot-item">
+          <button data-do="replayFavorite" data-day="${index}" data-n="${n}">
+            <span class="shot-scene"><img src="${src}" alt="">${icon('play', 16)}</span>
+            <span>${title}<small><span>${when}</span> <span>${score}</span></small><span class="sr-only"> 다시 보기</span></span>
+          </button>
+          ${editable && confirm !== n ? `<button data-do="editFavorite" data-n="${n}" aria-label="${title} ${when} ${score} 샷 삭제">삭제</button>` : ''}
+          ${
+            confirm === n
+              ? `<div class="shot-confirm">이 샷을 지울까요?
+            <button data-do="editFavorite" data-field="cancel" data-n="${n}">취소</button>
+            <button data-do="editFavorite" data-field="remove" data-n="${n}">지우기</button></div>`
+              : ''
+          }
+        </div>`
+        })
+        .join('')}
+    </details>`
+  }
+  function replayFavorite(n, day) {
+    const s = day >= 0 ? graduates[day] : state
+    const shot = s && J.favorites(s)[n]
+    if (shot) replayMemory({ ...shot, favorite: true })
+  }
+  function editFavorite(n, _, action) {
+    const list = popup.querySelector('.shot-album')
+    if (!list || !J.favorites(state)[n] || state.phase !== 'plan') return
+    const keep = popup.querySelector('.shot-keep')
+    if (action === 'remove') {
+      if (!J.removeFavorite(state, n)) return
+      save()
+      if (keep || !J.favorites(state).length) {
+        list.remove()
+        return (keep || popup.querySelector('.story-link')).focus()
+      }
+    }
+    list.outerHTML = album(state, !!keep, action ? -1 : n)
+    const next = popup.querySelector('.shot-album')
+    next.open = true
+    const focus =
+      action === 'remove'
+        ? 'summary'
+        : action === 'cancel'
+          ? `[data-do="editFavorite"][data-n="${n}"]`
+          : '[data-field="cancel"]'
+    next.querySelector(focus).focus()
+  }
+
   function voice(text) {
     const face = portrait(state.player) === 'assets/players/2-0.webp' ? '2-1' : '2-0'
     return `<div class="story-friend"><img src="assets/players/${face}.webp" alt=""><div><small>동반자 서진</small><p>${text}</p></div></div>`
   }
-  function friendly(old, miss, tip) {
+  function friendly(old, miss, tip, todayBest) {
     const milestone = !(old <= 3) && miss <= 3
-    const line = reaction(old, miss, tip)
+    const line = reaction(old, miss, tip, todayBest)
     return (
       line +
       (milestone && pending(state) === 'record'
@@ -216,7 +315,7 @@ const GolfStory = (() => {
         : '')
     )
   }
-  function reaction(old, miss, tip) {
+  function reaction(old, miss, tip, todayBest) {
     if (old == null)
       return voice(
         miss <= 0.1
@@ -227,10 +326,9 @@ const GolfStory = (() => {
       )
     if (miss <= 0.1 && old > 0.1) return voice('들어갔다! 홀인원이야. 오늘 이 공은 내가 챙겨 줄게.')
     if (miss <= 0.1) return voice('또 들어갔어! 이번에도 네가 먼저 쳐 줘.')
-    if (miss < old)
-      return voice(
-        '전엔 ' + distance(old) + '였는데, 오늘은 거기서 ' + distance(old - miss) + '나 더 붙였네!',
-      )
+    if (todayBest != null && miss < todayBest)
+      return voice('같은 핀에 ' + distance(todayBest - miss) + ' 더 붙였어. 오늘 최고야!')
+    if (miss < old) return voice('개인 최고 기록이야! 오늘 이 샷, 간직해 둘까?')
     return '<p>' + tip + '</p>'
   }
   function teammate(i) {
@@ -329,10 +427,13 @@ const GolfStory = (() => {
             (r.error < 0 ? ' 더 길게' : ' 더 짧게') +
             ' 쳐 보세요.') +
         '</p>'
+    const record = duo
+      ? `<span>두 공 합계 ${distance(d + c.friend)}</span><span>내 최고 ${result(r.best)}</span>`
+      : c.name + ' · 개인 최고 ' + result(r.best)
     const badge = duo ? r.firstWin : kept.tries === 1
     const retryBtn = `<button class="${r.won ? 'secondary' : 'primary'}" data-do="tripShot" data-n="${i}" data-day="${+duo}">다시 치기</button>`
     const keepBtn = `<button class="${r.won ? 'primary' : 'secondary'}" data-do="travel" data-n="${next !== -1 ? next : i}" data-day="${+duo}">${next !== -1 ? '다음 초대' : '여행 기록'} ${icon('arrow', 18)}</button>`
-    return `<h3>${headline}</h3><b>${duo ? '두 공 합계 ' + distance(d + c.friend) + ' · 내 공 ' + result(d) : d <= 0.1 ? c.name + ' · ' + c.distance + ' m' : '핀까지 ' + distance(d) + ' · 최고 ' + result(kept.best)}</b>
+    return `<h3>${headline}</h3><b class="trip-record">${record}</b>
       ${words}
       ${badge ? `<small class="moment">${duo ? '우리 팀' : '골프 여행'} · 버킷리스트 ${count(state, duo ? 'team' : 'trip')}/3</small>` : ''}
       <div class="near-end">${r.won ? retryBtn + keepBtn : keepBtn + retryBtn}</div>`
@@ -394,6 +495,7 @@ const GolfStory = (() => {
           .join('')}</div></details>`
           : ''
       }
+      ${album(s)}
       <button class="secondary full" data-do="filmYear" data-n="${index}">${icon('play', 17)} ${J.improved(s) ? '첫날과 스윙 비교' : '스윙 훈련 예시'}</button></div>`
   }
   function filmYear(n) {
@@ -417,9 +519,13 @@ const GolfStory = (() => {
     link,
     friendly,
     roundResult,
+    keepShot,
     cheers,
     season,
     actions: {
+      replayFavorite,
+      editFavorite,
+      toggleFavorite,
       storyReplay: () => replayMemory(state.journey?.pin),
       journey: () => open(),
       dreams: selector,

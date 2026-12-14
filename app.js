@@ -27,11 +27,13 @@ const next = (label) =>
   `<button class="primary" data-do="proceed">${label} ${icon('arrow')}</button>`
 const back = (action = 'close') =>
   `<button class="secondary full" data-do="${action}">돌아가기</button>`
+const soundKey = 'golfer-maker-sound'
+const soundLevels = [0.32, 0.65, 1]
 let state = g.create(),
+  volume = 1,
   sound = true,
   line = 0,
-  timer,
-  audio
+  timer
 try {
   document.documentElement.classList.toggle('large', localStorage.getItem(fontKey) === 'on')
   autoSwing = localStorage.getItem(swingKey) !== 'off'
@@ -45,9 +47,10 @@ try {
       }))
     state = saved.game
     if (state.player) state.player = g.normalizePlayer(state.player)
-    sound = saved.sound
+    sound = saved.sound !== false
     hasSeason = true
   }
+  restoreSound(localStorage.getItem(soundKey))
 } catch {
   $('save-status').textContent = '저장한 게임을 불러올 수 없어요.'
 }
@@ -81,61 +84,55 @@ function save() {
       '자동 저장을 사용할 수 없어요. 새로고침하면 진행 상황을 잃습니다.'
   }
 }
-function chime(notes = [660]) {
-  if (!sound || !window.AudioContext) return
+// Keep sound independent of a season, even before a player is registered.
+// A previous install can still have a v12 service worker during its first load.
+const mixer = typeof CourseAudio === 'undefined' ? null : CourseAudio
+function restoreSound(preference) {
+  if (!/^[01]:[012]$/.test(preference)) return
+  sound = preference[0] === '1'
+  volume = Number(preference[2])
+}
+function mix() {
+  mixer?.setLevel(sound ? soundLevels[volume] : 0)
+}
+function unlockSound() {
+  if (sound && !document.hidden) mixer?.unlock()
+}
+function playCue(name) {
+  if (sound && !document.hidden) mixer?.cue(name)
+}
+function swingSound(lead, club) {
+  if (sound && !document.hidden && mixer) return mixer.impact(lead, club)
+  return () => {}
+}
+function changeSound(enabled, index = volume) {
+  if (!Object.hasOwn(soundLevels, index)) return
+  sound = enabled
+  volume = index
+  mix()
   try {
-    audio ??= new AudioContext()
-    notes.forEach((freq, i) => {
-      const osc = audio.createOscillator(),
-        gain = audio.createGain()
-      const t = audio.currentTime + i * 0.085
-      osc.type = 'triangle'
-      osc.frequency.value = freq
-      gain.gain.setValueAtTime(0.062, t)
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.14)
-      osc.connect(gain).connect(audio.destination)
-      osc.start(t)
-      osc.stop(t + 0.15)
-    })
+    localStorage.setItem(soundKey, Number(sound) + ':' + volume)
   } catch {
-    sound = false
+    toast('이 기기에 음량을 저장하지 못했어요.')
+  }
+  save()
+  if (sound) {
+    unlockSound()
+    playCue('preview')
   }
 }
-// Reuse the same strike at a given sample rate. Build it before the first animation frame.
-let swingClip
-function prepareSwingSound(context) {
-  const rate = context.sampleRate
-  if (swingClip?.sampleRate === rate) return
-  swingClip = context.createBuffer(1, Math.round(0.45 * rate), rate)
-  const samples = swingClip.getChannelData(0)
-  const wave = (t, freq, decay) => Math.sin(2 * Math.PI * freq * t) * Math.exp(-t / decay)
-  let air = 0
-  for (let i = 0; i < samples.length; i++) {
-    const t = i / rate - 0.15
-    const noise = Math.random() * 2 - 1
-    const speed = Math.exp(-((t + 0.015) ** 2) / 0.003)
-    air += (noise - air) * (0.05 + 0.26 * speed)
-    samples[i] = air * speed * 0.24
-    if (t < 0) continue
-    // A short, dry strike followed by the lighter overtones of the club face.
-    samples[i] +=
-      0.38 * noise * Math.exp(-t / 0.005) +
-      0.21 * wave(t, 234, 0.009) +
-      0.18 * wave(t, 967, 0.006) +
-      0.09 * wave(t, 2760, 0.026) +
-      0.06 * wave(t, 4120, 0.047)
-  }
-}
-// Start partway into the rush of air when a frame arrives late.
-function swingSound(context, lead = 0.15) {
-  const contact = context.currentTime + lead
-  prepareSwingSound(context)
-  const source = context.createBufferSource()
-  source.buffer = swingClip
-  source.connect(context.destination)
-  source.start(context.currentTime, Math.max(0, context.currentTime + 0.15 - contact))
-  return () => source.stop()
-}
+mix()
+document.addEventListener('click', unlockSound, true)
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) mixer?.stop()
+})
+window.addEventListener('pagehide', () => mixer?.stop())
+window.addEventListener('storage', (e) => {
+  if (e.key !== soundKey) return
+  restoreSound(e.newValue)
+  mix()
+  if (popup.open && popup.querySelector('[data-do=sound]')) settings()
+})
 function toast(msg) {
   clearTimeout(timer)
   $('toast').textContent = msg
@@ -428,6 +425,18 @@ function settings() {
     `${icon('settings')} 설정`,
     `<div class="preferences">
     <button class="secondary full" data-do="sound" aria-pressed="${sound}">${icon(sound ? 'sound' : 'muted')}효과음 · ${sound ? '켜짐' : '꺼짐'}</button>
+    ${
+      sound
+        ? `<div class="sound-levels" role="group" aria-label="효과음 크기">
+      ${['작게', '보통', '크게']
+        .map(
+          (label, i) =>
+            `<button data-do="volume" data-n="${i}" aria-pressed="${i === volume}">${label}</button>`,
+        )
+        .join('')}
+    </div>`
+        : ''
+    }
     ${creating ? '' : `<button class="secondary full" data-do="tour">${icon('trophy', 21)} 대회 일정</button>`}
     <p>주말마다 체력이 ${g.recovery(creating ? { player: draft } : state)} 회복됩니다. 진행 상황은 이 브라우저에 자동 저장됩니다.</p>
     <button class="secondary full" data-do="guide">${icon('info', 20)} 게임 안내</button>
@@ -455,7 +464,7 @@ function growth() {
   const current = state.phase === 'plan' && state.life ? g.life.history(state.life) : []
   const total = [...state.weeks, ...current].reduce(
     (sum, row) => sum + row.gains.reduce((a, b) => a + b, 0),
-    0,
+    Number(state.phase === 'plan' && state.coaching?.week === state.week),
   )
   const awards = state.stats.reduce((n, v) => n + g.mastery(v), 0)
   show(
@@ -503,6 +512,7 @@ function summary() {
     ${Journey.interest(state)?.id === 'swing' && Journey.improved(state) ? '<button class="secondary full" data-do="filmYear" data-n="-1">첫날과 스윙 비교</button>' : ''}
     ${awards}
     ${ShotBook.trainingNote(state)}
+    ${w.coaching != null ? `<p>원포인트 레슨 · ${focusNames[w.coaching]} +1 포함</p>` : ''}
     ${w.gains.map((v, i) => (v ? `<div class="row gain type${i}">${icon(g.activities[i].icon, 23)}${focusNames[i]}<b>${before[i]} → ${state.stats[i]}</b><strong>+${v}</strong></div>` : '')).join('')}
     <div class="row">${icon('heart')}체력 <b>${w.before} → ${w.energy}</b></div>
     ${Routine.weekResult(w.days)}
@@ -599,7 +609,7 @@ function playSwing(id, result, aggressive = true, stroke, highlight) {
   const basic = compare && SwingMotion.form(player, { ...season, stats: initial.stats })
   let showBasic = compare && !!currentSwing?.basic
   const title = memory?.near
-    ? `<img class="swing-portrait" src="${portrait(player)}" alt=""><span>${player.name} · 베스트 샷<small>${player.age}세 · ${Math.abs(memory.near.error) <= 0.1 ? '홀인원' : Clubhouse.metres(Math.abs(memory.near.error))}</small></span>`
+    ? `<img class="swing-portrait" src="${portrait(player)}" alt=""><span>${player.name} · ${memory.favorite ? '간직한 샷' : '베스트 샷'}<small>${player.age}세 · ${Math.abs(memory.near.error) <= 0.1 ? '홀인원' : Clubhouse.metres(Math.abs(memory.near.error))}</small></span>`
     : memory
       ? `<img class="swing-portrait" src="${portrait(player)}" alt=""><span>${player.name} · ${shapeName} Lv. ${memory.level}<small>${g.tour[g.tourIndex(memory)].name} · ${memory.index + 1}H</small></span>`
       : review
@@ -726,15 +736,8 @@ function playSwing(id, result, aggressive = true, stroke, highlight) {
     const t = Math.min(Swing.duration, at + ((now - (last ?? now)) * rate) / 1000)
     last = now
     const lead = (Swing.impact - t) / rate
-    if (
-      !silence &&
-      at < Swing.impact &&
-      lead <= 0.15 &&
-      lead > -0.06 &&
-      sound &&
-      audio?.state === 'running'
-    )
-      silence = swingSound(audio, lead)
+    if (!silence && at < Swing.impact && lead <= 0.15 && lead > -0.06 && sound)
+      silence = swingSound(lead, memory?.near || hole.par === 3 ? 'iron' : 'driver')
     if (t > at) draw(t)
     if (at < Swing.duration) frame = requestAnimationFrame(tick)
     else if (review) run(false)
@@ -774,7 +777,6 @@ function playSwing(id, result, aggressive = true, stroke, highlight) {
     toast('코스 그림을 불러오지 못했어요.')
   }
   course.onload = () => {
-    if (sound && audio) prepareSwingSound(audio)
     loadSwing()
     // Load the first pose before starting the clock, even on a cold renderer.
     draw(0)
@@ -984,10 +986,14 @@ const actions = {
     window.scrollTo(0, 0)
   },
   sound: () => {
-    sound = !sound
-    save()
+    changeSound(!sound)
     settings()
     popup.querySelector('[data-do=sound]').focus()
+  },
+  volume: (n) => {
+    changeSound(true, n)
+    settings()
+    popup.querySelector('[data-do=volume][aria-pressed=true]').focus()
   },
   talk: () => {
     line++
@@ -1139,7 +1145,6 @@ document.addEventListener('click', (e) => {
   if (staleSeason()) return location.reload()
   const { do: action, n, day, field } = b.dataset
   actions[action](Number(n), Number(day), field)
-  chime(['train', 'step', 'confirm'].includes(action) ? [523, 659, 784, 1047] : [659])
 })
 
 // Keep the draft separate from the saved season until the player confirms.
@@ -1163,6 +1168,7 @@ function guideDialog() {
     `
     <p>12주 동안 나만의 골퍼를 키우세요. 마지막 대회에서 3위 안에 들면 프로 투어에 진출해요.</p>
     <p>처음엔 홈에서 느낌표가 있는 버튼을 눌러 보세요. 니어핀 한 번, 일정 확인 한 번, 오늘의 한 수 한 문제를 마치면 단풍 마커와 100 G를 받아요.</p>
+    <p>‘오늘의 한 수’를 푼 뒤 원포인트 레슨을 받아 보세요. 게임 속 한 주에 한 번, 고른 장면에서 직접 치면 파워·정확도·퍼팅 중 하나가 1 올라요. 다음 일정의 시간과 체력은 그대로예요.</p>
     <p>‘일정’을 열고 ‘하루 일정’에서 요일과 시간을 눌러 수면과 아침·낮·저녁을 고르세요. ‘하루 예상’을 누르면 어떤 활동이 성장에 도움을 주는지 볼 수 있어요.</p>
     <p>평일에는 하루 한 번 훈련하거나 쉬어요. 생활 관리에서 나이별 회복 규칙과 주간 목표를 보고, 남은 날을 자동으로 채울 수 있어요.</p>
     <p>첫 활동은 바로 확인할 수 있어요. 다음 활동은 한국 시간 오전 6시, 낮 12시, 오후 6시에 차례로 열려요. 직접 확인할 때만 진행돼요.</p>

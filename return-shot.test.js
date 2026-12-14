@@ -105,3 +105,72 @@ test('no selection, stale settings, invalid inputs and non-plan phases cannot al
     }
   }
 })
+
+test('only a played lesson earns a point, on a miss too, once per game week', () => {
+  const start = Date.UTC(2026, 11, 14)
+  for (const { i, neutral } of scenes) {
+    const s = game.create()
+    retake.select(s, i)
+    const original = reload(s)
+    assert.equal(retake.play(s, i, neutral, true), false)
+    assert.deepEqual(s, original)
+    game.life.confirm(s, start)
+    game.answerLesson(s, game.life.koreaDay(start), 0, start)
+    assert.equal(retake.canCoach(s), true)
+    const before = reload(s)
+    assert.equal(retake.play(s, i, -999, true), false)
+    assert.deepEqual(s, before)
+    const shot = retake.play(s, i, neutral, true)
+    assert.equal(shot.skill, before.stats[i])
+    assert.deepEqual(
+      s.stats,
+      before.stats.map((v, k) => v + Number(i === k)),
+    )
+    assert.equal(retake.canCoach(s), false)
+    const t = reload(s)
+    assert.equal(retake.play(t, i, neutral, true), false)
+    assert.deepEqual(t, s)
+    const retry = retake.play(t, i, neutral)
+    assert.equal(retry.skill, shot.skill + 1)
+    assert.ok(Math.abs(retry.error) < Math.abs(shot.error))
+    for (const key of ['energy', 'money', 'life', 'checkin']) assert.deepEqual(t[key], before[key])
+    assert.deepEqual(t.stats, s.stats)
+    const next = start + 86400000
+    game.answerLesson(t, game.life.koreaDay(next), 1, next)
+    assert.equal(retake.canCoach(t), false)
+    while (t.phase === 'plan') assert.ok(game.life.confirm(t, t.checkin.readyAt))
+    assert.equal(t.weeks[0].coaching, i)
+    assert.deepEqual(
+      t.weeks[0].gains,
+      t.stats.map((v, k) => v - original.stats[k]),
+    )
+    game.proceed(t)
+    assert.equal(t.week, 2)
+    assert.equal(retake.canCoach(t), true)
+  }
+})
+
+test('coaching respects the stat cap, an already used lesson and free play', () => {
+  const s = game.create()
+  s.stats[0] = 100
+  s.lesson = { day: 1, pick: 1, visits: 1, prize: 60 }
+  retake.select(s, 0)
+  assert.equal(retake.play(s, 0, 0, true), false)
+  assert.equal(s.stats[0], 100)
+  retake.select(s, 1)
+  s.stats[1] = 99
+  const prior = reload(s)
+  assert.ok(retake.play(s, 1, 150))
+  assert.equal(retake.canCoach(s), true)
+  assert.deepEqual(s.stats, prior.stats)
+  assert.ok(retake.play(s, 1, 150, true))
+  assert.equal(s.stats[1], 100)
+  s.week++
+  assert.equal(retake.canCoach(s), false)
+  s.lesson = { ...prior.lesson, day: 10 }
+  s.stats[2] = 100
+  assert.equal(retake.canCoach(s), false)
+  s.stats[2] = 99
+  s.phase = 'summary'
+  assert.equal(retake.canCoach(s), false)
+})

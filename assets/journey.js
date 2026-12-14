@@ -151,6 +151,49 @@ const Journey = (() => {
     if (!story.pin || receipt.record < Math.abs(story.pin.near.error))
       story.pin = clip(s, target, receipt.error)
   }
+
+  // Personal picks are independent of automatic records. Freeze this attempt
+  // before the player decides to keep it, even if it missed the green.
+  const favoriteLimit = 5
+  const favorites = (s) => s.journey?.favorites ?? []
+  function snapshot(s, target, receipt, trip = false) {
+    if (s.phase !== 'plan' || !target || !Number.isFinite(receipt?.error)) return null
+    if (trip) {
+      const last = card(s, target.hole)?.last
+      if (last?.error !== receipt.error || last.duo !== target.duo) return null
+    } else if (!s.near || target.day !== s.near.day) return null
+    return {
+      ...clip(s, target, receipt.error, trip),
+      season: season(s),
+      weekday: game.life.today(s),
+    }
+  }
+  // Compare the complete, fixed-shape replay data. An identical retry should
+  // not occupy a second slot, but a changed swing or partner is another shot.
+  function favoriteIndex(s, shot) {
+    const key = JSON.stringify(shot)
+    return favorites(s).findIndex((entry) => JSON.stringify(entry) === key)
+  }
+  function addFavorite(s, shot) {
+    if (
+      s.phase !== 'plan' ||
+      !shot?.stats ||
+      !Number.isFinite(shot.near?.error) ||
+      favorites(s).length >= favoriteLimit ||
+      favoriteIndex(s, shot) !== -1
+    )
+      return false
+    const story = (s.journey ??= {})
+    const list = (story.favorites ??= [])
+    list.unshift(structuredClone(shot))
+    return true
+  }
+  function removeFavorite(s, i) {
+    if (s.phase !== 'plan' || !Number.isInteger(i) || !favorites(s)[i]) return false
+    favorites(s).splice(i, 1)
+    return true
+  }
+
   function play(s, i, duo, position) {
     const target = tee(s, i, duo)
     if (!target || !Number.isFinite(position) || position < 0 || position > 1) return false
@@ -333,6 +376,12 @@ const Journey = (() => {
     tee,
     play,
     remember,
+    favoriteLimit,
+    favorites,
+    snapshot,
+    favoriteIndex,
+    addFavorite,
+    removeFavorite,
     origin,
     improved,
     comparison,

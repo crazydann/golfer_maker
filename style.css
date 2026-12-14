@@ -2219,3 +2219,26 @@ details + details {
     height: 38px;
   }
 }
+
+.preferences .sound-levels {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 9px 0 4px;
+  padding: 3px;
+  border-radius: 14px;
+  background-color: #ffffff0b;
+  border: 1px solid var(--rule);
+}
+.sound-levels button {
+  color: var(--muted);
+  border-radius: 11px;
+  min-height: 44px;
+}
+.sound-levels button[aria-pressed='true'] {
+  background: var(--green);
+  color: var(--pine);
+  font-weight: 630;
+}
+.preferences .sound-levels button::after {
+  content: none;
+}

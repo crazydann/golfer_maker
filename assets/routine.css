@@ -458,13 +458,7 @@
   color: var(--lime);
   border-color: currentColor;
 }
-.option.lesson-option:disabled {
-  opacity: 1;
-  color: var(--green);
-}
-.option.lesson-option:disabled:not(.selected) {
-  color: var(--muted);
-}
+
 #toast {
   bottom: calc(24px + var(--nav, 0px));
   width: max-content;
@@ -568,5 +562,97 @@
   }
   .large .checkin-links .lesson-link > .glyph:first-child {
     display: none;
+  }
+}
+
+.club-row .next-check {
+  display: grid;
+  gap: 4px;
+}
+.next-check .confirm-slot {
+  color: var(--green);
+  font-weight: 550;
+}
+.coach-review {
+  margin-top: 16px;
+  line-height: 1.48;
+}
+.coach-review > span,
+.coach-earned {
+  color: var(--green);
+  font-weight: 570;
+}
+.coach-review h3 {
+  margin: 5px 0 3px;
+  font-size: 1.24rem;
+}
+.coach-review small,
+.coach-start small {
+  color: var(--muted);
+  font-weight: 460;
+  font-size: 0.93rem;
+}
+.coach-start {
+  display: flex;
+  width: 100%;
+  padding: 15px;
+  margin-block: 13px;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  background: linear-gradient(115deg, #214637, #14342b);
+  border: 1px solid #78cfa462;
+  border-radius: 16px;
+  text-align: left;
+}
+.coach-start span {
+  display: grid;
+  gap: 4px;
+}
+.coach-start .glyph:first-child {
+  color: var(--green);
+}
+.coach-start .glyph:last-child {
+  margin-left: auto;
+}
+.coach-earned {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.club-details #profile .ratings {
+  padding-bottom: 0;
+}
+.club-details .club-choices {
+  padding-block: clamp(17px, 2.4vh, 29px);
+}
+
+.content:has(.coach-review) .hole {
+  min-height: 0;
+  height: clamp(96px, 16dvh, 142px);
+  justify-content: flex-end;
+  position: relative;
+}
+.content:has(.coach-review) .hole span {
+  font-size: 1.15rem;
+  padding-block: 34px 12px;
+}
+.content:has(.coach-review) .hole b {
+  position: absolute;
+  top: 0;
+  left: 0;
+  margin: 10px 14px;
+}
+@media (max-height: 680px) {
+  .content:has(.coach-review) .hole {
+    height: 84px;
+  }
+  .content:has(.coach-review) .hole b {
+    margin: 7px 13px;
+    padding: 3px 9px;
+  }
+  .coach-start {
+    padding: 11px;
+    gap: 8px;
   }
 }

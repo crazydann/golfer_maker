@@ -1,7 +1,7 @@
 'use strict'
 
-// A separate practice memory for each situation. Repeating a shot has no effect
-// on the tournament, activity clock or stats. Growth comes from the season.
+// Every situation has a personal shot history. A weekly coached attempt can
+// improve one skill. Free play and all retries leave the season unchanged.
 const ReturnShot = (() => {
   const scenes = [
     {
@@ -130,7 +130,19 @@ const ReturnShot = (() => {
     log.book[i] ??= { initial: s.stats[i], attempts: 0 }
     return true
   }
-  function play(s, i, setting) {
+  function canCoach(s) {
+    return (
+      s.phase === 'plan' &&
+      !!s.lesson &&
+      !s.lesson.coached &&
+      s.coaching?.week !== s.week &&
+      scenes.some((_, i) => s.stats[i] < 100)
+    )
+  }
+  // Score the first ball at the current skill. The very next ball can show
+  // what changed at exactly the same aim. A missed first ball also earns it.
+  function play(s, i, setting, coached = false) {
+    if (coached && (!canCoach(s) || s.stats[i] >= 100)) return false
     if (s.phase !== 'plan' || s.returnShot?.active !== i || !record(s, i)) return false
     const { range, ideal } = scenes[i]
     if (!Number.isInteger(setting) || setting < range[0] || setting > range[1]) return false
@@ -146,6 +158,11 @@ const ReturnShot = (() => {
     r.first ??= shot
     if (r.best == null || Math.abs(error) < Math.abs(r.best)) r.best = error
     r.last = shot
+    if (coached) {
+      s.coaching = { week: s.week, stat: i, before: skill }
+      s.lesson.coached = true
+      s.stats[i]++
+    }
     return shot
   }
 
@@ -195,10 +212,11 @@ const ReturnShot = (() => {
     </div>`
   }
 
-  function open(onBack = () => popup.close()) {
+  function open(onBack = () => popup.close(), coaching = false) {
     if (state.phase !== 'plan') return
+    if (coaching && !canCoach(state)) return onBack()
     const current = state.returnShot?.active
-    if (!record(state, current) || complete(state, current)) list()
+    if (coaching || !record(state, current) || complete(state, current)) list()
     else round(current)
 
     function list() {
@@ -210,10 +228,10 @@ const ReturnShot = (() => {
             ? '다음은 어떤 한 타인가요?'
             : '집에 오는 길에도 생각난<br>한 타가 있나요?'
       show(
-        '그날의 한 타',
+        coaching ? '원포인트 레슨' : '그날의 한 타',
         `<section class="retake">
-        <h3>${title}</h3>
-        <p>${cleared ? '다시 쳐도 가장 좋은 기록은 남아요.' : '비슷한 장면을 골라 다시 쳐 보세요. 대회 성적은 그대로예요.'}</p>
+        <h3>${coaching ? '어떤 한 타가 아쉬웠나요?' : title}</h3>
+        <p>${coaching ? '한 장면을 골라 샷을 치면 실력이 올라요. 게임 속 주 1회 · 체력 소모 없음' : cleared ? '다시 쳐도 가장 좋은 기록은 남아요.' : '비슷한 장면을 골라 다시 쳐 보세요. 대회 성적은 그대로예요.'}</p>
         <div class="retake-scenes">${scenes
           .map((scene, i) => {
             const r = record(state, i)
@@ -222,8 +240,11 @@ const ReturnShot = (() => {
               : r?.last
                 ? '최고 · ' + offset(i, r.best)
                 : scene.memory
-            return `<button data-retake="${i}" style="background-image:linear-gradient(90deg, #051913f5, #081e19b0 49%, #10261c1c),url(assets/${scene.image}.webp)">
-            <span><b>${scene.title}</b><small>${note}</small></span>${icon('chevron', 22)}
+            const value = state.stats[i]
+            const growth =
+              scene.skill + (value === 100 ? ' · 최고치' : ' ' + value + ' → ' + (value + 1))
+            return `<button data-retake="${i}" ${coaching && value >= 100 ? 'disabled' : ''} style="background-image:linear-gradient(90deg, #051913f5, #081e19b0 49%, #10261c1c),url(assets/${scene.image}.webp)">
+            <span><b>${scene.title}</b><small>${coaching ? growth : note}</small></span>${icon('chevron', 22)}
           </button>`
           })
           .join('')}</div>
@@ -247,7 +268,7 @@ const ReturnShot = (() => {
       const r = record(state, i)
       const [min, max] = scene.range
       show(
-        '그날의 한 타',
+        coaching ? '원포인트 레슨' : '그날의 한 타',
         `<section class="retake">
         <div class="retake-title">
           <b>${scene.title}</b>
@@ -265,7 +286,7 @@ const ReturnShot = (() => {
         <button class="primary retake-shot"></button>
         <div class="retake-footer">
           <button class="retake-back">${icon('left', 18)} 돌아가기</button>
-          <small>${gain(state, i) ? improvement(state, i) + ' · 오차 감소' : scene.training + ' 훈련으로 오차 감소'}</small>
+          <small>${coaching ? '첫 샷에 ' + scene.skill + ' +1' : gain(state, i) ? improvement(state, i) + ' · 오차 감소' : scene.training + ' 훈련으로 오차 감소'}</small>
         </div>
       </section>`,
       )
@@ -281,6 +302,7 @@ const ReturnShot = (() => {
         guide = find('.retake-aim')
       const present = () => popup.open && root.isConnected
       let busy = false,
+        coached = false,
         result
       find('.retake-swap').onclick = list
       find('.retake-back').onclick = () => onBack()
@@ -353,7 +375,21 @@ const ReturnShot = (() => {
         const progress = compare(i, shot, previousShot, r.first)
         const prompt = ok ? scene.line : scene.adjust[Number(shot.error > 0)]
         message(ok ? scene.success + ' · ' + label : label, progress + prompt, ok)
-        if (ok) chime([523, 659, 784])
+        if (coached) {
+          const gainText = scene.skill + ' ' + shot.skill + ' → ' + (shot.skill + 1)
+          find('.retake-footer small').textContent = gainText + ' · 레슨 완료'
+          message(
+            ok ? scene.success : label,
+            ok ? scene.line : '같은 조준으로 한 번 더 쳐 볼까요?',
+            ok,
+          )
+        }
+        if (ok) playCue(i === 2 ? 'cup' : 'birdie')
+        else if (coached) playCue('confirm')
+        if (coached && !ok) {
+          strike.textContent = '같은 조준으로 다시 치기'
+          return
+        }
         strike.textContent = ok ? '다른 장면 고르기' : '다시 조준하기'
       }
       range.oninput = () => aim(range.value)
@@ -363,16 +399,21 @@ const ReturnShot = (() => {
       strike.onclick = () => {
         if (!present() || busy) return
         if (staleSeason()) return location.reload()
+        if (result && coached && !won(i, result.error)) aim(range.value)
         if (result) {
           if (won(i, result.error)) return list()
           aim(range.value)
           return range.focus({ preventScroll: true })
         }
         const previousShot = r.last
-        const shot = play(state, i, range.valueAsNumber)
+        coached = coaching
+        const shot = play(state, i, range.valueAsNumber, coached)
         if (!shot) return
+        coaching = false
         save()
         render()
+        if (!reducedMotion.matches || !won(i, shot.error))
+          swingSound(0, ['driver', 'iron', 'putt'][i])
         busy = true
         strike.disabled = range.disabled = less.disabled = more.disabled = true
         strike.textContent = '공을 따라가는 중…'
@@ -390,6 +431,6 @@ const ReturnShot = (() => {
       }
     }
   }
-  return { open, summary, archive, select, play }
+  return { open, summary, archive, select, play, canCoach }
 })()
 if (typeof module !== 'undefined') module.exports = ReturnShot

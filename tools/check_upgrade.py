@@ -1,0 +1,165 @@
+"""Upgrade a live mobile save from --from-ref (default HEAD^) to this checkout."""
+
+import argparse
+import hashlib
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import threading
+import time
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+SCOPE = "golfer_maker"
+
+
+def extract(ref, directory):
+    commit = subprocess.check_output(
+        ["git", "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}"],
+        cwd=ROOT, text=True,
+    ).strip()
+    with tempfile.TemporaryFile() as archive:
+        subprocess.run(["git", "archive", commit], cwd=ROOT, stdout=archive, check=True)
+        archive.seek(0)
+        with tarfile.open(fileobj=archive) as files:
+            files.extractall(directory, filter="data")
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def send_head(self):
+        # A CI checkout and its parent can have identical second-resolution mtimes.
+        del self.headers["If-Modified-Since"]
+        return super().send_head()
+
+    def end_headers(self):
+        path = Path(self.translate_path(self.path))
+        if path.is_dir():
+            path /= "index.html"
+        if path.is_file():
+            self.send_header("ETag", '"' + hashlib.sha256(path.read_bytes()).hexdigest() + '"')
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
+
+class Server(ThreadingHTTPServer):
+    # An update requests dozens of validators and concurrently installs the shell.
+    request_queue_size = 64
+
+
+def version(directory):
+    return re.search(r"const version = (\d+)", (directory / "sw.js").read_text())[1]
+
+
+def ready(page, site, release):
+    key = f"golfer-maker:{site}:{release}"
+    # A worker can answer the readiness probe before activation removes old files.
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        keys, status, active = page.evaluate("""async () => [
+            await caches.keys(), offlineStatus, navigator.serviceWorker.controller?.state
+        ]""")
+        if keys == [key] and active == "activated" and "준비 완료" in status:
+            return key
+        page.wait_for_timeout(100)
+    raise AssertionError(("Expected ready cache", key, keys, status, active))
+
+
+def saved(page):
+    snapshot = page.evaluate("localStorage.getItem(saveKey)")
+    data = json.loads(snapshot)
+    assert data["game"]["checkin"] and data["game"] == page.evaluate("state"), "Save mismatch"
+    assert data["sound"] is False and page.evaluate("sound === false"), "Mute was lost"
+    return snapshot
+
+
+def check(page, temp, ref):
+    previous = temp / "previous" / SCOPE
+    extract(ref, previous)
+    current = temp / "current" / SCOPE
+    current.parent.mkdir()
+    current.symlink_to(ROOT, target_is_directory=True)
+    old, new = version(previous), version(current)
+
+    errors = []
+    page.set_default_timeout(30000)
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("response", lambda r: errors.append((r.status, r.url)) if r.status >= 400 else None)
+
+    # Keep the origin, service worker scope and browser storage across releases.
+    folder = previous.parent
+    with Server(("127.0.0.1", 0), lambda *a: Handler(*a, directory=folder)) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        site = f"http://127.0.0.1:{server.server_port}/{SCOPE}/"
+        try:
+            page.goto(site)
+            ready(page, site, old)
+            page.tap("[data-do=begin]")
+            page.tap("[data-do=step]")
+            page.tap("[data-do=settings]")
+            page.tap("dialog [data-do=sound]")
+            page.tap("dialog [data-do=close]")
+            before = saved(page)
+            if old == "12":
+                assert page.evaluate("localStorage.getItem('golfer-maker-sound') === null")
+
+            folder = current.parent
+            watched = ("index.html", "app.js", "style.css", "pwa.js")
+            if any((previous / f).read_bytes() != (current / f).read_bytes() for f in watched):
+                # A resumed home-screen app offers an update without disrupting play.
+                page.context.set_offline(True)
+                page.context.set_offline(False)
+                page.wait_for_selector("#update:visible")
+                assert saved(page) == before
+                with page.expect_event("load"):
+                    page.tap("#update")
+            else:
+                # Documentation-only pushes do not need a new worker or a prompt.
+                page.reload()
+            key = ready(page, site, new)
+            assert saved(page) == before, "Update changed the save"
+            assert not errors, errors
+        finally:
+            server.shutdown()
+
+    # Stop the origin too so even worker-initiated fetches must use cached files.
+    page.context.set_offline(True)
+    response = page.reload()
+    assert response.from_service_worker
+    ready(page, site, new)
+    assert saved(page) == before, "Offline reload changed the save"
+    cached = page.evaluate("async key => (await (await caches.open(key)).keys()).map(r => r.url)", key)
+    for url in page.eval_on_selector_all("script[src], link[rel=stylesheet]", "els => els.map(e => e.src || e.href)"):
+        assert url in cached, ("Missing offline asset", url)
+    assert site + "assets/audio.js" in cached and page.evaluate("mixer === CourseAudio && !!mixer")
+    page.tap("[data-do=near]")
+    page.tap("#near-hit")
+    page.wait_for_selector(".near-result")
+    page.tap("[data-do=toggleFavorite]")
+    assert page.evaluate("state.near.shots === 1 && state.journey.favorites.length === 1")
+    after = saved(page)
+    page.reload()
+    ready(page, site, new)
+    assert saved(page) == after, "Offline shot was lost"
+    assert not errors, errors
+    print(f"PASS {ref} v{old} → v{new} · save, mute, {len(cached)} cached files, offline shot and favorite")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--from-ref", default="HEAD^")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=shutil.which("chromium"))
+        page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True,
+                                has_touch=True, reduced_motion="reduce")
+        check(page, Path(temp), args.from_ref)
+        browser.close()

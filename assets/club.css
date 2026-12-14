@@ -542,6 +542,27 @@
 .needle.inside:before {
   background: var(--lime);
 }
+.last-shot,
+.last-label:before {
+  display: inline-block;
+  box-sizing: border-box;
+  width: 11px;
+  height: 11px;
+  background: var(--gold);
+  border: 2px solid var(--pine);
+  border-radius: 50%;
+}
+.last-shot {
+  position: absolute;
+  top: calc(100% + 5px);
+  transform: translate(-50%, -50%);
+  z-index: 1;
+  pointer-events: none;
+}
+.last-label:before {
+  content: '';
+  margin-right: 4px;
+}
 .shot-scale input {
   position: absolute;
   cursor: pointer;
@@ -567,9 +588,39 @@
   color: var(--muted);
   font-size: 0.94rem;
 }
-.shot-scale-label b,
+.shot-scale-label {
+  text-align: center;
+}
+.shot-scale-label > span,
+.shot-scale-label button {
+  width: 52px;
+}
+.shot-scale-label button {
+  height: 48px;
+  border-radius: 16px;
+  border: 1px solid var(--rule);
+  background: var(--mint);
+  color: var(--ink);
+}
+.manual .shot-scale-label > span,
+.closest:not(.manual) .shot-scale-label button {
+  display: none;
+}
+#near-read {
+  display: grid;
+  line-height: 1.3;
+  gap: 2px;
+}
+#near-read b {
+  color: var(--ink);
+  font-size: 1.18rem;
+}
+#near-read.inside small,
 .near-controls button {
   color: var(--green);
+}
+.near-controls {
+  flex-wrap: wrap;
 }
 .near-controls button {
   text-decoration: underline;
@@ -591,6 +642,12 @@
   color: var(--green);
   font-size: 1.13rem;
   font-weight: 600;
+}
+.near-distance {
+  color: var(--muted);
+}
+.near-goal {
+  color: var(--gold);
 }
 .near-end {
   display: grid;
@@ -618,5 +675,62 @@
   }
   .near-end button {
     padding-inline: 10px;
+    gap: 6px;
+  }
+}
+@media (max-width: 365px), (max-height: 735px) {
+  dialog:has(.closest) .dialog-head {
+    min-height: 52px;
+    padding-block: 4px;
+  }
+  .content:has(.closest) {
+    padding-block: 10px;
+  }
+  .near-play,
+  .near-result {
+    gap: 7px;
+  }
+  .near-result .story-friend {
+    padding: 8px;
+    gap: 8px;
+  }
+  .near-result .story-friend img {
+    width: 40px;
+    height: 40px;
+  }
+  .near-result b {
+    font-size: 1rem;
+  }
+  .near-controls,
+  .near-play summary {
+    font-size: 0.9rem;
+  }
+  .closest h3 {
+    font-size: 1.15rem;
+  }
+  #near-read b {
+    font-size: 1.05rem;
+  }
+}
+@media (max-width: 390px) {
+  .large .pin-landscape strong span,
+  .large .near-end .glyph {
+    display: none;
+  }
+}
+@media (max-height: 680px) {
+  dialog:has(.closest) {
+    max-height: calc(100dvh - 14px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+}
+@media (max-width: 365px) {
+  .pin-landscape strong {
+    top: 7px;
+    right: 7px;
+    padding: 4px 10px;
+  }
+  .pin-landscape strong span,
+  .near-end .glyph {
+    display: none;
   }
 }

@@ -2,6 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const g = require('./engine.js')
 const C = require('./assets/club.js')
+const J = require('./assets/journey.js')
 const lessons = require('./assets/range-lessons.js')
 
 const midnight = Date.UTC(2026, 11, 14, 15) // Dec 15, 00:00 KST
@@ -33,6 +34,51 @@ test('the Korean daily target is stable, widens with accuracy and maps both edge
   }
   s.stats[1] = 100
   assert.ok(C.target(s, midnight).width > t.width)
+})
+
+test('fine aim moves 10 cm at a time at every daily and travel tee, including the team goals', () => {
+  const s = g.create()
+  s.weeks = [{}] // unlock all three travel courses
+  for (const accuracy of [0, 37, 100]) {
+    s.stats[1] = accuracy
+    const tees = [
+      ...Array.from({ length: 7 }, (_, i) => C.target(s, midnight + i * 86_400_000)),
+      ...J.courses.flatMap((_, i) => [J.tee(s, i, false), J.tee(s, i, true)]),
+    ]
+    for (const tee of tees) {
+      assert.equal(C.aimAt(tee, -100), 0)
+      assert.equal(C.aimAt(tee, 100), 1000)
+      const min = Math.round(C.errorAt(tee, 0) * 10)
+      const max = Math.round(C.errorAt(tee, 1) * 10)
+      for (let n = min; n <= max; n++) {
+        const value = C.aimAt(tee, n / 10)
+        assert.ok(Number.isInteger(value))
+        assert.equal(C.errorAt(tee, value / 1000), n / 10)
+      }
+    }
+  }
+})
+
+test('a retry restores signed distance, distinguishes the daily best and suggests only unearned rewards', () => {
+  let s = g.create()
+  shot(s, 0, midnight - 1)
+  shot(s, -8.2)
+  assert.deepEqual(C.nextReward(s.near.best), { goal: 8, prize: 20 })
+  s = reload(s)
+  assert.equal(s.near.last, -8.2)
+  assert.equal(s.near.record, 0)
+  for (const goal of [8, 3, 1, 0.1]) {
+    const next = C.nextReward(s.near.best)
+    assert.equal(next.goal, goal)
+    assert.equal(shot(s, goal).prize, next.prize)
+  }
+  shot(s, -3)
+  assert.equal(s.near.last, -3)
+  assert.equal(s.near.best, 0.1)
+  assert.equal(C.nextReward(s.near.best), null)
+  delete s.near.last // saves made before manual retries
+  assert.equal(shot(s, 1).prize, 0)
+  assert.equal(s.near.last, 1)
 })
 
 test('each distance threshold pays only the improvement, without advancing a scheduled activity', () => {

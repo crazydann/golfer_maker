@@ -432,7 +432,14 @@ function createLife({ activities, cost, gain, clamp, events, isMatch }) {
     if (end === 6 && slot === 2) {
       const days = p.life.log
       const gains = s.stats.map((_, i) => days.reduce((n, day) => n + day.gains[i], 0))
-      s.weeks.push({ plan: [...s.plan], days, gains, before: days[0].before, energy: s.energy })
+      const week = { plan: [...s.plan], days, gains, before: days[0].before, energy: s.energy }
+      // The optional lesson is already in the golfer's live stats, outside the
+      // schedule. Count it in the weekly report only, never as another workout.
+      if (s.coaching?.week === s.week) {
+        week.coaching = s.coaching.stat
+        gains[week.coaching]++
+      }
+      s.weeks.push(week)
       s.phase = 'summary'
     }
     return true

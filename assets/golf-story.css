@@ -524,3 +524,134 @@ nav .bang {
   height: 15px;
   width: 15px;
 }
+
+/* Personal replay album. Automatic records stay in their own sections. */
+.shot-keep {
+  justify-self: center;
+  min-height: 44px;
+  color: var(--muted);
+  font-size: 0.94rem;
+  font-weight: 540;
+}
+.shot-keep[aria-pressed='true'],
+.shot-album summary .glyph:first-child {
+  color: var(--gold);
+}
+.shot-keep[aria-pressed='true'] path,
+.shot-album summary .glyph:first-child path {
+  fill-opacity: 1;
+}
+.shot-album {
+  text-align: left;
+  border-block: 1px solid var(--rule);
+  margin-block: 6px;
+  min-width: 0;
+}
+.shot-album summary,
+.shot-item,
+.shot-confirm {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.shot-album summary {
+  color: var(--ink);
+  font-weight: 570;
+}
+.shot-album summary::-webkit-details-marker {
+  display: none;
+}
+.shot-album[open] summary .glyph:last-child {
+  transform: rotate(180deg);
+}
+.shot-album summary span,
+.shot-item [data-do='editFavorite'],
+.shot-confirm {
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 480;
+}
+.shot-album summary span {
+  margin-left: auto;
+}
+.shot-album p {
+  padding-bottom: 12px;
+  color: var(--gold);
+  font-size: 0.91rem;
+}
+.shot-item {
+  border-top: 1px solid var(--rule);
+  padding-block: 7px;
+}
+.shot-item [data-do='replayFavorite'] {
+  flex: 1;
+  text-align: left;
+  justify-content: start;
+  gap: 12px;
+  font-size: 0.95rem;
+  min-height: 52px;
+  overflow-wrap: anywhere;
+}
+.shot-item small {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.75em;
+  font-size: 0.85rem;
+  color: var(--muted);
+  font-weight: 450;
+}
+.shot-scene {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 46px;
+  border-radius: 9px;
+  flex: none;
+  overflow: hidden;
+  background-color: var(--pine);
+}
+.shot-scene img,
+.shot-scene .glyph {
+  grid-area: 1/1;
+}
+.shot-scene img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.68;
+}
+.shot-scene .glyph {
+  position: relative;
+  filter: drop-shadow(0 1px 2px #0009);
+}
+.shot-item [data-do='editFavorite'] {
+  min-width: 44px;
+}
+.shot-confirm {
+  width: 100%;
+  padding-inline: 10px;
+  background: var(--pine);
+  border-radius: 9px;
+}
+.shot-confirm button:first-child {
+  margin-left: auto;
+}
+.shot-item [data-field='remove'] {
+  color: var(--gold);
+}
+@media (max-width: 400px) {
+  .shot-scene {
+    width: 42px;
+    height: 42px;
+  }
+  .shot-item [data-do='replayFavorite'] {
+    gap: 8px;
+  }
+}
+.trip-record {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 1em;
+}

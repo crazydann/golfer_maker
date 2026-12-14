@@ -50,8 +50,16 @@ const Club = (() => {
     return { day, hole, distance, center, width }
   }
   const tier = (m) => (m <= 0.1 ? 100 : m <= 1 ? 80 : m <= 3 ? 60 : m <= 8 ? 40 : 20)
+  function nextReward(best) {
+    const goal = [8, 3, 1, 0.1].find((m) => best > m)
+    return goal ? { goal, prize: tier(goal) - tier(best) } : null
+  }
   const errorAt = ({ center, width }, position) =>
     Math.round((60 * (position - center)) / width) / 10
+  // The manual slider has 1,000 steps. Invert the scoring function so a nudge
+  // means the same 10 cm even when a golfer's accuracy changes the green.
+  const aimAt = ({ center, width }, error) =>
+    Math.max(0, Math.min(1000, Math.round(1000 * (center + (error * width) / 6))))
   function hit(s, day, position, now) {
     if (
       s.phase !== 'plan' ||
@@ -71,10 +79,23 @@ const Club = (() => {
     const record = Math.min(s.near?.record ?? Infinity, best)
     const prize = tier(best) - (previous ? tier(previous.best) : 0)
     const improved = miss < (previous?.best ?? Infinity)
-    s.near = { day, best, record, shots: (previous?.shots || 0) + 1 }
+    s.near = { day, best, record, last: error, shots: (previous?.shots || 0) + 1 }
     s.money += prize
     return { error, prize, best, record, improved }
   }
-  return { markers, tasks, owned, worn, equip, collect, target, tier, errorAt, hit }
+  return {
+    markers,
+    tasks,
+    owned,
+    worn,
+    equip,
+    collect,
+    target,
+    tier,
+    nextReward,
+    errorAt,
+    aimAt,
+    hit,
+  }
 })()
 if (typeof module !== 'undefined') module.exports = Club

@@ -101,34 +101,40 @@ function chime(notes = [660]) {
     sound = false
   }
 }
-// Short filtered rush of air followed by the metallic ping at impact.
-function swingSound(context) {
-  const now = context.currentTime
-  const noise = context.createBuffer(1, Math.floor(0.215 * context.sampleRate), context.sampleRate)
-  const samples = noise.getChannelData(0)
-  for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1
-  const whoosh = context.createBufferSource()
-  whoosh.buffer = noise
-  const filter = context.createBiquadFilter()
-  filter.type = 'bandpass'
-  filter.frequency.setValueAtTime(440, now)
-  filter.frequency.exponentialRampToValueAtTime(5300, now + 0.16)
-  const volume = context.createGain()
-  volume.gain.setValueAtTime(0, now)
-  volume.gain.linearRampToValueAtTime(0.13, now + 0.14)
-  volume.gain.exponentialRampToValueAtTime(0.0001, now + 0.21)
-  whoosh.connect(filter).connect(volume).connect(context.destination)
-  whoosh.start(now)
-  for (const frequency of [1740, 2780, 4210]) {
-    const ping = context.createOscillator(),
-      gain = context.createGain()
-    ping.frequency.value = frequency
-    gain.gain.setValueAtTime(0.052, now + 0.15)
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.34)
-    ping.connect(gain).connect(context.destination)
-    ping.start(now + 0.15)
-    ping.stop(now + 0.35)
+// Reuse the same strike at a given sample rate. Build it before the first animation frame.
+let swingClip
+function prepareSwingSound(context) {
+  const rate = context.sampleRate
+  if (swingClip?.sampleRate === rate) return
+  swingClip = context.createBuffer(1, Math.round(0.45 * rate), rate)
+  const samples = swingClip.getChannelData(0)
+  const wave = (t, freq, decay) => Math.sin(2 * Math.PI * freq * t) * Math.exp(-t / decay)
+  let air = 0
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / rate - 0.15
+    const noise = Math.random() * 2 - 1
+    const speed = Math.exp(-((t + 0.015) ** 2) / 0.003)
+    air += (noise - air) * (0.05 + 0.26 * speed)
+    samples[i] = air * speed * 0.24
+    if (t < 0) continue
+    // A short, dry strike followed by the lighter overtones of the club face.
+    samples[i] +=
+      0.38 * noise * Math.exp(-t / 0.005) +
+      0.21 * wave(t, 234, 0.009) +
+      0.18 * wave(t, 967, 0.006) +
+      0.09 * wave(t, 2760, 0.026) +
+      0.06 * wave(t, 4120, 0.047)
   }
+}
+// Start partway into the rush of air when a frame arrives late.
+function swingSound(context, lead = 0.15) {
+  const contact = context.currentTime + lead
+  prepareSwingSound(context)
+  const source = context.createBufferSource()
+  source.buffer = swingClip
+  source.connect(context.destination)
+  source.start(context.currentTime, Math.max(0, context.currentTime + 0.15 - contact))
+  return () => source.stop()
 }
 function toast(msg) {
   clearTimeout(timer)
@@ -525,7 +531,7 @@ function round() {
   )
 }
 // Practice never writes a save. Tournament results are committed before the first frame.
-let stopSwing
+let currentSwing
 function playSwing(id, result, aggressive = true) {
   const practice = result == null
   const player = g.normalizePlayer(creating ? draft : state.player)
@@ -543,19 +549,37 @@ function playSwing(id, result, aggressive = true) {
         `<button data-do="preview" data-n="${i}" aria-pressed="${i === id}">${h.name}</button>`,
     )
     .join('')
-  stopSwing?.()
+  const moments = [
+    ['어드레스', 0],
+    ['백스윙 톱', Swing.top],
+    ['임팩트', Swing.impact],
+    ['피니시', Swing.finish],
+  ]
+  const vertical = matchMedia('(max-width: 640px) and (orientation: portrait)')
+  const height = () => (practice && vertical.matches ? 800 : 540)
+  let rate = practice && currentSwing ? currentSwing.rate : 1
+  currentSwing?.stop()
   popup.classList.add('cinematic')
   show(
     title,
     `
     <div class="film" aria-busy="true">
-      <canvas width="960" height="540" id="swing" role="img" aria-label="${hole.name}에서 ${player.name} 선수의 스윙"></canvas>
+      <canvas width="960" height="${height()}" id="swing" role="img" aria-label="${hole.name}에서 ${player.name} 선수의 스윙"></canvas>
       <strong id="verdict" role="status"></strong>
     </div>
     ${
       practice
-        ? `<div class="reel">${courses}
-      <button data-do="replay" data-n="${id}" disabled>${icon('reset', 18)}다시 보기</button></div>`
+        ? `<div class="transport">
+        <button id="swing-play" aria-label="일시 정지" data-playing disabled>${icon('play', 20)}</button>
+        <input type="range" id="swing-time" aria-label="스윙 재생 위치" min="0" max="${Swing.duration}" step="0.01" value="0" disabled>
+        <button id="swing-slow" aria-label="느리게 재생, 0.4배속" aria-pressed="${rate < 1}" disabled>${rate < 1 ? '0.4배속' : '느리게'}</button>
+      </div>
+      <div class="moments" role="group" aria-label="원하는 자세에서 멈추기">
+        ${moments.map(([name]) => `<button disabled>${name}</button>`).join('')}
+      </div>
+      <div class="reel">${courses}
+        <button data-do="replay" aria-label="다시 보기" disabled>${icon('reset', 18)}<span>다시 보기</span></button>
+      </div>`
         : ''
     }`,
     false,
@@ -569,45 +593,125 @@ function playSwing(id, result, aggressive = true) {
   popup.querySelector('[data-do=skip]').focus({ preventScroll: true })
   const canvas = $('swing')
   const course = new Image()
+  const play = $('swing-play'),
+    seek = $('swing-time'),
+    slow = $('swing-slow')
+  const stops = popup.querySelectorAll('.moments button')
   let frame,
-    start,
-    hit = false,
+    last,
+    paint,
+    silence,
+    step = -1,
+    at = 0,
     shown = false
-  stopSwing = () => {
+  function draw(t) {
+    at = t
+    paint(t)
+    if (!practice) {
+      if (!shown && t >= Swing.landing) {
+        shown = true
+        $('verdict').textContent = ['버디! −1', '파', '보기 +1'][result + 1]
+      }
+      return
+    }
+    seek.value = t
+    seek.style.setProperty('--at', (100 * t) / Swing.duration + '%')
+    const active = moments.findLastIndex(([, time]) => t >= time)
+    if (active !== step) {
+      stops[step]?.removeAttribute('aria-current')
+      step = active
+      stops[step].setAttribute('aria-current', 'step')
+    }
+    seek.setAttribute('aria-valuetext', `${moments[step][0]} · ${t.toFixed(2)}초`)
+  }
+  function resize() {
+    canvas.height = height()
+    if (paint) draw(at)
+  }
+  function tick(now) {
+    // Accumulate scene time at the selected rate, but schedule audio in real seconds.
+    const t = Math.min(Swing.duration, at + ((now - (last ?? now)) * rate) / 1000)
+    last = now
+    const lead = (Swing.impact - t) / rate
+    if (
+      !silence &&
+      at < Swing.impact &&
+      lead <= 0.15 &&
+      lead > -0.06 &&
+      sound &&
+      audio?.state === 'running'
+    )
+      silence = swingSound(audio, lead)
+    if (t > at) draw(t)
+    if (at < Swing.duration) frame = requestAnimationFrame(tick)
+    else if (practice) run(false)
+    else finishSwing()
+  }
+  function run(playing) {
     cancelAnimationFrame(frame)
-    course.onload = course.onerror = null
-    stopSwing = null
+    silence?.()
+    silence = null
+    last = null
+    if (playing) frame = requestAnimationFrame(tick)
+    if (!practice) return
+    play.toggleAttribute('data-playing', playing)
+    play.setAttribute('aria-label', playing ? '일시 정지' : '재생')
+  }
+  currentSwing = {
+    get rate() {
+      return rate
+    },
+    replay() {
+      draw(0)
+      run(true)
+    },
+    stop() {
+      run(false)
+      vertical.removeEventListener('change', resize)
+      course.onload = course.onerror = null
+      currentSwing = null
+    },
   }
   course.onerror = () => {
     finishSwing()
     toast('코스 그림을 불러오지 못했어요.')
   }
   course.onload = () => {
+    if (sound && audio) prepareSwingSound(audio)
+    paint = Swing.scene(canvas, course, player, id, result ?? -1, aggressive)
+    // Load the first pose before starting the clock, even on a cold renderer.
+    draw(0)
     canvas.parentElement.setAttribute('aria-busy', 'false')
-    const paint = Swing.scene(canvas, course, player, id, result ?? -1, aggressive)
-    function tick(now) {
-      start ??= now
-      const t = (now - start) / 1000
-      paint(t)
-      if (!hit && t >= Swing.impact - 0.15) {
-        hit = true
-        if (t < Swing.impact && sound && audio?.state === 'running') swingSound(audio)
+    if (practice) {
+      for (const control of popup.querySelectorAll(':disabled')) control.disabled = false
+      play.onclick = () => {
+        if (at >= Swing.duration) draw(0)
+        run(!play.hasAttribute('data-playing'))
       }
-      if (!practice && !shown && t >= 2.87) {
-        shown = true
-        $('verdict').textContent = ['버디! −1', '파', '보기 +1'][result + 1]
+      slow.onclick = () => {
+        rate = rate === 1 ? 0.4 : 1
+        slow.setAttribute('aria-pressed', rate < 1)
+        slow.textContent = rate < 1 ? '0.4배속' : '느리게'
+        if (play.hasAttribute('data-playing')) run(true)
       }
-      if (t < Swing.duration) frame = requestAnimationFrame(tick)
-      else if (practice) popup.querySelector('[data-do=replay]').disabled = false
-      else finishSwing()
+      function pauseAt(time) {
+        run(false)
+        draw(time)
+      }
+      seek.onpointerdown = () => run(false)
+      seek.oninput = () => pauseAt(seek.valueAsNumber)
+      stops.forEach((button, i) => {
+        button.onclick = () => pauseAt(moments[i][1])
+      })
     }
-    frame = requestAnimationFrame(tick)
+    run(true)
   }
+  if (practice) vertical.addEventListener('change', resize)
   course.src = `assets/holes/${id}.webp`
 }
 function finishSwing() {
-  if (!stopSwing) return
-  stopSwing()
+  if (!currentSwing) return
+  currentSwing.stop()
   popup.classList.remove('cinematic')
   if (creating || state.phase === 'plan') popup.close()
   else renderCareer()
@@ -821,7 +925,7 @@ const actions = {
     else renderCareer()
   },
   preview: (id) => playSwing(id || 0),
-  replay: (id) => playSwing(id),
+  replay: () => currentSwing?.replay(),
   skip: finishSwing,
   autoSwing: () => {
     autoSwing = !autoSwing
@@ -850,7 +954,7 @@ const actions = {
 }
 popup.addEventListener('cancel', (e) => {
   if (!canClose) e.preventDefault()
-  if (stopSwing) finishSwing()
+  if (currentSwing) finishSwing()
 })
 document.addEventListener('click', (e) => {
   if (e.target === popup && canClose) {

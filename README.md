@@ -75,6 +75,8 @@ GitHub Pages는 `main`에 올라간 변경을 자동으로 배포합니다. 배�
 ## 스윙 애니메이션
 
 - 선수 만들기 또는 홈의 입문 미션 아래에서 **스윙 보기**를 누르세요. 바닷길, 솔바람, 달빛 언덕을 골라 연습할 수 있습니다. 연습은 주차, 체력, 대회 기록에 영향을 주지 않습니다.
+- **느리게**를 누르면 0.4배속으로 재생됩니다. **어드레스**, **백스윙 톱**, **임팩트**, **피니시**를 누르면 해당 자세에서 멈춥니다. 재생 막대를 움직여 앞뒤 동작을 비교하거나 **다시 보기**를 누르세요.
+- [기본 선수의 스윙 영상](preview/swing.mp4)에서 바닷길의 일반 속도 샷과 달빛 언덕의 느린 샷을 비교할 수 있습니다. 게임 안에서는 선택한 선수의 성별, 연령대, 체형에 맞는 3D 모델로 같은 오른손잡이 아이언 스윙을 보여 줍니다.
 - 대회에서 공략을 고르면 먼저 홀 결과가 저장되고 스윙과 공의 궤적이 재생됩니다. **건너뛰기**를 누르거나 도중에 앱을 다시 열어도 같은 홀의 결과가 유지됩니다.
 - **설정 → 대회 스윙 자동 재생**을 끄면 바로 다음 홀이나 순위표가 나옵니다. 기기의 동작 줄이기를 사용하면 대회 자동 재생이 멈춥니다. 직접 선택한 연습 스윙은 볼 수 있습니다.
 
@@ -96,7 +98,7 @@ python3 -m http.server 8000 --bind 127.0.0.1
 
 다른 터미널에서 다음 명령을 실행합니다.
 
-- `node --test`는 서버 없이도 훈련, 장비, 대회, 시즌 진행 규칙을 검사합니다. Node.js 22 이상을 권장합니다.
+- `node --test`는 서버 없이도 훈련, 장비, 대회, 시즌 진행 규칙과 스윙 중 양발의 지면 접촉, 클럽 길이, 타격 위치, 24가지 선수 모델을 검사합니다. Node.js 22 이상을 권장합니다.
 - `python3 smoke.py`는 실행 중인 서버에 연결해 데스크톱과 휴대폰 크기에서 한 시즌씩 진행합니다. 주간 퍼팅 보상, 집중 훈련, 특기, 선수 보관함도 검사합니다. Python Playwright와 Chromium이 필요하며 독립된 브라우저 세션을 사용합니다. 서버 포트가 다르면 GOLFER_URL 환경 변수에 해당 주소를 지정하세요.
 - `python3 daily_smoke.py`는 브라우저 시계를 조정해 2주간의 활동 42개를 확인하고 시간 제한, 영상 복습, 자동 편성, 이어하기, 수면 변화와 오늘의 한 수를 검사합니다.
 - `python3 onboarding_smoke.py`는 휴대폰 화면에서 첫 샷과 다시 치기, 스윙과 건너뛰기, 입문 보상, 마커 장착, 저장 및 한국 시간 자정의 느낌표 갱신을 검사합니다.
@@ -105,4 +107,8 @@ python3 -m http.server 8000 --bind 127.0.0.1
 
 니어핀과 입문 미션의 규칙은 `assets/club.js`, 화면과 입력은 `assets/clubhouse.js`와 `assets/club.css`, 볼 마커 그림은 `assets/markers/`에 있습니다.
 
-게임 규칙은 `engine.js`, 화면과 입력은 `app.js`, 벡터 아이콘은 `icons.js`에 있습니다. 선수 그림은 `assets/players/`에 있으며 `assets/swing.js`가 스윙과 공의 움직임을 그립니다. 그림과 글꼴은 모두 로컬 파일입니다. [Pretendard Variable](assets/fonts/Pretendard-LICENSE.txt), [Archivo](assets/fonts/archivo-LICENSE.txt), [DM Sans](assets/fonts/dm-sans-LICENSE.txt), [Galmuri](assets/fonts/LICENSE.txt)는 각각 SIL Open Font License 1.1에 따라 배포합니다.
+게임 규칙은 `engine.js`, 화면과 입력은 `app.js`, 벡터 아이콘은 `icons.js`에 있습니다. 선수 그림은 `assets/players/`에 있습니다. `assets/swing-motion.js`가 시간별 자세와 클럽 위치를 계산하고 `assets/swing-player.js`가 선수의 3D 모델을 만듭니다. `assets/swing.js`는 WebGL 2 또는 소프트웨어 렌더러로 그린 선수를 코스, 그림자, 공의 궤적과 합성합니다. MP4는 미리보기 전용이며 게임 실행이나 오프라인 설치 때 내려받지 않습니다.
+
+스윙 타이밍과 자세를 검토할 때 [카네기 멜런 대학교 모션 캡처 자료](https://mocap.cs.cmu.edu/)와 [UpstreamDrift의 골프 동작 분석 자료](https://github.com/D-sorganization/UpstreamDrift/tree/acca2d6a76970acf636dd37be50e9aa17fc3afa3/data)를 참고했습니다. 게임은 자체 제작한 키프레임으로 동작을 계산합니다.
+
+그림과 글꼴은 모두 로컬 파일입니다. [Pretendard Variable](assets/fonts/Pretendard-LICENSE.txt), [Archivo](assets/fonts/archivo-LICENSE.txt), [DM Sans](assets/fonts/dm-sans-LICENSE.txt), [Galmuri](assets/fonts/LICENSE.txt)는 각각 SIL Open Font License 1.1에 따라 배포합니다.

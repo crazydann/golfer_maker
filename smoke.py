@@ -84,8 +84,18 @@ def check_season(browser, width, height):
                 f"first => first !== ({frame})(document.querySelector('#swing'))",
                 arg=swing.evaluate(frame),
             )
+            stops = dialog.locator(".moments button")
+            samples = set()
+            for i, t in enumerate(page.evaluate("[0, Swing.top, Swing.impact, Swing.finish]")):
+                stops.nth(i).click()
+                assert float(page.locator("#swing-time").input_value()) == t
+                assert page.locator("#swing-play").get_attribute("aria-label") == "재생"
+                samples.add(swing.evaluate(frame))
+            assert len(samples) == 4
+            page.click("#swing-slow")
             click("replay")
-            swing.wait_for()
+            assert page.locator("#swing-slow").get_attribute("aria-pressed") == "true"
+            assert float(page.locator("#swing-time").input_value()) < 1
         click("skip")
         assert not dialog.is_visible()
         assert game() == before and page.evaluate("localStorage.getItem(saveKey)") == saved
@@ -219,7 +229,7 @@ def check_season(browser, width, height):
             if not reduced and not (week == 4 and width == 1366):
                 click("skip")
             # Let one swing finish naturally, then verify the next hole opens only once.
-            dialog.locator('[data-do="shot"]').first.wait_for()
+            dialog.locator('[data-do="shot"]').first.wait_for(timeout=8000)
             assert game() == second and len(second["round"]) == 2
             third = shoot(0)
             if not reduced:

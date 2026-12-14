@@ -8,7 +8,8 @@ const Clubhouse = (() => {
   const metres = (d) => d.toFixed(1) + ' m'
   const tasks = ['니어핀 한 번 치기', '일정 한 번 확인하기', '오늘의 한 수 풀기']
   let manualChoice
-  const playerPin = () => (Club.worn(state) === null ? icon('medal', 21) : marker(Club.worn(state), 29))
+  const playerPin = () =>
+    Club.worn(state) === null ? icon('medal', 21) : marker(Club.worn(state), 29)
   function collectionLink() {
     const worn = Club.worn(state)
     const done = state.introPaid
@@ -242,7 +243,8 @@ const Clubhouse = (() => {
         const t = (now - start) / 1000
         if (!impact && t >= Swing.impact - 0.15) {
           impact = true
-          if (sound && audio?.state === 'running' && t < Swing.impact) swingSound(audio)
+          if (sound && audio?.state === 'running' && t < Swing.impact + 0.06)
+            swingSound(audio, Swing.impact - t)
         }
         if (t > Swing.duration) return finish()
         draw(t)

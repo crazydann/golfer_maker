@@ -1,7 +1,7 @@
 // Only handle this game's files. Other projects on the same Pages origin are independent.
 const root = self.registration.scope
 const prefix = 'golfer-maker:' + root + ':'
-const cacheName = prefix + '8'
+const cacheName = prefix + '9'
 const shell = [
   './',
   'style.css',
@@ -12,6 +12,13 @@ const shell = [
   'manifest.webmanifest',
   'assets/fonts/archivo.woff2',
   'assets/fonts/dm-sans.woff2',
+  'assets/swing-mesh.js',
+  'assets/swing-motion.js',
+  'assets/swing-head.js',
+  'assets/swing-shoes.js',
+  'assets/swing-player.js',
+  'assets/swing-cpu.js',
+  'assets/swing-gpu.js',
   'assets/swing.js',
   'assets/life.js',
   'assets/range-lessons.js',

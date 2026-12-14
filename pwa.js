@@ -79,6 +79,13 @@
   async function watchRelease() {
     const worker = await navigator.serviceWorker.ready
     const sources = ['./', 'app.js', 'engine.js', 'style.css', 'pwa.js', 'icons.js',
+      'assets/swing-mesh.js',
+      'assets/swing-motion.js',
+      'assets/swing-head.js',
+      'assets/swing-shoes.js',
+      'assets/swing-player.js',
+      'assets/swing-cpu.js',
+      'assets/swing-gpu.js',
       'assets/swing.js', 'assets/putt.js', 'assets/putt.css',
       'assets/life.js', 'assets/routine.js', 'assets/routine.css', 'assets/range-lessons.js', 'assets/checkin.js',
       'assets/club.js', 'assets/clubhouse.js', 'assets/club.css']

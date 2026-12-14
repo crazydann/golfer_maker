@@ -96,10 +96,12 @@ const Checkin = (() => {
       summary: !p.stats ? '선택 필요' : estimate || '확인하기',
       cta: !ready ? countdown(at - now) : p.stats ? '확인하기' : '선택 필요',
     }
-    const lead = newPlayer ? near : ready ? slot : !played ? near : !done ? lesson : slot
-    const others = [slot, near, lesson].filter((t) => t !== lead)
+    const free = !ready && played && done
+    const lead = free ? GolfStory.home() : newPlayer ? near : ready ? slot : !played ? near : lesson
+    const scenic = free && ['team', 'trip'].includes(lead.field)
+    const others = [slot, near, lesson].filter((t) => t !== lead && !(free && t === slot))
     const attrs = (t) =>
-      `data-do="${t.action}"${t === slot ? ` data-day="${d}" data-n="${k}" ${t.live ? '' : 'disabled'}` : ''}`
+      `data-do="${t.action}"${t.field ? ` data-field="${t.field}"` : ''}${t === slot ? ` data-day="${d}" data-n="${k}" ${t.live ? '' : 'disabled'}` : ''}`
     const item = (t) => `<button class="club-row" ${attrs(t)}>
       ${icon(t.glyph, 23)}
       <span><b>${t.label}${Clubhouse.flag(t.live)}</b>
@@ -111,14 +113,15 @@ const Checkin = (() => {
       </span></button>`
     return `<section class="checkin club-home" aria-label="오늘의 활동" data-ready="${ready}" data-date="${target.day}">
       <div class="club-hero">
-        <div class="cover"><img class="player" src="${portrait(state.player)}" alt="골프 선수 ${playerName()}"></div>
+        ${scenic ? `<div class="cover story-landscape"><img src="${lead.image}" alt=""></div>` : `<div class="cover"><img class="player" src="${portrait(state.player)}" alt="골프 선수 ${playerName()}"></div>`}
+        ${GolfStory.pin()}
         <small>${icon(lead.glyph, 20)}${lead.tag}</small>
         <h2>${lead.title}</h2>
         <p>${lead.tip}</p>
         <button class="club-main primary ${lead === slot ? 'confirm-slot' : ''}" ${attrs(lead)}>
-          ${lead.cta}${Clubhouse.flag(lead.live)}${lead.live ? icon('arrow', 28) : ''}
+          ${lead.cta}${Clubhouse.flag(lead.live)}${lead.live || free ? icon('arrow', 28) : ''}
         </button>
-        ${!ready && lead === slot ? '<div class="checkin-track"><i></i></div>' : ''}
+        ${free ? `<button class="story-wait" ${attrs(slot)}>${icon('calendar', 17)} ${slot.label} · ${koreaTime(at, now)} <small class="confirm-slot">${slot.cta}</small></button>` : ''}
         ${p.stats ? '' : Routine.warning(p, true)}
       </div>
       <div class="club-details">

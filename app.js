@@ -334,7 +334,11 @@ function render() {
   schedule()
 }
 let canClose = true
+popup.addEventListener('close', () => {
+  if (!popup.open) SwingStudio.stop()
+})
 function show(title, content, dismissible = true) {
+  SwingStudio.stop()
   canClose = dismissible
   popup.innerHTML = `<div class="dialog-head"><h2 id="title">${title}</h2>
     ${dismissible ? '<button data-do="close" aria-label="닫기">×</button>' : ''}</div>
@@ -404,7 +408,8 @@ function records() {
   )
   show(
     `${icon('records')} 기록실`,
-    `<button class="secondary full" data-do="growth">${icon('medal')}내 특기와 성장 보기 ${icon('chevron', 18)}</button>
+    `${GolfStory.link(state)}
+    <button class="secondary full" data-do="growth">${icon('medal')}내 특기와 성장 보기 ${icon('chevron', 18)}</button>
     <button class="secondary full" data-do="shotBook">${icon('wind')}나의 샷 노트 ${icon('chevron', 18)}</button>
     <button class="secondary full" data-do="markers">${Clubhouse.playerPin()}볼 마커 컬렉션 · ${Club.owned(state).length}/6 ${icon('chevron', 18)}</button>
     ${graduates.length ? `<button class="secondary full" data-do="album">${icon('trophy')}완주 선수 보관함 · ${graduates.length}명</button>` : ''}
@@ -457,6 +462,7 @@ function growth() {
     `${icon('medal')} 특기와 성장`,
     `
     <div class="growth-heading"><div>Lv. ${g.level(state)} · ${playerName()}<b>생활과 훈련으로 +${total}점</b></div><span>특기 ${awards} / 12</span></div>
+    <button class="secondary full" data-do="studio">${icon('play', 18)} ${Journey.improved(state) ? '첫날과 스윙 비교' : '훈련 후 스윙 미리 보기'}</button>
     <p>능력치가 55, 70, 85에 도달할 때마다 특기가 한 단계씩 오릅니다. 대회 확률에 바로 반영돼요.</p>
     ${state.stats
       .map((v, i) => {
@@ -494,6 +500,7 @@ function summary() {
       <div><span>${playerName()} · Lv. ${level}${levelUp ? ' 달성!' : ''}</span>
         <b>능력치 +${w.gains.reduce((a, b) => a + b, 0)}</b></div>
     </div>
+    ${Journey.interest(state)?.id === 'swing' && Journey.improved(state) ? '<button class="secondary full" data-do="filmYear" data-n="-1">첫날과 스윙 비교</button>' : ''}
     ${awards}
     ${ShotBook.trainingNote(state)}
     ${w.gains.map((v, i) => (v ? `<div class="row gain type${i}">${icon(g.activities[i].icon, 23)}${focusNames[i]}<b>${before[i]} → ${state.stats[i]}</b><strong>+${v}</strong></div>` : '')).join('')}
@@ -550,7 +557,11 @@ let currentSwing
 function replayHighlight(week, albumIndex) {
   const golfer = albumIndex === -1 ? state : graduates[albumIndex]
   const entry = golfer?.signature?.rounds.find((r) => r.week === week)
-  if (!entry?.stats || !popup.open) return
+  replayMemory(entry)
+}
+function replayMemory(entry) {
+  if (!entry?.stats) return
+  if (!popup.open) return playSwing(entry.hole, entry.score, true, entry.id, { entry })
   // Restore the same album page, expanded cards and scroll position on exit.
   const children = [...popup.children]
   const scroll = popup.scrollTop,
@@ -587,19 +598,23 @@ function playSwing(id, result, aggressive = true, stroke, highlight) {
   const compare = !memory && review && skills.some((i) => current.stats[i] !== initial.stats[i])
   const basic = compare && SwingMotion.form(player, { ...season, stats: initial.stats })
   let showBasic = compare && !!currentSwing?.basic
-  const title = memory
-    ? `<img class="swing-portrait" src="${portrait(player)}" alt=""><span>${player.name} · ${shapeName} Lv. ${memory.level}<small>${g.tour[g.tourIndex(memory)].name} · ${memory.index + 1}H</small></span>`
-    : review
-      ? `<img class="swing-portrait" src="${portrait(player)}" alt=""><span>${player.name} · ${shapeName || '연습'} 스윙<small>${player.age}세 · ${g.personalities[player.personality].name} · ${g.bodies[player.body].name}</small></span>`
-      : `HOLE ${state.round.length} · ${hole.name}${shapeName ? ' · ' + shapeName : ''}`
-  const courses = memory
-    ? `<span class="highlight-hole">${hole.name} · ${['버디', '파', '보기'][result + 1]}</span>`
-    : g.holes
-        .map(
-          (h, i) =>
-            `<button data-do="preview" data-n="${i}" aria-pressed="${i === id}">${h.name}</button>`,
-        )
-        .join('')
+  const title = memory?.near
+    ? `<img class="swing-portrait" src="${portrait(player)}" alt=""><span>${player.name} · 베스트 샷<small>${player.age}세 · ${Math.abs(memory.near.error) <= 0.1 ? '홀인원' : Clubhouse.metres(Math.abs(memory.near.error))}</small></span>`
+    : memory
+      ? `<img class="swing-portrait" src="${portrait(player)}" alt=""><span>${player.name} · ${shapeName} Lv. ${memory.level}<small>${g.tour[g.tourIndex(memory)].name} · ${memory.index + 1}H</small></span>`
+      : review
+        ? `<img class="swing-portrait" src="${portrait(player)}" alt=""><span>${player.name} · ${shapeName || '연습'} 스윙<small>${player.age}세 · ${g.personalities[player.personality].name} · ${g.bodies[player.body].name}</small></span>`
+        : `HOLE ${state.round.length} · ${hole.name}${shapeName ? ' · ' + shapeName : ''}`
+  const courses = memory?.near
+    ? `<span class="highlight-hole">${memory.trip ? Journey.courses[id].name : hole.name} · ${memory.near.distance} m</span>`
+    : memory
+      ? `<span class="highlight-hole">${hole.name} · ${['버디', '파', '보기'][result + 1]}</span>`
+      : g.holes
+          .map(
+            (h, i) =>
+              `<button data-do="preview" data-n="${i}" aria-pressed="${i === id}">${h.name}</button>`,
+          )
+          .join('')
   const moments = [
     ['어드레스', 0],
     ['백스윙 톱', Swing.top],
@@ -607,7 +622,7 @@ function playSwing(id, result, aggressive = true, stroke, highlight) {
     ['피니시', Swing.finish],
   ]
   const vertical = matchMedia('(max-width: 640px) and (orientation: portrait)')
-  const height = () => (review && vertical.matches ? 800 : 540)
+  const height = () => (review && !memory?.near && vertical.matches ? 800 : 540)
   let rate = review && currentSwing ? currentSwing.rate : 1
   currentSwing?.stop()
   popup.classList.add('cinematic')
@@ -615,7 +630,7 @@ function playSwing(id, result, aggressive = true, stroke, highlight) {
     title,
     `
     <div class="film" aria-busy="true">
-      <canvas width="960" height="${height()}" id="swing" role="img" aria-label="${hole.name}에서 ${player.name} 선수의 스윙"></canvas>
+      <canvas width="960" height="${height()}" id="swing" role="img" aria-label="${memory?.trip ? Journey.courses[id].name : hole.name}에서 ${player.name} 선수의 스윙"></canvas>
       <strong id="verdict" role="status"></strong>
     </div>
     ${
@@ -655,7 +670,13 @@ function playSwing(id, result, aggressive = true, stroke, highlight) {
   const toggle = $('swing-compare')
   function loadSwing() {
     const form = showBasic ? basic : current
-    paint = Swing.scene(canvas, course, player, id, { form, score: result, aggressive, shape })
+    paint = Swing.scene(canvas, course, player, id, {
+      form,
+      score: result,
+      aggressive,
+      shape,
+      near: memory?.near,
+    })
     if (!review) return
     $('swing-stats').innerHTML =
       `<span class="sr-only">${showBasic ? '기본' : '현재'} 능력치</span>` +
@@ -791,7 +812,7 @@ function playSwing(id, result, aggressive = true, stroke, highlight) {
     run(true)
   }
   if (review) vertical.addEventListener('change', resize)
-  course.src = `assets/holes/${id}.webp`
+  course.src = memory?.trip ? `assets/escape-${id}.svg` : `assets/holes/${id}.webp`
 }
 function finishSwing() {
   if (!currentSwing) return
@@ -811,6 +832,7 @@ function podium() {
     `<h3>${r.field.includes(r.score) ? '공동 ' : ''}${r.rank}위 · ${score(r.score)}</h3>
     <p>${r.holes.map((v, i) => `${i + 1}H ${['버디', '파', '보기'][v + 1]}`).join(' / ')}</p>
     <div class="row">${icon('coin')} 상금 <b>+${money(r.prize)}</b></div>
+    ${GolfStory.cheers(state)}
     ${ShotBook.result(state)}
     <ol class="standings">${scores
       .map(
@@ -843,6 +865,7 @@ function seasonCard(s) {
     </div>
     <h3>${title}</h3><p>${desc}</p>
     <div class="final-skills">${s.stats.map((n, i) => bar(i, focusNames[i], n, g.activities[i].icon)).join('')}</div>
+    ${GolfStory.season(s)}
     ${ShotBook.season(s)}
     ${results(s)}
     <p>시즌 누적 상금 <b>${money(prizes)}</b></p>
@@ -872,7 +895,8 @@ function end() {
       (graduates.length
         ? `<button class="secondary full" data-do="album">이전 시즌 보기</button>`
         : '') +
-      `<button class="primary" data-do="restart">다음 선수 만들기 ${icon('arrow', 22)}</button>`,
+      `${state.player ? '<button class="primary" data-do="yearOffer">이 선수로 다음 시즌 이어가기 ' + icon('arrow', 22) + '</button>' : ''}
+      <button class="secondary full" data-do="restart">다음 선수 만들기</button>`,
     false,
   )
 }
@@ -896,7 +920,57 @@ function resetDialog() {
     state.phase === 'plan',
   )
 }
+function archiveSeason() {
+  const { player, stats, results, owned, journey, near } = state
+  graduates.unshift({
+    player,
+    stats,
+    results,
+    owned,
+    journey,
+    near,
+    returnShot: ReturnShot.archive(state),
+    signature: g.signature.archive(state),
+  })
+}
+function yearOffer() {
+  if (state.phase !== 'end' || !state.player) return
+  const age = state.player.age
+  const nextAge = Math.min(age + 1, 80)
+  const words =
+    nextAge === age
+      ? '80세부터는 나이를 유지해요.'
+      : age < 65 && nextAge >= 65
+        ? '이제 균형 운동의 정확도 보너스가 커져요.'
+        : nextAge >= 40
+          ? '강훈련이 이어지는 날엔 균형 운동으로 피로를 관리하세요.'
+          : '다음 시즌에도 같은 동반자와 함께해요.'
+  show(
+    '다음 시즌',
+    `
+    <div class="bio"><img width="108" src="${portrait({ ...state.player, age: nextAge })}" alt="">
+      <div><h2>${playerName()}</h2>${nextAge}세 · ${Journey.season(state) + 1}번째 봄</div></div>
+    <p>${words}</p>
+    <p>이번 시즌을 보관하고 새 12주를 시작해요. 능력치, 장비, 잔액, 주특기와 개인 기록은 이어져요.</p>
+    <p class="life-hint">대회 순위와 훈련 일정은 새로 시작해요. 다음 활동은 원래 확인 시각에 열려요.</p>
+    <button class="primary" data-do="newYear">같은 선수로 시작</button>` + back('conclude'),
+    false,
+  )
+}
+function newYear() {
+  const next = Journey.nextYear(state)
+  if (!next) return
+  archiveSeason()
+  state = next
+  Routine.reset(true)
+  line = 0
+  refresh()
+  window.scrollTo(0, 0)
+}
 const actions = {
+  ...GolfStory.actions,
+  yearOffer,
+  newYear,
   ...ShotBook.actions,
   ...Routine.actions,
   ...Checkin.actions,
@@ -1018,6 +1092,10 @@ const actions = {
     else renderCareer()
   },
   highlight: replayHighlight,
+  bestShot: (n, day) => {
+    const s = day >= 0 ? graduates[day] : state
+    if (s) replayMemory(n === -1 ? s.journey?.pin : Journey.card(s, n)?.clip)
+  },
   preview: (id) => playSwing(id || 0),
   replay: () => currentSwing?.replay(),
   skip: finishSwing,
@@ -1066,6 +1144,7 @@ document.addEventListener('click', (e) => {
 
 // Keep the draft separate from the saved season until the player confirms.
 let draft
+let draftGoal
 let customName = false
 const genders = ['female', 'male']
 const namePool = {
@@ -1110,6 +1189,7 @@ function playerDialog() {
       ${g.personalities[p.personality].name} <b>${g.personalities[p.personality].tip}</b></div>
     <div class="row">${icon(traits.body.icons[p.body])}${g.bodies[p.body].name}
       <b>주말 체력 회복 +${g.recovery(state)}</b></div>
+    ${GolfStory.link(state)}
     <button class="secondary full" data-do="growth">${icon('medal')}특기와 성장 보기</button>${back()}`,
   )
 }
@@ -1127,6 +1207,7 @@ function choices(field, label) {
 }
 
 function openCreator(mode) {
+  draftGoal = null
   creating = mode
   draft = g.normalizePlayer(
     mode === 'legacy' ? { age: 45 } : { age: 45, gender: 'male', name: namePool.male[0] },
@@ -1180,6 +1261,7 @@ function openCreator(mode) {
         ${choices('body', '체형')}
       </div>
       </details>
+      ${mode !== 'legacy' ? `<button data-do="dreams" class="creator-dream">나의 골프 <span id="dream-label">관심사 고르기 (선택)</span>${icon('chevron', 18)}</button>` : ''}
       ${mode === 'legacy' ? '<small>이전 기록과 능력치는 그대로 유지돼요. 성격 효과는 지금부터 적용돼요.</small>' : ''}
       <div class="start-buttons">
         ${hasSeason ? '<button class="secondary" data-do="abandon">취소</button>' : ''}
@@ -1273,14 +1355,16 @@ function requestStart() {
 
 function startSeason() {
   Routine.reset(true)
-  if (creating === 'legacy') state.player = g.normalizePlayer(draft)
-  else {
-    if (state.phase === 'end') {
-      const { player, stats, results, owned } = state
-      graduates.unshift({ player, stats, results, owned, signature: g.signature.archive(state) })
-    }
+  if (creating === 'legacy') {
+    state.player = g.normalizePlayer(draft)
+    // Registering a profile never reapplies its age and body stat trades.
+    const journey = (state.journey ??= {})
+    journey.first = { player: { ...state.player }, stats: g.create().stats }
+  } else {
+    if (state.phase === 'end') archiveSeason()
     const lesson = state.lesson
     state = g.create(draft)
+    if (draftGoal) Journey.choose(state, draftGoal)
     if (lesson) state.lesson = lesson
   }
   creating = null

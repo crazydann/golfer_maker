@@ -102,7 +102,15 @@ def check_onboarding(browser):
     click("close")
     badge("lesson", False)
 
-    assert page.locator(".club-main").is_disabled()
+    # Free time can surface a personal activity without unlocking a future check-in.
+    assert page.locator(".club-main").get_attribute("data-do") == "journey"
+    assert page.locator(".story-wait").is_disabled()
+    assert "12:00" in page.locator(".story-wait").inner_text()
+    assert page.locator(".story-wait .confirm-slot").inner_text()
+    click("journey")
+    assert popup.locator(".dream").count() == 5
+    click("close")
+    assert saved() == paid
     click("schedule")
     assert page.locator("nav [aria-current=page]").inner_text() == "일정"
     assert page.locator(".timeline").is_visible() and not page.locator(".club-home").count()

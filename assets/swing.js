@@ -58,11 +58,11 @@ const Swing = (() => {
     return { rx, ry, sunk, dx: rx * offset * 0.5, dy: -ry * offset * Math.sin(60 * radians) }
   }
 
-  function rings(c, x, y, { rx, ry }) {
+  function rings(c, x, y, { rx, ry }, limit) {
     c.save()
     for (const [radius, color] of [
       [8, '#fffef2ed'],
-      [3, '#ffda45'],
+      [limit, '#ffda45'],
     ]) {
       const w = (rx * radius) / 8
       const gap = 2 / w // Leave the flagstick in front of both lines.
@@ -231,7 +231,7 @@ const Swing = (() => {
   // A scored shot already has a result. Its arc may change but the endpoint
   // must still describe exactly that result, including a sunk near-pin shot.
   function shot(hole, form, { score, aggressive = true, near, shape }) {
-    const [cupX, cupY] = cups[hole]
+    const [cupX, cupY] = near?.pin || cups[hole]
     const target = near && practiceTarget(hole, near)
     const short = 78 * clamp((1.13 - form.speed) / 0.52)
     const side = hole === 1 ? -1 : 1
@@ -309,7 +309,16 @@ const Swing = (() => {
       c.globalAlpha = (near ? 0.53 : 1) * (1 - follow)
       c.drawImage(soft, 0, 0)
       c.globalAlpha = 1
-      if (target) rings(c, cupX, cupY, target)
+      if (target) rings(c, cupX, cupY, target, near.limit ?? 3)
+      if (near?.partner) {
+        // The partner has already played. Set her gold ball opposite the
+        // approach line so a perfect shot never obscures her contribution.
+        const x = cupX - (target.rx * near.partner) / 8
+        oval(x, cupY + 2, 5, 1.9, '#1e352a99')
+        oval(x, cupY - 2, 4.5, 4.5, '#173829')
+        oval(x, cupY - 2, 3.5, 3.5, '#ffc431')
+        oval(x - 1, cupY - 3.3, 1.8, 1.5, '#fff9d0')
+      }
       c.restore()
       castShadow(c, camera, p, shadow)
       release(c, camera, t, form)
@@ -372,5 +381,5 @@ const Swing = (() => {
     }
   }
 
-  return { scene, shot, duration, top, impact, finish, landing }
+  return { scene, shot, duration, top, impact, finish, landing, golfer }
 })()

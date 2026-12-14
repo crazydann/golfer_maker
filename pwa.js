@@ -65,6 +65,9 @@
   }
   navigator.serviceWorker.addEventListener('message', event => {
     if (event.source !== navigator.serviceWorker.controller || event.data?.type !== 'golfer-maker:assets') return
+    // Before this release the worker could confirm only the old set of
+    // cached files. Wait for controllerchange before promising offline use.
+    if (!(event.data.version >= 12)) return
     setOfflineStatus(event.data.ready ? '오프라인 플레이 준비 완료' : '인터넷에 연결하고 최신 버전을 불러와 주세요.')
   })
   navigator.serviceWorker.addEventListener('controllerchange', checkOffline)
@@ -91,13 +94,26 @@
       'assets/signature.js',
       'assets/shot-book.js',
       'assets/shot-book.css',
+      'assets/studio.js',
+      'assets/return-shot.js',
+      'assets/journey.js',
+      'assets/golf-story.js',
+      'assets/studio.css',
+      'assets/return-shot.css',
+      'assets/golf-story.css',
+      'assets/escape-0.svg',
+      'assets/escape-1.svg',
+      'assets/escape-2.svg',
       'assets/yardage.svg',
       'assets/club.js', 'assets/clubhouse.js', 'assets/club.css']
     const stamp = r => r?.headers.get('etag') || r?.headers.get('last-modified')
     const versions = await Promise.all(sources.map(async path => stamp(await caches.match(path))))
     let checking = false
-    async function check() {
+    let lastCheck = -Infinity
+    async function check(event) {
       if (document.hidden || checking || !navigator.onLine || !$('update').hidden) return
+      if (event?.type !== 'online' && performance.now() - lastCheck < 60000) return
+      lastCheck = performance.now()
       checking = true
       worker.update().catch(() => {})
       try {

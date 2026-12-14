@@ -101,6 +101,11 @@ const SwingMotion = (() => {
     return a.map((val, k) => val + (b[k] - val) * v + l * (b[k] - p[k]) - r * (q[k] - val))
   }
 
+  // Most of the visible adaptation happens in the range between starting
+  // stats and the second mastery level. Preserve smaller changes at both
+  // ends, with no abrupt change of pose when the golfer levels up.
+  const trained = (value) => 0.2 * value + 0.8 * smooth((value - 0.26) / 0.58)
+
   // Take a snapshot once per shot. In particular, a second replay or a seek
   // must not sample the live season or draw another random tournament result.
   function form(player, season) {
@@ -113,10 +118,10 @@ const SwingMotion = (() => {
     const mobility = (player.age - 35) / 60
     // Smaller arcs leave the club more upright at the top. Build and age
     // affect posture but don't confer a second bonus to the shot outcome.
-    const compact = 0.68 * (1 - power) + 0.21 * strain + 0.13 * mobility + 0.07 * build
-    const drift = (1 - accuracy) * (1.25 - focus / 200)
-    const tired = 0.52 * (1 - endurance) + 0.64 * strain
-    const speed = 0.69 + 0.47 * power - 0.08 * strain
+    const compact = 0.8 * (1 - trained(power)) + 0.11 * strain + 0.1 * mobility + 0.05 * build
+    const drift = (1 - trained(accuracy)) * (1.25 - focus / 200)
+    const tired = 0.9 * (1 - trained(endurance)) + 0.22 * strain
+    const speed = 0.69 + 0.28 * power + 0.19 * trained(power) - 0.08 * strain
     const rhythm = [-0.044, 0.054, 0.014][player.personality] - mobility * 0.025
     return {
       stats,
@@ -142,7 +147,7 @@ const SwingMotion = (() => {
   }
   const address = (t) => smooth((t + impact) / 0.19) * (1 - smooth((t + 1.46) / 0.23))
   const coil = (t) => smooth((t + 0.69) / 0.39) * (1 - smooth((t + 0.29) / 0.25))
-  const hold = (t) => smooth((t - 0.31) / 0.48) + 0.47 * smooth((t - 0.8) / 0.86)
+  const hold = (t) => smooth((t - 0.06) / 0.55) + 0.2 * smooth((t - 0.8) / 0.95)
 
   function iron(t, f) {
     const k = sample(club, clock(t, f))
@@ -154,12 +159,12 @@ const SwingMotion = (() => {
       const wander = f.drift * (smooth((t + 1.25) / 0.54) - smooth((t + 0.72) / 0.58))
       const settle = f.tired * hold(t)
       const waggle = address(t) * [1, 0, -1][f.personality]
-      grip[0] += 3.2 * waggle - 7 * arc - 4 * settle
-      grip[1] -= 21 * arc + 6 * settle - 1.6 * Math.abs(waggle)
-      grip[2] += 8 * arc + 6 * wander
+      grip[0] += 3.2 * waggle - 7 * arc - 10 * settle
+      grip[1] -= 26 * arc + 15 * settle - 1.6 * Math.abs(waggle)
+      grip[2] += 10 * arc + 6 * wander - 4 * settle
       // Rotate the grip and blade together. All changes vanish at the strike,
       // so the sweet spot always passes through the same ball.
-      const axis = rotation(0, -6 * wander, 55 * arc - 4 * settle - 2 * waggle)
+      const axis = rotation(-25 * settle, -6 * wander, 55 * arc - 4 * settle - 2 * waggle)
       shaft = rotate(axis, shaft)
       blade = rotate(axis, blade)
     }
@@ -193,6 +198,11 @@ const SwingMotion = (() => {
       const ready = address(t)
       const arc = f.compact * coil(t)
       const sway = f.drift * (smooth((t + 1.16) / 0.73) - smooth((t + 0.43) / 0.42))
+      // The more the upper body sways, the later the pelvis can clear.
+      // Pivot over the trail foot, then let the heel release through impact.
+      const late =
+        Math.min(1, f.drift) * smooth((t + 0.27) / 0.225) * (1 - smooth((t - 0.02) / 0.285))
+      const brace = f.tired * smooth(t / 0.32)
       const settle = f.tired * hold(t)
       // A forward press, a look down the line, or a light wrist waggle.
       if (f.personality === 0) {
@@ -205,13 +215,17 @@ const SwingMotion = (() => {
         sx -= 1.8 * ready
         turn -= 5 * ready
       }
-      hips += 11 * arc - 9 * settle
-      turn += 24 * arc - 11 * settle
-      sx -= 5.2 * sway + 2.8 * settle
-      px -= 2.1 * sway + 2.5 * settle
-      sy -= 3.4 * settle
-      py -= 1.6 * settle
-      heel -= 12 * settle
+      hips += 13 * arc - 22 * late - 17 * brace
+      turn += 34 * arc - 8 * late * (1 - smooth(t / 0.1)) - 19 * settle
+      sx -= 5.2 * sway + 8.5 * settle
+      px -= 2.1 * sway + 5 * late + 5.8 * brace
+      // A late pivot loses some of the hip hinge at contact. Rehearsal
+      // lets the lead hip turn back, leaving room for the hands to clear.
+      pz += 7 * late
+      sy += 1.8 * late - 5.5 * settle
+      sz -= 1.5 * late
+      py -= 2.5 * brace
+      heel *= (1 - 0.62 * late) * (1 - 0.46 * brace)
       bow += 6.5 * settle
     }
     const pelvis = [px, py, pz],
@@ -290,5 +304,17 @@ const SwingMotion = (() => {
       turn: turn * rad,
     }
   }
-  return { at, iron, top, impact, finish, ball, smooth, form }
+  // Read the exact review poses and central-difference clubhead speed.
+  // Coordinates are in cm. The two samples span 0.0001 s, hence 0.01.
+  function measure(f) {
+    const { hip } = at(impact, f)
+    const { shoe } = at(finish, f).legs[1]
+    return {
+      turn: -at(top, f).turn / rad,
+      open: Math.atan2(-hip[0][2], hip[2][2]) / rad,
+      heel: Math.asin(-shoe[2][1]) / rad,
+      speed: Math.hypot(...sub(iron(0.00005, f).sweet, iron(-0.00005, f).sweet)) / 0.01,
+    }
+  }
+  return { at, iron, top, impact, finish, ball, smooth, form, measure }
 })()

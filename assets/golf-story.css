@@ -1,0 +1,526 @@
+/* Optional personal goal. Keep the existing home layout and its one action. */
+.creator-dream {
+  width: 100%;
+  margin-top: -12px;
+  min-height: 50px;
+  border-bottom: 1px solid var(--rule);
+}
+.creator-dream span {
+  margin-left: auto;
+  color: var(--green);
+  font-weight: 550;
+  font-size: 0.94rem;
+}
+.story-pin {
+  position: absolute;
+  left: var(--panel);
+  top: calc(var(--head) + 7px);
+  background: #0a221cd4;
+  border: 1px solid #fffffd44;
+  color: var(--ink);
+  backdrop-filter: blur(14px);
+  border-radius: 28px;
+  padding: 0 11px 0 14px;
+  gap: 6px;
+  font-size: 0.9rem;
+  font-weight: 560;
+}
+.story-pin .glyph:first-child {
+  color: var(--green);
+}
+.story-wait:disabled {
+  width: 100%;
+  opacity: 1;
+  color: var(--muted);
+  font-size: 0.88rem;
+  border-bottom: 1px solid var(--rule);
+  font-weight: 480;
+  min-height: 49px;
+  text-align: left;
+}
+.story-wait small {
+  margin-left: auto;
+  color: var(--green);
+  font-size: inherit;
+  white-space: nowrap;
+}
+.story-link {
+  width: 100%;
+  border-radius: 15px;
+  padding: 13px 16px;
+  gap: 12px;
+  justify-content: flex-start;
+  text-align: left;
+  background: linear-gradient(115deg, #214637, #14342b);
+}
+.story-link span {
+  display: grid;
+  gap: 2px;
+}
+.story-link .glyph {
+  color: var(--green);
+}
+.story-link .glyph:last-child {
+  margin-left: auto;
+}
+.story-link small,
+.dream small,
+.story-hub small,
+.story-souvenir,
+.team-card span,
+.story-year small {
+  color: var(--muted);
+  font-size: 0.88rem;
+  line-height: 1.4;
+  font-weight: 450;
+}
+dialog:has(.dream-list, .story-hub, .trip) {
+  width: min(460px, 96vw);
+  max-height: 96dvh;
+}
+dialog:has(.dream-list, .story-hub, .trip) .dialog-head {
+  min-height: 56px;
+  padding: 5px 20px;
+}
+.content:has(.dream-list, .story-hub, .trip) {
+  padding: 14px 19px 18px;
+}
+.dream-list,
+.story-hub,
+.trip {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.dream-list {
+  gap: 0;
+}
+.dream-list h3 {
+  margin-top: 9px;
+}
+.dream-list p {
+  margin: 8px 0 15px;
+  color: var(--muted);
+  font-size: 0.93rem;
+}
+.dream {
+  text-align: left;
+  width: 100%;
+  min-height: 77px;
+  padding: 11px 0;
+  gap: 13px;
+  border-top: 1px solid var(--rule);
+  justify-content: start;
+}
+.dream .glyph:first-child,
+.story-heading span,
+.dream[aria-pressed='true'] b,
+.dream-task.earned i,
+.story-souvenir .glyph {
+  color: var(--green);
+}
+.dream .glyph:last-child,
+.dream > small {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.dream span,
+.dream-task span {
+  display: grid;
+  gap: 4px;
+}
+.dream b,
+.dream-task b {
+  font-weight: 570;
+  line-height: 1.35;
+}
+.dream small {
+  letter-spacing: -0.028em;
+}
+.dream-list .secondary {
+  margin-top: 11px;
+}
+.dream-cancel,
+.trip-back,
+.trip-other {
+  font-size: 0.94rem;
+  color: var(--muted);
+  font-weight: 500;
+}
+.story-heading,
+.story-heading span,
+.dream-tasks h3,
+.story-souvenir,
+.team-card,
+.story-year > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.story-heading {
+  justify-content: space-between;
+  margin: -9px 1px -7px;
+}
+.story-heading button {
+  font-size: 0.91rem;
+  font-weight: 490;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.story-cover,
+.postcard {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 15px;
+  background: var(--mint);
+}
+.story-cover {
+  display: grid;
+  align-items: end;
+  min-height: 159px;
+  padding: 48px 17px 17px;
+}
+.story-cover img {
+  position: absolute;
+  inset: 0;
+  object-fit: cover;
+  width: 100%;
+  height: 100%;
+  z-index: -2;
+}
+.story-cover:before,
+.postcard:before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, #00190915, #0c221ca6 55%, #061f1ad9);
+  z-index: -1;
+}
+.story-cover h3 {
+  font-weight: 570;
+  font-size: 1.43rem;
+  margin-bottom: 5px;
+}
+.story-cover span {
+  font-size: 0.92rem;
+}
+.dream-tasks {
+  margin: 8px 0 4px;
+}
+.dream-tasks h3,
+.story-hub > h3 {
+  font-size: 1.09rem;
+}
+.dream-tasks h3 small {
+  margin-left: auto;
+  color: var(--green);
+}
+.dream-task {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 12px 0;
+  border-bottom: 1px solid #ffffff1c;
+}
+.dream-task i {
+  width: 22px;
+  height: 22px;
+  border: 1px solid #ffffff70;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: 50%;
+}
+.dream-task.earned i {
+  background: var(--mint);
+  border-color: var(--green);
+}
+.dream-task span {
+  flex: 1;
+  gap: 1px;
+}
+.other-dreams {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.other-dreams button {
+  font-size: 0.93rem;
+  border-radius: 12px;
+  background: var(--mint);
+  font-weight: 520;
+  padding: 7px;
+  min-height: 48px;
+}
+.other-dreams .glyph {
+  color: var(--green);
+}
+.story-friend {
+  display: flex;
+  gap: 11px;
+  align-items: center;
+  text-align: left;
+  background: #203c31;
+  border-radius: 15px;
+  padding: 13px;
+}
+.story-friend img {
+  align-self: start;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at top, #9ff4cf, #356959);
+  object-fit: cover;
+  object-position: center top;
+}
+.story-friend small {
+  color: var(--green);
+  font-size: 0.84rem;
+}
+.story-friend p {
+  font-size: 0.95rem;
+  margin-top: 3px;
+  line-height: 1.42;
+}
+.postcard img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  display: block;
+  position: relative;
+  z-index: -2;
+}
+.postcard:before {
+  background: linear-gradient(transparent 60%, #041d16db);
+}
+.postcard > div {
+  position: absolute;
+  inset: auto 13px 11px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 3px;
+}
+.postcard b {
+  font:
+    540 1.08rem Archivo,
+    sans-serif;
+  letter-spacing: 0.07em;
+}
+.postcard small {
+  font:
+    500 0.82rem DM,
+    sans-serif;
+}
+.story-souvenir {
+  font-size: 0.9rem;
+  flex-wrap: wrap;
+}
+.story-souvenir b {
+  margin-left: auto;
+  color: var(--ink);
+}
+.trip > h3 {
+  margin-top: 6px;
+}
+.trip > p {
+  margin-bottom: 8px;
+  color: var(--muted);
+}
+.trip-tabs,
+.team-card {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+}
+.trip-tabs {
+  background: var(--pine);
+  border-radius: 16px;
+  padding: 4px;
+}
+.trip-tabs button {
+  gap: 3px;
+  font-size: 0.9rem;
+  border-radius: 12px;
+  color: var(--muted);
+  font-weight: 520;
+}
+.trip-tabs button[aria-pressed='true'] {
+  background: #28503f;
+  color: white;
+}
+.team-target,
+.trip-tabs .glyph,
+.trip-other {
+  color: var(--green);
+}
+.team-card {
+  margin: 4px 0;
+  text-align: center;
+}
+.team-card b {
+  display: block;
+  color: var(--ink);
+  margin-top: 2px;
+}
+.team-card span + span {
+  border-left: 1px solid var(--rule);
+}
+.trip .trip-back {
+  border-top: 1px solid var(--rule);
+  margin-top: -6px;
+}
+.story-year {
+  display: grid;
+  gap: 9px;
+  padding-block: 10px;
+  border-block: 1px solid var(--rule);
+}
+.story-year .glyph {
+  color: var(--green);
+}
+@media (min-width: 901px) {
+  .story-pin {
+    top: 23px;
+    left: 27px;
+  }
+}
+@media (max-width: 365px), (max-height: 715px) {
+  .content:has(.dream-list, .story-hub, .trip) {
+    padding: 10px 13px 14px;
+  }
+  .dream {
+    min-height: 68px;
+    gap: 9px;
+  }
+  .dream-list h3 {
+    font-size: 1.2rem;
+  }
+  .story-pin {
+    top: var(--head);
+    font-size: 0.85rem;
+  }
+  .story-cover {
+    min-height: 128px;
+  }
+  .story-pin .glyph:first-child,
+  .other-dreams .glyph {
+    display: none;
+  }
+  .postcard > div {
+    inset: auto 9px 8px;
+  }
+  .postcard b {
+    font-size: 0.94rem;
+  }
+  .story-wait:disabled {
+    font-size: 0.8rem;
+  }
+}
+@media (max-width: 390px) {
+  .large .trip-tabs .glyph,
+  .large .story-wait .glyph,
+  .large .other-dreams .glyph {
+    display: none;
+  }
+}
+.story-clips {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+  gap: 4px;
+}
+.story-clips button {
+  color: var(--green);
+  font-size: 0.91rem;
+  min-height: 48px;
+}
+.story-souvenir {
+  justify-content: flex-start;
+  border-block: 1px solid var(--rule);
+  padding-block: 5px;
+}
+.moment {
+  color: var(--gold);
+  font-weight: 540;
+}
+.club-hero .story-landscape img {
+  position: absolute;
+  top: 0;
+  inset-inline: 0;
+  height: 100%;
+  object-position: 58% 50%;
+  mask-image: none;
+}
+.club-hero .story-landscape:after {
+  background: linear-gradient(
+    180deg,
+    #081a16eb,
+    #081a16a1 10%,
+    transparent 33%,
+    transparent 42%,
+    #0d1916ce 74%,
+    var(--pine) 98%
+  );
+}
+.gold-ball:before {
+  content: '';
+  display: inline-block;
+  vertical-align: 0.09em;
+  border-radius: 50%;
+  background: var(--gold);
+  width: 9px;
+  height: 9px;
+  margin-right: 5px;
+}
+.closest.in-flight {
+  grid-template-rows: auto 1fr;
+}
+.in-flight .near-play,
+.in-flight .near-result {
+  align-content: center;
+}
+.flight-cue {
+  padding: 14px 12px;
+  text-align: center;
+}
+.flight-cue h3 {
+  margin-top: 6px;
+}
+.flight-cue small {
+  color: var(--green);
+}
+.flight-cue div {
+  height: 3px;
+  background: #ffffff2b;
+  margin: 20px auto 0;
+  width: 62%;
+  border-radius: 6px;
+}
+.flight-cue i {
+  display: block;
+  background: var(--green);
+  width: 0;
+  height: 100%;
+  border-radius: 6px;
+}
+.earned-pins {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  justify-content: center;
+  margin-top: 6px;
+  color: var(--gold);
+}
+.earned-pins small {
+  font-size: 0.85rem;
+}
+.club-details .bang,
+nav .bang {
+  background: var(--green);
+  color: var(--pine);
+}
+.club-details .bang {
+  height: 15px;
+  width: 15px;
+}

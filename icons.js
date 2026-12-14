@@ -9,6 +9,10 @@ const icon = (() => {
 
   const icons = {
     // Navigation and club services
+    pair:
+      circle(8, 7, 3.3) +
+      circle(17.5, 8, 2.6) +
+      line('M2 20v-2.1a6 6 0 0 1 12 0V20M16 13a5.5 5.5 0 0 1 6 5.5V20'),
     menu: line('M2 8h20 M2 16h20'),
     home: line('M2 11.5 12 3l10 8.5M4.5 10.3V21h5v-7h5v7H19.5V10.3'),
     shop: line('M4.8 8h14.4l1.6 13h-17.6L4.8 8ZM8.6 10V6a3.4 3.4 0 0 1 6.8 0v4'),

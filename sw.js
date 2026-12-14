@@ -1,7 +1,8 @@
 // Only handle this game's files. Other projects on the same Pages origin are independent.
 const root = self.registration.scope
 const prefix = 'golfer-maker:' + root + ':'
-const cacheName = prefix + '11'
+const version = 12
+const cacheName = prefix + version
 const shell = [
   './',
   'style.css',
@@ -28,6 +29,16 @@ const shell = [
   'assets/signature.js',
   'assets/shot-book.js',
   'assets/shot-book.css',
+  'assets/studio.js',
+  'assets/return-shot.js',
+  'assets/journey.js',
+  'assets/golf-story.js',
+  'assets/studio.css',
+  'assets/return-shot.css',
+  'assets/golf-story.css',
+  'assets/escape-0.svg',
+  'assets/escape-1.svg',
+  'assets/escape-2.svg',
   'assets/yardage.svg',
   'assets/club.css',
   ...Array.from({ length: 6 }, (_, i) => 'assets/markers/' + i + '.webp'),
@@ -58,6 +69,7 @@ self.addEventListener('message', (event) => {
       const saved = new Set((await cache.keys()).map((request) => request.url))
       event.source?.postMessage({
         type: 'golfer-maker:assets',
+        version,
         ready: shell.every((url) => saved.has(url)),
       })
     })(),

@@ -1,0 +1,214 @@
+dialog:has(.retake) {
+  width: min(460px, 96vw);
+  max-height: 96dvh;
+}
+dialog:has(.retake) .dialog-head {
+  padding: 6px 20px;
+  min-height: 56px;
+}
+.content:has(.retake) {
+  padding: 8px 18px 10px;
+}
+.retake {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.retake h3 {
+  color: var(--ink);
+  margin-top: 16px;
+  line-height: 1.3;
+  font-size: 1.58rem;
+}
+.retake p {
+  color: var(--muted);
+}
+.retake-scenes {
+  display: grid;
+  gap: 12px;
+  padding-top: 8px;
+}
+.retake-scenes button {
+  padding: 18px;
+  justify-content: space-between;
+  text-align: left;
+  min-height: clamp(84px, 13vh, 120px);
+  background-size: cover;
+  background-position: center 40%;
+  border-radius: 16px;
+  border: 1px solid #fffcbb24;
+  box-shadow: inset 0 0 48px #16312a20;
+  text-shadow: 0 2px 6px #081c15b0;
+}
+.retake-scenes [data-retake='2'] {
+  background-position: center top;
+}
+.retake-scenes > button > .glyph {
+  background: #12241eb3;
+  padding: 5px;
+  height: 32px;
+  width: 32px;
+  border-radius: 50%;
+}
+.retake-scenes b,
+.retake-title > b {
+  font-size: 1.19rem;
+}
+.retake-scenes small {
+  font-weight: 470;
+  display: flex;
+  gap: 5px;
+  color: #f8fbf5;
+  margin-top: 4px;
+  align-items: center;
+}
+.retake-back {
+  color: var(--muted);
+  gap: 2px;
+}
+.retake-title,
+.retake-footer {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+.retake-title button {
+  font-size: 0.92rem;
+  color: var(--green);
+  gap: 3px;
+}
+.retake-course {
+  background-position: center;
+  background-size: cover;
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: inset 0 0 38px #16312a29;
+}
+.retake-course svg {
+  display: block;
+  width: 100%;
+  filter: drop-shadow(0 1px 1.5px #102516);
+}
+.retake-message {
+  text-align: center;
+  text-wrap: balance;
+  display: grid;
+  gap: 5px;
+  align-content: center;
+  padding-top: 4px;
+  min-height: 5.15em;
+}
+.retake-message strong {
+  color: var(--green);
+  font-size: 1.15rem;
+}
+.is-won .retake-message strong {
+  color: var(--gold);
+}
+.retake-message span {
+  line-height: 1.4;
+  color: var(--muted);
+  font-size: 0.96rem;
+}
+.retake-control {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  text-align: center;
+  padding: 12px 12px 6px;
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+  background: #0a1c16;
+}
+.retake-control button {
+  border-radius: 50%;
+  height: 46px;
+  width: 46px;
+  flex: none;
+  background: var(--mint);
+  margin-bottom: 6px;
+}
+.retake-control > div {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.retake-control output {
+  font-weight: 600;
+  color: var(--ink);
+}
+.retake-control input {
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+  margin: 0;
+  width: 100%;
+  touch-action: pan-y;
+  background:
+    linear-gradient(var(--muted), var(--muted)) center / calc(100% - 22px) 1px no-repeat,
+    repeating-linear-gradient(90deg, #fff9 0 1px, transparent 1px 25%) center / calc(100% - 22px)
+      16px no-repeat,
+    repeating-linear-gradient(90deg, #fff6 0 1px, transparent 1px 5%) center / calc(100% - 22px) 8px
+      no-repeat;
+}
+.retake-control input::-webkit-slider-thumb {
+  appearance: none;
+  width: 23px;
+  height: 23px;
+  border-radius: 50%;
+  background: var(--green);
+  border: 4px solid var(--pine);
+  box-shadow: 0 0 0 1px var(--green);
+}
+.retake-control input::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--green);
+  border: 4px solid var(--pine);
+  box-shadow: 0 0 0 1px var(--green);
+}
+.retake-footer button {
+  flex: none;
+}
+.retake-footer small {
+  font-size: 0.84rem;
+  color: var(--muted);
+  text-align: right;
+}
+@media (max-width: 360px), (max-height: 710px) {
+  .content:has(.retake) {
+    padding: 4px 12px 6px;
+  }
+  .retake {
+    gap: 6px;
+  }
+  .retake-control {
+    padding: 6px 8px 0;
+    gap: 8px;
+  }
+  .retake-scenes button {
+    padding: 14px 12px;
+  }
+  .retake h3 {
+    margin-top: 9px;
+    font-size: 1.34rem;
+  }
+  .retake-title > b {
+    font-size: 1.05rem;
+  }
+  .retake-control output {
+    font-size: 0.92rem;
+  }
+  .retake-shot {
+    min-height: 50px;
+  }
+}
+@media (max-height: 670px) {
+  .retake-course {
+    width: min(100%, 48dvh);
+    justify-self: center;
+  }
+}

@@ -44,9 +44,10 @@ function createSignature(life) {
     // The final Sunday commits life.log to weeks before the summary appears.
     const days = (s.weeks || []).flatMap((w) => w.days || [])
     if (s.phase === 'plan' && s.life?.log) days.push(...life.history(s.life))
+    const previous = s.signature?.book?.[type.id]?.carried || 0
     return days.reduce(
       (count, day) => count + day.slots.filter((x) => type.training.includes(x)).length,
-      0,
+      previous,
     )
   }
 

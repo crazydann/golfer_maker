@@ -22,7 +22,7 @@ const Club = (() => {
     if (s.puttHoled || Object.values(s.practice || {}).some((r) => r.holed)) list.push(3)
     if (s.results.some((r) => r.rank === 1)) list.push(4)
     if (tasks(s).every(Boolean)) list.push(5)
-    return list
+    return [...new Set([...list, ...(s.journey?.pins || [])])].sort((a, b) => a - b)
   }
   function worn(s) {
     const available = owned(s)
@@ -50,6 +50,8 @@ const Club = (() => {
     return { day, hole, distance, center, width }
   }
   const tier = (m) => (m <= 0.1 ? 100 : m <= 1 ? 80 : m <= 3 ? 60 : m <= 8 ? 40 : 20)
+  const errorAt = ({ center, width }, position) =>
+    Math.round((60 * (position - center)) / width) / 10
   function hit(s, day, position, now) {
     if (
       s.phase !== 'plan' ||
@@ -62,8 +64,7 @@ const Club = (() => {
       s.near?.day > day
     )
       return false
-    const { center, width } = target(s, now)
-    const error = Math.round((60 * (position - center)) / width) / 10
+    const error = errorAt(target(s, now), position)
     const miss = Math.abs(error)
     const previous = s.near?.day === day ? s.near : null
     const best = Math.min(previous?.best ?? Infinity, miss)
@@ -74,6 +75,6 @@ const Club = (() => {
     s.money += prize
     return { error, prize, best, record, improved }
   }
-  return { markers, tasks, owned, worn, equip, collect, target, tier, hit }
+  return { markers, tasks, owned, worn, equip, collect, target, tier, errorAt, hit }
 })()
 if (typeof module !== 'undefined') module.exports = Club

@@ -307,6 +307,9 @@ def check_season(browser, width, height):
     page.reload()
     registered = game()
     assert registered.pop("player")["name"] == "최지우"
+    registration = registered.pop("journey")
+    assert registration["first"]["stats"] == [45, 50, 42, 38]
+    assert registration["first"]["player"]["name"] == "최지우"
     assert registered == legacy and not page.evaluate("sound")
     assert not errors, errors
     page.close()

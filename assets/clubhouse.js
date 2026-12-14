@@ -53,7 +53,7 @@ const Clubhouse = (() => {
           <small>${i === worn ? '사용 중' : earned ? '선수 카드에 달기' : condition}</small></button>`
         })
         .join('')}</div>
-      ${state.near ? `<div class="life-note">시즌 니어핀 최고 기록 · 핀까지 ${metres(state.near.record)}</div>` : ''}
+      ${state.near ? `<div class="life-note">니어핀 최고 기록 · 핀까지 ${metres(state.near.record)}</div>` : ''}
       ${back()}`,
     )
   }
@@ -69,39 +69,50 @@ const Clubhouse = (() => {
   }
   const badge = (id) =>
     `<div class="new-pin">${marker(id, 43)}<span>${Club.markers[id][0]} 마커 획득${id === 5 ? ' · +100 G' : ''}</span></div>`
-  function near() {
+  function near(trip) {
     if (state.phase !== 'plan') return
-    const target = Club.target(state, Date.now())
+    const target = trip ? Journey.tee(state, trip.i, trip.duo) : Club.target(state, Date.now())
+    if (!target) return
+    const resort = trip && Journey.courses[trip.i]
+    const limit = target.limit ?? 3
     const { hole, center, width, distance, day } = target
-    if (state.near?.day > day) {
+    if (!trip && state.near?.day > day) {
       show(
         '니어핀 도전',
         '<p>오늘보다 나중에 기록된 샷이 있어요. 기기의 날짜와 시간을 확인해 주세요.</p>' + back(),
       )
       return
     }
-    const paid = state.near?.day === day
+    const paid = !trip && state.near?.day === day
     const best = paid ? metres(state.near.best) : '도전 전'
+    const courseSrc = trip ? `assets/escape-${hole}.svg` : `assets/holes/${hole}.webp`
+    const heading = trip?.duo
+      ? '서진과 합계 ' + resort.goal + ' m 이내'
+      : '깃대에서 3 m 안에 붙이기'
     show(
-      '니어핀 도전',
+      trip ? resort.name + (trip.duo ? ' · 팀 도전' : ' · 티오프') : '니어핀 도전',
       `<section class="closest">
-      <div class="pin-landscape" style="background-image:url(assets/holes/${hole}.webp)">
+      <div class="pin-landscape" style="background-image:url(${courseSrc})">
         <canvas width="960" height="540" role="img" aria-label="${playerName()} 선수의 니어핀 샷"></canvas>
-        <strong>${g.holes[hole].name} · ${distance} m</strong>
+        <strong>${trip ? resort.time : g.holes[hole].name} · ${distance} m</strong>
       </div>
       <div class="near-play">
-        <div class="near-copy"><h3>깃대에서 3 m 안에 붙이기</h3><p></p></div>
-        <div class="shot-scale" style="--spot:${center * 100}%;--size:${width * 100}%">
+        <div class="near-copy"><h3>${heading}</h3>${trip?.duo ? `<div class="team-target">서진 ${resort.friend} m · 내 공은 ${limit} m 안에 붙이세요.</div>` : ''}<p></p></div>
+        <div class="shot-scale" style="--spot:${center * 100}%;--size:${(width * 100 * limit) / 3}%">
           <div class="target-zone"></div><i class="needle"></i>
           <input type="range" min="0" max="1000" id="near-aim" aria-label="샷 세기 조절" aria-describedby="near-read" hidden>
         </div>
         <div class="shot-scale-label"><span>짧게</span><b id="near-read">목표 구간</b><span>길게</span></div>
         <button class="primary" id="near-hit">샷! ${icon('arrow', 22)}</button>
-        <div class="near-controls"><span>오늘 최고 · ${best}</span><button id="near-mode"></button></div>
-        <details><summary>점수와 보상</summary>
+        <div class="near-controls"><span>${trip ? '초대 라운드' : '오늘 최고 · ' + best}</span><button id="near-mode"></button></div>
+        ${
+          trip
+            ? `<button class="trip-back" data-do="travel" data-n="${hole}" data-day="${Number(trip.duo)}">${icon('left', 18)} 초대장으로</button>`
+            : `<details><summary>점수와 보상</summary>
         <p>핀에 가까울수록 좋아요. 정확도가 오르면 초록 구간이 넓어져요.</p>
         <p>기본 20 G · 8 m 이내 40 G · 3 m 이내 60 G · 1 m 이내 80 G · 0.1 m 이내 홀인원 100 G</p>
-        <p>한국 시간 하루 최고 보상까지 차액만 받아요. 여러 번 쳐도 일정과 체력은 그대로예요.</p></details>
+        <p>한국 시간 하루 최고 보상까지 차액만 받아요. 여러 번 쳐도 일정과 체력은 그대로예요.</p></details>`
+        }
       </div>
       <div class="near-result" role="status" hidden></div>
     </section>`,
@@ -126,7 +137,10 @@ const Clubhouse = (() => {
     const form = typeof Swing !== 'undefined' && SwingMotion.form(player, state)
     const scene = (error) => {
       if (typeof Swing !== 'undefined' && window.Path2D && course.naturalWidth) {
-        paint = Swing.scene(canvas, course, player, hole, { form, near: { error, distance } })
+        paint = Swing.scene(canvas, course, player, hole, {
+          form,
+          near: { error, distance, limit, pin: target.pin, partner: target.partner },
+        })
       }
     }
     course.onload = () => {
@@ -134,12 +148,12 @@ const Clubhouse = (() => {
       scene(0)
       draw()
     }
-    course.src = `assets/holes/${hole}.webp`
+    course.src = courseSrc
     function move(x) {
       position = x
       needle.style.left = 100 * x + '%'
       const delta = ((x - center) * 6) / width
-      const inside = Math.abs(delta) <= 3
+      const inside = Math.abs(Club.errorAt(target, x)) <= limit
       needle.classList.toggle('inside', inside)
       if (manual) {
         label.textContent = inside ? '목표 구간' : delta < 0 ? '조금 더 길게' : '조금 더 짧게'
@@ -180,15 +194,24 @@ const Clubhouse = (() => {
       if (fired || !present()) return
       if (staleSeason()) return location.reload()
       const previous = Club.owned(state)
-      const receipt = Club.hit(state, day, position, Date.now())
+      const previousBest = state.near?.record
+      const receipt = trip
+        ? Journey.play(state, hole, trip.duo, position)
+        : Club.hit(state, day, position, Date.now())
       if (!receipt) {
         near()
         findExpired()
         return
       }
+      // Keep the green anchored when the controls give way to the downswing.
+      root.style.minHeight = root.offsetHeight + 'px'
+      root.classList.add('in-flight')
       fired = true
       cancelAnimationFrame(frame)
-      Club.collect(state)
+      if (!trip) {
+        Journey.remember(state, target, receipt)
+        Club.collect(state)
+      }
       save()
       render()
       const unlocked = newMarkers(previous)
@@ -219,21 +242,25 @@ const Clubhouse = (() => {
         if (paint) draw(Swing.duration)
         find('.near-play').hidden = true
         result.hidden = false
-        result.innerHTML = `<h3>${feedback} · 핀까지 ${metres(miss)}</h3>
+        result.innerHTML = trip
+          ? GolfStory.roundResult(hole, trip.duo, receipt)
+          : `<h3>${feedback} · 핀까지 ${metres(miss)}</h3>
           <b>오늘 최고 ${metres(best)}${prize ? ' · +' + prize + ' G' : ' · 추가 보상 없음'}</b>
-          <p>${tip}</p>
-          ${unlocked.map(badge).join('')}
-          ${unlocked.includes(0) ? '<small>정확도를 키우면 초록 구간이 더 넓어져요.</small>' : ''}
+          ${GolfStory.friendly(previousBest, miss, tip)}
           <div class="near-end"><button class="secondary" data-do="near">다시 치기</button>
-          <button class="primary" data-do="close">육성 홈 ${icon('arrow', 19)}</button></div>`
-        chime(miss <= 3 ? [523, 659, 784, 1047] : [523, 659])
+          <button class="primary" data-do="close">육성 홈 ${icon('arrow', 19)}</button></div>
+          ${unlocked.length ? `<div class="earned-pins">${unlocked.map((i) => marker(i, 31)).join('')}<small>${unlocked.map((i) => Club.markers[i][0]).join(' · ')} 마커 획득</small></div>` : ''}`
+        chime(miss <= limit ? [523, 659, 784, 1047] : [523, 659])
         result.querySelector('.primary').focus({ preventScroll: true })
       }
       scene(error)
       if (reducedMotion.matches || !paint) return finish()
-      find('.near-play').innerHTML =
-        '<button class="secondary full" id="near-skip">바로 결과 보기</button>'
+      find('.near-play').innerHTML = `
+        <div class="flight-cue"><small>${trip ? resort.name : g.holes[hole].name} · ${distance} m</small>
+        <h3>${playerName()}의 샷</h3><div><i></i></div></div>
+        <button class="secondary full" id="near-skip">바로 결과 보기</button>`
       find('#near-skip').onclick = finish
+      const progress = find('.flight-cue i')
       let start,
         impact = false
       function swing(now) {
@@ -247,6 +274,7 @@ const Clubhouse = (() => {
         }
         if (t > Swing.duration) return finish()
         draw(t)
+        progress.style.width = (100 * t) / Swing.duration + '%'
         frame = requestAnimationFrame(swing)
       }
       chime([392])
@@ -265,6 +293,7 @@ const Clubhouse = (() => {
     collectionLink,
     badge,
     metres,
-    actions: { near, markers: collection, equip },
+    trip: (i, duo) => near({ i, duo }),
+    actions: { near: () => near(), markers: collection, equip },
   }
 })()

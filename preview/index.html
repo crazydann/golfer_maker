@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#f4f5f2">
+  <title>골퍼 메이커 · 홈 화면 시안</title>
+  <style>
+    * { box-sizing: border-box }
+    body {
+      margin: 0;
+      font: 16px/1.6 -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', system-ui, sans-serif;
+      background: #f4f5f2;
+      color: #102720;
+      word-break: keep-all;
+      letter-spacing: -.025em;
+    }
+    a { color: inherit; text-underline-offset: .24em }
+    a:focus-visible { outline: 3px solid #338967; outline-offset: 2px }
+    main, header { width: min(100% - 64px, 1226px); margin-inline: auto }
+    header { display: flex; align-items: center; justify-content: space-between; padding: 32px 0 }
+    h1 { font-size: clamp(20px, 3vw, 29px); letter-spacing: -.04em; margin: 0 }
+    header a { display: flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 16px;
+               font-weight: 600; border-radius: 30px; color: white; background: #153e34; text-decoration: none }
+    header span { font-size: 14px; letter-spacing: .11em; font-weight: 650; color: #505f58 }
+    main { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 28px }
+    figure { margin: 0 }
+    figure a, img { display: block; width: 100% }
+    img { height: auto; box-shadow: 0 8px 24px -10px #0c291d30; border-radius: 12px }
+    figcaption { margin: 20px 4px 8px; color: #45514a; font-size: 16px }
+    nav {display: none}
+    footer { text-align: center; color: #495c54; margin: 28px 16px; font-size: 15px }
+    @media (max-width: 880px) {
+      header, main, nav { width: min(100%, 480px); margin-inline: auto }
+      header { padding: 15px 16px 10px; gap: 8px }
+      header span { font-size: 12px }
+      header a { font-size: 15px; padding: 0 14px }
+      main { display: block }
+      nav { position: sticky; top: 0; background: #f4f5f2; z-index: 1;
+            display: flex; justify-content: space-evenly; border-bottom: 1px solid #d4d9d4 }
+      nav a { display: grid; place-items: center; height: 52px; text-decoration: none; font-weight: 600; flex: 1 }
+      figure { scroll-margin-top: 52px }
+      img { border-radius: 0; box-shadow: none }
+      figcaption { margin: 18px 20px 34px }
+      body:has(#d:target) a[href="#d"], body:has(#e:target) a[href="#e"],
+      body:has(#f:target) a[href="#f"] { box-shadow: inset 0 -3px #135b43 }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div><span>GOLFER MAKER</span><h1>육성 홈 시안</h1></div>
+    <a href="./Golf-Mobile.pdf">PDF 열기 ↗</a>
+  </header>
+  <nav aria-label="시안 바로가기">
+    <a href="#d">D 화이트</a><a href="#e">E 딥 그린</a><a href="#f">F 민트</a>
+  </nav>
+  <main>
+    <figure id="d">
+      <a href="./Golf-D.jpg"><img src="./Golf-D.jpg" width="780" height="1804" alt="D 화이트 확대. 바닷가의 남성 골퍼 아래 흰 바탕에 오늘의 니어핀과 활동 목록이 보입니다."></a>
+      <figcaption>선수 사진 아래에 오늘의 도전을 두고, 시원한 여백으로 첫 샷 버튼을 강조했습니다.</figcaption>
+    </figure>
+    <figure id="e">
+      <a href="./Golf-E.jpg"><img src="./Golf-E.jpg" width="780" height="1804" alt="E 딥 그린 확대. 코스 위 여성 골퍼와 밝은 첫 샷 버튼, 네 가지 능력치가 보입니다."></a>
+      <figcaption>코스에서 짙은 녹색 배경으로 자연스럽게 이어집니다. 첫 샷과 능력치를 함께 볼 수 있습니다.</figcaption>
+    </figure>
+    <figure id="f">
+      <a href="./Golf-F.jpg"><img src="./Golf-F.jpg" width="780" height="1804" alt="F 민트 확대. 스윙 일러스트 아래 네 가지 능력치와 첫 샷 버튼이 나란히 보입니다."></a>
+      <figcaption>스윙 장면을 선명한 색으로 그렸습니다. 거리와 첫 샷 버튼을 한 줄에 모았습니다.</figcaption>
+    </figure>
+  </main>
+  <footer>이미지를 누르면 크게 열립니다.<br>가상 선수로 만든 검토용 시안입니다. 게임과 저장 기록은 그대로입니다.</footer>
+</body>
+</html>

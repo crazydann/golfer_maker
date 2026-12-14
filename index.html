@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>골퍼 메이커</title>
+    <link rel="icon" href="assets/item-2.webp" />
+    <link rel="preload" href="assets/coast.webp" as="image" />
+    <link rel="stylesheet" href="style.css" />
+    <script src="icons.js" defer></script>
+    <script src="engine.js" defer></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap topbar">
+        <h1><img src="assets/item-2.webp" alt="" />골퍼 메이커</h1>
+        <nav aria-label="게임 메뉴" id="nav"></nav>
+        <div class="tools" id="tools"></div>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="scene">
+        <div id="date"></div>
+        <img class="player" src="assets/player.webp" alt="골프 선수 한여름" />
+        <button id="speech" data-do="talk"></button>
+      </div>
+      <div class="board">
+        <section id="profile" class="panel" aria-label="선수 정보"></section>
+        <section id="schedule" class="panel" aria-label="주간 일정"></section>
+      </div>
+      <p id="save-status" role="status"></p>
+    </main>
+    <dialog aria-labelledby="title" id="popup"></dialog>
+    <div id="toast" role="status"></div>
+    <noscript>자바스크립트를 켜면 게임을 시작할 수 있어요.</noscript>
+  </body>
+</html>

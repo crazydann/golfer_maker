@@ -1,0 +1,269 @@
+'use strict'
+const Clubhouse = (() => {
+  const bang = '<i class="bang" aria-hidden="true">!</i><span class="sr-only">지금 가능</span>'
+  const flag = (ready) => (ready ? bang : '')
+  const marker = (id, size = 48) =>
+    `<img class="ball-marker" width="${size}" height="${size}" src="assets/markers/${id}.webp" alt="">`
+  const count = (s) => Club.tasks(s).filter(Boolean).length
+  const metres = (d) => d.toFixed(1) + ' m'
+  const tasks = ['니어핀 한 번 치기', '일정 한 번 확인하기', '오늘의 한 수 풀기']
+  let manualChoice
+  const playerPin = () => (Club.worn(state) === null ? icon('medal', 21) : marker(Club.worn(state), 29))
+  function collectionLink() {
+    const worn = Club.worn(state)
+    const done = state.introPaid
+    return `<button class="club-mission" data-do="markers">
+      ${marker(done ? worn : 5, 48)}
+      <span><b>${done ? '나의 볼 마커' : '입문 미션 ' + count(state) + ' / 3'}</b>
+      <small>${done ? Club.markers[worn][0] + ' 사용 중' : '세 가지를 마치면 100 G와 단풍 마커'}</small></span>
+      ${
+        done
+          ? `<strong>${Club.owned(state).length} / 6</strong>`
+          : `<span class="mission-progress" aria-hidden="true">${Club.tasks(state)
+              .map((v) => `<i class="${v ? 'filled' : ''}"></i>`)
+              .join('')}</span>`
+      }
+      ${icon('chevron', 17)}</button>`
+  }
+  function collection() {
+    const owned = Club.owned(state)
+    const worn = Club.worn(state)
+    show(
+      '나의 볼 마커 · ' + owned.length + ' / 6',
+      `
+      ${
+        !state.introPaid
+          ? `<div class="intro-task"><b>입문 미션 · ${count(state)} / 3</b>
+      <p>순서는 자유예요. 세 가지를 마치면 단풍 마커와 100 G를 받아요.</p>
+      ${Club.tasks(state)
+        .map(
+          (v, i) =>
+            `<span>${v ? icon('check', 19) : icon('flag', 19)}${tasks[i]}${v ? ' · 완료' : ''}</span>`,
+        )
+        .join('')}</div>`
+          : ''
+      }
+      <p>모은 마커를 골라 선수 카드에 달아 보세요.</p>
+      <div class="pin-grid">${Club.markers
+        .map(([label, condition], i) => {
+          const earned = owned.includes(i)
+          return `<button data-do="equip" data-n="${i}" aria-pressed="${i === worn}" ${earned ? '' : 'disabled'}>
+          ${marker(i, 78)}<b>${label}</b>
+          <small>${i === worn ? '사용 중' : earned ? '선수 카드에 달기' : condition}</small></button>`
+        })
+        .join('')}</div>
+      ${state.near ? `<div class="life-note">시즌 니어핀 최고 기록 · 핀까지 ${metres(state.near.record)}</div>` : ''}
+      ${back()}`,
+    )
+  }
+  function equip(n) {
+    if (!Club.equip(state, n)) return
+    save()
+    render()
+    popup.close()
+    toast(Club.markers[n][0] + ' 마커를 달았어요.')
+  }
+  function newMarkers(previous) {
+    return Club.owned(state).filter((n) => !previous.includes(n))
+  }
+  const badge = (id) =>
+    `<div class="new-pin">${marker(id, 43)}<span>${Club.markers[id][0]} 마커 획득${id === 5 ? ' · +100 G' : ''}</span></div>`
+  function near() {
+    if (state.phase !== 'plan') return
+    const target = Club.target(state, Date.now())
+    const { hole, center, width, distance, day } = target
+    if (state.near?.day > day) {
+      show(
+        '니어핀 도전',
+        '<p>오늘보다 나중에 기록된 샷이 있어요. 기기의 날짜와 시간을 확인해 주세요.</p>' + back(),
+      )
+      return
+    }
+    const paid = state.near?.day === day
+    const best = paid ? metres(state.near.best) : '도전 전'
+    show(
+      '니어핀 도전',
+      `<section class="closest">
+      <div class="pin-landscape" style="background-image:url(assets/holes/${hole}.webp)">
+        <canvas width="960" height="540" role="img" aria-label="${playerName()} 선수의 니어핀 샷"></canvas>
+        <strong>${g.holes[hole].name} · ${distance} m</strong>
+      </div>
+      <div class="near-play">
+        <div class="near-copy"><h3>깃대에서 3 m 안에 붙이기</h3><p></p></div>
+        <div class="shot-scale" style="--spot:${center * 100}%;--size:${width * 100}%">
+          <div class="target-zone"></div><i class="needle"></i>
+          <input type="range" min="0" max="1000" id="near-aim" aria-label="샷 세기 조절" aria-describedby="near-read" hidden>
+        </div>
+        <div class="shot-scale-label"><span>짧게</span><b id="near-read">목표 구간</b><span>길게</span></div>
+        <button class="primary" id="near-hit">샷! ${icon('arrow', 22)}</button>
+        <div class="near-controls"><span>오늘 최고 · ${best}</span><button id="near-mode"></button></div>
+        <details><summary>점수와 보상</summary>
+        <p>핀에 가까울수록 좋아요. 정확도가 오르면 초록 구간이 넓어져요.</p>
+        <p>기본 20 G · 8 m 이내 40 G · 3 m 이내 60 G · 1 m 이내 80 G · 0.1 m 이내 홀인원 100 G</p>
+        <p>한국 시간 하루 최고 보상까지 차액만 받아요. 여러 번 쳐도 일정과 체력은 그대로예요.</p></details>
+      </div>
+      <div class="near-result" role="status" hidden></div>
+    </section>`,
+    )
+    const root = popup.querySelector('.closest')
+    const find = (q) => root.querySelector(q)
+    const hit = find('#near-hit')
+    const aim = find('#near-aim')
+    const needle = find('.needle')
+    const mode = find('#near-mode')
+    const label = find('#near-read')
+    const canvas = find('canvas')
+    const course = new Image()
+    const present = () => root.isConnected && popup.open
+    let manual = manualChoice ?? reducedMotion.matches,
+      fired = false,
+      frame,
+      paint,
+      position = 0
+    const draw = (t = 0) => paint?.(t)
+    const scene = (error) => {
+      if (typeof Swing !== 'undefined' && window.Path2D && course.naturalWidth) {
+        paint = Swing.scene(canvas, course, g.normalizePlayer(state.player), hole, 0, true, {
+          error,
+          distance,
+        })
+      }
+    }
+    course.onload = () => {
+      if (!present() || fired) return
+      scene(0)
+      draw()
+    }
+    course.src = `assets/holes/${hole}.webp`
+    function move(x) {
+      position = x
+      needle.style.left = 100 * x + '%'
+      const delta = ((x - center) * 6) / width
+      const inside = Math.abs(delta) <= 3
+      needle.classList.toggle('inside', inside)
+      if (manual) {
+        label.textContent = inside ? '목표 구간' : delta < 0 ? '조금 더 길게' : '조금 더 짧게'
+        aim.setAttribute('aria-valuetext', label.textContent)
+      }
+    }
+    function setup() {
+      cancelAnimationFrame(frame)
+      aim.hidden = !manual
+      root.classList.toggle('manual', manual)
+      mode.textContent = manual ? '타이밍으로 치기' : '직접 조절하기'
+      find('.near-copy p').textContent = manual
+        ? '표시를 초록 구간으로 옮긴 뒤 샷을 누르세요.'
+        : '흰 바늘이 초록 구간에 오면 샷을 누르세요.'
+      if (manual) {
+        aim.value = String(Math.round(position * 1000))
+        move(Number(aim.value) / 1000)
+        return
+      }
+      label.textContent = '목표 구간'
+      const start = performance.now()
+      function run(now) {
+        if (!present() || fired) return
+        const cycle = ((now - start) / 2200) % 2
+        move(Math.max(0, 1 - Math.abs(1 - cycle)))
+        frame = requestAnimationFrame(run)
+      }
+      run(start)
+    }
+    mode.onclick = () => {
+      manual = !manual
+      manualChoice = manual
+      setup()
+    }
+    aim.oninput = () => move(Number(aim.value) / 1000)
+    setup()
+    hit.onclick = () => {
+      if (fired || !present()) return
+      if (staleSeason()) return location.reload()
+      const previous = Club.owned(state)
+      const receipt = Club.hit(state, day, position, Date.now())
+      if (!receipt) {
+        near()
+        findExpired()
+        return
+      }
+      fired = true
+      cancelAnimationFrame(frame)
+      Club.collect(state)
+      save()
+      render()
+      const unlocked = newMarkers(previous)
+      const { error, best, prize } = receipt
+      const miss = Math.abs(error)
+      const feedback =
+        miss <= 0.1
+          ? '홀인원!'
+          : miss <= 3
+            ? '나이스 온!'
+            : error < 0
+              ? '조금 짧았어요'
+              : '조금 길었어요'
+      const tip =
+        miss <= 0.1
+          ? '정확히 홀 안으로 들어갔어요.'
+          : miss <= 3
+            ? '다음엔 초록 구간 한가운데를 노려 보세요.'
+            : error < 0
+              ? '다음엔 바늘을 오른쪽으로 조금 더 보내세요.'
+              : '다음엔 바늘을 조금 더 왼쪽에 맞춰 보세요.'
+      const result = find('.near-result')
+      let finished = false
+      function finish() {
+        if (finished || !present()) return
+        finished = true
+        cancelAnimationFrame(frame)
+        if (paint) draw(Swing.duration)
+        find('.near-play').hidden = true
+        result.hidden = false
+        result.innerHTML = `<h3>${feedback} · 핀까지 ${metres(miss)}</h3>
+          <b>오늘 최고 ${metres(best)}${prize ? ' · +' + prize + ' G' : ' · 추가 보상 없음'}</b>
+          <p>${tip}</p>
+          ${unlocked.map(badge).join('')}
+          ${unlocked.includes(0) ? '<small>정확도를 키우면 초록 구간이 더 넓어져요.</small>' : ''}
+          <div class="near-end"><button class="secondary" data-do="near">다시 치기</button>
+          <button class="primary" data-do="close">육성 홈 ${icon('arrow', 19)}</button></div>`
+        chime(miss <= 3 ? [523, 659, 784, 1047] : [523, 659])
+        result.querySelector('.primary').focus({ preventScroll: true })
+      }
+      scene(error)
+      if (reducedMotion.matches || !paint) return finish()
+      find('.near-play').innerHTML =
+        '<button class="secondary full" id="near-skip">바로 결과 보기</button>'
+      find('#near-skip').onclick = finish
+      let start,
+        impact = false
+      function swing(now) {
+        if (!present() || finished) return
+        start ??= now
+        const t = (now - start) / 1000
+        if (!impact && t >= Swing.impact - 0.15) {
+          impact = true
+          if (sound && audio?.state === 'running' && t < Swing.impact) swingSound(audio)
+        }
+        if (t > Swing.duration) return finish()
+        draw(t)
+        frame = requestAnimationFrame(swing)
+      }
+      chime([392])
+      frame = requestAnimationFrame(swing)
+    }
+    function findExpired() {
+      const copy = popup.querySelector('.near-copy h3')
+      if (copy) copy.textContent = '새 코스가 열렸어요. 3 m 안에 붙여 보세요.'
+    }
+  }
+  return {
+    bang,
+    flag,
+    marker,
+    playerPin,
+    collectionLink,
+    badge,
+    metres,
+    actions: { near, markers: collection, equip },
+  }
+})()

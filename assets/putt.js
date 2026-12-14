@@ -57,9 +57,7 @@ const Putting = (() => {
     const [distance, drift, grade] = greens[(week - 1) % greens.length]
     const x = 255 + ((week % 3) - 1) * 32
     const y = 123 - (distance - 2.5) * 10
-    const slope = drift
-      ? (drift > 0 ? '오른쪽' : '왼쪽') + '으로 1컵 흘러요.'
-      : '좌우 경사가 없어요.'
+    const slope = drift ? (drift > 0 ? '오른쪽' : '왼쪽') + '으로 1컵 흘러요.' : '좌우 경사가 없어요.'
     const pace =
       grade > 0 ? '오르막이라 0.5 m 길게' : grade < 0 ? '내리막이라 0.5 m 짧게' : '평지라 거리만큼'
     show(
@@ -126,7 +124,7 @@ const Putting = (() => {
       ball.setAttribute('transform', 'translate(200 223)')
     }
 
-    function finish(holed, reward) {
+    function finish(holed, reward, unlocked) {
       const miss =
         power < distance + grade
           ? '거리가 짧았어요'
@@ -136,10 +134,10 @@ const Putting = (() => {
               ? '오른쪽으로 벗어났어요'
               : '왼쪽으로 벗어났어요'
       const line = drift ? (drift > 0 ? '왼쪽' : '오른쪽') + ' 1컵' : '홀 중앙'
-      find('h3').textContent =
-        (holed ? '나이스 퍼트!' : miss) + (reward ? ` · +${reward.prize} G` : '')
+      find('h3').textContent = (holed ? '나이스 퍼트!' : miss) + (reward ? ` · +${reward.prize} G` : '')
       find('.putt-feedback').textContent =
         `${line}, ${metres(distance + grade)}${holed ? '로 홀인했어요.' : '로 다시 도전해 보세요.'}`
+      if (unlocked) find('.putt-feedback').insertAdjacentHTML('beforeend', Clubhouse.badge(3))
       find('.putt-controls').hidden = true
       result.hidden = false
       if (holed) {
@@ -151,7 +149,7 @@ const Putting = (() => {
 
     function putt() {
       const holed = aim === -drift && power === distance + grade
-      const reward = previous ? false : resolve(holed)
+      const { reward, unlocked } = resolve(holed)
       previous = previous || reward || {}
       root.querySelectorAll('.putt-controls button').forEach((b) => (b.disabled = true))
       target.style.display = 'none'
@@ -167,16 +165,13 @@ const Putting = (() => {
         const drop = holed ? Math.max(0, (t - 0.88) / 0.12) : 0
         const rolled = travel() * (1 - (1 - progress) ** 2)
         const position = point(rolled)
-        dimples.setAttribute(
-          'patternTransform',
-          `translate(${position[0] - 200} ${position[1] - 223})`,
-        )
+        dimples.setAttribute('patternTransform', `translate(${position[0] - 200} ${position[1] - 223})`)
         ball.setAttribute(
           'transform',
           `translate(${position}) scale(${(1 - drop) * (1 - 0.4 * progress)})`,
         )
         if (t < 1) return requestAnimationFrame(roll)
-        finish(holed, reward)
+        finish(holed, reward, unlocked)
       }
       roll(start)
     }

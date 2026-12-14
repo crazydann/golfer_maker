@@ -311,14 +311,47 @@ const Swing = (() => {
     }
   }
 
-  function scene(canvas, course, player, hole, score, aggressive) {
+  // The green is foreshortened in each painting. Project the shot line onto
+  // the same ellipses as the two scoring zones so their boundaries agree.
+  function practiceTarget(hole, { distance, error }) {
+    const scale = Math.sqrt(120 / distance)
+    const rx = [62, 55, 73][hole] * scale
+    const ry = [11, 10, 13][hole] * scale
+    const sunk = Math.abs(error) <= 0.1
+    // Beyond the far edge of the green, the remaining ground recedes quickly.
+    const metres = sunk ? 0 : error > 8 ? 8 + 3 * Math.log1p((error - 8) / 3) : error
+    const along = metres / 8
+    return { rx, ry, sunk, dx: rx * along * 0.5, dy: -ry * along * Math.sin(60 * radians) }
+  }
+
+  function rings(c, x, y, { rx, ry }) {
+    c.save()
+    for (const [radius, color] of [
+      [8, '#fffef2ed'],
+      [3, '#ffda45'],
+    ]) {
+      const w = (rx * radius) / 8
+      const gap = 2 / w // Leave the flagstick in front of both lines.
+      c.beginPath()
+      c.ellipse(x, y, w, (ry * radius) / 8, 0, -Math.PI / 2 + gap, 1.5 * Math.PI - gap)
+      c.strokeStyle = '#24402a66'
+      c.lineWidth = 4
+      c.stroke()
+      c.strokeStyle = color
+      c.lineWidth = 2.2
+      c.stroke()
+    }
+    c.restore()
+  }
+
+  function scene(canvas, course, player, hole, score, aggressive, near) {
     const c = canvas.getContext('2d')
     const { draw, oval, local } = artist(c)
     const golfer = character(c, player)
     const [cupX, cupY] = cups[hole]
-    const distance = score === -1 ? 6 : score === 0 ? -36 : -111
-    const endX = cupX + distance
-    const endY = cupY + (score === -1 ? 2 : score === 0 ? 12 : 32)
+    const target = near && practiceTarget(hole, near)
+    const endX = cupX + (target ? target.dx : score === -1 ? 6 : score === 0 ? -36 : -111)
+    const endY = cupY + (target ? target.dy - 3 : score === -1 ? 2 : score === 0 ? 12 : 32)
     const loft = (aggressive ? 203 : 155) - 10 * hole
     const flight = (t) => {
       // Perspective compresses both distance and height as the ball recedes.
@@ -327,15 +360,19 @@ const Swing = (() => {
       const progress = (2.25 * p) / depth
       const roll = clamp((t - 1.25) / 0.42)
       const bounce = Math.abs(Math.sin(2 * Math.PI * roll)) * 17 * (1 - roll)
+      const run = (1 - roll) ** 2
+      const ground = target ? endY + 5 * run : endY
       return [
-        mix(362, endX - 15, progress) + 15 * (1 - (1 - roll) ** 2),
-        mix(446, endY, progress) - (4 * loft * p * (1 - p)) / depth - bounce,
+        mix(362, endX - 15, progress) + 15 * (1 - run),
+        mix(446, ground, progress) - (4 * loft * p * (1 - p)) / depth - bounce,
         6.2 / depth,
+        ground,
       ]
     }
     return (seconds) => {
       const t = seconds - impact
       c.drawImage(course, 0, 0, 960, 540)
+      if (target) rings(c, cupX, cupY, target)
 
       // Light moving over the water, or dust caught in the sunbeams under the pines.
       for (let i = 0; i < 38; i++) {
@@ -418,12 +455,23 @@ const Swing = (() => {
               .join(' ')
         draw(d, null, stroke, 4.5)
       }
-      const [x, y, r] = flight(t)
-      if (t < 0 || t > 1.22) oval(x, t < 0 ? 459 : endY + 4, r * 1.2, 2, '#44472e75')
+      const [x, y, r, ground] = flight(t)
+      const drop = target?.sunk ? ease(clamp((t - 1.6) / 0.09)) : 0
+      if (drop) {
+        c.save()
+        c.globalAlpha = 1 - drop
+        c.translate(0, 5 * drop)
+      }
+      if (t < 0 || t > 1.22) oval(x, t < 0 ? 459 : ground + 4, r * 1.2, 2, '#44472e75')
       if (t > 0 && t < 1.7) oval(x, y, r * 2.1, r * 2.1, '#ffec936e')
+      if (target && t >= 1.25) {
+        oval(x, y, r + 3.2, r + 3.2, '#183737')
+        oval(x, y, r + 1.8, r + 1.8, '#fffdf4')
+      }
       oval(x, y, r + 1.2, r + 1.2, '#213b5685')
       oval(x, y, r, r, '#ffffff')
       oval(x, y + r * 0.5, r * 0.75, r * 0.37, '#c2dbe4')
+      if (drop) c.restore()
       for (const [at, cx, cy] of [
         [0, 363, 447],
         [1.66, endX, endY],
@@ -436,6 +484,15 @@ const Swing = (() => {
             c.rotate((2 * Math.PI) / 9)
             oval(16 + p * 50, 0, 17 * (1 - p), 2, '#fff6b9')
           }
+        })
+      }
+      if (target && t >= 1.25 && drop < 1) {
+        // Point up from the turf so a close shot never hides the flag.
+        local(x, ground + 16 + 3 * Math.sin(8 * t), 0, () => {
+          c.globalAlpha = (1 - drop) * ease(clamp((t - 1.22) / 0.08))
+          const chevron = 'M0 0 L15 17 L10 22 L0 16 L-10 22 L-15 17Z'
+          draw(chevron, null, '#193531', 7)
+          draw(chevron, '#ff5330', '#fffbea', 3)
         })
       }
     }

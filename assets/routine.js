@@ -5,15 +5,16 @@ const Routine = (() => {
   const currentDay = () => L.today(state)
   const dayName = (d) => L.names[d] + '요일'
   let selected = null
-  let weekly = false
+  let view = 'today'
   function reset(newSeason = false) {
     selected = null
-    if (newSeason) weekly = false
+    if (newSeason) view = 'today'
   }
   function tabs() {
     return `<div class="schedule-tabs" role="group" aria-label="일정 보기">
-      <button data-do="dayTab" aria-pressed="${!weekly}">${icon('calendar', 20)}하루 일정</button>
-      <button data-do="weekTab" aria-pressed="${weekly}">${icon('fitness', 20)}주간 훈련</button></div>`
+      <button data-do="todayTab" aria-pressed="${view === 'today'}">${icon('sun', 19)}오늘</button>
+      <button data-do="dayTab" aria-pressed="${view === 'daily'}">하루 일정</button>
+      <button data-do="weekTab" aria-pressed="${view === 'weekly'}">주간 훈련</button></div>`
   }
   const scene = (k, inside) => `<div class="routine-scene scene-${k}">${inside}</div>`
   const picture = (n) => `<img width="46" height="46" src="assets/daily/${n}.webp" alt="">`
@@ -41,9 +42,9 @@ const Routine = (() => {
           : '훈련을 선택해 주세요.'
     return `${dayName(day)} ${L.times[p.slot]} · ${issue}`
   }
-  function warning(p) {
+  function warning(p, current = false) {
     const day = p.missing ?? p.short ?? p.tired
-    return `<button class="day-prediction problem" data-do="repairSlot" data-day="${day}" data-n="${p.slot}">${error(p)}${icon('chevron', 18)}</button>`
+    return `<button class="day-prediction problem" data-do="repairSlot" data-day="${day}" data-n="${p.slot}">${error(p)}${current ? Clubhouse.flag(true) : icon('chevron', 18)}</button>`
   }
   function timelineEntry(k, d, label, image, name, tip, readonly) {
     const tag = readonly ? 'div' : 'button'
@@ -290,18 +291,19 @@ const Routine = (() => {
     save()
     schedule()
   }
-  function switchView(view, d = null) {
-    weekly = view
+  function switchView(nextView, d = null) {
+    view = nextView
     selected = d
     schedule()
   }
   const actions = {
-    dayTab: () => switchView(false),
-    weekTab: () => switchView(true),
-    selectDay: (n) => switchView(false, n),
+    todayTab: () => switchView('today'),
+    dayTab: () => switchView('daily'),
+    weekTab: () => switchView('weekly'),
+    selectDay: (n) => switchView('daily', n),
     lifeSlot: slotDialog,
     repairSlot: (k, d) => {
-      switchView(false, d)
+      switchView('daily', d)
       slotDialog(k, d)
     },
     dayReport: (_, d) => report(d),
@@ -323,7 +325,8 @@ const Routine = (() => {
     actions,
     tabs,
     daily,
-    isDaily: () => !weekly,
+    isDaily: () => view === 'daily',
+    isToday: () => view === 'today',
     moveOptions,
     weekResult,
     details,

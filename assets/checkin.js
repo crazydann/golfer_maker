@@ -49,8 +49,88 @@ const Checkin = (() => {
     ]
       .filter(Boolean)
       .join(' · ')
+
+  // Promote just one action, keeping the other two in reach. The same clock is
+  // used by the plan and home views, including on resume and Korean midnight.
+  function todayPanel(now, status, estimate, done) {
+    const { d, k, id, at, p, ready } = status
+    const target = Club.target(state, now)
+    const played = state.near?.day >= target.day
+    const newPlayer = !state.near && !state.checkin && state.week === 1
+    const near = {
+      action: 'near',
+      label: '니어핀 도전',
+      live: !played,
+      image: target.hole,
+      title: newPlayer ? '첫 샷에 도전하세요' : '핀에 가깝게, 니어핀',
+      tag: newPlayer
+        ? '첫 미션 · ' + target.distance + ' m'
+        : '오늘의 니어핀 · ' + target.distance + ' m',
+      tip: played
+        ? '오늘 최고 ' + Clubhouse.metres(state.near.best)
+        : !state.near
+          ? '한 번만 쳐도 첫 볼 마커 획득'
+          : '핀까지 3 m 안에 붙여 보세요',
+      cta: played ? '다시 치기' : newPlayer ? '첫 샷 치기' : '샷 치기',
+      art: art(1, 46),
+    }
+    const lesson = {
+      action: 'lesson',
+      label: '오늘의 한 수',
+      live: !done,
+      image: RangeLessons[target.day % RangeLessons.length].hole,
+      title: RangeLessons[target.day % RangeLessons.length].title,
+      tag: '오늘의 한 수',
+      tip: done ? '오늘 +' + state.lesson.prize + ' G' : '코치의 공략 퀴즈 · 최대 60 G',
+      cta: done ? '해설 보기' : '풀어보기',
+      art: `<img width="44" height="44" alt="" src="assets/daily/10.webp">`,
+    }
+    const routine = L.actions[id]
+    const slot = {
+      action: 'step',
+      label: name(id),
+      live: ready && !!p.stats,
+      image: 'range',
+      title: name(id),
+      tag: (ready ? '지금 확인' : '다음 일정') + ' · ' + title(d, k),
+      tip: !p.stats
+        ? '일정을 고쳐 주세요'
+        : ready
+          ? [k === 0 ? '수면 포함' : '', estimate || '일정 확인'].filter(Boolean).join(' · ')
+          : koreaTime(at, now) + '에 확인',
+      cta: !ready ? countdown(at - now) : p.stats ? '확인하기' : '선택 필요',
+      art:
+        routine?.art != null
+          ? `<img width="44" height="44" alt="" src="assets/daily/${routine.art}.webp">`
+          : art(id === 'reserved' ? 5 : (routine?.item ?? id ?? 0), 44),
+    }
+    const lead = newPlayer ? near : ready ? slot : !played ? near : !done ? lesson : slot
+    const others = [slot, near, lesson].filter((t) => t !== lead)
+    const attrs = (t) =>
+      `data-do="${t.action}"${t === slot ? ` data-day="${d}" data-n="${k}" ${t.live ? '' : 'disabled'}` : ''}`
+    const item = (t) => `<button class="club-row" ${attrs(t)}>
+      ${t.art}<span><b>${t.label}</b><small>${t.tip}</small></span>
+      <strong class="${t === slot ? 'confirm-slot' : ''}">${!t.live && t !== slot ? icon('check', 15) : ''}${t.cta}${Clubhouse.flag(t.live)}</strong></button>`
+    return `<section class="checkin club-home" aria-label="오늘의 활동" data-ready="${ready}" data-date="${target.day}">
+      <div class="club-hero" data-course="${lead.image}">
+        <small>${lead.tag}</small>
+        <h2>${lead.title}</h2>
+        <span>${lead.tip}</span>
+        <button class="club-main ${lead === slot ? 'confirm-slot' : ''}" ${attrs(lead)}>
+        ${lead.cta}${lead.live ? icon('arrow', 20) : ''}${Clubhouse.flag(lead.live)}</button>
+        ${!ready && lead === slot ? '<div class="checkin-track"><i></i></div>' : ''}
+      </div>
+      ${p.stats ? '' : Routine.warning(p, true)}
+      <div class="club-choices">${others.map(item).join('')}</div>
+      ${Clubhouse.collectionLink()}
+      <div class="club-footer"><span>${g.date(state.week)} · ${title(d, k)}</span>
+      <button data-do="checkInfo">${icon('info', 17)}${state.checkin ? '확인 내역' : '진행 방법'}</button></div>
+    </section>`
+  }
+
   function panel(now = Date.now()) {
-    const { d, k, id, at, p, ready } = status(now)
+    const current = status(now)
+    const { d, k, id, at, p, ready } = current
     const last = state.checkin?.result
     const estimate = p.stats ? rewardLine(p.gains, p.money - state.money, p.energy - state.energy) : ''
     const message = !p.stats
@@ -59,6 +139,7 @@ const Checkin = (() => {
         ? [k === 0 ? '수면 포함' : '', estimate || '일정 확인'].filter(Boolean).join(' · ')
         : koreaTime(at, now) + '에 확인'
     const done = state.lesson?.day >= L.koreaDay(now)
+    if (Routine.isToday()) return todayPanel(now, current, estimate, done)
     const tag = ready ? '지금 확인' : '다음 일정'
     return `<section class="checkin" aria-label="현재 확인할 일정" data-ready="${ready}" data-date="${L.koreaDay(now)}">
       <div class="checkin-art">
@@ -67,14 +148,14 @@ const Checkin = (() => {
           <h2>${name(id)}</h2>
           <span>${message}</span>
         </div>
-        <button class="confirm-slot" data-do="step" data-day="${d}" data-n="${k}" ${ready && p.stats ? '' : 'disabled'}>${!ready ? countdown(at - now) : p.stats ? '확인하기' : '선택 필요'}${ready && p.stats ? icon('arrow', 18) : ''}</button>
+        <button class="confirm-slot" data-do="step" data-day="${d}" data-n="${k}" ${ready && p.stats ? '' : 'disabled'}>${!ready ? countdown(at - now) : p.stats ? '확인하기' : '선택 필요'}${ready && p.stats ? icon('arrow', 18) : ''}${Clubhouse.flag(ready && p.stats)}</button>
         ${!ready ? '<div class="checkin-track"><i></i></div>' : ''}
       </div>
       <div class="checkin-links">
         <button data-do="checkInfo">${icon('info', 18)}${last ? '확인 내역' : '진행 방법'}</button>
-        <button data-do="lesson" class="lesson-link">${icon(done ? 'check' : 'flag', 18)}오늘의 한 수 <b>${done ? '완료' : '최대 60 G'}</b>${icon('chevron', 16)}</button>
+        <button data-do="lesson" class="lesson-link">${icon(done ? 'check' : 'flag', 18)}오늘의 한 수 <b>${done ? '완료' : '최대 60 G'}</b>${icon('chevron', 16)}${Clubhouse.flag(!done)}</button>
       </div>
-      ${p.stats ? '' : Routine.warning(p)}
+      ${p.stats ? '' : Routine.warning(p, true)}
     </section>`
   }
   let tick
@@ -92,7 +173,8 @@ const Checkin = (() => {
     if (remaining > 0) {
       el.querySelector('.confirm-slot').textContent = countdown(remaining)
       const fraction = 1 - remaining / (at - state.checkin.confirmedAt)
-      el.querySelector('.checkin-track i').style.width = 100 * Math.max(0, Math.min(1, fraction)) + '%'
+      const progress = el.querySelector('.checkin-track i')
+      if (progress) progress.style.width = 100 * Math.max(0, Math.min(1, fraction)) + '%'
     }
     const midnight = (L.koreaDay(now) + 1) * 24 * HOUR - 9 * HOUR
     const next =
@@ -123,7 +205,7 @@ const Checkin = (() => {
       <h3>하루 세 번, 한 번에 한 가지</h3>
       <p>현실의 한국 시간으로 오전 6시, 낮 12시, 오후 6시에 다음 확인 기회가 열려요. 처음에는 바로 시작할 수 있어요.</p>
       <p>게임 속 요일과 현실의 날짜는 따로 흘러요. 오래 자리를 비워도 확인을 기다리던 활동은 그대로예요. 직접 확인할 때만 결과가 반영됩니다.</p>
-      <p>아침에 전날 수면이 함께 반영돼요. 아래 일정표에서 앞으로의 활동은 자유롭게 바꿀 수 있어요.</p>` +
+      <p>아침에 전날 수면이 함께 반영돼요. 하루 일정 탭에서 앞으로의 활동은 자유롭게 바꿀 수 있어요.</p>` +
         back(),
     )
   }
@@ -131,14 +213,16 @@ const Checkin = (() => {
     if (k !== L.cursor(state) || d !== L.today(state)) return
     const result = L.confirm(state, Date.now())
     if (!result) return update()
+    const bonus = Club.collect(state)
     Routine.reset()
     refresh()
     if (state.phase === 'plan') {
       const text = rewardLine(result.gains, result.net, result.energy)
+      if (bonus) return toast('입문 미션 완료 · 단풍 마커와 100 G 획득')
       toast(name(result.id) + ' 완료' + (text ? ' · ' + text : ''))
     }
   }
-  function lesson() {
+  function lesson(bonus = false) {
     const today = L.koreaDay(Date.now())
     const prior = state.lesson
     const done = prior?.day >= today
@@ -149,6 +233,7 @@ const Checkin = (() => {
     show(
       '오늘의 한 수',
       `<div class="hole course-${q.hole}"><b>PAR ${g.holes[q.hole].par}</b><span>${q.title}</span></div>
+      ${bonus ? Clubhouse.badge(5) : ''}
       <p>${q.question}</p>
       ${q.choices
         .map(
@@ -172,11 +257,13 @@ const Checkin = (() => {
     )
   }
   function answer(pick, day) {
+    let bonus = false
     if (g.answerLesson(state, day, pick, Date.now())) {
+      bonus = Club.collect(state)
       save()
       render()
     }
-    lesson()
+    lesson(bonus)
   }
-  return { panel, update, actions: { step, checkInfo: info, lesson, answer } }
+  return { panel, update, actions: { step, checkInfo: info, lesson: () => lesson(), answer } }
 })()

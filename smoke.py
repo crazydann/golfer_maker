@@ -126,6 +126,7 @@ def check_season(browser, width, height):
     portraits.append(portrait())
     click("older")
     portraits.append(portrait())
+    creator.locator("details.customize > summary").click()
     click("select", 2, "body")
     portraits.append(portrait())
     assert len(set(portraits)) == len(portraits)
@@ -194,7 +195,7 @@ def check_season(browser, width, height):
         click("proceed")
         if week == 1:
             assert game()["energy"] == min(100, post_training + 20)
-            click("weekTab")  # Reloading the training summary reset the schedule to daily mode.
+            click("weekTab")  # Reloading the training summary reset the schedule to Today.
         if week in (2, 5, 7, 10):
             click("choice", 1)
         if week % 4 == 0:
@@ -259,6 +260,7 @@ def check_season(browser, width, height):
     click("settings")
     click("player")
     page.fill("#golfer-name", "최지우")
+    creator.locator("details.customize > summary").click()
     click("select", 0, "body")
     click("begin")
     page.reload()

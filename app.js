@@ -145,8 +145,18 @@ function speech() {
         : state.life?.focus < 40
           ? '쉬면서 집중을 되찾고 싶어요.'
           : ''
+  const tip =
+    !state.introPaid && state.phase === 'plan'
+      ? !state.near
+        ? '니어핀부터 쳐 볼까요?'
+        : !state.checkin
+          ? '일정을 확인해 볼까요?'
+          : !state.lesson
+            ? '오늘의 한 수를 풀어 봐요.'
+            : ''
+      : ''
   const lines = [
-    condition || (g.isMatch(state) ? '대회 전엔 체력을 아껴 두죠!' : `첫 홀은 ${why}`),
+    tip || condition || (g.isMatch(state) ? '대회 전엔 체력을 아껴 두죠!' : `첫 홀은 ${why}`),
     state.energy < 60 ? '체력이 낮아요. 쉬어 갈까요?' : '오늘은 어떤 샷을 연습할까요?',
     `주말에 체력을 ${g.recovery(state)} 회복할 수 있어요.`,
     state.practice?.[state.week]
@@ -178,7 +188,7 @@ function renderHeader() {
   ]
     .map(
       ([id, label, img]) =>
-        `<button data-do="${id}">${id === 'putt' ? art(2, 31) : icon(img, 22)}${label}</button>`,
+        `<button data-do="${id}">${id === 'putt' ? art(2, 31) : icon(img, 22)}${label}${id === 'putt' ? Clubhouse.flag(!state.practice?.[state.week] && state.phase === 'plan') : ''}</button>`,
     )
     .join('')
   $('tools').insertAdjacentHTML(
@@ -206,7 +216,7 @@ function profile() {
       </button>${swingButton}
     </div>
     <div class="stats">${state.stats.map((n, i) => bar(i, g.activities[i].stat, n, g.activities[i].icon)).join('')}</div>
-    <button class="growth-link" data-do="growth">${icon('medal', 21)}<span>내 특기 · 성장 기록</span><span>내 특기</span>${icon('chevron', 18)}</button>`
+    <button class="growth-link" data-do="growth">${Clubhouse.playerPin()}<span>내 특기 · 성장 기록</span><span>내 특기</span>${icon('chevron', 18)}</button>`
 }
 
 const effect = (i) =>
@@ -237,13 +247,17 @@ function forecast(p, selected) {
 function schedule() {
   planView()
   if (state.phase === 'plan') {
-    $('schedule').insertAdjacentHTML('afterbegin', Checkin.panel())
+    $('schedule').querySelector('.schedule-tabs').insertAdjacentHTML('afterend', Checkin.panel())
     Checkin.update()
   }
 }
 function planView() {
   if (state.phase !== 'plan') {
     $('schedule').replaceChildren()
+    return
+  }
+  if (Routine.isToday()) {
+    $('schedule').innerHTML = Routine.tabs()
     return
   }
   if (Routine.isDaily()) {
@@ -366,6 +380,7 @@ function records() {
   show(
     `${icon('records')} 기록실`,
     `<button class="secondary full" data-do="growth">${icon('medal')}내 특기와 성장 보기 ${icon('chevron', 18)}</button>
+    <button class="secondary full" data-do="markers">${Clubhouse.playerPin()}볼 마커 컬렉션 · ${Club.owned(state).length}/6 ${icon('chevron', 18)}</button>
     ${graduates.length ? `<button class="secondary full" data-do="album">${icon('trophy')}완주 선수 보관함 · ${graduates.length}명</button>` : ''}
     <p>훈련 ${rows.length}주 · 대회 ${state.results.length}회 · 누적 상금 ${money(state.results.reduce((n, r) => n + r.prize, 0))}</p>` +
       (state.results.length ? results() : '') +
@@ -381,6 +396,7 @@ function settings() {
     `<p>12주 동안 훈련하고 프로 투어에 도전하세요.</p>
     <p>하루 일정에서 시간대를 눌러 활동을 바꾸세요. 생활 관리에서 목표와 습관을 확인하고, 주간 훈련에서 미리 한 주를 계획하세요. 실제 활동은 시간에 맞춰 하나씩 확인해요. 다음 주에는 체력이 ${g.recovery(creating ? { player: draft } : state)} 회복됩니다.</p>
     <p>진행 상황은 이 브라우저에 자동 저장됩니다.</p>
+    <button class="secondary full" data-do="guide">${icon('info', 20)} 게임 안내</button>
     <div class="offline" role="status">${icon('info', 20)}<span id="offline-status">${offlineStatus}</span></div>
     <button class="secondary full" data-do="textSize" aria-pressed="${document.documentElement.classList.contains('large')}">${icon('text')}큰 글씨 · ${document.documentElement.classList.contains('large') ? '켜짐' : '꺼짐'}</button>
     ${
@@ -674,7 +690,11 @@ function resetDialog() {
 const actions = {
   ...Routine.actions,
   ...Checkin.actions,
-  home: () => window.scrollTo({ top: 0, behavior: reducedMotion.matches ? 'auto' : 'smooth' }),
+  ...Clubhouse.actions,
+  home: () => {
+    Routine.actions.todayTab()
+    window.scrollTo({ top: 0, behavior: reducedMotion.matches ? 'auto' : 'smooth' })
+  },
   sound: () => {
     sound = !sound
     save()
@@ -712,12 +732,14 @@ const actions = {
       week: state.week,
       previous: state.practice?.[state.week],
       resolve: (holed) => {
-        const result = g.awardPractice(state, holed)
-        if (result) {
+        const unlocked = holed && !Club.owned(state).includes(3)
+        const reward = g.awardPractice(state, holed)
+        if (unlocked && !reward) state.puttHoled = true
+        if (reward || unlocked) {
           save()
           render()
         }
-        return result
+        return { reward, unlocked }
       },
     })
   },
@@ -842,6 +864,7 @@ function guideDialog() {
     `${icon('records')} 게임 안내`,
     `
     <p>12주 동안 나만의 골퍼를 키우세요. 마지막 대회에서 3위 안에 들면 프로 투어에 진출해요.</p>
+    <p>처음엔 ‘오늘’ 탭에서 느낌표가 있는 버튼을 눌러 보세요. 니어핀 한 번, 일정 확인 한 번, 오늘의 한 수 한 문제를 마치면 단풍 마커와 100 G를 받아요.</p>
     <p>하루 일정에서 요일과 시간을 눌러 수면과 아침·낮·저녁을 고르세요. ‘하루 예상’을 누르면 어떤 활동이 성장에 도움을 주는지 볼 수 있어요.</p>
     <p>평일에는 하루 한 번 훈련하거나 쉬어요. 생활 관리에서 나이별 회복 규칙과 주간 목표를 보고, 남은 날을 자동으로 채울 수 있어요.</p>
     <p>첫 활동은 바로 확인할 수 있어요. 다음 활동은 한국 시간 오전 6시, 낮 12시, 오후 6시에 차례로 열려요. 직접 확인할 때만 진행돼요.</p>
@@ -923,6 +946,7 @@ function openCreator(mode) {
         </div>
       </div>
       <div class="gender-line">성별 ${choices('gender', '성별')}</div>
+      <details class="customize"><summary>성격과 체형 <span id="selected-traits"></span>${icon('down', 18)}</summary>
       <div class="spec">
         <div class="trait-header">성격 <span id="personality-tip"></span></div>
         ${choices('personality', '성격')}
@@ -931,10 +955,11 @@ function openCreator(mode) {
         <div class="trait-header">체형 <span id="body-tip"></span></div>
         ${choices('body', '체형')}
       </div>
+      </details>
       ${mode === 'legacy' ? '<small>이전 기록과 능력치는 그대로 유지돼요. 성격 효과는 지금부터 적용돼요.</small>' : ''}
       <div class="start-buttons">
         ${hasSeason ? '<button class="secondary" data-do="abandon">취소</button>' : ''}
-        <button class="primary" data-do="begin">${mode === 'legacy' ? '등록하고 이어하기' : '시즌 시작'} ${icon('arrow', 23)}</button>
+        <button class="primary" data-do="begin">${mode === 'legacy' ? '등록하고 이어하기' : '이 선수로 시작'} ${icon('arrow', 23)}</button>
       </div>
     </section>`
   $('golfer-name').addEventListener('input', (e) => {
@@ -968,6 +993,8 @@ function drawPlayer() {
   if ($('athlete').getAttribute('src') !== src) $('athlete').src = src
   $('preview-name').textContent = draft.name.trim() || '새 선수'
   $('preview-age').textContent = draft.age + '세'
+  $('selected-traits').textContent =
+    g.personalities[draft.personality].name + ' · ' + g.bodies[draft.body].name
   $('personality-tip').textContent = g.personalities[draft.personality].tip
   $('body-tip').textContent = creating === 'legacy' ? '외모만 변경' : g.bodies[draft.body].tip
   const stats = creating === 'legacy' ? state.stats : g.create(draft).stats

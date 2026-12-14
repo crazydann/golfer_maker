@@ -53,6 +53,8 @@ def check_daily_week(browser):
 
     click("begin")
     starting = game()
+    assert step.is_visible()
+    click("dayTab")
     before = prediction.inner_text()
     click("lifeSlot", day=0, n=1)
     click("pickLife", n=1, field="video")
@@ -81,6 +83,7 @@ def check_daily_week(browser):
     assert monday["gains"][0] == 4 and game()["money"] == starting["money"] - 60
 
     page.reload()
+    click("dayTab")
     prediction.wait_for()
     assert game()["life"]["log"] == [monday]
     click("growth")
@@ -127,6 +130,7 @@ def check_daily_week(browser):
     assert days[5]["slots"][2] == "dinner" and days[6]["sleep"] == 6
     click("proceed")
     page.reload()
+    click("dayTab")
     prediction.wait_for()
     s = game()
     assert s["week"] == 2 and s["phase"] == "plan"

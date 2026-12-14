@@ -1,0 +1,167 @@
+"""Test a first visit on mobile Chromium. Override the server with GOLFER_URL."""
+
+from os import getenv
+from shutil import which
+
+from playwright.sync_api import sync_playwright
+
+
+def check_onboarding(browser):
+    page = browser.new_page(
+        viewport={"width": 390, "height": 844}, has_touch=True, reduced_motion="reduce"
+    )
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("response", lambda r: errors.append((r.status, r.url)) if r.status >= 400 else None)
+    page.set_default_timeout(5000)
+    # 09:30 KST on the first day. Keep the same clock across a reload.
+    page.add_init_script("""Date.now = () => Number(sessionStorage.getItem('now')) || Date.UTC(2026,11,14,0,30)""")
+    page.goto(getenv("GOLFER_URL", "http://127.0.0.1:8000/"))
+    page.evaluate("document.fonts.ready")
+    popup = page.locator("dialog#popup")
+
+    def saved():
+        game = page.evaluate("JSON.parse(localStorage.getItem(saveKey)).game")
+        assert game == page.evaluate("state")
+        return game
+
+    def check_width(label):
+        assert page.evaluate("""() => {
+          const dialog = document.querySelector('dialog[open]')
+          return document.documentElement.scrollWidth <= innerWidth &&
+            (!dialog || dialog.scrollWidth <= dialog.clientWidth)
+        }"""), (label, "horizontal overflow")
+
+    def click(action, n=None):
+        selector = f'[data-do="{action}"]'
+        if n is not None:
+            selector += f'[data-n="{n}"]'
+        scope = popup if popup.is_visible() else page
+        scope.locator(selector + ":visible").first.click()
+        check_width(action)
+
+    def badge(action, active=True):
+        prefix = "nav " if action == "putt" else ""
+        button = page.locator(f'{prefix}[data-do="{action}"]:visible')
+        assert button.count() == 1, (action, "expected one visible button")
+        assert button.locator(".bang").count() == int(active), (action, active)
+
+    def hit_pin():
+        click("near")
+        aim = popup.locator("#near-aim")
+        assert aim.is_visible()
+        aim.evaluate("""input => {
+          input.valueAsNumber = Math.round(Club.target(state, Date.now()).center * 1000)
+          input.dispatchEvent(new Event('input', {bubbles: true}))
+        }""")
+        popup.locator("#near-hit").click()
+        assert popup.locator(".near-result").is_visible()
+        check_width("near result")
+        click("close")
+        assert not popup.is_visible()
+
+    customize = page.locator("#creator details.customize")
+    assert customize.is_visible() and not customize.evaluate("el => el.open")
+    click("begin")
+    initial = saved()
+    assert not page.locator(".timeline:visible").count()
+    for action in ("near", "step", "lesson", "putt"):
+        badge(action)
+
+    hit_pin()
+    first = saved()
+    assert first["near"]["best"] == 0 and first["near"]["shots"] == 1
+    assert first["money"] == initial["money"] + 100 and not first.get("introPaid")
+    badge("near", False)
+    hit_pin()
+    retry = saved()
+    assert retry["near"]["shots"] == 2 and retry["near"]["best"] == 0
+    assert retry["money"] == first["money"]
+    badge("near", False)
+
+    click("step")
+    checked = saved()
+    assert checked["money"] == retry["money"] and not checked.get("introPaid")
+    badge("step", False)
+    click("lesson")
+    click("answer", 0)
+    paid = saved()
+    assert paid["introPaid"] is True and paid["lesson"]["prize"] in (30, 60)
+    assert paid["money"] == checked["money"] + paid["lesson"]["prize"] + 100
+    click("close")
+    badge("lesson", False)
+
+    click("markers")
+    click("equip", 1)
+    equipped = saved()
+    assert equipped["marker"] == 1 and equipped["money"] == paid["money"]
+    page.reload()
+    assert saved() == equipped
+    for action in ("near", "step", "lesson"):
+        badge(action, False)
+
+    # Midnight in Korea opens new challenges without awarding anything for elapsed time.
+    page.evaluate("""() => {
+      sessionStorage.setItem('now', Date.UTC(2026, 11, 14, 15))
+      document.dispatchEvent(new Event('visibilitychange'))
+    }""")
+    for action in ("near", "step", "lesson"):
+        badge(action)
+    assert saved() == equipped
+    check_width("next day")
+    assert not errors, errors
+    page.close()
+    print("PASS 390×844 — first visit, near pin, intro rewards, marker, reload and KST rollover")
+
+
+def check_animation(browser):
+    page = browser.new_page(
+        viewport={"width": 375, "height": 667}, has_touch=True, is_mobile=True,
+        reduced_motion="no-preference",
+    )
+    page.set_default_timeout(8000)
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.add_init_script("Date.now = () => Date.UTC(2026, 11, 14, 0, 30)")
+    page.goto(getenv("GOLFER_URL", "http://127.0.0.1:8000/"))
+    page.click('[data-do="begin"]')
+    page.click('[data-do="near"]')
+    page.wait_for_function("""() => {
+        const canvas = document.querySelector('.pin-landscape canvas')
+        return canvas && canvas.getContext('2d').getImageData(10,10,1,1).data[3] > 0
+    }""")
+    assert page.locator("#near-aim").is_hidden()
+    page.click("#near-mode")
+    assert page.locator("#near-aim").is_visible()
+    page.click("#near-mode")
+    # Press at the displayed position. Do not rely on the test runner's timing.
+    page.wait_for_function("""() => {
+        if (!document.querySelector('.needle.inside')) return false
+        document.querySelector('#near-hit').click()
+        return true
+    }""")
+    page.wait_for_selector("#near-skip")
+    assert page.evaluate("state.near.best <= 3 && state.near.shots === 1")
+    page.wait_for_selector(".near-result")
+    page.click('dialog [data-do="near"]')
+    page.click("#near-hit")
+    page.click("#near-skip")
+    assert page.locator(".near-result").is_visible()
+    page.click('dialog [data-do="near"]')
+    page.click("#near-hit")
+    before = page.evaluate("state")
+    page.reload()
+    assert before["near"]["shots"] == 3 and before == page.evaluate("state")
+    assert not errors, errors
+    page.close()
+    print("PASS 375×667 — timed shot, manual toggle, swing, skip and mid-flight reload")
+
+
+if __name__ == "__main__":
+    with sync_playwright() as playwright:
+        chromium = playwright.chromium.launch(executable_path=which("chromium"))
+        try:
+            check_onboarding(chromium)
+            check_animation(chromium)
+        finally:
+            chromium.close()

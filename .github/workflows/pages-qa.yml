@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
           fetch-depth: 2
@@ -45,9 +45,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [mobile, season, webkit]
+        suite: [mobile, season]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Prepare browser
@@ -55,15 +55,9 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/pw"
           "$RUNNER_TEMP/pw/bin/pip" install "playwright==$PLAYWRIGHT_VERSION"
           echo "$RUNNER_TEMP/pw/bin" >> "$GITHUB_PATH"
-          if [[ "${{ matrix.suite }}" == webkit ]]; then
-            "$RUNNER_TEMP/pw/bin/playwright" install --with-deps webkit
-          else
-            ln -s "$(command -v google-chrome)" "$RUNNER_TEMP/pw/bin/chromium"
-          fi
+          ln -s "$(command -v google-chrome)" "$RUNNER_TEMP/pw/bin/chromium"
       - name: Check live coaching, fine aiming and sound
-        if: matrix.suite != 'season'
-        env:
-          GOLFER_BROWSER: ${{ matrix.suite }}
+        if: matrix.suite == 'mobile'
         run: python coaching_smoke.py
       - name: Play a new golfer on the published site
         if: matrix.suite == 'mobile'
@@ -83,3 +77,20 @@ jobs:
       - name: Play full seasons on desktop and mobile
         if: matrix.suite == 'season'
         run: python smoke.py
+
+  webkit:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    # The browser libraries in this image match the pinned Python package.
+    container: mcr.microsoft.com/playwright/python:v1.55.0-noble
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install the Python binding
+        run: python -m pip install "playwright==$PLAYWRIGHT_VERSION"
+      - name: Check live coaching, fine aiming and sound on WebKit
+        env:
+          GOLFER_BROWSER: webkit
+        run: python coaching_smoke.py

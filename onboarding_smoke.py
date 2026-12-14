@@ -64,12 +64,22 @@ def check_onboarding(browser):
     assert customize.is_visible() and not customize.evaluate("el => el.open")
     click("begin")
     initial = saved()
+    assert initial["player"]["gender"] == "male" and initial["player"]["age"] == 45
+    assert page.locator("nav [aria-current=page]").inner_text() == "홈"
+    assert page.locator(".club-hero h2").inner_text() == "오늘의 니어핀"
+    assert page.locator(".club-main").get_attribute("data-do") == "near"
+    assert "첫 샷 치기" in page.locator(".club-main").inner_text()
+    assert page.locator(".ratings:visible b").all_text_contents() == [str(n) for n in initial["stats"]]
+    assert page.evaluate("""() => [...document.querySelectorAll('.club-row')].every(row =>
+        row.getBoundingClientRect().bottom <= document.getElementById('nav').getBoundingClientRect().top)
+    """)
     assert not page.locator(".timeline:visible").count()
     for action in ("near", "step", "lesson", "putt"):
         badge(action)
 
     hit_pin()
     first = saved()
+    assert page.locator(".club-main").get_attribute("data-do") == "step"
     assert first["near"]["best"] == 0 and first["near"]["shots"] == 1
     assert first["money"] == initial["money"] + 100 and not first.get("introPaid")
     badge("near", False)
@@ -81,6 +91,7 @@ def check_onboarding(browser):
 
     click("step")
     checked = saved()
+    assert page.locator(".club-main").get_attribute("data-do") == "lesson"
     assert checked["money"] == retry["money"] and not checked.get("introPaid")
     badge("step", False)
     click("lesson")
@@ -91,6 +102,12 @@ def check_onboarding(browser):
     click("close")
     badge("lesson", False)
 
+    assert page.locator(".club-main").is_disabled()
+    click("schedule")
+    assert page.locator("nav [aria-current=page]").inner_text() == "일정"
+    assert page.locator(".timeline").is_visible() and not page.locator(".club-home").count()
+    click("home")
+    assert saved() == paid
     click("markers")
     click("equip", 1)
     equipped = saved()

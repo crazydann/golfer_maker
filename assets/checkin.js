@@ -61,70 +61,77 @@ const Checkin = (() => {
       action: 'near',
       label: '니어핀 도전',
       live: !played,
-      image: target.hole,
-      title: newPlayer ? '첫 샷에 도전하세요' : '핀에 가깝게, 니어핀',
-      tag: newPlayer
-        ? '첫 미션 · ' + target.distance + ' m'
-        : '오늘의 니어핀 · ' + target.distance + ' m',
+      glyph: 'pinFlag',
+      title: '오늘의 니어핀',
+      tag: `${g.holes[target.hole].name}<i></i>${target.distance} m`,
       tip: played
         ? '오늘 최고 ' + Clubhouse.metres(state.near.best)
-        : !state.near
-          ? '한 번만 쳐도 첫 볼 마커 획득'
-          : '핀까지 3 m 안에 붙여 보세요',
+        : '핀에서 3 m 안에 붙여 보세요.',
+      summary: played ? '최고 ' + Clubhouse.metres(state.near.best) : target.distance + ' m',
       cta: played ? '다시 치기' : newPlayer ? '첫 샷 치기' : '샷 치기',
-      art: art(1, 46),
     }
     const lesson = {
       action: 'lesson',
       label: '오늘의 한 수',
       live: !done,
-      image: RangeLessons[target.day % RangeLessons.length].hole,
+      glyph: 'book',
       title: RangeLessons[target.day % RangeLessons.length].title,
       tag: '오늘의 한 수',
-      tip: done ? '오늘 +' + state.lesson.prize + ' G' : '코치의 공략 퀴즈 · 최대 60 G',
-      cta: done ? '해설 보기' : '풀어보기',
-      art: `<img width="44" height="44" alt="" src="assets/daily/10.webp">`,
+      tip: '공략을 고르고 최대 60 G를 받으세요.',
+      summary: done ? '획득 +' + state.lesson.prize + ' G' : '최대 60 G',
+      cta: '풀어보기',
     }
-    const routine = L.actions[id]
     const slot = {
       action: 'step',
       label: name(id),
       live: ready && !!p.stats,
-      image: 'range',
+      glyph: ['sunrise', 'sun', 'moon'][k],
       title: name(id),
-      tag: (ready ? '지금 확인' : '다음 일정') + ' · ' + title(d, k),
+      tag: (ready ? '지금 확인' : '다음 일정') + '<i></i>' + title(d, k),
       tip: !p.stats
-        ? '일정을 고쳐 주세요'
+        ? '일정을 고쳐 주세요.'
         : ready
           ? [k === 0 ? '수면 포함' : '', estimate || '일정 확인'].filter(Boolean).join(' · ')
           : koreaTime(at, now) + '에 확인',
+      summary: !p.stats ? '선택 필요' : estimate || '확인하기',
       cta: !ready ? countdown(at - now) : p.stats ? '확인하기' : '선택 필요',
-      art:
-        routine?.art != null
-          ? `<img width="44" height="44" alt="" src="assets/daily/${routine.art}.webp">`
-          : art(id === 'reserved' ? 5 : (routine?.item ?? id ?? 0), 44),
     }
     const lead = newPlayer ? near : ready ? slot : !played ? near : !done ? lesson : slot
     const others = [slot, near, lesson].filter((t) => t !== lead)
     const attrs = (t) =>
       `data-do="${t.action}"${t === slot ? ` data-day="${d}" data-n="${k}" ${t.live ? '' : 'disabled'}` : ''}`
     const item = (t) => `<button class="club-row" ${attrs(t)}>
-      ${t.art}<span><b>${t.label}</b><small>${t.tip}</small></span>
-      <strong class="${t === slot ? 'confirm-slot' : ''}">${!t.live && t !== slot ? icon('check', 15) : ''}${t.cta}${Clubhouse.flag(t.live)}</strong></button>`
+      ${icon(t.glyph, 23)}
+      <span><b>${t.label}${Clubhouse.flag(t.live)}</b>
+      ${
+        t === slot && !ready
+          ? `<small class="confirm-slot">${t.cta}</small>`
+          : `<small>${t.summary}</small>`
+      }
+      </span></button>`
     return `<section class="checkin club-home" aria-label="오늘의 활동" data-ready="${ready}" data-date="${target.day}">
-      <div class="club-hero" data-course="${lead.image}">
-        <small>${lead.tag}</small>
+      <div class="club-hero">
+        <div class="cover"><img class="player" src="${portrait(state.player)}" alt="골프 선수 ${playerName()}"></div>
+        <small>${icon(lead.glyph, 20)}${lead.tag}</small>
         <h2>${lead.title}</h2>
-        <span>${lead.tip}</span>
-        <button class="club-main ${lead === slot ? 'confirm-slot' : ''}" ${attrs(lead)}>
-        ${lead.cta}${lead.live ? icon('arrow', 20) : ''}${Clubhouse.flag(lead.live)}</button>
+        <p>${lead.tip}</p>
+        <button class="club-main primary ${lead === slot ? 'confirm-slot' : ''}" ${attrs(lead)}>
+          ${lead.cta}${Clubhouse.flag(lead.live)}${lead.live ? icon('arrow', 28) : ''}
+        </button>
         ${!ready && lead === slot ? '<div class="checkin-track"><i></i></div>' : ''}
+        ${p.stats ? '' : Routine.warning(p, true)}
       </div>
-      ${p.stats ? '' : Routine.warning(p, true)}
-      <div class="club-choices">${others.map(item).join('')}</div>
-      ${Clubhouse.collectionLink()}
-      <div class="club-footer"><span>${g.date(state.week)} · ${title(d, k)}</span>
-      <button data-do="checkInfo">${icon('info', 17)}${state.checkin ? '확인 내역' : '진행 방법'}</button></div>
+      <div class="club-details">
+        ${profile(d)}
+        <div class="club-choices">${others.map(item).join('')}</div>
+        ${Clubhouse.collectionLink()}
+        <div class="club-links">
+          ${swingButton}
+          <button data-do="tour">${icon('trophy', 19)}대회 일정</button>
+          <button data-do="checkInfo">${icon('info', 19)}${state.checkin ? '확인 내역' : '진행 방법'}</button>
+        </div>
+        <button id="speech" data-do="talk">${speech()}</button>
+      </div>
     </section>`
   }
 
@@ -132,7 +139,9 @@ const Checkin = (() => {
     const current = status(now)
     const { d, k, id, at, p, ready } = current
     const last = state.checkin?.result
-    const estimate = p.stats ? rewardLine(p.gains, p.money - state.money, p.energy - state.energy) : ''
+    const estimate = p.stats
+      ? rewardLine(p.gains, p.money - state.money, p.energy - state.energy)
+      : ''
     const message = !p.stats
       ? '활동을 수정해 주세요'
       : ready

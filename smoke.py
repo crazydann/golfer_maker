@@ -107,6 +107,10 @@ def check_season(browser, width, height):
     click("guide")
     click("close")
     name = page.locator("#golfer-name")
+    # Start with the approved default, then check both genders and all four ages.
+    assert name.input_value() == "강하준"
+    click("select", 0, "gender")
+    assert name.input_value() == "한여름"
     name.fill("<bad>")
     click("begin")
     assert creator.is_visible() and name.evaluate("input => !input.validity.valid")
@@ -153,7 +157,10 @@ def check_season(browser, width, height):
     for menu in ["tour", "shop", "records"]:
         click(menu)
         click("close")
+    click("settings")
     click("sound")
+    click("close")
+    click("schedule")
     click("weekTab")
     click("clear")
     assert page.locator('[data-do=repairSlot]:visible').count() >= 1
@@ -162,6 +169,7 @@ def check_season(browser, width, height):
     click("set", 3)
     page.reload()
     assert game()["plan"][1] == 3 and not page.evaluate("sound")
+    click("schedule")
     click("weekTab")
     click("auto")
     click("shop")
@@ -179,12 +187,15 @@ def check_season(browser, width, height):
             legacy.pop("checkin", None)
             for history in legacy["weeks"]:
                 del history["days"]
+        click("home")
         for _ in range(4):
-            assert page.evaluate("""() =>
-                document.querySelector('#speech').getBoundingClientRect().bottom <
-                document.querySelector('#profile').getBoundingClientRect().top
-            """), (width, week, page.locator("#speech").inner_text())
+            previous = page.locator("#speech").inner_text()
             click("talk")
+            assert page.locator("#speech").inner_text() != previous
+            assert page.evaluate("""() =>
+                document.querySelector('#profile').getBoundingClientRect().bottom <
+                document.querySelector('#speech').getBoundingClientRect().top
+            """), (width, week, page.locator("#speech").inner_text())
         confirm_week(page)
         if week == 1:
             page.keyboard.press("Escape")
@@ -195,6 +206,7 @@ def check_season(browser, width, height):
         click("proceed")
         if week == 1:
             assert game()["energy"] == min(100, post_training + 20)
+            click("schedule")
             click("weekTab")  # Reloading the training summary reset the schedule to Today.
         if week in (2, 5, 7, 10):
             click("choice", 1)
@@ -217,6 +229,7 @@ def check_season(browser, width, height):
             assert player["name"] in page.locator(".standings .mine").inner_text()
             click("proceed")
             if week < 12:
+                click("schedule")
                 click("weekTab")  # The round also reloaded after the first shot.
         if week == 11:
             click("records")
@@ -236,7 +249,7 @@ def check_season(browser, width, height):
     click("begin")
     click("reset")
     assert game()["week"] == 1 and game()["money"] == 1200
-    assert game()["player"]["name"] == "한여름"
+    assert game()["player"]["name"] == "강하준"
 
     page.reload()
     click("records")
@@ -314,6 +327,7 @@ def check_practice(browser):
         page.reload()
         assert saved() == won
 
+    page.click('[data-do="schedule"]')
     page.click('[data-do="weekTab"]')
     for n in range(4):
         focus = page.locator(f'[data-do="auto"][data-n="{n}"]')

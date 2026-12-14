@@ -37,216 +37,348 @@
 .bang {
   display: inline-grid;
   place-items: center;
-  background: #d63b25;
-  color: #fff;
-  border: 2px solid var(--paper);
-  box-shadow: 0 1px 3px #581a1524;
+  background: var(--lime);
+  color: #111e18;
   font:
-    850 15px/1 Pretendard,
+    700 12px/1 Pretendard,
     sans-serif;
-  width: 22px;
-  height: 22px;
+  letter-spacing: 0;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   flex: none;
 }
-nav [data-do='putt'] .bang,
-.club-main .bang,
-.checkin-art button .bang {
-  position: absolute;
-  right: -7px;
-  top: -7px;
-}
-nav [data-do='putt'] .bang {
-  top: calc(50% - 23px);
-  right: -10px;
-}
-.checkin-art button,
-.club-main {
-  position: relative;
-}
-.checkin-art .bang,
-.club-main .bang {
-  width: 25px;
-  height: 25px;
-  font-size: 17px;
-}
-.checkin-links .lesson-link > .bang {
-  margin-left: 1px;
-}
-.checkin-links .lesson-link:has(.bang) > .glyph:last-of-type {
-  display: none;
-}
-.schedule-tabs {
-  grid-template-columns: 1fr 1fr 1fr;
-}
-.schedule-tabs button[aria-pressed='true'] {
-  background: var(--green);
-  color: white;
-}
-.schedule-tabs button[aria-pressed='true'] .glyph {
-  color: #ffe2a2;
-}
-/* One recommended action, then two quieter alternatives. */
+/* Today's primary action shares its illustration with the player editor. */
 .club-home {
-  background: none;
-  box-shadow: none;
-  border-radius: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  overflow: visible;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6%;
+  align-items: center;
+  color: white;
 }
 .club-hero {
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  flex-direction: column;
-  border-radius: 17px;
-  overflow: hidden;
-  isolation: isolate;
   position: relative;
-  color: white;
-  min-height: 198px;
-  padding: 20px 24px;
-  background:
-    linear-gradient(98deg, #062e29ec 0%, #0b372ebd 31%, #092f2840 65%, transparent 86%),
-    var(--feature) center 58% / cover;
-  text-shadow: 0 1px 4px #11250cc4;
+  isolation: isolate;
+  padding: clamp(310px, 42svh, 445px) 30px 0;
+  line-height: 1.2;
 }
-.club-hero > small {
-  color: #ffe3a8;
-  font-weight: 715;
-  font-size: 1rem;
+.club-hero small,
+.club-hero p,
+.club-hero h2 {
+  text-shadow: 0 2px 9px #09110caa;
+}
+.club-hero small {
+  display: flex;
+  align-items: center;
+  font-size: 0.92rem;
+  gap: 8px;
+  font-weight: 560;
+  letter-spacing: -0.02em;
+}
+.club-hero small i {
+  width: 1px;
+  height: 12px;
+  background: #fff9;
+  margin-inline: 2px;
 }
 .club-hero h2 {
-  margin: 6px 0 3px;
-  font-size: 1.65rem;
-  max-width: 95%;
+  font-size: 2.12rem;
+  line-height: 1.2;
+  font-weight: 560;
+  margin-top: 10px;
 }
-.club-hero > span {
-  font-weight: 570;
-  line-height: 1.36;
+.club-hero p {
+  font-weight: 435;
+  letter-spacing: -0.016em;
+  color: #f1f3ed;
+  margin-top: 9px;
 }
-.club-main,
-.club-main.confirm-slot {
-  font-weight: 780;
-  gap: 12px;
-  padding: 11px 19px;
-  background: linear-gradient(115deg, #ffe7aa, #f9c76d);
-  color: #13352d;
-  border-radius: 13px;
-  min-height: 49px;
-  text-shadow: none;
-  box-shadow:
-    0 2px 9px #082e2860,
-    inset 0 1px 0 #fff6c1;
-  margin-top: 16px;
-  align-self: flex-start;
-  font-size: 1.09rem;
+.club-main {
+  position: relative;
+  margin-top: 27px;
+  min-height: 58px;
+  gap: 9px;
 }
-.club-main:disabled,
-.club-main.confirm-slot:disabled {
+.club-main .glyph {
+  position: absolute;
+  right: 23px;
+  stroke-width: 1.3;
+  transform: scaleX(1.23);
+}
+.club-main .bang {
+  background: #1a2f24;
+  color: white;
+}
+.club-main:disabled {
+  background: var(--mint);
+  color: var(--ink);
   opacity: 1;
-  background: #113e35e6;
-  border: 1px solid #efdfb8;
-  color: #fff;
+}
+.club-home .checkin-track {
+  position: relative;
+  margin: 10px 14px 0;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.club-hero .day-prediction {
+  width: 100%;
+  margin-top: 14px;
+}
+#profile {
+  border-bottom: 1px solid var(--rule);
+  padding-top: 7px;
+  line-height: 1.2;
+}
+#profile .identity {
+  min-height: 77px;
+  row-gap: 0;
+}
+#profile .identity > span {
+  padding-block: 10px;
+}
+.identity > span {
+  color: #dae0dc;
+  font-weight: 450;
+  font-size: 0.92rem;
+}
+.identity > span i {
+  display: inline-block;
+  vertical-align: middle;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  margin: 0 7px;
+  opacity: 0.65;
+}
+#profile .ratings {
+  padding-bottom: 27px;
 }
 .club-choices {
   display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 33px 0;
 }
-.club-row,
-.club-mission {
-  display: grid;
-  grid-template-columns: 48px minmax(0, 1fr) auto;
-  padding: 11px 6px;
-  gap: 13px;
-  align-items: center;
+.club-row {
   text-align: left;
-  min-height: 70px;
-}
-.club-row + .club-row {
-  border-top: 1px solid var(--rule);
+  justify-content: flex-start;
+  line-height: 1.2;
+  gap: 14px;
+  padding-right: 8px;
 }
 .club-row > span,
 .club-mission > span {
   display: grid;
-  gap: 2px;
+  gap: 6px;
 }
-.club-row b,
-.club-mission b {
-  line-height: 1.27;
-  font-size: 1.12rem;
+.club-row + .club-row {
+  border-left: 1px solid var(--rule);
+  padding: 0 0 0 24px;
+}
+.club-row .glyph {
+  stroke-width: 1.58;
+}
+.club-row b {
+  font-weight: 550;
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 .club-row small,
 .club-mission small {
-  line-height: 1.32;
-  color: var(--muted);
-  font-size: 0.92rem;
-  font-weight: 535;
-}
-.club-row strong,
-.club-row strong.confirm-slot {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: none;
-  color: var(--green);
-  font-size: 0.98rem;
-  font-weight: 710;
-  padding: 0;
-  box-shadow: none;
-  align-self: center;
-  min-height: 0;
-  justify-content: flex-end;
+  font-size: 0.9rem;
+  color: #c8d1cc;
+  font-weight: 450;
 }
 .club-row:disabled {
-  opacity: 0.94;
-}
-.club-row:disabled strong {
-  color: var(--muted);
+  opacity: 0.8;
 }
 .club-mission {
-  grid-template-columns: 48px minmax(0, 1fr) auto auto;
-  background: linear-gradient(110deg, #f6edd6, #fbf5e7);
-  border: 1px solid #e9dbbc;
-  border-radius: 15px;
-  padding: 12px 14px;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto auto;
+  align-items: center;
+  text-align: left;
+  background: var(--paper);
+  padding: 17px 14px;
+  border-radius: 16px;
   gap: 10px;
-  color: #5a3c0c;
 }
-.club-mission small {
-  color: #70572a;
+.club-mission img {
+  width: 42px;
+  height: 42px;
+}
+.club-mission > span {
+  gap: 2px;
 }
 .club-mission .mission-progress {
   display: flex;
-  gap: 4px;
+  gap: 5px;
 }
 .mission-progress i {
-  width: 11px;
-  height: 11px;
-  background: white;
-  border: 1.5px solid #b29561;
+  width: 9px;
+  height: 9px;
+  border: 1px solid #ffffff80;
   border-radius: 50%;
 }
 .mission-progress .filled {
   background: var(--green);
   border-color: var(--green);
 }
-.club-footer,
-.club-footer button {
+.club-links,
+#speech {
   display: flex;
-  gap: 6px;
   align-items: center;
-  font-weight: 590;
-  font-size: 0.93rem;
+  justify-content: space-between;
+}
+.club-links {
+  padding: 13px 0;
+}
+.club-links button,
+#speech {
+  font-size: 0.92rem;
+  gap: 6px;
+  font-weight: 510;
   color: var(--muted);
 }
-.club-footer {
-  justify-content: space-between;
-  margin: -4px 3px -9px;
+.club-links .watch {
+  margin: 0;
+  padding: 0;
+  border: none;
 }
-.club-footer button {
+#speech {
+  border-top: 1px solid var(--rule);
+  width: 100%;
   color: var(--green);
+  padding-block: 15px;
+}
+@media (min-width: 901px) {
+  .club-home {
+    min-height: calc(100svh - var(--head) - 154px);
+  }
+  .club-hero h2 {
+    font-size: clamp(38px, 3.6vw, 50px);
+  }
+  .club-hero p {
+    font-size: 1.1rem;
+  }
+  #profile .identity .player-label {
+    font-size: 1.6rem;
+  }
+  #profile .ratings {
+    padding-block: 12px 34px;
+  }
+}
+@media (max-width: 900px) {
+  .club-home {
+    display: block;
+    --available: calc(100svh - env(safe-area-inset-top) - var(--nav));
+    --lead-space: clamp(190px, min(90vw, var(--available) - 431px), 425px);
+  }
+  .club-hero {
+    padding: var(--lead-space) var(--panel) 0;
+  }
+  .club-hero .cover {
+    height: calc(var(--lead-space) + 136px);
+  }
+  .club-details {
+    padding: 0 var(--panel) 20px;
+  }
+}
+@media (max-width: 380px), (max-height: 815px) {
+  .club-home {
+    --lead-space: clamp(185px, min(88vw, var(--available) - 374px), 390px);
+  }
+  #profile .identity {
+    min-height: 62px;
+  }
+  #profile .ratings {
+    padding-bottom: 19px;
+  }
+  .club-main {
+    margin-top: 20px;
+    min-height: 54px;
+  }
+  .club-choices {
+    padding: 21px 0;
+  }
+  .club-row {
+    gap: 8px;
+  }
+  .club-row + .club-row {
+    padding-left: 14px;
+  }
+}
+@media (max-width: 900px) and (max-height: 735px) {
+  .club-hero h2 {
+    margin-top: 7px;
+  }
+  .club-hero p {
+    margin-top: 6px;
+  }
+  .club-hero .cover {
+    height: calc(var(--lead-space) + 117px);
+  }
+  #profile .identity {
+    min-height: 56px;
+  }
+  .club-choices {
+    padding: 16px 0;
+  }
+  .club-home {
+    --lead-space: clamp(162px, min(83vw, var(--available) - 347px), 345px);
+  }
+}
+@media (max-width: 380px) {
+  .club-links button,
+  #speech {
+    gap: 4px;
+    font-size: 0.86rem;
+  }
+  .club-mission .mission-progress {
+    display: none;
+  }
+  .club-mission:has(.mission-progress) {
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+  }
+  .club-hero h2 {
+    font-size: 1.88rem;
+  }
+}
+@media (max-width: 360px) {
+  .club-row {
+    font-size: 0.94rem;
+  }
+  .club-row .glyph {
+    width: 20px;
+  }
+  .club-row + .club-row {
+    padding-left: 10px;
+  }
+}
+@media (max-width: 480px) {
+  .large .club-links,
+  .large .club-choices {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+  .large .club-row {
+    padding: 12px 0;
+  }
+  .large .club-row > span {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .large .club-row + .club-row {
+    border: 0;
+    border-top: 1px solid var(--rule);
+  }
+  .large .club-links button {
+    justify-content: flex-start;
+  }
 }
 .ball-marker {
   filter: drop-shadow(0 2px 2px #593b1135);
@@ -275,17 +407,18 @@ nav [data-do='putt'] .bang {
   padding: 14px 6px;
   border: 1px solid var(--rule);
   border-radius: 14px;
-  background: white;
+  background: #ffffff05;
   justify-content: flex-start;
 }
 .pin-grid button[aria-pressed='true'] {
-  border: 2px solid #18715a;
+  border-color: var(--green);
   background: var(--mint);
   color: var(--green);
 }
 .pin-grid button:disabled {
   opacity: 1;
-  background: #f1f2ec;
+  background: #0001;
+  color: var(--muted);
 }
 .pin-grid button:disabled .ball-marker {
   filter: grayscale(92%);
@@ -293,20 +426,20 @@ nav [data-do='putt'] .bang {
 }
 .pin-grid small {
   color: var(--muted);
-  font-weight: 580;
+  font-weight: 480;
   line-height: 1.27;
 }
 .new-pin {
-  background: #fbefd1;
-  color: #593e0b;
+  background: #e8f69b12;
+  color: var(--lime);
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 9px;
   font-size: 1rem;
-  font-weight: 730;
-  padding: 7px 12px;
-  border-radius: 14px;
+  font-weight: 580;
+  padding: 8px 12px;
+  border-radius: 10px;
 }
 /* One press captures the same needle position that the golfer sees. */
 .closest,
@@ -332,11 +465,11 @@ nav [data-do='putt'] .bang {
   position: absolute;
   top: 10px;
   right: 10px;
-  color: #fff;
-  background: #0e362fe6;
-  border: 1px solid #fffa;
+  color: var(--ink);
+  background: #0d1916de;
   border-radius: 22px;
   font-size: 0.93rem;
+  font-weight: 560;
   padding: 6px 12px;
 }
 .closest .near-copy,
@@ -344,21 +477,22 @@ nav [data-do='putt'] .bang {
   text-align: center;
 }
 .closest h3 {
-  color: var(--pine);
+  color: var(--ink);
+  text-wrap: balance;
 }
 .closest .near-copy p {
   margin-top: 5px;
   line-height: 1.36;
   color: var(--muted);
+  text-wrap: balance;
 }
 .shot-scale {
   position: relative;
   margin: 16px 12px 6px;
-  height: 23px;
+  height: 20px;
   background:
-    repeating-linear-gradient(90deg, #87672c45 0 1px, transparent 1px 5%) center 50%/100% 8px no-repeat,
-    linear-gradient(90deg, #e7ba68, #f3e9c8 37%, #f3e9c8 63%, #e7ba68);
-  box-shadow: inset 0 1px 3px #70512c35;
+    repeating-linear-gradient(90deg, #fff6 0 1px, transparent 1px 5%) center/100% 8px no-repeat,
+    #465b53;
   border-radius: 20px;
 }
 .target-zone {
@@ -367,8 +501,8 @@ nav [data-do='putt'] .bang {
   bottom: -2px;
   left: var(--spot);
   width: var(--size);
-  border-radius: 6px;
-  background: linear-gradient(100deg, #37a977, #11754f 50%, #37a977);
+  border-radius: 5px;
+  background: #72f7b7;
   transform: translateX(-50%);
 }
 .target-zone:after {
@@ -376,7 +510,7 @@ nav [data-do='putt'] .bang {
   display: block;
   width: 3px;
   height: 100%;
-  background: #fff6ad;
+  background: #155a3f;
   margin: auto;
 }
 .needle {
@@ -385,11 +519,11 @@ nav [data-do='putt'] .bang {
   bottom: -7px;
   left: 0;
   transform: translateX(-50%);
-  border: 2px solid #183c35;
+  border: 2px solid var(--pine);
   border-radius: 3px;
   width: 9px;
   background: #fff;
-  box-shadow: 0 2px 6px #0d2d255e;
+  box-shadow: 0 2px 5px #02090780;
 }
 .needle:before {
   content: '';
@@ -399,13 +533,14 @@ nav [data-do='putt'] .bang {
   transform: translateX(-50%);
   width: 18px;
   height: 12px;
-  background: #153b32;
+  background: #fff;
   clip-path: polygon(0 0, 100% 0, 50% 100%);
 }
 .needle.inside {
-  box-shadow:
-    0 0 0 3px #ffe099b3,
-    0 2px 6px #0e3918;
+  box-shadow: 0 0 0 2px var(--lime);
+}
+.needle.inside:before {
+  background: var(--lime);
 }
 .shot-scale input {
   position: absolute;
@@ -420,7 +555,7 @@ nav [data-do='putt'] .bang {
   touch-action: pan-y;
 }
 .shot-scale:focus-within {
-  outline: 3px solid #cc8823;
+  outline: 2px solid var(--lime);
   outline-offset: 7px;
 }
 .shot-scale-label,
@@ -455,6 +590,7 @@ nav [data-do='putt'] .bang {
 .near-result b {
   color: var(--green);
   font-size: 1.13rem;
+  font-weight: 600;
 }
 .near-end {
   display: grid;
@@ -463,81 +599,15 @@ nav [data-do='putt'] .bang {
   margin-top: 7px;
 }
 @media (hover: hover) {
-  .club-row:hover {
-    background: #edf5ed;
-    border-radius: 12px;
+  .club-row:enabled:hover,
+  .club-links button:hover {
+    color: var(--green);
   }
   .pin-grid button:enabled:hover {
     border-color: var(--green);
   }
 }
-@media (max-width: 900px) {
-  nav [data-do='putt'] .bang {
-    right: auto;
-    left: calc(50% + 7px);
-    top: 3px;
-  }
-  .club-home {
-    gap: 7px;
-  }
-  .club-hero {
-    min-height: 160px;
-    padding: 15px 18px;
-  }
-  .club-hero h2 {
-    font-size: 1.39rem;
-    margin-top: 3px;
-  }
-  .club-main,
-  .club-main.confirm-slot {
-    margin-top: 11px;
-    padding: 8px 15px;
-    min-height: 45px;
-    font-size: 1.04rem;
-  }
-  .club-row {
-    min-height: 62px;
-    padding: 8px 4px;
-  }
-  .club-mission {
-    min-height: 61px;
-    padding: 8px 10px;
-  }
-  .club-footer {
-    margin-bottom: -8px;
-  }
-}
-@media (max-width: 560px), (min-width: 901px) and (max-width: 1100px) {
-  .club-hero {
-    background-position: 60% 52%;
-  }
-  .club-row,
-  .club-mission {
-    grid-template-columns: 40px minmax(0, 1fr) auto;
-    gap: 9px;
-  }
-  .club-mission {
-    grid-template-columns: 42px minmax(0, 1fr) auto auto;
-    gap: 6px;
-  }
-  .club-row > img,
-  .club-mission > img {
-    width: 40px;
-    height: 40px;
-  }
-  .club-row b,
-  .club-mission b {
-    font-size: 1.03rem;
-  }
-  .club-row strong,
-  .club-row strong.confirm-slot {
-    gap: 4px;
-    font-size: 0.94rem;
-  }
-  .club-row small,
-  .club-mission small {
-    font-size: 0.88rem;
-  }
+@media (max-width: 560px) {
   .pin-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
@@ -549,89 +619,4 @@ nav [data-do='putt'] .bang {
   .near-end button {
     padding-inline: 10px;
   }
-}
-@media (max-width: 365px) {
-  .schedule-tabs button {
-    font-size: 0.91rem;
-  }
-  .club-row {
-    gap: 5px;
-  }
-  .club-mission .mission-progress {
-    display: none;
-  }
-  .club-mission:has(.mission-progress) {
-    grid-template-columns: 40px minmax(0, 1fr) auto;
-  }
-  .club-hero h2 {
-    font-size: 1.28rem;
-  }
-  .club-hero {
-    padding-inline: 14px;
-  }
-  .customize summary {
-    font-size: 0.94rem;
-  }
-}
-
-@media (max-width: 560px) and (max-height: 850px) {
-  #schedule:has(.club-home) {
-    padding-top: 9px;
-    gap: 7px;
-  }
-  .club-home {
-    gap: 5px;
-  }
-  .club-home .club-row {
-    min-height: 58px;
-    padding-block: 6px;
-  }
-  .club-hero {
-    min-height: 150px;
-    padding-block: 12px;
-  }
-}
-@media (max-width: 560px) and (max-height: 715px) {
-  main:has(#career:not([hidden]) .club-home) {
-    --scenery: clamp(126px, 21svh, 150px);
-  }
-  #career:has(.club-home) .scene {
-    min-height: var(--scenery);
-  }
-  #career:has(.club-home) .identity {
-    flex-wrap: nowrap;
-  }
-  #career:has(.club-home) .person {
-    min-width: 0;
-  }
-  #career:has(.club-home) .stat b {
-    font-size: 1.24rem;
-  }
-  #career:has(.club-home) .stats {
-    padding-top: 5px;
-  }
-  #career:has(.club-home) .licence {
-    padding-bottom: 8px;
-  }
-  .club-hero {
-    min-height: 142px;
-    padding-block: 9px;
-  }
-  .club-main,
-  .club-main.confirm-slot {
-    margin-top: 8px;
-  }
-}
-
-.club-hero[data-course='range'] {
-  --feature: url(daily/range.webp);
-}
-.club-hero[data-course='0'] {
-  --feature: url(holes/0.webp);
-}
-.club-hero[data-course='1'] {
-  --feature: url(holes/1.webp);
-}
-.club-hero[data-course='2'] {
-  --feature: url(holes/2.webp);
 }

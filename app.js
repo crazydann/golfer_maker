@@ -23,8 +23,10 @@ const art = (i, size = 32) =>
 const money = (n) => n.toLocaleString('ko-KR') + ' G'
 const score = (n) => (n === 0 ? 'E' : (n > 0 ? '+' : '') + n)
 const signed = (n) => (n > 0 ? '+' : '') + n
-const next = (label) => `<button class="primary" data-do="proceed">${label} ${icon('arrow')}</button>`
-const back = (action = 'close') => `<button class="secondary full" data-do="${action}">돌아가기</button>`
+const next = (label) =>
+  `<button class="primary" data-do="proceed">${label} ${icon('arrow')}</button>`
+const back = (action = 'close') =>
+  `<button class="secondary full" data-do="${action}">돌아가기</button>`
 let state = g.create(),
   sound = true,
   line = 0,
@@ -75,7 +77,8 @@ function save() {
     savedSnapshot = snapshot
     $('save-status').textContent = ''
   } catch {
-    $('save-status').textContent = '자동 저장을 사용할 수 없어요. 새로고침하면 진행 상황을 잃습니다.'
+    $('save-status').textContent =
+      '자동 저장을 사용할 수 없어요. 새로고침하면 진행 상황을 잃습니다.'
   }
 }
 function chime(notes = [660]) {
@@ -163,42 +166,30 @@ function speech() {
       ? '퍼팅 그린에서 한 번 더 연습할까요?'
       : '이번 주 퍼팅에 도전해 볼까요?',
   ]
-  $('speech').innerHTML = lines[line % lines.length] + icon('down', 16)
+  return lines[line % lines.length] + icon('down', 16)
 }
 function renderHeader() {
-  const terrain = String(creating ? 0 : g.tourIndex(state))
-  if (document.body.dataset.terrain !== terrain) document.body.dataset.terrain = terrain
-  $('tools').innerHTML = `
-    <button data-do="sound" aria-label="효과음 ${sound ? '끄기' : '켜기'}" aria-pressed="${sound}">${icon(sound ? 'sound' : 'muted')}</button>
-    <button data-do="settings" aria-label="설정">${icon('settings')}</button>`
+  const menu = `<button data-do="settings" aria-label="메뉴 및 설정">${icon('menu', 23)}</button>`
   if (creating) {
     $('nav').innerHTML = ''
-    $('tools').insertAdjacentHTML(
-      'afterbegin',
-      `<button class="guide" data-do="guide" aria-label="게임 안내">${icon('info', 21)}<span>게임 안내</span></button>`,
-    )
+    $('tools').innerHTML =
+      `<button class="guide" data-do="guide" aria-label="게임 안내">${icon('info', 21)}<span>게임 안내</span></button>${menu}`
     return
   }
   $('nav').innerHTML = [
-    ['home', '육성 홈', 'home'],
-    ['tour', '대회 일정', 'trophy'],
-    ['putt', '퍼팅 연습', 'putt'],
+    ['home', '홈', 'home'],
+    ['schedule', '일정', 'calendar'],
+    ['putt', '퍼팅', 'pinFlag'],
     ['shop', '상점', 'shop'],
     ['records', '기록실', 'records'],
   ]
-    .map(
-      ([id, label, img]) =>
-        `<button data-do="${id}">${id === 'putt' ? art(2, 31) : icon(img, 22)}${label}${id === 'putt' ? Clubhouse.flag(!state.practice?.[state.week] && state.phase === 'plan') : ''}</button>`,
-    )
+    .map(([id, label, img]) => {
+      const ready = id === 'putt' && !state.practice?.[state.week] && state.phase === 'plan'
+      return `<button data-do="${id}"><span>${icon(img)}${Clubhouse.flag(ready)}</span>${label}</button>`
+    })
     .join('')
-  $('tools').insertAdjacentHTML(
-    'afterbegin',
-    `<button class="balance" data-do="shop">${icon('coin', 22)}${money(state.money)}</button>`,
-  )
-  const image = document.querySelector('.player')
-  image.src = portrait(state.player)
-  image.alt = '골프 선수 ' + playerName()
-  speech()
+  $('tools').innerHTML =
+    `<button class="balance" data-do="shop" aria-label="보유 금액 ${money(state.money)}, 상점 열기">${money(state.money)}</button>${menu}`
 }
 
 const swingButton = `<button class="watch" data-do="preview">${icon('play', 16)}스윙 보기</button>`
@@ -206,17 +197,24 @@ function bar(i, label, value, glyph) {
   return `<div class="stat type${i}"><span>${icon(glyph, 19)}${label}</span><b>${value}</b>
     <div class="bar"><i style="width:${value}%"></i></div></div>`
 }
-function profile() {
-  const level = g.level(state)
-  $('profile').innerHTML = `
+function ratings(stats) {
+  return stats
+    .map((n, i) => `<span><span>${g.activities[i].stat}</span> <b>${n}</b></span>`)
+    .join('')
+}
+function profile(day) {
+  const worn = Club.worn(state)
+  return `<section id="profile" aria-label="선수 정보">
     <div class="identity">
       <button class="person" data-do="player" aria-label="선수 정보 ${playerName()}">
+        ${worn === null ? '' : Clubhouse.marker(worn, 24)}
         <b class="player-label">${playerName()}</b>
-        <span>${state.player ? 'Lv. ' + level : '선수 등록'}</span>${icon('chevron', 19)}
-      </button>${swingButton}
+        <span>${state.player ? 'Lv. ' + g.level(state) : '선수 등록'}</span>${icon('chevron', 16)}
+      </button>
+      <span>${g.date(state.week)} <i></i> ${days[day]}요일</span>
     </div>
-    <div class="stats">${state.stats.map((n, i) => bar(i, g.activities[i].stat, n, g.activities[i].icon)).join('')}</div>
-    <button class="growth-link" data-do="growth">${Clubhouse.playerPin()}<span>내 특기 · 성장 기록</span><span>내 특기</span>${icon('chevron', 18)}</button>`
+    <button class="ratings" data-do="growth">${ratings(state.stats)}<span class="sr-only">특기와 성장 보기</span></button>
+  </section>`
 }
 
 const effect = (i) =>
@@ -245,21 +243,32 @@ function forecast(p, selected) {
     </div>`
 }
 function schedule() {
-  planView()
-  if (state.phase === 'plan') {
-    $('schedule').querySelector('.schedule-tabs').insertAdjacentHTML('afterend', Checkin.panel())
-    Checkin.update()
+  const home = Routine.isToday()
+  document.body.classList.toggle('planning', !home)
+  for (const button of $('nav').querySelectorAll('button')) {
+    if (button.dataset.do === (home ? 'home' : 'schedule'))
+      button.setAttribute('aria-current', 'page')
+    else button.removeAttribute('aria-current')
   }
-}
-function planView() {
   if (state.phase !== 'plan') {
     $('schedule').replaceChildren()
     return
   }
-  if (Routine.isToday()) {
-    $('schedule').innerHTML = Routine.tabs()
-    return
+  if (home) {
+    $('schedule').innerHTML = Checkin.panel()
+  } else {
+    planView()
+    $('schedule').querySelector('.schedule-tabs').insertAdjacentHTML('afterend', Checkin.panel())
+    $('schedule').insertAdjacentHTML(
+      'beforeend',
+      `<div class="plan-links">
+      <button data-do="growth">${Clubhouse.playerPin()}특기와 성장</button>
+      <button data-do="tour">${icon('trophy', 20)}대회 일정</button></div>`,
+    )
   }
+  Checkin.update()
+}
+function planView() {
   if (Routine.isDaily()) {
     $('schedule').innerHTML = Routine.daily()
     return
@@ -305,7 +314,6 @@ function planView() {
 }
 function render() {
   renderHeader()
-  profile()
   schedule()
 }
 let canClose = true
@@ -384,7 +392,9 @@ function records() {
     ${graduates.length ? `<button class="secondary full" data-do="album">${icon('trophy')}완주 선수 보관함 · ${graduates.length}명</button>` : ''}
     <p>훈련 ${rows.length}주 · 대회 ${state.results.length}회 · 누적 상금 ${money(state.results.reduce((n, r) => n + r.prize, 0))}</p>` +
       (state.results.length ? results() : '') +
-      (current.length ? `<h3>${g.date(state.week)} · 진행 중</h3>${Routine.details(current)}` : '') +
+      (current.length
+        ? `<h3>${g.date(state.week)} · 진행 중</h3>${Routine.details(current)}`
+        : '') +
       (rows.reverse().join('') ||
         (current.length ? '' : '<p>활동을 확인하면 이곳에 기록이 쌓여요.</p>')) +
       back(),
@@ -393,25 +403,26 @@ function records() {
 function settings() {
   show(
     `${icon('settings')} 설정`,
-    `<p>12주 동안 훈련하고 프로 투어에 도전하세요.</p>
-    <p>하루 일정에서 시간대를 눌러 활동을 바꾸세요. 생활 관리에서 목표와 습관을 확인하고, 주간 훈련에서 미리 한 주를 계획하세요. 실제 활동은 시간에 맞춰 하나씩 확인해요. 다음 주에는 체력이 ${g.recovery(creating ? { player: draft } : state)} 회복됩니다.</p>
-    <p>진행 상황은 이 브라우저에 자동 저장됩니다.</p>
+    `<div class="preferences">
+    <button class="secondary full" data-do="sound" aria-pressed="${sound}">${icon(sound ? 'sound' : 'muted')}효과음 · ${sound ? '켜짐' : '꺼짐'}</button>
+    ${creating ? '' : `<button class="secondary full" data-do="tour">${icon('trophy', 21)} 대회 일정</button>`}
+    <p>주말마다 체력이 ${g.recovery(creating ? { player: draft } : state)} 회복됩니다. 진행 상황은 이 브라우저에 자동 저장됩니다.</p>
     <button class="secondary full" data-do="guide">${icon('info', 20)} 게임 안내</button>
     <div class="offline" role="status">${icon('info', 20)}<span id="offline-status">${offlineStatus}</span></div>
     <button class="secondary full" data-do="textSize" aria-pressed="${document.documentElement.classList.contains('large')}">${icon('text')}큰 글씨 · ${document.documentElement.classList.contains('large') ? '켜짐' : '꺼짐'}</button>
     ${
       reducedMotion.matches
         ? '<p>기기의 동작 줄이기가 켜져 있어요. 스윙은 ‘스윙 보기’를 누를 때만 재생됩니다.</p>'
-        : `<button class="secondary full" data-do="autoSwing" aria-pressed="${autoSwing}">대회 스윙 자동 재생 · ${autoSwing ? '켜짐' : '꺼짐'}</button>`
+        : `<button class="secondary full" data-do="autoSwing" aria-pressed="${autoSwing}">${icon('play', 21)}대회 스윙 자동 재생 · ${autoSwing ? '켜짐' : '꺼짐'}</button>`
     }
-    ${$('install').hidden ? '' : '<button class="secondary full" data-do="install">홈 화면에 추가</button>'}
-    ${actions.update ? '<button class="secondary full" data-do="update">최신 버전 불러오기</button>' : ''}
+    ${$('install').hidden ? '' : `<button class="secondary full" data-do="install">${icon('home', 21)}홈 화면에 추가</button>`}
+    ${actions.update ? `<button class="secondary full" data-do="update">${icon('reset', 21)}최신 버전 불러오기</button>` : ''}
     ${
       creating
         ? ''
-        : `<button class="secondary full" data-do="player">${state.player ? '선수 정보' : '기록 유지하고 선수 등록'}</button>
-    <button class="secondary full" data-do="restart">새 선수로 다시 시작</button>`
-    }${back()}`,
+        : `<button class="secondary full" data-do="player">${icon('golf', 21)}${state.player ? '선수 정보' : '기록 유지하고 선수 등록'}</button>
+    <button class="secondary full" data-do="restart">${icon('plus', 21)}새 선수로 다시 시작</button>`
+    }</div>${back()}`,
   )
 }
 function specialtyEffect(i, n) {
@@ -523,10 +534,13 @@ function playSwing(id, result, aggressive = true) {
     return toast('스윙 화면을 불러오지 못했어요. 앱을 다시 열어 주세요.')
   }
   const hole = g.holes[id]
-  const title = practice ? player.name + ' · 연습 스윙' : `HOLE ${state.round.length} · ${hole.name}`
+  const title = practice
+    ? player.name + ' · 연습 스윙'
+    : `HOLE ${state.round.length} · ${hole.name}`
   const courses = g.holes
     .map(
-      (h, i) => `<button data-do="preview" data-n="${i}" aria-pressed="${i === id}">${h.name}</button>`,
+      (h, i) =>
+        `<button data-do="preview" data-n="${i}" aria-pressed="${i === id}">${h.name}</button>`,
     )
     .join('')
   stopSwing?.()
@@ -548,7 +562,10 @@ function playSwing(id, result, aggressive = true) {
   )
   popup
     .querySelector('.dialog-head')
-    .insertAdjacentHTML('beforeend', `<button data-do="skip">${practice ? '닫기' : '건너뛰기'}</button>`)
+    .insertAdjacentHTML(
+      'beforeend',
+      `<button data-do="skip">${practice ? '닫기' : '건너뛰기'}</button>`,
+    )
   popup.querySelector('[data-do=skip]').focus({ preventScroll: true })
   const canvas = $('swing')
   const course = new Image()
@@ -695,15 +712,19 @@ const actions = {
     Routine.actions.todayTab()
     window.scrollTo({ top: 0, behavior: reducedMotion.matches ? 'auto' : 'smooth' })
   },
+  schedule: () => {
+    Routine.actions.dayTab()
+    window.scrollTo(0, 0)
+  },
   sound: () => {
     sound = !sound
     save()
-    renderHeader()
-    toast(sound ? '효과음 켜짐' : '효과음 꺼짐')
+    settings()
+    popup.querySelector('[data-do=sound]').focus()
   },
   talk: () => {
     line++
-    speech()
+    $('speech').innerHTML = speech()
   },
   tour: showTour,
   shop,
@@ -864,8 +885,8 @@ function guideDialog() {
     `${icon('records')} 게임 안내`,
     `
     <p>12주 동안 나만의 골퍼를 키우세요. 마지막 대회에서 3위 안에 들면 프로 투어에 진출해요.</p>
-    <p>처음엔 ‘오늘’ 탭에서 느낌표가 있는 버튼을 눌러 보세요. 니어핀 한 번, 일정 확인 한 번, 오늘의 한 수 한 문제를 마치면 단풍 마커와 100 G를 받아요.</p>
-    <p>하루 일정에서 요일과 시간을 눌러 수면과 아침·낮·저녁을 고르세요. ‘하루 예상’을 누르면 어떤 활동이 성장에 도움을 주는지 볼 수 있어요.</p>
+    <p>처음엔 홈에서 느낌표가 있는 버튼을 눌러 보세요. 니어핀 한 번, 일정 확인 한 번, 오늘의 한 수 한 문제를 마치면 단풍 마커와 100 G를 받아요.</p>
+    <p>‘일정’을 열고 ‘하루 일정’에서 요일과 시간을 눌러 수면과 아침·낮·저녁을 고르세요. ‘하루 예상’을 누르면 어떤 활동이 성장에 도움을 주는지 볼 수 있어요.</p>
     <p>평일에는 하루 한 번 훈련하거나 쉬어요. 생활 관리에서 나이별 회복 규칙과 주간 목표를 보고, 남은 날을 자동으로 채울 수 있어요.</p>
     <p>첫 활동은 바로 확인할 수 있어요. 다음 활동은 한국 시간 오전 6시, 낮 12시, 오후 6시에 차례로 열려요. 직접 확인할 때만 진행돼요.</p>
     <p>‘주간 훈련’에서 남은 주를 미리 계획하세요. 한 주의 훈련 방향을 고르고 요일별로 바꿔 보세요. 능력치가 55, 70, 85에 도달하면 특기가 올라 대회에 유리해져요.</p>
@@ -899,7 +920,7 @@ function choices(field, label) {
     .map(
       (name, i) => `
     <button data-do="select" data-field="${field}" data-n="${i}">
-      ${field === 'gender' ? icon(icons[i], 24) : `<img src="assets/trait-${field === 'body' ? i + 3 : i}.webp" alt="" width="39" height="39">`}${name}<i>${icon('check', 14)}</i>
+      ${icon(icons[i], 22)}${name}
     </button>`,
     )
     .join('')}</div>`
@@ -907,22 +928,25 @@ function choices(field, label) {
 
 function openCreator(mode) {
   creating = mode
-  draft = g.normalizePlayer({ age: 45 })
+  draft = g.normalizePlayer(
+    mode === 'legacy' ? { age: 45 } : { age: 45, gender: 'male', name: namePool.male[0] },
+  )
   customName = false
   popup.close()
+  document.body.classList.remove('planning')
   document.body.classList.add('creating')
   $('career').hidden = true
   $('creator').hidden = false
   renderHeader()
   $('creator').innerHTML = `
     <div class="showcase">
-      <div class="portrait">
+      <div class="cover">
         <img id="athlete" alt="" />
       </div>
-      <section class="licence scouting" aria-label="능력치 미리보기">
+      <section class="scouting" aria-label="능력치 미리보기">
         <div class="identity"><b class="player-label" id="preview-name"></b><span id="preview-age"></span>
           ${swingButton}</div>
-        <div id="ratings" aria-live="polite"></div>
+        <div id="ratings" class="ratings" aria-live="polite"></div>
       </section>
     </div>
     <section class="panel builder">
@@ -998,17 +1022,7 @@ function drawPlayer() {
   $('personality-tip').textContent = g.personalities[draft.personality].tip
   $('body-tip').textContent = creating === 'legacy' ? '외모만 변경' : g.bodies[draft.body].tip
   const stats = creating === 'legacy' ? state.stats : g.create(draft).stats
-  const rows = $('ratings').children
-  if (!rows.length) {
-    $('ratings').innerHTML = stats
-      .map((v, i) => bar(i, g.activities[i].stat, v, g.activities[i].icon))
-      .join('')
-  } else {
-    stats.forEach((value, i) => {
-      rows[i].querySelector('i').style.width = value + '%'
-      rows[i].querySelector('b').textContent = value
-    })
-  }
+  $('ratings').innerHTML = ratings(stats)
 }
 
 function rollPlayer() {

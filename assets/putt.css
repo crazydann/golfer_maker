@@ -1,36 +1,7 @@
-dialog:has(.putting) {
-  width: min(560px, 96vw);
-  max-width: 96vw;
-  max-height: 92dvh;
-  overflow-y: auto;
-  background: #fffef8;
-  color: #163b34;
-  border: 1px solid #fff9;
-  border-radius: 20px;
-  box-shadow: 0 12px 50px #0e242659;
-}
-dialog:has(.putting) .dialog-head {
-  background: #fffef8;
-  min-height: 58px;
-  padding: 7px 12px 7px 20px;
-  border: 0;
-}
-dialog:has(.putting) .dialog-head button {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  outline-offset: -3px;
-}
-dialog:has(.putting) .content {
-  padding: 0 clamp(12px, 3.8vw, 20px) 18px;
-  display: block;
-}
 .putting {
   text-align: center;
-  font-size: 18px;
   line-height: 1.45;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
+  text-wrap: balance;
 }
 .putting .putt-green {
   position: relative;
@@ -40,6 +11,7 @@ dialog:has(.putting) .content {
   box-shadow: inset 0 0 0 1px #163b3426;
 }
 .putting .putt-green svg {
+  display: block;
   width: 100%;
   height: auto;
   min-height: 176px;
@@ -50,18 +22,18 @@ dialog:has(.putting) .content {
 }
 .putting .putt-green strong {
   position: absolute;
-  top: 12px;
-  left: 12px;
-  color: white;
-  background: #123f35f2;
+  bottom: 12px;
+  right: 12px;
+  color: var(--ink);
+  background: #0d1916de;
+  font-size: 0.93rem;
+  font-weight: 560;
   padding: 6px 13px;
   border-radius: 22px;
-  box-shadow: 0 2px 4px #16462c3b;
 }
 .putting .putt-read {
-  padding: 13px 0;
-  font-weight: 650;
-  text-wrap: balance;
+  padding: 16px 0;
+  font-weight: 540;
 }
 .putting .putt-controls:not([hidden]),
 .putting #putt-result:not([hidden]) {
@@ -69,14 +41,11 @@ dialog:has(.putting) .content {
   gap: 13px;
 }
 .putting button {
-  color: #164539;
-  background: white;
-  border: 1.5px solid #9bb6ab;
+  border: 1px solid var(--rule);
   border-radius: 12px;
-  font-weight: 700;
+  font-weight: 570;
   min-height: 48px;
   min-width: 44px;
-  box-shadow: 0 2px 0 #294f3d14;
 }
 .putting .putt-aim,
 .putting .putt-actions {
@@ -86,10 +55,9 @@ dialog:has(.putting) .content {
   gap: 7px;
 }
 .putting button[aria-pressed='true'] {
-  border: 2px solid #096348;
-  background: #dff1e5;
-  color: #05543e;
-  box-shadow: inset 0 -3px 0 #096348;
+  border-color: var(--green);
+  background: var(--mint);
+  color: var(--green);
 }
 .putting .putt-pace {
   display: flex;
@@ -98,42 +66,46 @@ dialog:has(.putting) .content {
 }
 .putting .putt-pace b {
   margin-right: auto;
+  font-weight: 550;
+  color: var(--muted);
 }
 .putting .putt-pace button {
   font-size: 26px;
+  font-weight: 450;
+  border-radius: 50%;
   line-height: 1;
-  width: 54px;
+  width: 48px;
 }
 .putting .putt-pace output {
-  font-size: 21px;
-  font-weight: 750;
+  font-size: 1.24rem;
+  font-weight: 630;
   min-width: 66px;
 }
 .putting .putt-prize {
-  color: #73541f;
-  background: #fbf2dc;
-  font-size: 17px;
-  font-weight: 600;
-  border-radius: 9px;
-  padding: 7px;
+  color: var(--lime);
+  border-top: 1px solid var(--rule);
+  font-size: 0.94rem;
+  padding-top: 12px;
 }
 .putting #putt-hit,
 .putting [data-do='close'] {
-  background: #096348;
+  background: #f7f8f0;
   border: none;
-  color: white;
-  font-size: 19px;
-  min-height: 52px;
-  box-shadow: 0 3px 0 #104631;
+  color: var(--pine);
+}
+.putting #putt-hit,
+.putting .putt-actions button {
+  font-size: 1.08rem;
+  min-height: 54px;
+  border-radius: 32px;
+  font-weight: 620;
 }
 .putting #putt-result {
-  border-top: 1px solid #d2decf;
+  border-top: 1px solid var(--rule);
   padding-top: 15px;
 }
-.putting #putt-result h3 {
-  font-size: 22px;
-  font-weight: 800;
-  color: #096348;
+.putting .new-pin {
+  margin-top: 12px;
 }
 .putting .putt-ring {
   opacity: 0;
@@ -154,26 +126,27 @@ dialog:has(.putting) .content {
   }
 }
 @media (max-width: 500px) {
-  .putting {
-    font-size: 17px;
-  }
-  .putting .putt-prize {
-    font-size: 16px;
-  }
   .putting .putt-green strong {
-    top: 7px;
-    left: 7px;
+    bottom: 7px;
+    right: 7px;
     padding: 4px 8px;
   }
 }
 @media (max-height: 700px) {
+  .content:has(.putting) {
+    padding-block: 9px 12px;
+  }
   .putting .putt-controls:not([hidden]) {
-    gap: 9px;
+    gap: 8px;
   }
   .putting .putt-read {
-    padding: 9px 0;
+    padding: 7px 0;
+  }
+  .putting .putt-prize {
+    padding-top: 7px;
   }
   .putting .putt-green svg {
-    min-height: 154px;
+    min-height: 0;
+    max-height: max(122px, 22svh);
   }
 }

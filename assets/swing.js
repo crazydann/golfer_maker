@@ -92,29 +92,18 @@ const Swing = (() => {
     const male = player.gender === 'male',
       age = Golf.ageTier(player.age)
     const size = player.body - 1
-    const ink = '#463630',
-      paper = '#fff6df'
-    const skin = '#ffc58a',
-      tan = '#cc7a54'
-    const hair = male
-      ? ['#3e3030', '#33292c', '#433332', '#99928c'][age]
-      : ['#633823', '#603222', '#503127', '#7b6a62'][age]
-    const sheen = age === 3 ? '#ded6c6' : male ? '#785241' : '#b76a36'
-    const [shirt, shade, trim] = male
-      ? [
-          ['#475c94', '#303b66', '#ffedcc'],
-          ['#304569', '#222844', '#f2bd51'],
-          ['#253f62', '#1e2942', '#f3deb9'],
-          ['#1e5847', '#183934', '#f0dfba'],
-        ][age]
-      : [
-          ['#fff1db', '#c8ad9d', '#3a7248'],
-          ['#28857b', '#1b554e', '#fce9bf'],
-          ['#205f4b', '#143d36', '#ffda8d'],
-          ['#9d4148', '#692635', '#f4e6c0'],
-        ][age]
-    const shorts = male ? '#f4deb4' : age ? '#fcf0d4' : '#3d6955'
-    const folds = male ? '#b89c81' : age ? '#ceb6a6' : '#25473e'
+    const ink = '#192329',
+      paper = '#fcf6eb'
+    const skin = '#ffbd87',
+      tan = '#bb704b'
+    const hair = ['#12181e', '#151b22', '#212529', '#9ea3a1'][age]
+    const sheen = age === 3 ? '#e9e9dc' : '#535961'
+    // The kit follows the selected build, matching the home illustration.
+    const [shirt, shade, trim, shorts, folds] = [
+      ['#dbe7d7', '#93b39e', paper, '#25304b', '#10182e'],
+      [paper, '#88ae9f', '#005943', '#25304b', '#10182e'],
+      ['#0b5141', '#082d25', paper, '#f5eddb', '#b9b3a0'],
+    ][player.body]
     const width = (male ? 31 : 26) + size * 3
 
     function head(x, y, t) {
@@ -122,7 +111,7 @@ const Swing = (() => {
       const bow = 0.57 - 0.69 * rise
       const wind = 4 * Math.sin(t * 6) - 24 * Math.sin(Math.PI * clamp((t - 1.12) / 0.68))
       local(x + 9 - 6 * rise, y - 33, bow, () => {
-        if (!male && age < 2) {
+        if (!male) {
           local(-19, -16, wind * 0.016 - 0.54 + rise * 0.49, () => {
             draw(
               'M5 0 Q-7 -22 -25 -9 C-45 -1 -30 22 -54 36 Q-43 34 -39 28 Q-48 49 -31 58 Q-39 45 -23 33 Q-17 30 -16 19 Q-10 32 -21 41 Q-3 35 -6 11 L0 5',
@@ -133,9 +122,7 @@ const Swing = (() => {
               'M-3 -7 C-28 -17 -25 5 -34 20 Q-38 27 -44 31 C-20 23 -31 0 -3 -7 M-14 1 Q-12 24 -29 33 Q-19 22 -14 1',
               sheen,
             )
-            const bowColor = age ? '#ffbd4d' : '#649052'
-            draw('M0 -2 Q-17 -23 -21 -8 L-18 1 L-30 13 L-15 10 L-12 27 L1 0Z', bowColor, ink, 1.2)
-            draw('M-1 0 L-15 -6 L-7 2 L-11 15Z', '#5b3a3380')
+            oval(-12, -7, 4.5, 6, trim)
           })
         }
         draw('M-15 9 L-17 31 L1 38 L9 29 L5 11Z', tan, ink)
@@ -157,13 +144,6 @@ const Swing = (() => {
           hair,
           ink,
         )
-        if (!male && age >= 2) {
-          draw(
-            'M-19 -18 Q-42 -7 -34 12 Q-43 10 -47 5 Q-39 25 -18 23 L-9 27 L-15 15 Q-24 12 -19 -18',
-            hair,
-            ink,
-          )
-        }
         draw(
           'M-27 -5 Q-27 -27 -6 -28 Q-20 -23 -27 -5 M-22 4 Q-17 11 -7 9 Q-12 14 -22 4 M-17 -15 Q-9 -29 11 -21 Q-2 -22 -17 -15',
           sheen,
@@ -172,14 +152,16 @@ const Swing = (() => {
           oval(side - 3, 8, 4.5, 6, skin)
           draw(`M${side - 5} 6 q3 -3 3 2 l-1 2`, null, tan, 1.4)
         }
-        const cap = male && age === 2 ? '#364e72' : male && age === 3 ? '#d3b992' : paper
-        if (male && age !== 1) {
-          draw('M-28 -4 Q-31 -32 -7 -33 Q17 -34 21 -13 L14 -8Z', cap, ink)
-          draw('M-7 -32 Q5 -29 5 -13 M-25 -11 Q-21 -27 -7 -32', null, '#816a6e', 0.9)
-          oval(-6, -33, 3, 2, ink)
-        }
-        draw('M-27 1 L-29 -7 Q-1 -19 20 -15 L21 -9 C31 -9 38 -6 38 -4 Q38 -2 18 -5 L11 -7Z', cap, ink)
-        draw('M-28 -1 Q-12 -8 14 -10 L37 -5 L20 -5 L13 -7 L-27 1Z', male ? shade : '#aa9178')
+        const cap = paper
+        draw('M-28 -4 Q-31 -32 -7 -33 Q17 -34 21 -13 L14 -8Z', cap, ink)
+        draw('M-7 -32 Q5 -29 5 -13 M-25 -11 Q-21 -27 -7 -32', null, '#aeada2', 0.9)
+        oval(-6, -33, 3, 2, ink)
+        draw(
+          'M-27 1 L-29 -7 Q-1 -19 20 -15 L21 -9 C31 -9 38 -6 38 -4 Q38 -2 18 -5 L11 -7Z',
+          cap,
+          ink,
+        )
+        draw('M-28 -1 Q-12 -8 14 -10 L37 -5 L20 -5 L13 -7 L-27 1Z', '#9baca1')
         draw('M-27 -6 Q-12 -12 1 -12', null, '#ffefb7', 1.9)
       })
     }
@@ -255,7 +237,7 @@ const Swing = (() => {
         draw('M-20 -83 Q-31 -74 -25 -57 M-24 -9 L-17 -1 L-3 -5', null, '#ffefbc', 1.7)
         draw('M-7 -79 Q-1 -77 5 -79 M-14 -19 L-6 -17', null, shade, 1.3)
         draw('M-21 -91 L-13 -101 L10 -100 L22 -89 L16 -82 L-5 -90Z', trim, ink)
-        draw('M-24 -4 Q0 1 23 -4 L24 5 L-25 6Z', '#653f2e', ink)
+        draw('M-24 -4 Q0 1 23 -4 L24 5 L-25 6Z', '#152225', ink)
         draw('M-18 -5 L-18 6 M9 -3 L9 7', null, shorts, 4)
         if (male) {
           draw('M-24 4 Q0 7 24 3 L36 56 L4 58 L0 34 L-5 65 L-35 64Z', shorts, ink)
@@ -266,7 +248,11 @@ const Swing = (() => {
           draw('M-22 13 L-7 15 L-10 24 L-20 23Z', null, ink, 0.9)
         } else {
           const flare = turn * 13
-          draw(`M-24 3 Q0 7 23 3 L${41 + flare} 48 Q3 59 ${-40 + flare} 48 Q-34 32 -24 3`, shorts, ink)
+          draw(
+            `M-24 3 Q0 7 23 3 L${41 + flare} 48 Q3 59 ${-40 + flare} 48 Q-34 32 -24 3`,
+            shorts,
+            ink,
+          )
           for (const x of [-25, -12, 4, 20]) {
             draw(`M${x * 0.78} 9 L${x * 1.46 + flare} 49 l9 1Z`, folds)
           }

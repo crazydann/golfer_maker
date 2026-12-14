@@ -2,16 +2,15 @@
 <html lang="ko">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>골퍼 메이커</title>
-    <meta name="theme-color" content="#103e34" />
+    <meta name="theme-color" content="#0d1916" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="골퍼 메이커" />
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" type="image/png" href="assets/app/icon-192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="assets/app/apple-touch-icon.png" />
-    <link rel="preload" href="assets/coast.webp" as="image" />
     <link
       rel="preload"
       href="assets/fonts/PretendardVariable.woff2"
@@ -34,30 +33,20 @@
     <script src="assets/club.js" defer></script>
     <script src="assets/clubhouse.js" defer></script>
     <script src="app.js" defer></script>
-    <script src="assets/breeze.js" defer></script>
-    <script src="assets/blink.js" defer></script>
     <script src="pwa.js" defer></script>
   </head>
   <body>
     <header>
       <div class="wrap topbar">
-        <h1><img src="assets/app/icon-192.png" alt="" />골퍼 메이커</h1>
+        <h1 aria-label="골퍼 메이커">GOLFER MAKER</h1>
         <nav aria-label="게임 메뉴" id="nav"></nav>
         <div class="tools" id="tools"></div>
       </div>
     </header>
     <main>
-      <div id="vista" aria-hidden="true"></div>
       <section id="creator" class="wrap stage" aria-label="선수 만들기" hidden></section>
       <div id="career" class="wrap stage" hidden>
-        <section class="showcase" aria-label="선수 정보">
-          <div class="scene">
-            <img class="player" alt="" />
-            <button id="speech" data-do="talk"></button>
-          </div>
-          <div class="licence" id="profile"></div>
-        </section>
-        <section id="schedule" class="panel" aria-label="생활과 훈련 일정"></section>
+        <section id="schedule" class="panel" aria-label="골퍼 육성"></section>
       </div>
       <footer>
         <button id="install" class="secondary" data-do="install" hidden>

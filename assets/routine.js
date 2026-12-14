@@ -12,7 +12,6 @@ const Routine = (() => {
   }
   function tabs() {
     return `<div class="schedule-tabs" role="group" aria-label="일정 보기">
-      <button data-do="todayTab" aria-pressed="${view === 'today'}">${icon('sun', 19)}오늘</button>
       <button data-do="dayTab" aria-pressed="${view === 'daily'}">하루 일정</button>
       <button data-do="weekTab" aria-pressed="${view === 'weekly'}">주간 훈련</button></div>`
   }

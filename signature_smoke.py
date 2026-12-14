@@ -37,7 +37,7 @@ def check_signature(browser):
         }""")
 
     def hit(shape):
-        assert popup.locator(f'[data-shape="{shape}"][aria-pressed=true]').is_visible()
+        assert popup.locator(f'[data-shape="{shape}"][aria-pressed=true]').count() == 1
         aim = page.evaluate("""shape => {
             const {bend, drift} = g.signature.target(state, shape, Date.now())
             return Math.round(-bend - drift)
@@ -45,7 +45,8 @@ def check_signature(browser):
         popup.locator("#shot-aim").fill(str(aim))
         popup.locator("#shot-hit").tap()
         assert popup.evaluate("el => el.scrollWidth <= el.clientWidth")
-        assert abs(float(popup.locator("#shot-ball").get_attribute("cx")) - 200) < 3
+        assert popup.locator("canvas.field-view").get_attribute("data-phase") == "rest"
+        assert float(popup.locator("#shot-result").get_attribute("data-miss")) <= 0.5
 
     action("begin")
     initial = saved()
@@ -54,6 +55,7 @@ def check_signature(browser):
     popup.locator("#shot-aim").fill("-22")
     popup.locator("#shot-hit").tap()
     assert not register.is_visible() and saved() == initial
+    popup.locator("#shot-again").tap()
     hit("draw")
     assert register.is_visible() and saved() == initial
     register.tap()
@@ -67,6 +69,7 @@ def check_signature(browser):
     page.reload()
     assert not badge.count() and name in page.locator(".shot-link").inner_text()
     action("signature")
+    popup.locator("#shot-notes").tap()
     popup.locator("#shot-retry").tap()
     hit("draw")
     assert not register.is_visible() and saved() == first
@@ -75,7 +78,9 @@ def check_signature(browser):
     midnight()
     assert badge.is_visible()
     action("signature")
+    popup.locator("#shot-bag").tap()
     popup.locator("[data-shape=fade]").tap()
+    popup.locator("#shot-ready").tap()
     hit("fade")
     midnight()  # Midnight between the swing and the explicit registration.
     register.tap()

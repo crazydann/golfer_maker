@@ -67,7 +67,7 @@
     if (event.source !== navigator.serviceWorker.controller || event.data?.type !== 'golfer-maker:assets') return
     // Before this release the worker could confirm only the old set of
     // cached files. Wait for controllerchange before promising offline use.
-    if (!(event.data.version >= 13)) return
+    if (!(event.data.version >= 14)) return
     setOfflineStatus(event.data.ready ? '오프라인 플레이 준비 완료' : '인터넷에 연결하고 최신 버전을 불러와 주세요.')
   })
   navigator.serviceWorker.addEventListener('controllerchange', checkOffline)
@@ -82,6 +82,17 @@
   async function watchRelease() {
     const worker = await navigator.serviceWorker.ready
     const sources = ['./', 'app.js', 'assets/audio.js', 'engine.js', 'style.css', 'pwa.js', 'icons.js',
+      'assets/green.js',
+      'assets/field.js',
+      'assets/field-player.js',
+      'assets/putt-model.js',
+      'assets/approach-model.js',
+      'assets/approach-scene.js',
+      'assets/approach.js',
+      'assets/field.css',
+      'assets/approach.css',
+      'assets/field/lake.webp',
+      'assets/field/green.webp',
       'assets/swing-mesh.js',
       'assets/swing-motion.js',
       'assets/swing-head.js',
@@ -104,7 +115,6 @@
       'assets/escape-0.svg',
       'assets/escape-1.svg',
       'assets/escape-2.svg',
-      'assets/yardage.svg',
       'assets/club.js', 'assets/clubhouse.js', 'assets/club.css']
     const stamp = r => r?.headers.get('etag') || r?.headers.get('last-modified')
     const versions = await Promise.all(sources.map(async path => stamp(await caches.match(path))))

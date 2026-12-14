@@ -68,6 +68,9 @@ jobs:
       - name: Simulate daily check-ins
         if: matrix.suite == 'mobile'
         run: python daily_smoke.py
+      - name: Play a complete field practice on mobile
+        if: matrix.suite == 'mobile'
+        run: python field_smoke.py
       - name: Practice and play a signature shot
         if: matrix.suite == 'mobile'
         run: python signature_smoke.py
@@ -94,3 +97,7 @@ jobs:
         env:
           GOLFER_BROWSER: webkit
         run: python coaching_smoke.py
+      - name: Play a complete field practice on WebKit
+        env:
+          GOLFER_BROWSER: webkit
+        run: python field_smoke.py

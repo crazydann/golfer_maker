@@ -1,0 +1,204 @@
+#shot-notes,
+#shot-analysis {
+  position: absolute;
+  top: calc(var(--field-top) - 6px);
+  right: calc(var(--trim) + 39px);
+  gap: 4px;
+  font-size: 0.94rem;
+}
+.approach-wind {
+  position: absolute;
+  top: calc(var(--field-top) + 54px);
+  right: var(--trim);
+  display: flex;
+  align-items: center;
+  font:
+    540 1.12rem DM,
+    sans-serif;
+  text-shadow: 0 1px 6px #0009;
+  gap: 9px;
+}
+.approach-wind i {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid #ffffff65;
+  background: #101d163f;
+}
+.approach-wind .west {
+  transform: rotate(180deg);
+}
+.approach-line {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  font-size: 1.03rem;
+  font-weight: 550;
+}
+#shot-bag {
+  gap: 7px;
+  font: inherit;
+}
+#shot-line {
+  border-left: 1px solid #fff9;
+  padding-left: 18px;
+  margin-left: 18px;
+  line-height: 1;
+  min-width: 6.5em;
+  text-align: center;
+}
+#approach-bag {
+  padding-top: 24px;
+  border-radius: 28px 28px 0 0;
+  background: #0f1f19f2;
+  backdrop-filter: blur(24px);
+  overflow: auto;
+  max-height: 84%;
+  box-shadow: 0 -12px 42px #101b1438;
+}
+#approach-bag h3 {
+  font-size: 1.04rem;
+  font-weight: 590;
+  color: var(--ivory);
+  margin: 0 0 10px;
+}
+.bag-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  margin-bottom: 20px;
+}
+.bag-row button {
+  border: 1px solid #fcf8ec36;
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 0;
+  gap: 3px;
+  font-size: 0.96rem;
+}
+.bag-row b {
+  font:
+    560 1.12rem DM,
+    sans-serif;
+}
+.bag-row .shot-symbol {
+  color: inherit;
+  width: 32px;
+  height: 32px;
+}
+.bag-row button[aria-pressed='true'] {
+  color: var(--brass);
+  border-color: var(--brass);
+  background: #d5a56716;
+}
+#bag-hint {
+  font-size: 0.96rem;
+  margin: -5px auto 20px;
+  text-align: center;
+  color: var(--ivory);
+}
+.approach-end button {
+  width: 100%;
+}
+@media (max-width: 355px) {
+  .approach-line {
+    font-size: 0.92rem;
+  }
+  #shot-line {
+    margin-left: 8px;
+    padding-left: 8px;
+    min-width: 5.3em;
+  }
+  .bag-row button {
+    font-size: 0.84rem;
+  }
+  .approach-wind {
+    top: calc(var(--field-top) + 41px);
+  }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .approach-wind {
+    right: 52%;
+    margin-right: 15px;
+  }
+  #approach-bag {
+    max-height: calc(100% - 60px);
+  }
+}
+
+#flight-report {
+  text-align: left;
+  margin: 0 0 18px;
+}
+.field-result.reviewing {
+  background: linear-gradient(transparent, #0b1a14ef 17%, #08140ffa 78%);
+}
+#flight-report p {
+  color: var(--ivory);
+  font-size: 0.96rem;
+  text-align: center;
+}
+#flight-report .flight-prev {
+  color: var(--brass);
+  margin-top: 5px;
+}
+.flight-legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.95rem;
+}
+.flight-legend b {
+  font-weight: 600;
+  color: var(--brass);
+}
+.flight-legend span::before {
+  content: '';
+  display: inline-block;
+  width: 22px;
+  border-top: 2px dashed #fff9;
+  vertical-align: middle;
+  margin-right: 6px;
+}
+#flight-report svg {
+  display: block;
+  width: 100%;
+  max-height: 17dvh;
+  margin: 14px auto;
+}
+#flight-report .field-figures {
+  text-align: center;
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .approach .field-result,
+  .putting .field-result {
+    top: 56px;
+    max-height: calc(100% - 56px);
+    padding-top: 0;
+    display: block;
+  }
+  .approach .field-figures,
+  .putting .field-figures {
+    width: 100%;
+  }
+  .approach #shot-analysis,
+  .putting #putt-back {
+    z-index: 1;
+  }
+}
+@media (max-height: 440px) and (orientation: landscape) {
+  #flight-report svg {
+    max-height: 14dvh;
+    margin: 3px auto;
+  }
+  #flight-report .field-figures {
+    margin: 6px auto;
+    padding: 5px 0;
+  }
+  #flight-report {
+    margin-bottom: 9px;
+  }
+}

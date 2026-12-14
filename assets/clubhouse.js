@@ -99,51 +99,77 @@ const Clubhouse = (() => {
     // A stat increase can move a very wide miss outside the available scale.
     const comparable = reference != null && Club.errorAt(target, reference / 1000) === last
     const priorBest = trip ? (trip.duo ? card?.team : card?.solo) : today?.best
-    const goalText = (reward) =>
-      reward ? `다음 목표 · ${reward.goal} m 이내 +${reward.prize} G` : ''
-    const courseSrc = trip ? `assets/escape-${hole}.svg` : `assets/holes/${hole}.webp`
-    const heading = trip?.duo ? '서진과 합계 ' + resort.goal + ' m 이내' : '핀에서 3 m 안에 붙이기'
-    show(
-      trip ? resort.name + (trip.duo ? ' · 팀 도전' : ' · 티오프') : '니어핀 도전',
-      `<section class="closest">
-      <div class="pin-landscape" style="background-image:url(${courseSrc})">
-        <canvas width="960" height="540" role="img" aria-label="${playerName()} 선수의 니어핀 샷"></canvas>
-        <strong><span>${trip ? resort.time : g.holes[hole].name} · </span>핀까지 ${distance} m</strong>
-      </div>
-      <div class="near-play">
-        <div class="near-copy"><h3>${heading}</h3>${trip?.duo ? `<div class="team-target">서진 ${resort.friend} m · 내 공은 ${limit} m 이내</div>` : ''}<p></p></div>
-        <div class="shot-scale" style="--spot:${center * 100}%;--size:${(width * 100 * limit) / 3}%">
-          <div class="target-zone"></div>
-          ${comparable ? `<i class="last-shot" style="left:${reference / 10}%" aria-hidden="true"></i>` : ''}
-          <i class="needle"></i>
-          <input type="range" min="0" max="1000" id="near-aim" aria-label="샷 세기 조절" aria-describedby="near-read" hidden>
+    const scale = `<div class="${trip ? 'shot-scale' : 'field-scale'}" style="--spot:${center * 100}%;--size:${(width * 100 * limit) / 3}%">
+      <div class="target-zone"></div>
+      ${comparable ? `<span class="last-shot" style="left:${reference / 10}%" aria-hidden="true"></span>` : ''}
+      <i class="needle"></i>
+      <input type="range" min="0" max="1000" id="near-aim" aria-label="샷 세기 조절" aria-describedby="near-read" hidden>
+    </div>`
+    const shorter = `<button id="near-less" aria-label="10 cm 짧게">${icon('minus', 21)}</button>`
+    const longer = `<button id="near-more" aria-label="10 cm 길게">${icon('plus', 21)}</button>`
+    const readout = '<div id="near-read" aria-atomic="true"><b></b><small></small></div>'
+    const lastLabel = comparable ? `<span class="last-label">직전 ${signed(last)}</span>` : ''
+    let view
+    if (trip) {
+      const heading = trip.duo ? '서진과 합계 ' + resort.goal + ' m 이내' : '핀에서 3 m 안에 붙이기'
+      show(
+        resort.name + (trip.duo ? ' · 팀 도전' : ' · 티오프'),
+        `<section class="closest">
+        <div class="pin-landscape" style="background-image:url(assets/escape-${hole}.svg)">
+          <canvas width="960" height="540" role="img" aria-label="${playerName()} 선수의 니어핀 샷"></canvas>
+          <strong><span>${resort.time} · </span>핀까지 ${distance} m</strong>
         </div>
-        <div class="shot-scale-label">
-          <span>짧게</span><button id="near-less" aria-label="10 cm 짧게">${icon('minus', 21)}</button>
-          <div id="near-read" aria-atomic="true"><b></b><small></small></div>
-          <button id="near-more" aria-label="10 cm 길게">${icon('plus', 21)}</button><span>길게</span>
+        <div class="near-play">
+          <div class="near-copy"><h3>${heading}</h3>${trip.duo ? `<div class="team-target">서진 ${resort.friend} m · 내 공은 ${limit} m 이내</div>` : ''}<p></p></div>
+          ${scale}
+          <div class="shot-scale-label">
+            <span>짧게</span>${shorter}${readout}${longer}<span>길게</span>
+          </div>
+          <button class="primary" id="near-hit">샷 하기 ${icon('arrow', 22)}</button>
+          <div class="near-controls">
+            ${lastLabel || `<span>내 최고 · ${priorBest == null ? '도전 전' : metres(priorBest)}</span>`}
+            <button id="near-mode"></button>
+          </div>
+          <button class="trip-back" data-do="travel" data-n="${hole}" data-day="${Number(trip.duo)}">${icon('left', 18)} 초대장으로</button>
         </div>
-        <button class="primary" id="near-hit">샷 하기 ${icon('arrow', 22)}</button>
-        <div class="near-controls">
-          ${
-            comparable
-              ? `<span class="last-label">직전 ${signed(last)}</span>`
-              : `<span>${trip ? '내 최고' : '오늘 최고'} · ${priorBest == null ? '도전 전' : metres(priorBest)}</span>`
-          }
-          <button id="near-mode"></button>
+        <div class="near-result" role="status" hidden></div>
+      </section>`,
+      )
+    } else {
+      const next = Club.nextReward(priorBest)
+      const info = `<details class="near-guide field-utility">
+        <summary aria-label="점수와 보상">${icon('info', 20)}</summary>
+        <div>
+          <b>${g.holes[hole].name} · 핀에서 3 m 안에 붙이기</b>
+          ${priorBest == null ? '' : `<p>오늘 최고 ${metres(priorBest)}${next ? ` · ${next.goal} m 이내 +${next.prize} G` : ''}</p>`}
+          <p>핀에 가까울수록 좋아요. 정확도가 오르면 초록 구간이 넓어져요.</p>
+          <p>기본 20 G · 8 m 이내 40 G · 3 m 이내 60 G · 1 m 이내 80 G · 0.1 m 이내 홀인원 100 G</p>
+          <p>한국 시간 하루 최고 보상까지 차액만 받아요. 여러 번 쳐도 일정과 체력은 그대로예요.</p>
         </div>
-        ${
-          trip
-            ? `<button class="trip-back" data-do="travel" data-n="${hole}" data-day="${Number(trip.duo)}">${icon('left', 18)} 초대장으로</button>`
-            : `<details><summary>${goalText(Club.nextReward(priorBest)) || '점수와 보상'}</summary>
-        <p>핀에 가까울수록 좋아요. 정확도가 오르면 초록 구간이 넓어져요.</p>
-        <p>기본 20 G · 8 m 이내 40 G · 3 m 이내 60 G · 1 m 이내 80 G · 0.1 m 이내 홀인원 100 G</p>
-        <p>한국 시간 하루 최고 보상까지 차액만 받아요. 여러 번 쳐도 일정과 체력은 그대로예요.</p></details>`
-        }
-      </div>
-      <div class="near-result" role="status" hidden></div>
-    </section>`,
-    )
+      </details>`
+      view = Field.open(
+        'closest pin-landscape daily-pin',
+        '오늘의 니어핀',
+        `${Field.header(
+          '01',
+          '니어핀 · 3 m 이내' + info,
+          distance,
+          `<div class="near-copy field-utility"><p></p>${lastLabel}</div>`,
+        )}
+        <button class="field-utility" id="near-mode"></button>
+        <div class="near-play field-bottom">
+          ${readout}
+          <div class="field-dial">${shorter}${scale}${longer}</div>
+          <button class="field-button" id="near-hit" disabled>샷 하기</button>
+        </div>
+        <div class="near-result field-result field-bottom" role="status" hidden></div>`,
+      )
+      view.get('.field-skip').id = 'near-skip'
+      const guide = view.get('.near-guide')
+      view.root.addEventListener('pointerdown', (e) => {
+        if (!guide.contains(e.target)) guide.open = false
+      })
+    }
     const root = popup.querySelector('.closest')
     const find = (q) => root.querySelector(q)
     const hit = find('#near-hit')
@@ -155,8 +181,11 @@ const Clubhouse = (() => {
     const margin = find('#near-read small')
     const less = find('#near-less')
     const more = find('#near-more')
-    const canvas = find('canvas')
-    const course = new Image()
+    const approach =
+      view &&
+      ApproachScene.create(view, () => {
+        hit.disabled = false
+      })
     const present = () => root.isConnected && popup.open
     // Start within five taps of the zone. Timed play keeps its own moving
     // needle, so switching modes doesn't erase a carefully adjusted shot.
@@ -166,23 +195,26 @@ const Clubhouse = (() => {
       frame,
       paint,
       position = 0
-    const draw = (t = 0) => paint?.(t)
-    const player = g.normalizePlayer(state.player)
-    const form = typeof Swing !== 'undefined' && SwingMotion.form(player, state)
-    const scene = (error) => {
-      if (typeof Swing !== 'undefined' && window.Path2D && course.naturalWidth) {
-        paint = Swing.scene(canvas, course, player, hole, {
-          form,
-          near: { error, distance, limit, pin: target.pin, partner: target.partner },
-        })
+    let scene
+    if (trip) {
+      const player = g.normalizePlayer(state.player)
+      const form = typeof Swing !== 'undefined' && SwingMotion.form(player, state)
+      const course = new Image()
+      scene = (error) => {
+        if (typeof Swing !== 'undefined' && window.Path2D && course.naturalWidth) {
+          paint = Swing.scene(find('canvas'), course, player, hole, {
+            form,
+            near: { error, distance, limit, pin: target.pin, partner: target.partner },
+          })
+        }
       }
+      course.onload = () => {
+        if (!present() || fired) return
+        scene(0)
+        paint?.(0)
+      }
+      course.src = `assets/escape-${hole}.svg`
     }
-    course.onload = () => {
-      if (!present() || fired) return
-      scene(0)
-      draw()
-    }
-    course.src = courseSrc
     function move(x) {
       position = x
       needle.style.left = 100 * x + '%'
@@ -256,8 +288,10 @@ const Clubhouse = (() => {
       // Keep the green anchored when the controls give way to the downswing.
       const details = find('details')
       if (details) details.open = false
-      root.style.minHeight = root.offsetHeight + 'px'
-      root.classList.add('in-flight')
+      if (trip) {
+        root.style.minHeight = root.offsetHeight + 'px'
+        root.classList.add('in-flight')
+      }
       fired = true
       cancelAnimationFrame(frame)
       if (!trip) {
@@ -272,7 +306,7 @@ const Clubhouse = (() => {
       const won = miss <= limit
       const feedback =
         miss <= 0.1 ? '홀인원!' : won ? '나이스 온!' : error < 0 ? '짧았어요' : '길었어요'
-      const next = !trip && Club.nextReward(best)
+      const next = Club.nextReward(best)
       const record = receipt.improved && priorBest != null ? '오늘 최고 갱신' : '오늘 최고'
       const tip = '방금보다 ' + metres(miss) + (error < 0 ? ' 더 길게' : ' 더 짧게') + ' 쳐 보세요.'
       const result = find('.near-result')
@@ -287,27 +321,50 @@ const Clubhouse = (() => {
         if (finished || !present()) return
         finished = true
         stop()
-        if (paint) draw(Swing.duration)
+        if (paint) paint(Swing.duration)
         find('.near-play').hidden = true
         result.hidden = false
         result.innerHTML = trip
           ? GolfStory.roundResult(hole, trip.duo, receipt)
           : `<h3>${feedback}</h3>
-          <b>${record} ${metres(best)}${prize ? ' · +' + prize + ' G' : ''}</b>
-          ${next ? `<small class="near-goal">${goalText(next)}</small>` : ''}
+          <div class="field-figures">
+            <span>${record}<b>${metres(best)}</b></span>
+            <span>이번 보상<b>${prize ? '+' + prize : 0} G</b></span>
+            ${next ? `<span class="near-goal">다음 +${next.prize} G<b>${next.goal} m 이내</b></span>` : ''}
+          </div>
           ${GolfStory.friendly(previousBest, miss, tip, priorBest)}
-          <div class="near-end"><button class="${won ? 'secondary' : 'primary'}" data-do="near">다시 치기</button>
-          <button class="${won ? 'primary' : 'secondary'}" data-do="close">육성 홈 ${icon('arrow', 19)}</button></div>
+          <div class="near-options">
+            <div class="near-end">
+              <button class="${won ? 'secondary' : 'primary field-button'}" data-do="near">다시 치기</button>
+              <button class="${won ? 'primary field-button' : 'secondary'}" data-do="close">육성 홈</button>
+            </div>
+            ${miss > 0.1 && miss <= 15 ? `<button class="near-putt">${metres(miss)} 퍼팅 ${icon('chevron', 16)}</button>` : ''}
+          </div>
           ${unlocked.length ? `<div class="earned-pins">${unlocked.map((i) => marker(i, 31)).join('')}<small>${unlocked.map((i) => Club.markers[i][0]).join(' · ')} 마커 획득${unlocked.includes(5) ? ' · +100 G' : ''}</small></div>` : ''}`
         result
           .querySelector('h3')
           .insertAdjacentHTML(
             'afterend',
-            `<div class="near-distance">${metres(distance + error)} · ${offset(error)}</div>`,
+            `<div class="near-distance field-summary">${metres(distance + error)} · ${offset(error)}</div>`,
           )
         GolfStory.keepShot(result, target, receipt, !!trip)
+        const putt = find('.near-putt')
+        if (putt) {
+          putt.onclick = () => {
+            if (staleSeason()) return location.reload()
+            Putting.open({
+              week: state.week,
+              stats: state.stats,
+              follow: { distance: miss, replay: () => near(), label: '니어핀', par: 3 },
+            })
+          }
+        }
         if (won) playCue('birdie')
         result.querySelector('.primary').focus({ preventScroll: true })
+      }
+      if (view) {
+        root.querySelectorAll('.field-utility').forEach((el) => (el.hidden = true))
+        return approach.play(ApproachModel.near(state, distance, error), finish)
       }
       scene(error)
       if (reducedMotion.matches || !paint) return finish()
@@ -330,14 +387,14 @@ const Clubhouse = (() => {
           if (t < Swing.impact + 0.06) silence = swingSound(Swing.impact - t, 'iron')
         }
         if (t > Swing.duration) return finish()
-        draw(t)
+        paint(t)
         progress.style.width = (100 * t) / Swing.duration + '%'
         frame = requestAnimationFrame(swing)
       }
       frame = requestAnimationFrame(swing)
     }
     function findExpired() {
-      const copy = popup.querySelector('.near-copy h3')
+      const copy = popup.querySelector('.near-copy p')
       if (copy) copy.textContent = '새 코스가 열렸어요. 3 m 안에 붙여 보세요.'
     }
   }

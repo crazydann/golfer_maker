@@ -449,19 +449,19 @@
   gap: 12px;
   grid-template-columns: minmax(0, 1fr);
 }
-.pin-landscape {
+.closest .pin-landscape {
   position: relative;
   border-radius: 16px;
   overflow: hidden;
   background-size: cover;
   aspect-ratio: 16/9;
 }
-.pin-landscape canvas {
+.closest .pin-landscape canvas {
   width: 100%;
   height: 100%;
   display: block;
 }
-.pin-landscape strong {
+.closest .pin-landscape strong {
   position: absolute;
   top: 10px;
   right: 10px;
@@ -626,14 +626,6 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.near-play details {
-  border-top: 1px solid var(--rule);
-  color: var(--muted);
-}
-.near-play details p {
-  font-size: 0.97rem;
-  margin-bottom: 7px;
-}
 .near-result {
   gap: 8px;
   justify-content: center;
@@ -701,8 +693,7 @@
   .near-result b {
     font-size: 1rem;
   }
-  .near-controls,
-  .near-play summary {
+  .near-controls {
     font-size: 0.9rem;
   }
   .closest h3 {
@@ -713,7 +704,7 @@
   }
 }
 @media (max-width: 390px) {
-  .large .pin-landscape strong span,
+  .large .closest .pin-landscape strong span,
   .large .near-end .glyph {
     display: none;
   }
@@ -724,13 +715,237 @@
   }
 }
 @media (max-width: 365px) {
-  .pin-landscape strong {
+  .closest .pin-landscape strong {
     top: 7px;
     right: 7px;
     padding: 4px 10px;
   }
-  .pin-landscape strong span,
+  .closest .pin-landscape strong span,
   .near-end .glyph {
     display: none;
+  }
+}
+
+/* Daily pin play keeps the green clear between the yardage and the dial. */
+.pin-landscape .field-view {
+  cursor: default;
+}
+.daily-pin .field-vignette:before {
+  content: '';
+  display: block;
+  height: 31%;
+  background: linear-gradient(transparent, #0a140d63 55%, transparent);
+}
+.daily-pin .field-eyebrow {
+  padding-right: 30px;
+}
+.daily-pin .near-guide {
+  pointer-events: auto;
+}
+.near-guide summary {
+  display: grid;
+  place-content: center;
+  width: 44px;
+  min-height: 44px;
+  margin: -6px -10px;
+  color: var(--ivory);
+  padding: 0;
+}
+.near-guide summary::-webkit-details-marker {
+  display: none;
+}
+.near-guide > div {
+  position: absolute;
+  inset: 100% 0 auto;
+  z-index: 3;
+  padding: 16px;
+  max-height: 50dvh;
+  overflow: auto;
+  color: var(--ivory);
+  background: #0e211bf5;
+  border-radius: 16px;
+  font-size: 0.93rem;
+}
+.near-guide p {
+  margin-top: 8px;
+  line-height: 1.4;
+}
+.daily-pin #near-mode {
+  position: absolute;
+  top: calc(var(--field-top) + clamp(37px, 6dvh, 55px));
+  right: var(--trim);
+  text-shadow: 0 1px 7px #000a;
+  text-decoration: underline;
+  text-decoration-color: #fff9;
+  text-underline-offset: 5px;
+  font-size: 0.94rem;
+}
+.daily-pin .near-copy {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  text-align: left;
+  gap: 4px;
+}
+.daily-pin .near-copy p {
+  margin: 0;
+  color: inherit;
+}
+.daily-pin .last-label {
+  font-size: 0.9rem;
+}
+.daily-pin .near-play {
+  display: block;
+  text-align: center;
+}
+.daily-pin #near-read {
+  display: flex;
+  justify-content: center;
+  gap: 9px;
+  align-items: center;
+}
+.daily-pin #near-read b,
+.daily-pin #near-read small {
+  color: var(--ivory);
+  font-size: 1rem;
+  font-weight: 530;
+}
+.daily-pin #near-read small::before {
+  content: '·';
+  margin-right: 9px;
+}
+.daily-pin #near-read.inside small {
+  color: #adf4c8;
+}
+.daily-pin:not(.manual) .field-dial button {
+  display: none;
+}
+.daily-pin .field-scale .target-zone {
+  top: 12px;
+  bottom: 12px;
+  border-radius: 3px;
+  background: #73d3a2db;
+}
+.daily-pin .field-scale .needle {
+  top: 6px;
+  bottom: auto;
+  height: 32px;
+  width: 4px;
+  border: none;
+  transform: translateX(-50%);
+  background: var(--brass);
+}
+.daily-pin .needle:before {
+  display: none;
+}
+.daily-pin .needle.inside {
+  box-shadow: 0 0 0 1px #0a1d13;
+}
+.daily-pin .last-shot {
+  top: 87%;
+}
+.daily-pin .near-result {
+  display: block;
+}
+.daily-pin .story-friend {
+  background: none;
+  padding: 0;
+}
+.daily-pin .story-friend small {
+  color: var(--brass);
+}
+.daily-pin .near-result .shot-album {
+  text-align: left;
+}
+.daily-pin .near-options {
+  display: grid;
+  grid-template-columns: auto auto;
+  margin-top: 15px;
+  align-items: center;
+}
+.daily-pin .near-end {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-column: 1 / -1;
+  margin: 0 0 5px;
+}
+.daily-pin .shot-keep,
+.daily-pin .near-putt {
+  color: var(--ivory);
+  gap: 5px;
+  font-size: 0.93rem;
+}
+.daily-pin .near-putt {
+  grid-row: 2;
+  grid-column: 2;
+}
+.daily-pin .shot-keep[aria-pressed='true'] {
+  color: var(--brass);
+}
+.daily-pin .shot-album,
+.daily-pin .near-options:not(:has(.near-putt)) .shot-keep {
+  grid-column: 1 / -1;
+}
+/* Leave the ball and flag in view even when several markers unlock. */
+@media (min-height: 541px), (orientation: portrait) {
+  .daily-pin .field-view[data-phase='rest'] {
+    transform: translateY(-7%);
+  }
+  .daily-pin .near-result {
+    max-height: calc(60% + 32px);
+  }
+  .daily-pin .near-result:has(.shot-album[open]) {
+    max-height: 80%;
+    background: #0c1a14f2;
+    padding-top: 14px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .daily-pin .field-view {
+    transition: transform 0.28s ease-out;
+  }
+}
+@media (max-width: 365px), (max-height: 710px) {
+  .daily-pin .near-copy,
+  .daily-pin #near-read b,
+  .daily-pin #near-read small,
+  .daily-pin .shot-keep,
+  .daily-pin .near-putt {
+    font-size: 0.9rem;
+  }
+  .daily-pin .near-options {
+    margin-top: 6px;
+  }
+  .daily-pin .near-result {
+    padding-top: 38px;
+  }
+  .daily-pin .field-figures {
+    padding: 5px 0;
+    margin: 7px auto;
+  }
+  .daily-pin .story-friend p {
+    margin-top: 1px;
+    line-height: 1.3;
+  }
+  .daily-pin .near-end {
+    margin-bottom: 0;
+  }
+  .daily-pin .near-end button {
+    min-height: 48px;
+    padding-block: 7px;
+  }
+  .daily-pin .earned-pins {
+    margin-top: 0;
+  }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .daily-pin .field-heading {
+    right: 50%;
+  }
+  .daily-pin #near-mode {
+    right: calc(48% + 15px);
+  }
+  .daily-pin .near-result {
+    padding-top: 12px;
   }
 }

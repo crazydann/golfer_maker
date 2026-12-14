@@ -338,6 +338,7 @@ def check_practice(browser):
 
     # Compensate for the right break and uphill on the first green.
     page.click('[data-do="putt"]')
+    page.click('[data-aim="-1"]')  # Half a cup per tap.
     page.click('[data-aim="-1"]')
     page.click('[data-step="0.5"]')
     page.click("#putt-hit")
@@ -349,6 +350,7 @@ def check_practice(browser):
     page.emulate_media(reduced_motion="reduce")
     for retry in ("#putt-retry", '[data-do="putt"]'):
         page.click(retry)
+        page.click('[data-aim="1"]')  # Half a cup per tap.
         page.click('[data-aim="1"]')
         page.click('[data-step="0.5"]')
         page.click("#putt-hit")

@@ -1,0 +1,151 @@
+"""Play a complete approach and putt, then change clubs with reduced motion."""
+
+from math import hypot
+from os import getenv
+from shutil import which
+import traceback
+
+from playwright.sync_api import sync_playwright
+
+
+def check(browser, reduced=False):
+    width, height = (320, 620) if reduced else (390, 844)
+    page = browser.new_page(
+        viewport={"width": width, "height": height}, has_touch=True, is_mobile=True,
+        reduced_motion="reduce" if reduced else "no-preference",
+    )
+    page.set_default_timeout(15000)
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("response", lambda r: errors.append((r.status, r.url)) if r.status >= 400 else None)
+    page.add_init_script("Date.now = () => Date.UTC(2026, 11, 14, 0, 30)")
+    if reduced:
+        page.add_init_script("localStorage.setItem('golfer-maker-large-text', 'on')")
+    page.goto(getenv("GOLFER_URL", "http://127.0.0.1:8000/"))
+    popup = page.locator("dialog#popup")
+
+    def tap(selector):
+        scope = popup if popup.is_visible() else page
+        scope.locator(selector + ":visible").tap()
+        assert page.evaluate("""() => {
+            const dialog = document.querySelector("dialog[open]")
+            return document.documentElement.scrollWidth <= innerWidth &&
+              (!dialog || dialog.scrollWidth <= dialog.clientWidth)
+        }"""), ("horizontal overflow", selector)
+
+    def saved():
+        game = page.evaluate("JSON.parse(localStorage.getItem(saveKey)).game")
+        assert game == page.evaluate("state")
+        return game
+
+    def stroke(button, *motion):
+        # Record transitions inside the browser. Polling from Python may skip
+        # the brief landing view on a busy CI host.
+        canvas = popup.locator("canvas.field-view")
+        popup.locator("canvas.field-view[data-phase=address]").wait_for()
+        canvas.evaluate("""canvas => {
+            const phases = window.strokePhases = [canvas.dataset.phase]
+            const observer = new MutationObserver(() => {
+                const next = canvas.dataset.phase
+                if (next !== phases.at(-1)) phases.push(next)
+                if (next === 'rest') observer.disconnect()
+            })
+            observer.observe(canvas, {attributeFilter: ['data-phase']})
+        }""")
+        tap(button)
+        popup.locator("canvas.field-view[data-phase=rest]").wait_for()
+        phases = page.evaluate("window.strokePhases")
+        expected = ["address", "rest"] if reduced else ["address", *motion, "rest"]
+        assert phases == expected, phases
+
+    tap("[data-do=begin]")
+    before = saved()
+    tap("[data-do=signature]")
+    if reduced:
+        tap("#shot-bag")
+        tap('[data-club="0"]')
+        tap("#shot-ready")
+
+    # Keep the same small lateral miss in both runs. Only the longer club
+    # should push the ball outside the three-metre recording radius.
+    aim, lateral, depth = page.evaluate("""() => {
+        const now = Date.now()
+        const {bend, drift, distance} = g.signature.target(state, 'draw', now)
+        const aim = Math.round(-bend - drift) + 2
+        const {error} = g.signature.attempt(state, 'draw', aim, now)
+        return [aim, error, ApproachModel.clubs(state, distance)[0].depth]
+    }""")
+    popup.locator("#shot-aim").fill(str(aim))
+    stroke("#shot-hit", "swing", "landing")
+    result = popup.locator("#shot-result[data-miss]")
+    result.wait_for()
+    miss = float(result.get_attribute("data-miss"))
+    assert saved() == before
+    tap("#shot-analysis")
+    assert popup.locator("#flight-report polyline").count() == 1
+    assert "발사각" in popup.locator("#flight-report:visible").inner_text()
+    tap("#shot-analysis")
+
+    if reduced:
+        assert miss == round(hypot(lateral, depth), 1) and miss > 3
+        assert not popup.locator("#shot-register").is_visible()
+        tap("#shot-again")
+        popup.locator("canvas.field-view[data-phase=address]").wait_for()
+        tap("#shot-bag")
+        tap('[data-shape="stinger"]')
+        tap("#shot-ready")
+        stroke("#shot-hit")
+        tap("#shot-analysis")
+        assert popup.locator("#flight-report polyline").count() == 2
+        assert "직전" in popup.locator("#flight-report").inner_text()
+        assert saved() == before
+    else:
+        assert miss == abs(lateral) and 0 < miss <= 3
+        tap("#shot-putt")
+        power = popup.locator("#putt-power")
+        assert float(power.input_value()) == miss
+        tap("#putt-back")
+        result.wait_for()
+        assert float(result.get_attribute("data-miss")) == miss
+        tap("#shot-putt")
+        assert float(power.input_value()) == miss
+        tap(".putt-tip")
+        green = page.evaluate("d => PuttModel.green(state.week, d)", miss)
+        pace = f"{miss + green['grade']:.1f}"
+        assert pace + " m" in popup.locator("#putt-guide:visible").inner_text()
+        power.fill(pace)
+        steps = int(-2 * green["drift"])
+        for _ in range(abs(steps)):
+            tap('[data-aim="-1"]' if steps < 0 else '[data-aim="1"]')
+        stroke("#putt-hit", "roll")
+        popup.locator("#putt-result").wait_for()
+        assert popup.locator("#putt-restart").is_visible()
+        assert saved() == before
+        tap("#putt-record")
+        popup.locator(".shot-book").wait_for()
+        after = saved()
+        assert after["signature"]["book"]["draw"]["best"] == miss
+        assert {k: v for k, v in after.items() if k != "signature"} == before
+        page.reload()
+        assert saved() == after
+
+    assert not errors, errors
+    page.close()
+    summary = ("large text, club change, reduced motion" if reduced else
+               "live approach, putt, return and shot record")
+    print(f"PASS {width}×{height} · {summary}")
+
+
+if __name__ == "__main__":
+    with sync_playwright() as pw:
+        browser = (pw.webkit.launch() if getenv("GOLFER_BROWSER") == "webkit"
+                   else pw.chromium.launch(executable_path=which("chromium")))
+        try:
+            check(browser)
+            check(browser, reduced=True)
+        except Exception:
+            trace = traceback.format_exc()
+            print("::error::" + trace[:700].replace("\n", " ") + " " + trace[-420:].replace("\n", " "))
+            raise
+        finally:
+            browser.close()

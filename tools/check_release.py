@@ -28,7 +28,7 @@ def check(browser):
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("response", lambda r: errors.append((r.status, r.url)) if r.status >= 400 else None)
-        for path in ["", "sw.js", "app.js", "preview/field.mp3"]:
+        for path in ["", "sw.js", "app.js", "preview/field.mp3", "preview/practice.mp4"]:
             response = context.request.get(urljoin(SITE, path), headers={"Cache-Control": "no-cache"})
             assert response.ok, (response.status, response.url)
             assert hashlib.sha256(response.body()).hexdigest() == digest(path or "index.html"), (
@@ -65,8 +65,18 @@ def check(browser):
         page.tap('#near-hit')
         page.wait_for_selector('.near-result')
         assert page.evaluate("state.near.shots") == 1
+        page.tap("dialog .dialog-head button[data-do=close]")
+        page.tap("[data-do=signature]")
+        page.tap("#shot-hit")
+        page.wait_for_selector("#shot-result:not([hidden])")
+        assert page.locator("canvas.field-view").get_attribute("data-phase") == "rest"
+        page.tap("dialog .dialog-head button[data-do=close]")
+        page.tap("[data-do=putt]")
+        page.wait_for_selector("canvas.field-view[data-phase=address]")
+        page.tap("#putt-hit")
+        page.wait_for_selector("#putt-result:not([hidden])")
         assert not errors, errors
-        print(f"PASS {SITE} v{VERSION} · {len(hashes)} cached SHA-256 matches · check-in, offline reload and shot")
+        print(f"PASS {SITE} v{VERSION} · {len(hashes)} cached SHA-256 matches · check-in, offline reload, daily shot, approach and putt")
     finally:
         context.close()
 

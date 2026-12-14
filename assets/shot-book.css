@@ -63,17 +63,11 @@ dialog:has(.shot-book) .dialog-head {
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
-.shot-range {
-  gap: 10px;
-}
 .shot-tabs,
-.shot-aim,
-.shot-footer,
 .shot-name,
 .shot-card-main,
 .shot-result,
-.shot-history,
-.shot-buttons {
+.shot-history {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -100,127 +94,10 @@ dialog:has(.shot-book) .dialog-head {
   color: var(--pine);
   background: var(--green);
 }
-.shot-explain {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  justify-content: space-between;
-  font-size: 0.9rem;
-  color: #d8e6df;
-}
-.shot-explain span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 0.82rem;
-  color: var(--muted);
-}
-.shot-explain span::before {
-  content: '';
-  display: inline-block;
-  width: 16px;
-  border-bottom: 2px dashed;
-}
-.shot-map {
-  position: relative;
-  overflow: hidden;
-  isolation: isolate;
-  border-radius: 16px;
-  background: center/cover #315a42 url(yardage.svg);
-  cursor: crosshair;
-  touch-action: pan-y;
-  user-select: none;
-  -webkit-user-select: none;
-}
-.shot-map svg {
-  width: 100%;
-  display: block;
-  filter: drop-shadow(0 1px 2px #12281add);
-}
-.shot-map span {
-  display: flex;
-  position: absolute;
-  padding: 4px 10px;
-  bottom: 12px;
-  min-height: 30px;
-  align-items: center;
-  background: #081a14cf;
-  color: white;
-  border-radius: 20px;
-  font:
-    550 0.91rem/1.3 DM,
-    Pretendard,
-    sans-serif;
-  letter-spacing: 0;
-}
-.shot-map .shot-wind {
-  left: 10px;
-  color: var(--lime);
-}
-.shot-map .shot-length {
-  right: 10px;
-}
-
-.shot-aim {
-  gap: 14px;
-}
-.shot-aim button {
-  width: 46px;
-  height: 46px;
-  flex: none;
-  border: 1px solid var(--rule);
-  border-radius: 50%;
-  font:
-    450 1.5rem/1 DM,
-    sans-serif;
-}
-.shot-aim > div {
-  min-width: 0;
-  flex: 1;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  place-items: center;
-}
-.shot-aim output {
-  font-weight: 610;
-  color: var(--green);
-  line-height: 1.25;
-  margin-top: 3px;
-}
-#shot-aim {
-  width: 100%;
-  touch-action: pan-y;
-  cursor: pointer;
-  accent-color: var(--green);
-  margin: 0;
-  min-height: 37px;
-}
-#shot-hint {
-  min-height: 2.8em;
-  line-height: 1.4;
-  font-size: 0.97rem;
-  text-align: center;
-  text-wrap: balance;
-}
-.shot-buttons button {
-  min-height: 54px;
-}
-.shot-buttons .secondary {
-  flex: none;
-}
-.shot-range .primary {
-  gap: 8px;
-}
-.shot-footer,
 .shot-history {
   justify-content: space-between;
   color: var(--muted);
   font-size: 0.86rem;
-}
-.shot-footer button {
-  color: var(--green);
-  gap: 2px;
-  flex: none;
 }
 .shot-book .shot-message {
   background: var(--mint);
@@ -350,16 +227,9 @@ dialog:has(.shot-book) .dialog-head {
   .content:has(.shot-book) {
     padding: 0 12px 10px;
   }
-  .shot-range {
-    gap: 6px;
-  }
   .shot-tabs .shot-symbol {
     width: 20px;
     height: 20px;
-  }
-  .shot-buttons button {
-    padding-inline: 12px;
-    min-height: 48px;
   }
   .shot-card {
     padding: 12px;
@@ -376,21 +246,8 @@ dialog:has(.shot-book) .dialog-head {
     gap: 8px;
     padding: 10px;
   }
-  .shot-map span {
-    font-size: 0.8rem;
-    padding-inline: 7px;
-    min-height: 24px;
-    bottom: 8px;
-  }
   .shot-card-main b {
     font-size: 1.17rem;
-  }
-  .large .shot-buttons button {
-    padding: 5px;
-    font-size: 0.88rem;
-  }
-  .large .shot-footer {
-    font-size: 0.75rem;
   }
   .large .shot-achievements,
   .large .shot-progress {
@@ -398,12 +255,6 @@ dialog:has(.shot-book) .dialog-head {
   }
   .large .shot-achievements b {
     font-size: 0.83rem;
-  }
-}
-@media (max-height: 680px) {
-  .shot-map {
-    width: min(100%, 45dvh);
-    justify-self: center;
   }
 }
 
@@ -474,17 +325,6 @@ dialog:has(.shot-book) .dialog-head {
 @media (max-width: 375px) {
   .shot-link small {
     display: none;
-  }
-  .shot-explain {
-    font-size: 0.84rem;
-  }
-  .shot-explain span {
-    font-size: 0.77rem;
-  }
-}
-@media (max-height: 595px) {
-  .shot-map {
-    width: min(100%, 40dvh);
   }
 }
 button.shot-history {

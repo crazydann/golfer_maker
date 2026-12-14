@@ -1,152 +1,90 @@
-.putting {
-  text-align: center;
-  line-height: 1.45;
-  text-wrap: balance;
-}
-.putting .putt-green {
-  position: relative;
-  background: url(putting.webp) center/cover #aae45a;
-  border-radius: 14px;
-  overflow: hidden;
-  box-shadow: inset 0 0 0 1px #163b3426;
-}
-.putting .putt-green svg {
-  display: block;
-  width: 100%;
-  height: auto;
-  min-height: 176px;
-}
-.putting .putt-route,
-.putting .putt-target {
-  filter: drop-shadow(0 1px 1px #204835);
-}
-.putting .putt-green strong {
-  position: absolute;
-  bottom: 12px;
-  right: 12px;
-  color: var(--ink);
-  background: #0d1916de;
-  font-size: 0.93rem;
-  font-weight: 560;
-  padding: 6px 13px;
-  border-radius: 22px;
-}
-.putting .putt-read {
-  padding: 16px 0;
-  font-weight: 540;
-}
-.putting .putt-controls:not([hidden]),
-.putting #putt-result:not([hidden]) {
-  display: grid;
-  gap: 13px;
-}
-.putting button {
-  border: 1px solid var(--rule);
-  border-radius: 12px;
-  font-weight: 570;
-  min-height: 48px;
-  min-width: 44px;
-}
-.putting .putt-aim,
-.putting .putt-actions {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 1fr;
-  gap: 7px;
-}
-.putting button[aria-pressed='true'] {
-  border-color: var(--green);
-  background: var(--mint);
-  color: var(--green);
-}
-.putting .putt-pace {
+.putt-line {
   display: flex;
   align-items: center;
-  gap: clamp(8px, 3vw, 16px);
+  justify-content: center;
+  margin: auto;
+  font-weight: 560;
+  font-size: 1.06rem;
 }
-.putting .putt-pace b {
-  margin-right: auto;
-  font-weight: 550;
-  color: var(--muted);
+.putt-line output:first-of-type {
+  min-width: 5em;
+  text-align: center;
 }
-.putting .putt-pace button {
-  font-size: 26px;
-  font-weight: 450;
-  border-radius: 50%;
-  line-height: 1;
-  width: 48px;
+.putt-line output:last-child {
+  min-width: 4em;
+  text-align: left;
+  font-family: DM, sans-serif;
 }
-.putting .putt-pace output {
-  font-size: 1.24rem;
-  font-weight: 630;
-  min-width: 66px;
+.putt-line i {
+  border-left: 1px solid #fff9;
+  height: 16px;
+  margin: 0 min(5vw, 20px) 0 8px;
 }
-.putting .putt-prize {
-  color: var(--lime);
-  border-top: 1px solid var(--rule);
+.putt-line button {
+  width: 44px;
+}
+.putting .field-eyebrow span:empty,
+.putting .field-eyebrow span:empty + i {
+  display: none;
+}
+.putt-tip {
+  position: absolute;
+  top: calc(var(--field-top) + 53px);
+  right: var(--trim);
+  gap: 4px;
+  font-weight: 530;
+  padding: 0 11px;
+  background: #101d163f;
+  border: 1px solid #ffffff4d;
+  border-radius: 24px;
+}
+.putt-tip[aria-expanded='true'] .glyph {
+  transform: rotate(180deg);
+}
+#putt-guide {
+  position: absolute;
+  top: calc(var(--field-top) + 105px);
+  right: var(--trim);
+  width: min(85%, 310px);
+  padding: 18px;
+  border-radius: 18px;
+  background: #0d1d16ed;
+  backdrop-filter: blur(16px);
+  z-index: 2;
+  box-shadow: 0 12px 36px #07140c40;
+}
+#putt-guide p {
+  margin: 7px 0 10px;
+}
+#putt-guide b {
+  font-weight: 570;
+  color: #f9dba8;
+}
+#putt-guide small {
+  color: #dde5db;
+  font-size: 0.88rem;
+}
+.putt-marker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: #f8d79e;
+  margin: 0 0 12px;
+}
+#putt-back {
+  position: absolute;
+  top: calc(var(--field-top) - 6px);
+  right: calc(var(--trim) + 39px);
+  gap: 3px;
   font-size: 0.94rem;
-  padding-top: 12px;
 }
-.putting #putt-hit,
-.putting [data-do='close'] {
-  background: #f7f8f0;
-  border: none;
-  color: var(--pine);
-}
-.putting #putt-hit,
-.putting .putt-actions button {
-  font-size: 1.08rem;
-  min-height: 54px;
-  border-radius: 32px;
-  font-weight: 620;
-}
-.putting #putt-result {
-  border-top: 1px solid var(--rule);
-  padding-top: 15px;
-}
-.putting .new-pin {
-  margin-top: 12px;
-}
-.putting .putt-ring {
-  opacity: 0;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .putting.holed .putt-ring {
-    animation: putt-ring 0.65s ease-out;
+@media (max-width: 350px) {
+  #putt-back {
+    font-size: 0.84rem;
+    right: calc(var(--trim) + 32px);
   }
-  @keyframes putt-ring {
-    from {
-      opacity: 1;
-      transform: scale(1);
-    }
-    to {
-      opacity: 0;
-      transform: scale(3.8);
-    }
-  }
-}
-@media (max-width: 500px) {
-  .putting .putt-green strong {
-    bottom: 7px;
-    right: 7px;
-    padding: 4px 8px;
-  }
-}
-@media (max-height: 700px) {
-  .content:has(.putting) {
-    padding-block: 9px 12px;
-  }
-  .putting .putt-controls:not([hidden]) {
-    gap: 8px;
-  }
-  .putting .putt-read {
-    padding: 7px 0;
-  }
-  .putting .putt-prize {
-    padding-top: 7px;
-  }
-  .putting .putt-green svg {
-    min-height: 0;
-    max-height: max(122px, 22svh);
+  .putting:has(#putt-back) .field-eyebrow {
+    gap: 5px;
   }
 }

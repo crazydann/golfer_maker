@@ -101,7 +101,7 @@ function createSignature(life) {
 
   const tenth = (n) => Math.round(n * 10) / 10
   // Positive means to the right of the flag. Aiming adjusts the initial
-  // line. The dotted line on the yardage book excludes the crosswind.
+  // line. The landing point also reflects curvature and crosswind.
   function target(s, id, now) {
     const p = profile(s, id)
     if (!p || p.id !== id || !Number.isSafeInteger(now) || now < 0) return null

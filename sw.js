@@ -1,7 +1,7 @@
 // Only handle this game's files. Other projects on the same Pages origin are independent.
 const root = self.registration.scope
 const prefix = 'golfer-maker:' + root + ':'
-const version = 13
+const version = 14
 const cacheName = prefix + version
 const shell = [
   './',
@@ -14,6 +14,17 @@ const shell = [
   'manifest.webmanifest',
   'assets/fonts/archivo.woff2',
   'assets/fonts/dm-sans.woff2',
+  'assets/green.js',
+  'assets/field.js',
+  'assets/field-player.js',
+  'assets/putt-model.js',
+  'assets/approach-model.js',
+  'assets/approach-scene.js',
+  'assets/approach.js',
+  'assets/field.css',
+  'assets/approach.css',
+  'assets/field/lake.webp',
+  'assets/field/green.webp',
   'assets/swing-mesh.js',
   'assets/swing-motion.js',
   'assets/swing-head.js',
@@ -40,7 +51,6 @@ const shell = [
   'assets/escape-0.svg',
   'assets/escape-1.svg',
   'assets/escape-2.svg',
-  'assets/yardage.svg',
   'assets/club.css',
   ...Array.from({ length: 6 }, (_, i) => 'assets/markers/' + i + '.webp'),
   'assets/daily/range.webp',

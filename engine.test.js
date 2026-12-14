@@ -123,3 +123,86 @@ test('a full season survives JSON save and resume between holes', () => {
   )
   assert.equal(Golf.ending(s)[0], '트리플 크라운')
 })
+
+test('custom golfers have safe six-character names, bounded ages and valid choices', () => {
+  const defaults = { name: '한여름', gender: 'female', age: 22, personality: 0, body: 1 }
+  assert.deepEqual(Golf.normalizePlayer(), defaults)
+  assert.deepEqual(Golf.create({}).player, defaults)
+  assert.deepEqual(
+    Golf.normalizePlayer({ name: '<> /!', age: '', gender: 'other', personality: -1, body: 3 }),
+    defaults,
+  )
+  assert.equal(Golf.normalizePlayer({ name: '  김 A2선수님  ' }).name, '김 A2선수')
+  assert.equal(Golf.normalizePlayer({ name: '<b>한&빛</b>' }).name, 'b한빛b')
+  assert.equal(Golf.normalizePlayer({ age: 17 }).age, 18)
+  assert.equal(Golf.normalizePlayer({ age: '62' }).age, 60)
+  assert.equal(Golf.normalizePlayer({ age: 27.5 }).age, 27)
+  assert.equal(Golf.normalizePlayer({ age: NaN }).age, 22)
+})
+
+test('age and body redistribute the same 175 points, independently of gender', () => {
+  assert.deepEqual([18, 24, 25, 34, 35, 60].map(Golf.ageTier), [0, 0, 1, 1, 2, 2])
+  const combinations = new Set()
+  for (const age of [18, 25, 35]) {
+    const balanced = Golf.create({ age, body: 1 })
+    for (const body of [0, 1, 2]) {
+      const golfer = Golf.create({ age, body, gender: 'male' })
+      const peer = Golf.create({ age, body, gender: 'female' })
+      assert.deepEqual(golfer.stats, peer.stats)
+      assert.deepEqual(Golf.odds(golfer, true), Golf.odds(peer, true))
+      assert.equal(Golf.level(golfer), 1)
+      assert.equal(
+        golfer.stats.reduce((a, b) => a + b),
+        175,
+      )
+      assert.equal(golfer.stats[0], balanced.stats[0] + 5 * (body - 1))
+      combinations.add(golfer.stats.join())
+    }
+  }
+  assert.equal(combinations.size, 9)
+  assert.deepEqual(Golf.create({ age: 18 }).stats, [45, 50, 38, 42])
+  assert.deepEqual(Golf.create({ age: 25 }).stats, [45, 54, 42, 34])
+  assert.deepEqual(Golf.create({ age: 35 }).stats, [45, 46, 46, 38])
+})
+
+test('shot bonuses affect only the chosen tactic and keep odds valid across all skill levels', () => {
+  const legacy = Golf.create()
+  const bold = Golf.create({ personality: 0 })
+  const calm = Golf.create({ personality: 1 })
+  for (const week of [4, 8, 12]) {
+    for (let skill = 0; skill <= 100; skill++) {
+      for (const s of [legacy, bold, calm]) {
+        s.week = week
+        s.stats.fill(skill)
+        s.energy = skill
+      }
+      const [b, p, g] = Golf.odds(legacy, true)
+      const [safeB, safeP, safeG] = Golf.odds(legacy, false)
+      const saved = Math.min(safeG, 5)
+      assert.ok(p >= 5)
+      assert.deepEqual(Golf.odds(bold, true), [b + 5, p - 5, g])
+      assert.deepEqual(Golf.odds(bold, false), [safeB, safeP, safeG])
+      assert.deepEqual(Golf.odds(calm, false), [safeB, safeP + saved, safeG - saved])
+      assert.deepEqual(Golf.odds(calm, true), [b, p, g])
+    }
+  }
+})
+
+test('saved positive golfers recover 20 once per week, capped at 100', () => {
+  const player = { name: '박태양', age: 31, gender: 'male', body: 2, personality: 2 }
+  const s = JSON.parse(JSON.stringify(Golf.create(player)))
+  assert.deepEqual(s.player, player)
+  assert.equal(Golf.recovery(s), 20)
+  assert.equal(Golf.recovery(Golf.create()), 15)
+  assert.equal(Golf.recovery(Golf.create({ personality: 0 })), 15)
+  assert.equal(Golf.recovery(Golf.create({ personality: 1 })), 15)
+  Golf.train(s)
+  Golf.proceed(s)
+  assert.equal(s.energy, 90)
+  s.plan.fill(4)
+  Golf.train(s)
+  Golf.proceed(s)
+  Golf.choose(s, 1)
+  assert.equal(s.energy, 100)
+  assert.deepEqual(s.player, player)
+})

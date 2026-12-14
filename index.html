@@ -27,14 +27,17 @@
       </div>
     </header>
     <main class="wrap">
-      <div class="scene">
-        <div id="date"></div>
-        <img class="player" src="assets/player.webp" alt="골프 선수 한여름" />
-        <button id="speech" data-do="talk"></button>
-      </div>
-      <div class="board">
-        <section id="profile" class="panel" aria-label="선수 정보"></section>
-        <section id="schedule" class="panel" aria-label="주간 일정"></section>
+      <section id="creator" aria-label="선수 만들기" hidden></section>
+      <div id="career" hidden>
+        <div class="scene">
+          <div id="date"></div>
+          <img class="player" alt="" />
+          <button id="speech" data-do="talk"></button>
+        </div>
+        <div class="board">
+          <section id="profile" class="panel" aria-label="선수 정보"></section>
+          <section id="schedule" class="panel" aria-label="주간 일정"></section>
+        </div>
       </div>
       <button id="install" class="secondary" data-do="install" hidden>
         <img src="assets/app/icon-192.png" alt="" width="26" height="26" />

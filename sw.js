@@ -1,30 +1,46 @@
 // Only handle this game's files. Other projects on the same Pages origin are independent.
 const root = self.registration.scope
 const prefix = 'golfer-maker:' + root + ':'
-const cacheName = prefix + '1'
+const cacheName = prefix + '2'
 const shell = [
-  './', 'style.css', 'icons.js', 'engine.js', 'app.js', 'pwa.js', 'manifest.webmanifest',
-  'assets/coast.webp', 'assets/player.webp',
-  ...Array.from({length: 6}, (_, i) => 'assets/item-' + i + '.webp'),
-  'assets/fonts/Galmuri11-Bold.woff2', 'assets/fonts/Galmuri14.woff2',
-  'assets/app/icon-192.png', 'assets/app/icon-512.png', 'assets/app/apple-touch-icon.png',
-].map(path => new URL(path, root).href)
+  './',
+  'style.css',
+  'icons.js',
+  'engine.js',
+  'app.js',
+  'pwa.js',
+  'manifest.webmanifest',
+  'assets/coast.webp',
+  'assets/player.webp',
+  ...Array.from({ length: 3 }, (_, i) => 'assets/holes/' + i + '.webp'),
+  ...Array.from({ length: 18 }, (_, i) => `assets/players/${Math.floor(i / 6)}-${i % 6}.webp`),
+  ...Array.from({ length: 6 }, (_, i) => 'assets/item-' + i + '.webp'),
+  'assets/fonts/Galmuri11-Bold.woff2',
+  'assets/fonts/Galmuri14.woff2',
+  'assets/app/icon-192.png',
+  'assets/app/icon-512.png',
+  'assets/app/apple-touch-icon.png',
+].map((path) => new URL(path, root).href)
 
-self.addEventListener('install', event => {
-  event.waitUntil((async () => {
-    const cache = await caches.open(cacheName)
-    await cache.addAll(shell.map(url => new Request(url, {cache: 'reload'})))
-    await self.skipWaiting()
-  })())
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    (async () => {
+      const cache = await caches.open(cacheName)
+      await cache.addAll(shell.map((url) => new Request(url, { cache: 'reload' })))
+      await self.skipWaiting()
+    })(),
+  )
 })
 
-self.addEventListener('activate', event => {
-  event.waitUntil((async () => {
-    for (const key of await caches.keys()) {
-      if (key.startsWith(prefix) && key !== cacheName) await caches.delete(key)
-    }
-    await self.clients.claim()
-  })())
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    (async () => {
+      for (const key of await caches.keys()) {
+        if (key.startsWith(prefix) && key !== cacheName) await caches.delete(key)
+      }
+      await self.clients.claim()
+    })(),
+  )
 })
 
 // Revalidate on every load so a deployment can change JS or CSS without changing this worker.
@@ -32,7 +48,7 @@ async function load(request, key) {
   const cache = await caches.open(cacheName)
   let response
   try {
-    response = await fetch(request, {cache: 'no-cache'})
+    response = await fetch(request, { cache: 'no-cache' })
     if (response.ok && !response.redirected) {
       await cache.put(key, response.clone()).catch(() => {})
       return response
@@ -43,7 +59,7 @@ async function load(request, key) {
   return (await cache.match(key)) || response || Response.error()
 }
 
-self.addEventListener('fetch', event => {
+self.addEventListener('fetch', (event) => {
   const request = event.request
   if (request.method !== 'GET') return
   const url = new URL(request.url)

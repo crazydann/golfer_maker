@@ -101,10 +101,66 @@ const Golf = (() => {
   const gain = (s, i) => (i === 4 ? 0 : 3 + Number(s.owned.includes(i)))
   const level = (s) => 1 + Math.floor((s.stats.reduce((a, b) => a + b) - 175) / 20)
 
-  function create() {
+  const personalities = [
+    { name: '승부사', tip: '공격 시 버디 확률 +5%p' },
+    { name: '침착형', tip: '안전 공략 시 보기 확률 -5%p' },
+    { name: '긍정형', tip: '매주 체력 회복 +5' },
+  ]
+  const ages = [
+    { name: '18~24세', tip: '지구력 +4 · 퍼팅 -4' },
+    { name: '25~34세', tip: '정확도 +4 · 지구력 -4' },
+    { name: '35~60세', tip: '퍼팅 +4 · 정확도 -4' },
+  ]
+  const bodies = [
+    { name: '슬림형', tip: '정확도 +5 · 파워 -5' },
+    { name: '균형형', tip: '기본 능력치 유지' },
+    { name: '근력형', tip: '파워 +5 · 정확도 -5' },
+  ]
+  const ageTier = (age) => (age < 25 ? 0 : age < 35 ? 1 : 2)
+  const recovery = (s) => (s.player?.personality === 2 ? 20 : 15)
+
+  function normalizePlayer(player) {
+    const { name, gender, age, personality, body } = player ?? {}
+    const cleanName =
+      typeof name === 'string'
+        ? name
+            .normalize()
+            .replace(/[^가-힣ㄱ-ㅎㅏ-ㅣa-zA-Z0-9 ]/g, '')
+            .trim()
+            .slice(0, 6)
+            .trimEnd()
+        : ''
+    const years = typeof age === 'string' && age.trim() ? Number(age) : age
     return {
+      name: cleanName || '한여름',
+      gender: gender === 'male' ? 'male' : 'female',
+      age: Number.isFinite(years) ? Math.max(18, Math.min(60, Math.trunc(years))) : 22,
+      personality: [0, 1, 2].includes(personality) ? personality : 0,
+      body: [0, 1, 2].includes(body) ? body : 1,
+    }
+  }
+
+  function create(player) {
+    // Preserve the original season and its odds for saves without a custom player.
+    const profile = player == null ? null : normalizePlayer(player)
+    const stats = [45, 50, 42, 38]
+    if (profile) {
+      // Move points between stats so every golfer starts at level 1 with 175 points.
+      const [boost, trade] = [
+        [3, 2],
+        [1, 3],
+        [2, 1],
+      ][ageTier(profile.age)]
+      stats[boost] += 4
+      stats[trade] -= 4
+      const power = (profile.body - 1) * 5
+      stats[0] += power
+      stats[1] -= power
+    }
+    return {
+      ...(profile && { player: profile }),
       week: 1,
-      stats: [45, 50, 42, 38],
+      stats,
       energy: 80,
       money: 1200,
       owned: [],
@@ -162,7 +218,7 @@ const Golf = (() => {
       return
     }
     s.week++
-    s.energy = clamp(s.energy + 15)
+    s.energy = clamp(s.energy + recovery(s))
     s.phase = 'plan'
     s.plan = recommend(s)
   }
@@ -191,8 +247,10 @@ const Golf = (() => {
   function odds(s, aggressive) {
     const skill = s.stats[holeId(s)] * 0.7 + s.stats[3] * 0.15 + s.energy * 0.15
     const edge = Math.round(skill - (50 + tourIndex(s) * 9))
-    const birdie = Math.min(85, Math.max(3, (aggressive ? 49 : 25) + edge))
-    const bogey = Math.min(100 - birdie, Math.max(3, (aggressive ? 34 : 12) - Math.round(edge * 0.7)))
+    let birdie = Math.min(85, Math.max(3, (aggressive ? 49 : 25) + edge))
+    let bogey = Math.min(100 - birdie, Math.max(3, (aggressive ? 34 : 12) - Math.round(edge * 0.7)))
+    if (aggressive && s.player?.personality === 0) birdie += Math.min(5, 100 - birdie - bogey)
+    if (!aggressive && s.player?.personality === 1) bogey = Math.max(0, bogey - 5)
     return [birdie, 100 - birdie - bogey, bogey]
   }
   function play(s, aggressive, random = Math.random) {
@@ -212,17 +270,23 @@ const Golf = (() => {
   }
   function ending(s) {
     if (s.results.every((r) => r.rank === 1))
-      return ['트리플 크라운', '세 대회를 모두 제패한 여름이에게 해외 투어 초청장이 도착했어요!']
+      return ['트리플 크라운', '세 대회를 모두 제패했어요! 해외 투어 초청장까지 도착했어요.']
     if (s.results[2].rank <= 3)
-      return ['프로 투어 데뷔', '챔피언십에서 시상대에 오른 여름이가 프로 투어 출전권을 얻었어요!']
+      return ['프로 투어 데뷔', '챔피언십에서 시상대에 올라 프로 투어 출전권을 얻었어요!']
     if (s.results.some((r) => r.rank <= 3))
-      return ['떠오르는 유망주', '시상대에 오른 여름이의 활약을 보고 첫 후원사가 찾아왔어요.']
+      return ['떠오르는 유망주', '시상대에 오른 모습을 보고 첫 후원사가 찾아왔어요.']
     return [
       '다시, 첫 티샷',
-      '세 번의 완주로 한 뼘 자란 여름이. 내년에는 꼭 시상대에 오르자고 약속했어요.',
+      '세 대회를 완주하며 한 뼘 자랐어요. 내년에는 꼭 시상대에 오르자고 약속했어요.',
     ]
   }
   return {
+    personalities,
+    ages,
+    bodies,
+    normalizePlayer,
+    ageTier,
+    recovery,
     activities,
     gear,
     tour,

@@ -2,7 +2,13 @@
 const $ = (id) => document.getElementById(id)
 const g = Golf
 const days = ['월', '화', '수', '목', '금']
-const playerName = '한여름'
+const playerName = () => state.player?.name || '한여름'
+function portrait(player) {
+  if (!player) return 'assets/player.webp'
+  return `assets/players/${g.ageTier(player.age)}-${player.body + (player.gender === 'male' ? 3 : 0)}.webp`
+}
+let hasSeason = false
+let creating = null
 const saveKey = 'golfer-maker-season-1'
 const popup = $('popup')
 const art = (i, size = 32) =>
@@ -21,12 +27,15 @@ try {
   const saved = JSON.parse(localStorage.getItem(saveKey))
   if (saved?.game && saved.game.week >= 1 && saved.game.week <= 12) {
     state = saved.game
+    if (state.player) state.player = g.normalizePlayer(state.player)
     sound = saved.sound
+    hasSeason = true
   }
 } catch {
   $('save-status').textContent = '저장한 게임을 불러올 수 없어요.'
 }
 function save() {
+  if (creating) return
   try {
     localStorage.setItem(saveKey, JSON.stringify({ game: state, sound }))
     $('save-status').textContent = ''
@@ -78,15 +87,36 @@ function speech() {
           '아직 한 타 더<br>줄일 수 있어요!',
           '이번 주는 퍼팅에<br>집중해 볼까요?',
         ][state.week - 1]
+  const greetings = [
+    '이번엔 과감하게<br>버디를 노려 볼까요?',
+    '호흡부터 가다듬고<br>차분하게 시작할게요.',
+    '오늘도 신나게!<br>훈련할 준비 됐어요!',
+  ]
+  const hello = !state.player
+    ? '이름을 누르면<br>선수를 등록할 수 있어요!'
+    : state.week === 1
+      ? greetings[state.player.personality]
+      : opener
   const lines = [
-    opener,
+    hello,
     '일정 카드를 누르면<br>훈련을 바꿀 수 있어요!',
-    '주말엔 푹 쉴 거예요.<br>다음 주엔 체력이 15 올라요!',
+    `다음 주엔 체력이<br>${g.recovery(state)} 올라요!`,
     '장비를 바꾸면<br>훈련 효과가 커져요!',
   ]
   $('speech').innerHTML = lines[line % lines.length] + '<i></i>'
 }
 function renderHeader() {
+  $('tools').innerHTML = `
+    <button data-do="sound" aria-label="효과음 ${sound ? '끄기' : '켜기'}" aria-pressed="${sound}">${icon(sound ? 'sound' : 'muted')}</button>
+    <button data-do="settings" aria-label="설정">${icon('settings')}</button>`
+  if (creating) {
+    $('nav').innerHTML = ''
+    $('tools').insertAdjacentHTML(
+      'afterbegin',
+      `<button class="guide" data-do="guide">${icon('records', 22)}게임 안내</button>`,
+    )
+    return
+  }
   $('nav').innerHTML = [
     ['home', '육성 홈', icon('home')],
     ['tour', '대회 일정', art(5, 25)],
@@ -95,10 +125,14 @@ function renderHeader() {
   ]
     .map(([id, label, img]) => `<button data-do="${id}">${img}${label}</button>`)
     .join('')
-  $('tools').innerHTML =
-    `<button class="balance" data-do="shop">${icon('coin')}${money(state.money)}</button>
-    <button data-do="sound" aria-label="효과음 ${sound ? '끄기' : '켜기'}" aria-pressed="${sound}">${icon(sound ? 'sound' : 'muted')}</button>
-    <button data-do="settings" aria-label="설정">${icon('settings')}</button>`
+  $('tools').insertAdjacentHTML(
+    'afterbegin',
+    `<button class="balance" data-do="shop">${icon('coin')}${money(state.money)}</button>`,
+  )
+  const image = document.querySelector('.player')
+  image.src = portrait(state.player)
+  image.classList.toggle('legacy-photo', !state.player)
+  image.alt = '골프 선수 ' + playerName()
   const temp = [22, 20, 21, 23, 24, 22, 23, 25, 26, 25, 28, 27][state.week - 1]
   $('date').innerHTML = `<div>${icon('calendar', 26)}1년차 <b>${g.date(state.week)}</b></div>
     <span>${icon('sun', 26)} 맑음 <strong>${temp}°C</strong></span>`
@@ -111,8 +145,10 @@ function bar(i, label, value, iconName) {
 function profile() {
   const index = g.tourIndex(state),
     left = (index + 1) * 4 - state.week
-  $('profile').innerHTML = `<div class="person"><h2>${playerName}</h2>
-      <span>Lv. ${g.level(state)}</span><strong>${state.results.some((r) => r.rank <= 3) ? '유망주' : '루키'}</strong></div>
+  $('profile').innerHTML =
+    `<button class="person" data-do="player" aria-label="선수 정보 ${playerName()}">
+      <span class="player-label">${playerName()}</span>
+      <span>Lv. ${g.level(state)}</span><strong>${state.player ? (state.results.some((r) => r.rank <= 3) ? '유망주' : '루키') : '선수 등록'}</strong>${icon(state.player ? 'records' : 'pencil', 18)}</button>
     <div class="stats">
       ${bar(4, '체력', state.energy, 'heart')}
       ${state.stats.map((n, i) => bar(i, g.activities[i].stat, n, g.activities[i].icon)).join('')}
@@ -243,12 +279,17 @@ function records() {
 function settings() {
   show(
     `${icon('settings')} 설정`,
-    `<p>12주 동안 한여름을 키워 프로 투어에 도전하세요.</p>
-    <p>요일별 카드를 눌러 훈련을 바꿀 수 있어요. 훈련이 어려우면 추천 편성을 눌러 보세요. 다음 주에는 체력이 15 회복됩니다.</p>
+    `<p>12주 동안 훈련하고 프로 투어에 도전하세요.</p>
+    <p>요일별 카드를 눌러 훈련을 바꿀 수 있어요. 훈련이 어려우면 추천 편성을 눌러 보세요. 다음 주에는 체력이 ${g.recovery(creating ? { player: draft } : state)} 회복됩니다.</p>
     <p>진행 상황은 이 브라우저에 자동 저장됩니다.</p>
     ${$('install').hidden ? '' : '<button class="secondary full" data-do="install">홈 화면에 추가</button>'}
     ${actions.update ? '<button class="secondary full" data-do="update">최신 버전 불러오기</button>' : ''}
-    <button class="secondary full" data-do="restart">처음부터 다시 시작</button>${back()}`,
+    ${
+      creating
+        ? ''
+        : `<button class="secondary full" data-do="player">${state.player ? '선수 정보' : '기록 유지하고 선수 등록'}</button>
+    <button class="secondary full" data-do="restart">새 선수로 다시 시작</button>`
+    }${back()}`,
   )
 }
 function summary() {
@@ -265,7 +306,7 @@ function summary() {
       )
       .join('')}
     <div class="row">${icon('heart')} 체력 <b>${w.before} → ${w.energy}</b></div>
-    <p>${g.isMatch(state) ? '이제 ' + g.tour[g.tourIndex(state)].name + '에 출전합니다!' : '다음 주를 시작할 때 체력이 15 회복됩니다.'}</p>` +
+    <p>${g.isMatch(state) ? '이제 ' + g.tour[g.tourIndex(state)].name + '에 출전합니다!' : `다음 주를 시작할 때 체력이 ${g.recovery(state)} 회복됩니다.`}</p>` +
       next(g.isMatch(state) ? '대회 출전' : g.events[state.week] ? '특별 이벤트' : '다음 주로'),
     false,
   )
@@ -293,10 +334,11 @@ function round() {
   const field = g.fields[g.tourIndex(state)]
   show(
     `${art(5)} ${g.tour[g.tourIndex(state)].name}`,
-    `<div class="hole"><b>HOLE ${state.round.length + 1}/3 · PAR ${hole.par}</b><span>${hole.name}</span></div>
+    `<div class="hole course-${id}"><b>HOLE ${state.round.length + 1}/3 · PAR ${hole.par}</b><span>${hole.name}</span></div>
     <div class="row">${last != null ? '직전 홀 ' + ['버디!', '파', '보기'][last + 1] : '1라운드'}<b>합계 ${score(state.round.reduce((a, b) => a + b, 0))}</b></div>
     <div class="leaders">클럽하우스 선두 ${g.rivals[0]} ${score(field[0])} · 3위 기준 ${score(field[2])}</div>
     <p>${hole.desc}</p>
+    ${state.player?.personality < 2 ? `<div class="trait-bonus">${icon(traits.personality.icons[state.player.personality], 20)} ${g.personalities[state.player.personality].name} · ${g.personalities[state.player.personality].tip} 적용</div>` : ''}
     <div class="row">${icon(a.icon)} ${a.stat} ${state.stats[id]} <b>지구력 ${state.stats[3]} · 체력 ${state.energy}</b></div>` +
       ['안전하게 공략', '과감하게 공략']
         .map((label, i) => {
@@ -310,7 +352,7 @@ function round() {
 function podium() {
   const r = state.results.at(-1)
   const scores = r.field.map((points, i) => ({ points, name: g.rivals[i] }))
-  scores.splice(r.rank - 1, 0, { points: r.score, name: playerName })
+  scores.splice(r.rank - 1, 0, { points: r.score, name: playerName(), mine: true })
   show(
     `${art(5)} ${g.tour[g.tourIndex(state)].name} 결과`,
     `<h3>${r.field.includes(r.score) ? '공동 ' : ''}${r.rank}위 · ${score(r.score)}</h3>
@@ -318,7 +360,7 @@ function podium() {
     <div class="row">${icon('coin')} 상금 <b>+${money(r.prize)}</b></div>
     <ol class="standings">${scores
       .map(
-        ({ name, points }) => `<li class="${name === playerName ? 'mine' : ''}">
+        ({ name, points, mine }) => `<li class="${mine ? 'mine' : ''}">
       ${scores.findIndex((row) => row.points === points) + 1}위 ${name} <b>${score(points)}</b></li>`,
       )
       .join('')}</ol>` + next(state.week === 12 ? '시즌 결산' : '다음 주로'),
@@ -339,13 +381,19 @@ function end() {
     `${icon('star')} 시즌 결산`,
     `<h3>${title}</h3><p>${desc}</p>` +
       results() +
-      `<p>Lv. ${g.level(state)} ${playerName} · 누적 상금 ${money(state.results.reduce((a, b) => a + b.prize, 0))}</p>
+      `<p>Lv. ${g.level(state)} ${playerName()} · 누적 상금 ${money(state.results.reduce((a, b) => a + b.prize, 0))}</p>
     <button class="primary" data-do="restart">처음부터 다시 시작</button>`,
     false,
   )
 }
 function refresh() {
   save()
+  renderCareer()
+}
+function renderCareer() {
+  document.body.classList.remove('creating')
+  $('creator').hidden = true
+  $('career').hidden = false
   render()
   if (state.phase === 'plan') popup.close()
   else ({ summary, choice, round, podium, end })[state.phase]()
@@ -353,7 +401,7 @@ function refresh() {
 function resetDialog() {
   show(
     '새 게임',
-    '<p>지금까지의 훈련과 대회 기록을 모두 지우고 첫 주부터 시작할까요?</p><button class="primary" data-do="reset">새 게임 시작</button>' +
+    `<p>현재 시즌을 지우고 ${draft.name} 선수로 첫 주부터 시작할까요? 이전 기록은 복구할 수 없어요.</p><button class="primary" data-do="reset">새 시즌 시작</button>` +
       back('cancel'),
     state.phase === 'plan',
   )
@@ -424,13 +472,20 @@ const actions = {
     g.play(state, n)
     refresh()
   },
-  restart: resetDialog,
-  cancel: () => (state.phase === 'end' ? end() : settings()),
-  reset: () => {
-    state = g.create()
-    line = 0
-    refresh()
+  guide: guideDialog,
+  player: () => (state.player ? playerDialog() : openCreator('legacy')),
+  restart: () => openCreator('replace'),
+  abandon: () => {
+    creating = null
+    renderCareer()
   },
+  cancel: () => popup.close(),
+  reset: startSeason,
+  roll: rollPlayer,
+  select: selectOption,
+  older: () => stepAge(1),
+  younger: () => stepAge(-1),
+  begin: requestStart,
 }
 popup.addEventListener('cancel', (e) => {
   if (!canClose) e.preventDefault()
@@ -443,9 +498,222 @@ document.addEventListener('click', (e) => {
   }
   const b = e.target.closest('button[data-do]')
   if (!b || b.disabled) return
-  const { do: action, n, day } = b.dataset
-  actions[action](Number(n), Number(day))
+  const { do: action, n, day, field } = b.dataset
+  actions[action](Number(n), Number(day), field)
   chime(['train', 'shot', 'confirm'].includes(action) ? [523, 659, 784, 1047] : [659])
 })
-render()
-if (state.phase !== 'plan') refresh()
+
+// Keep the draft separate from the saved season until the player confirms.
+let draft
+let customName = false
+const genders = ['female', 'male']
+const namePool = {
+  female: ['한여름', '김다솔', '박초원', '민지우', '이나경', '정해인'],
+  male: ['강하준', '최도윤', '장시우', '박태오', '이로운', '김우진'],
+}
+const traits = {
+  gender: { names: ['여성', '남성'], icons: ['female', 'male'] },
+  personality: { names: g.personalities.map((p) => p.name), icons: ['bold', 'calm', 'sunny'] },
+  body: { names: g.bodies.map((p) => p.name), icons: ['lean', 'balanced', 'strong'] },
+}
+
+function guideDialog() {
+  show(
+    `${icon('records')} 게임 안내`,
+    `
+    <p>12주 동안 한 선수를 키우세요. 마지막 대회에서 3위 안에 들면 프로 투어에 진출해요.</p>
+    <p>성별은 외모에만 영향을 줘요. 나이와 체형에 따라 시작 능력치가 달라져요. 모든 선수의 능력치 합은 175예요.</p>
+    ${g.ages.map((a) => `<div class="row">${a.name}<b>${a.tip}</b></div>`).join('')}
+    <p>성격은 대회 전략이나 주말 체력 회복에 영향을 줘요. 시즌이 시작되면 선택한 특성이 유지돼요.</p>
+    ${back()}`,
+  )
+}
+
+function playerDialog() {
+  const p = state.player
+  show(
+    `${icon('records')} 선수 정보`,
+    `
+    <div class="bio"><img width="106" src="${portrait(p)}" alt="" />
+      <div><h2>${p.name}</h2>${p.gender === 'male' ? '남성' : '여성'} · ${p.age}세 · Lv. ${g.level(state)}</div>
+    </div>
+    <div class="row">${icon(traits.personality.icons[p.personality])}
+      ${g.personalities[p.personality].name} <b>${g.personalities[p.personality].tip}</b></div>
+    <div class="row">${icon(traits.body.icons[p.body])}${g.bodies[p.body].name}
+      <b>주말 체력 회복 +${g.recovery(state)}</b></div>
+    ${back()}`,
+  )
+}
+
+function choices(field, label) {
+  const { names, icons } = traits[field]
+  return `<div class="pick-list ${field}" role="group" aria-label="${label}">${names
+    .map(
+      (name, i) => `
+    <button data-do="select" data-field="${field}" data-n="${i}">
+      ${icon(icons[i], field === 'gender' ? 23 : 32)}${name}
+    </button>`,
+    )
+    .join('')}</div>`
+}
+
+function openCreator(mode) {
+  creating = mode
+  draft = g.normalizePlayer({})
+  customName = false
+  popup.close()
+  document.body.classList.add('creating')
+  $('career').hidden = true
+  $('creator').hidden = false
+  renderHeader()
+  $('creator').innerHTML = `
+    <div class="showcase">
+      <div class="portrait">
+        <span class="glint"></span><span class="glint"></span><span class="glint"></span>
+        <img id="athlete" alt="" />
+      </div>
+      <section class="panel scouting" aria-label="능력치 미리보기">
+        <div class="identity"><b id="preview-name"></b><span id="preview-age"></span>
+          <strong>${mode === 'legacy' ? '현재 능력치' : '초기 능력치'}</strong></div>
+        <div id="ratings" aria-live="polite"></div>
+      </section>
+    </div>
+    <section class="panel builder">
+      <div class="section-top">
+        <h2>${icon('records', 30)} ${mode === 'legacy' ? '선수 등록' : '선수 만들기'}</h2>
+        <button class="secondary" data-do="roll">${icon('dice', 22)} 무작위</button>
+      </div>
+      <div class="basics">
+        <label class="name-field">선수 이름
+          <span>${icon('pencil', 21)}<input id="golfer-name" aria-label="선수 이름" autocomplete="off"
+          maxlength="6" spellcheck="false" placeholder="이름 입력" value="${draft.name}" /></span>
+        </label>
+        <div class="age-field"><span>나이 <small id="age-bonus"></small></span>
+          <span class="age-input">
+            <button data-do="younger" aria-label="한 살 줄이기">−</button>
+            <select id="golfer-age" aria-label="나이">
+              ${Array.from({ length: 43 }, (_, i) => `<option value="${18 + i}">${18 + i}세</option>`).join('')}
+            </select>
+            <button data-do="older" aria-label="한 살 늘리기">+</button>
+          </span>
+        </div>
+      </div>
+      <div class="gender-line">성별 ${choices('gender', '성별')}</div>
+      <div class="spec">
+        <div class="trait-header">성격 <span id="personality-tip"></span></div>
+        ${choices('personality', '성격')}
+      </div>
+      <div class="spec">
+        <div class="trait-header">체형 <span id="body-tip"></span></div>
+        ${choices('body', '체형')}
+      </div>
+      ${mode === 'legacy' ? '<small>이전 기록과 능력치는 그대로 유지돼요. 성격 효과는 지금부터 적용돼요.</small>' : ''}
+      <div class="start-buttons">
+        ${hasSeason ? '<button class="secondary" data-do="abandon">취소</button>' : ''}
+        <button class="primary" data-do="begin">${mode === 'legacy' ? '등록하고 이어하기' : '시즌 시작'} ${icon('play', 26)}</button>
+      </div>
+    </section>`
+  $('golfer-name').addEventListener('input', (e) => {
+    e.target.setCustomValidity('')
+    customName = true
+    draft.name = e.target.value
+    $('preview-name').textContent = draft.name.trim() || '새 선수'
+  })
+  $('golfer-age').addEventListener('change', (e) => {
+    draft.age = Number(e.target.value)
+    drawPlayer()
+  })
+  drawPlayer()
+  window.scrollTo(0, 0)
+}
+
+function drawPlayer() {
+  $('golfer-age').value = draft.age
+  const ageEffect = g.ages[g.ageTier(draft.age)].tip
+  $('age-bonus').textContent = creating === 'legacy' ? '' : ageEffect.split(' · ')[0]
+  $('age-bonus').title = creating === 'legacy' ? '' : ageEffect
+  $('creator').querySelector('[data-do="younger"]').disabled = draft.age === 18
+  $('creator').querySelector('[data-do="older"]').disabled = draft.age === 60
+  for (const button of $('creator').querySelectorAll('[data-field]')) {
+    const { field, n } = button.dataset
+    const selected = field === 'gender' ? genders[n] === draft.gender : draft[field] === Number(n)
+    button.setAttribute('aria-pressed', String(selected))
+  }
+  const src = portrait(draft)
+  if ($('athlete').getAttribute('src') !== src) $('athlete').src = src
+  $('preview-name').textContent = draft.name.trim() || '새 선수'
+  $('preview-age').textContent = draft.age + '세'
+  $('personality-tip').textContent = g.personalities[draft.personality].tip
+  $('body-tip').textContent = creating === 'legacy' ? '외모만 변경' : g.bodies[draft.body].tip
+  const stats = creating === 'legacy' ? state.stats : g.create(draft).stats
+  const rows = $('ratings').children
+  if (!rows.length) {
+    $('ratings').innerHTML = stats
+      .map((v, i) => bar(i, g.activities[i].stat, v, g.activities[i].icon))
+      .join('')
+  } else {
+    stats.forEach((value, i) => {
+      rows[i].querySelector('i').style.width = value + '%'
+      rows[i].querySelector('b').textContent = value
+    })
+  }
+}
+
+function rollPlayer() {
+  customName = false
+  const random = (n) => Math.floor(Math.random() * n)
+  const gender = genders[random(2)]
+  draft = {
+    name: namePool[gender][random(namePool[gender].length)],
+    gender,
+    age: 18 + random(43),
+    personality: random(3),
+    body: random(3),
+  }
+  $('golfer-name').value = draft.name
+  $('golfer-name').setCustomValidity('')
+  drawPlayer()
+}
+
+function stepAge(by) {
+  draft.age = Math.max(18, Math.min(60, draft.age + by))
+  drawPlayer()
+}
+
+function selectOption(index, day, field) {
+  if (field === 'gender') {
+    if (!customName && namePool[draft.gender].includes(draft.name)) {
+      draft.name = namePool[genders[index]][namePool[draft.gender].indexOf(draft.name)]
+      $('golfer-name').value = draft.name
+    }
+    draft.gender = genders[index]
+  } else {
+    draft[field] = index
+  }
+  drawPlayer()
+}
+
+function requestStart() {
+  const name = $('golfer-name')
+  draft.name = name.value.normalize().trim()
+  if (!draft.name || g.normalizePlayer(draft).name !== draft.name) {
+    name.setCustomValidity('한글, 영문, 숫자, 공백으로 1~6자 이름을 입력하세요.')
+    name.reportValidity()
+    return
+  }
+  if (creating === 'replace') resetDialog()
+  else startSeason()
+}
+
+function startSeason() {
+  if (creating === 'legacy') state.player = g.normalizePlayer(draft)
+  else state = g.create(draft)
+  creating = null
+  hasSeason = true
+  line = 0
+  refresh()
+  window.scrollTo(0, 0)
+}
+
+if (hasSeason) renderCareer()
+else openCreator('new')

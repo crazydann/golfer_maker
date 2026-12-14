@@ -7,19 +7,22 @@ function portrait(player) {
   if (!player) return 'assets/players/0-1.webp'
   return `assets/players/${g.ageTier(player.age)}-${player.body + (player.gender === 'male' ? 3 : 0)}.webp`
 }
+let graduates = []
 let hasSeason = false
 let creating = null
 const saveKey = 'golfer-maker-season-1'
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+const fontKey = 'golfer-maker-large-text'
 const swingKey = 'golfer-maker-swing'
 let autoSwing = true
+let offlineStatus = '이 환경에서는 오프라인 저장을 사용할 수 없어요.'
 const popup = $('popup')
 const art = (i, size = 32) =>
   `<img class="art" width="${size}" height="${size}" alt="" src="assets/item-${i}.webp">`
 const money = (n) => n.toLocaleString('ko-KR') + ' G'
 const score = (n) => (n === 0 ? 'E' : (n > 0 ? '+' : '') + n)
 const signed = (n) => (n > 0 ? '+' : '') + n
-const next = (label) => `<button class="primary" data-do="proceed">${label} ${icon('play')}</button>`
+const next = (label) => `<button class="primary" data-do="proceed">${label} ${icon('arrow')}</button>`
 const back = (action = 'close') => `<button class="secondary full" data-do="${action}">돌아가기</button>`
 let state = g.create(),
   sound = true,
@@ -27,9 +30,15 @@ let state = g.create(),
   timer,
   audio
 try {
+  document.documentElement.classList.toggle('large', localStorage.getItem(fontKey) === 'on')
   autoSwing = localStorage.getItem(swingKey) !== 'off'
   const saved = JSON.parse(localStorage.getItem(saveKey))
   if (saved?.game && saved.game.week >= 1 && saved.game.week <= 12) {
+    if (Array.isArray(saved.graduates))
+      graduates = saved.graduates.map((s) => ({
+        ...s,
+        player: s.player ? g.normalizePlayer(s.player) : null,
+      }))
     state = saved.game
     if (state.player) state.player = g.normalizePlayer(state.player)
     sound = saved.sound
@@ -41,7 +50,7 @@ try {
 function save() {
   if (creating) return
   try {
-    localStorage.setItem(saveKey, JSON.stringify({ game: state, sound }))
+    localStorage.setItem(saveKey, JSON.stringify({ game: state, sound, graduates }))
     $('save-status').textContent = ''
   } catch {
     $('save-status').textContent = '자동 저장을 사용할 수 없어요. 새로고침하면 진행 상황을 잃습니다.'
@@ -103,42 +112,21 @@ function toast(msg) {
   timer = setTimeout(() => $('toast').classList.remove('show'), 1800)
 }
 function speech() {
-  const opener = g.isMatch(state)
-    ? '이번 주말은 대회예요!<br>체력을 비축할까요?'
-    : state.energy < 55
-      ? '코치님, 조금 지쳤어요.<br>하루만 쉬어도 될까요?'
-      : [
-          '코치님, 이번 주는<br>어떤 훈련을 할까요?',
-          '바람이 시원해요!<br>필드로 나가 볼까요?',
-          '어제보다 조금 더 멀리!<br>잘 부탁드려요.',
-          '',
-          '첫 대회가 끝났어요.<br>다음 목표는 뭘까요?',
-          '요즘 제 스윙에<br>힘이 좀 붙었죠?',
-          '다음 주면 벌써<br>두 번째 대회예요!',
-          '',
-          '이제 한 달 남았어요.<br>꼭 프로가 될 거예요!',
-          '아직 한 타 더<br>줄일 수 있어요!',
-          '이번 주는 퍼팅에<br>집중해 볼까요?',
-        ][state.week - 1]
-  const greetings = [
-    '이번엔 과감하게<br>버디를 노려 볼까요?',
-    '호흡부터 가다듬고<br>차분하게 시작할게요.',
-    '오늘도 신나게!<br>훈련할 준비 됐어요!',
-  ]
-  const hello = !state.player
-    ? '이름을 누르면<br>선수를 등록할 수 있어요!'
-    : state.week === 1
-      ? greetings[state.player.personality]
-      : opener
+  const i = g.tour[g.tourIndex(state)].focus
+  const why = ['비거리가 관건이에요.', '페어웨이가 좁아요.', '퍼트가 까다로워요.'][i]
   const lines = [
-    hello,
-    '일정 카드를 누르면<br>훈련을 바꿀 수 있어요!',
-    `다음 주엔 체력이<br>${g.recovery(state)} 올라요!`,
-    '장비를 바꾸면<br>훈련 효과가 커져요!',
+    g.isMatch(state) ? '대회 전엔 체력을 아껴 두죠!' : `첫 홀은 ${why}`,
+    state.energy < 60 ? '체력이 부족해요. 휴식을 넣을까요?' : '오늘은 어떤 샷을 연습할까요?',
+    `주말에 체력을 ${g.recovery(state)} 회복할 수 있어요.`,
+    state.practice?.[state.week]
+      ? '퍼팅 그린에서 한 번 더 연습할까요?'
+      : '이번 주 퍼팅에 도전해 볼까요?',
   ]
-  $('speech').innerHTML = lines[line % lines.length] + '<i></i>'
+  $('speech').innerHTML = lines[line % lines.length] + icon('down', 16)
 }
 function renderHeader() {
+  const terrain = String(creating ? 0 : g.tourIndex(state))
+  if (document.body.dataset.terrain !== terrain) document.body.dataset.terrain = terrain
   $('tools').innerHTML = `
     <button data-do="sound" aria-label="효과음 ${sound ? '끄기' : '켜기'}" aria-pressed="${sound}">${icon(sound ? 'sound' : 'muted')}</button>
     <button data-do="settings" aria-label="설정">${icon('settings')}</button>`
@@ -146,88 +134,110 @@ function renderHeader() {
     $('nav').innerHTML = ''
     $('tools').insertAdjacentHTML(
       'afterbegin',
-      `<button class="guide" data-do="guide">${icon('records', 22)}게임 안내</button>`,
+      `<button class="guide" data-do="guide" aria-label="게임 안내">${icon('info', 21)}<span>게임 안내</span></button>`,
     )
     return
   }
   $('nav').innerHTML = [
-    ['home', '육성 홈', icon('home')],
-    ['tour', '대회 일정', art(5, 25)],
-    ['shop', '상점', icon('shop')],
-    ['records', '기록실', icon('records')],
+    ['home', '육성 홈', 'home'],
+    ['tour', '대회 일정', 'trophy'],
+    ['putt', '퍼팅 연습', 'putt'],
+    ['shop', '상점', 'shop'],
+    ['records', '기록실', 'records'],
   ]
-    .map(([id, label, img]) => `<button data-do="${id}">${img}${label}</button>`)
+    .map(
+      ([id, label, img]) =>
+        `<button data-do="${id}">${id === 'putt' ? art(2, 31) : icon(img, 22)}${label}</button>`,
+    )
     .join('')
   $('tools').insertAdjacentHTML(
     'afterbegin',
-    `<button class="balance" data-do="shop">${icon('coin')}${money(state.money)}</button>`,
+    `<button class="balance" data-do="shop">${icon('coin', 22)}${money(state.money)}</button>`,
   )
   const image = document.querySelector('.player')
   image.src = portrait(state.player)
   image.alt = '골프 선수 ' + playerName()
-  const temp = [22, 20, 21, 23, 24, 22, 23, 25, 26, 25, 28, 27][state.week - 1]
-  $('date').innerHTML = `<div>${icon('calendar', 26)}1년차 <b>${g.date(state.week)}</b></div>
-    <span>${icon('sun', 26)} 맑음 <strong>${temp}°C</strong></span>`
   speech()
 }
-function bar(i, label, value, iconName) {
-  return `<div class="stat type${i}">${icon(iconName, 24)}<span>${label}</span>
-    <div class="bar"><i style="width:${value}%"></i></div><b>${value}${i === 4 ? '<small> / 100</small>' : ''}</b></div>`
+
+const swingButton = `<button class="watch" data-do="preview">${icon('play', 16)}스윙 보기</button>`
+function bar(i, label, value, glyph) {
+  return `<div class="stat type${i}"><span>${icon(glyph, 19)}${label}</span><b>${value}</b>
+    <div class="bar"><i style="width:${value}%"></i></div></div>`
 }
 function profile() {
-  const index = g.tourIndex(state),
-    left = (index + 1) * 4 - state.week
-  $('profile').innerHTML =
-    `<button class="person" data-do="player" aria-label="선수 정보 ${playerName()}">
-      <span class="player-label">${playerName()}</span>
-      <span>Lv. ${g.level(state)}</span><strong>${state.player ? (state.results.some((r) => r.rank <= 3) ? '유망주' : '루키') : '선수 등록'}</strong>${icon(state.player ? 'records' : 'pencil', 18)}</button>
-    <div class="stats">
-      ${bar(4, '체력', state.energy, 'heart')}
-      ${state.stats.map((n, i) => bar(i, g.activities[i].stat, n, g.activities[i].icon)).join('')}
+  const level = g.level(state)
+  $('profile').innerHTML = `
+    <div class="identity">
+      <button class="person" data-do="player" aria-label="선수 정보 ${playerName()}">
+        <b class="player-label">${playerName()}</b>
+        <span>${state.player ? 'Lv. ' + level : '선수 등록'}</span>${icon('chevron', 19)}
+      </button>${swingButton}
     </div>
-    <button class="upcoming" data-do="tour">${art(5, 45)}
-      <span><small>다음 대회</small>${g.tour[index].name}</span>
-      <b>${left ? left + '주 후' : '이번 주'}</b></button>`
+    <div class="stats">${state.stats.map((n, i) => bar(i, g.activities[i].stat, n, g.activities[i].icon)).join('')}</div>
+    <button class="growth-link" data-do="growth">${icon('medal', 21)}<span>내 특기 · 성장 기록</span><span>내 특기</span>${icon('chevron', 18)}</button>`
 }
+
 const effect = (i) =>
   i === 4 ? '체력 +' + g.cost(state, i) : g.activities[i].stat + ' +' + g.gain(state, i)
+const focusNames = ['파워', '정확도', '퍼팅', '지구력']
+function activePlan() {
+  const same = (plan) => plan.every((v, i) => state.plan[i] === v)
+  if (same(g.recommend(state)) || [0, 1, 2, 3, 4].every((i) => state.plan.includes(i))) return -1
+  return [0, 1, 2, 3].find((i) => same(g.recommend(state, i)))
+}
+function forecast(p, selected) {
+  if (p.tired != null) return days[p.tired] + '요일에 체력이 부족해요. 앞쪽에 휴식을 넣어 주세요.'
+  if (p.missing != null) return days[p.missing] + '요일의 훈련을 골라 주세요.'
+  const focus = selected >= 0 ? selected : g.tour[g.tourIndex(state)].focus
+  const id = focus === 3 ? g.tour[g.tourIndex(state)].focus : focus
+  const hole = g.holes[id]
+  // Use exactly the same probability calculation as a round on this course.
+  const skill = { ...state, round: Array((id - g.tour[g.tourIndex(state)].focus + 3) % 3).fill(0) }
+  const risk = focus === 3
+  const prob = (s) => g.odds(s, !risk)[risk ? 2 : 0]
+  return `<div class="forecast-top"><span>${icon('heart', 19)}체력 <b>${state.energy} → ${p.energy}</b></span>
+    <span class="gains">${p.gains.map((v, i) => (v ? `<span class="type${i}" title="${focusNames[i]} +${v}" aria-label="${focusNames[i]} +${v}">${icon(g.activities[i].icon, 18)}+${v}</span>` : '')).join('')}</span>
+    </div><div class="odds-line"><span>파${hole.par} · ${risk ? '안전 공략 시 보기' : '과감한 공략 시 버디'}</span>
+      <b>${prob(skill)}% → ${prob({ ...skill, ...p })}%</b>
+    </div>`
+}
 function schedule() {
   const p = g.preview(state)
-  const issue =
-    p.tired != null
-      ? days[p.tired] + '요일에 체력이 부족해요. 휴식을 넣어 주세요.'
-      : p.missing != null
-        ? days[p.missing] + '요일의 일정을 선택해 주세요.'
-        : ''
-  $('schedule').innerHTML = `<div class="section-top">
-    <h2>${icon('calendar', 30)} 주간 일정</h2>
-    <div class="controls">
-      <button data-do="auto">${icon('wand', 20)}추천 편성</button>
-      <button data-do="clear">${icon('reset', 18)}초기화</button>
-    </div></div>
+  const selected = activePlan()
+  const index = g.tourIndex(state),
+    tournament = g.tour[index]
+  const left = (index + 1) * 4 - state.week
+  const practice = state.practice?.[state.week]
+  $('schedule').innerHTML = `
+    <div class="section-top"><h2>주간 훈련</h2><span class="date">${icon('calendar', 19)}${g.date(state.week)} <small>${state.week} / 12주</small></span></div>
+    <button class="upcoming" data-do="tour">${art(5, 50)}
+      <span><small>${left ? left + '주 후 개막' : '이번 주말 개막'} · 첫 홀은 ${focusNames[tournament.focus]} 중심</small>
+      ${tournament.name}</span>${icon('chevron', 20)}</button>
+    <section><div class="trait-header">훈련 방향<button data-do="clear">${icon('reset', 17)}비우기</button></div>
+      <div class="focus" role="group" aria-label="훈련 방향 선택">
+        ${['균형', ...focusNames].map((n, i) => `<button data-do="auto" data-n="${i - 1}" aria-pressed="${selected === i - 1}">${n}</button>`).join('')}
+      </div>
+    </section>
     <div class="cards">${state.plan
       .map(
         (i, d) => `
       <button data-do="edit" data-n="${d}" class="day type${i} ${p.tired === d ? 'warning' : ''}">
-        <b>${days[d]}요일</b>
+        <b>${days[d]}</b>
         ${
           i === null
-            ? '<em>+</em>일정 선택'
-            : `${art(i, 88)}
-          <strong>${g.activities[i].name}</strong>
-          <span class="delta">${icon('heart', 16)}${signed(g.cost(state, i))}</span>`
+            ? `${icon('plus', 34)}<strong>선택</strong>`
+            : `${art(i, 72)}
+        <strong>${i === 3 ? '체력' : g.activities[i].name}</strong>
+        <span class="delta">${icon('heart', 15)}${signed(g.cost(state, i))}</span>`
         }
       </button>`,
       )
       .join('')}</div>
-    <div class="forecast" role="status">${
-      issue ||
-      `
-      <span>${icon('heart', 21)}예상 체력 <b>${state.energy} → ${p.energy}</b></span>
-      <div>${p.gains.map((v, i) => (v ? `<span title="${g.activities[i].stat}">${icon(g.activities[i].icon, 20)}+${v}</span>` : '')).join('')}</div>`
-    }
-    </div>
-    <button data-do="train" class="primary" ${issue ? 'disabled' : ''}>${g.isMatch(state) ? '훈련 후 대회 출전' : '일주일 진행'} ${icon('play', 26)}</button>`
+    <div class="forecast ${p.stats ? '' : 'problem'}" role="status">${forecast(p, selected)}</div>
+    <button data-do="train" class="primary" ${p.stats ? '' : 'disabled'}>${g.isMatch(state) ? '훈련 후 대회 출전' : '일주일 진행'}${icon('arrow', 23)}</button>
+    <button class="practice" data-do="practice"><span>${icon('flag', 22)}퍼팅 연습장</span>
+      <strong>${practice ? '다시 연습' : '주 1회 최대 200 G'} ${icon('chevron', 20)}</strong></button>`
 }
 function render() {
   renderHeader()
@@ -302,7 +312,9 @@ function records() {
   )
   show(
     `${icon('records')} 기록실`,
-    `<p>훈련 ${rows.length}주 · 대회 ${state.results.length}회 · 누적 상금 ${money(state.results.reduce((n, r) => n + r.prize, 0))}</p>` +
+    `<button class="secondary full" data-do="growth">${icon('medal')}내 특기와 성장 보기 ${icon('chevron', 18)}</button>
+    ${graduates.length ? `<button class="secondary full" data-do="album">${icon('trophy')}완주 선수 보관함 · ${graduates.length}명</button>` : ''}
+    <p>훈련 ${rows.length}주 · 대회 ${state.results.length}회 · 누적 상금 ${money(state.results.reduce((n, r) => n + r.prize, 0))}</p>` +
       (state.results.length ? results() : '') +
       (rows.reverse().join('') || '<p>일주일을 진행하면 이곳에 훈련 기록이 쌓여요.</p>') +
       back(),
@@ -312,8 +324,10 @@ function settings() {
   show(
     `${icon('settings')} 설정`,
     `<p>12주 동안 훈련하고 프로 투어에 도전하세요.</p>
-    <p>요일별 카드를 눌러 훈련을 바꿀 수 있어요. 훈련이 어려우면 추천 편성을 눌러 보세요. 다음 주에는 체력이 ${g.recovery(creating ? { player: draft } : state)} 회복됩니다.</p>
+    <p>요일별 카드를 눌러 훈련을 바꿀 수 있어요. 훈련 방향에서 집중하고 싶은 능력치를 고르면 한 주 일정이 바뀝니다. 다음 주에는 체력이 ${g.recovery(creating ? { player: draft } : state)} 회복됩니다.</p>
     <p>진행 상황은 이 브라우저에 자동 저장됩니다.</p>
+    <div class="offline" role="status">${icon('info', 20)}<span id="offline-status">${offlineStatus}</span></div>
+    <button class="secondary full" data-do="textSize" aria-pressed="${document.documentElement.classList.contains('large')}">${icon('text')}큰 글씨 · ${document.documentElement.classList.contains('large') ? '켜짐' : '꺼짐'}</button>
     ${
       reducedMotion.matches
         ? '<p>기기의 동작 줄이기가 켜져 있어요. 스윙은 ‘스윙 보기’를 누를 때만 재생됩니다.</p>'
@@ -329,22 +343,58 @@ function settings() {
     }${back()}`,
   )
 }
+function specialtyEffect(i, n) {
+  return i === 3 ? `모든 홀 보기 −${n}%p` : `파${g.holes[i].par} 버디 +${n * 2}%p`
+}
+function growth() {
+  const trained = state.stats.map((_, i) => state.weeks.reduce((n, w) => n + w.gains[i], 0))
+  const total = trained.reduce((a, b) => a + b, 0)
+  const awards = state.stats.reduce((n, v) => n + g.mastery(v), 0)
+  show(
+    `${icon('medal')} 특기와 성장`,
+    `
+    <div class="growth-heading"><div>Lv. ${g.level(state)} · ${playerName()}<b>훈련으로 +${total}점</b></div><span>특기 ${awards} / 12</span></div>
+    <p>능력치가 55, 70, 85에 도달할 때마다 특기가 한 단계씩 오릅니다. 대회 확률에 바로 반영돼요.</p>
+    ${state.stats
+      .map((v, i) => {
+        const rank = g.mastery(v),
+          remaining = [55, 70, 85][rank] - v
+        return `<div class="skill-row type${i}">
+       <div class="skill-title">${icon(g.activities[i].icon, 22)}${g.specialties[i]} <span>${rank ? rank + '단계' : '준비 중'}</span><b>${focusNames[i]} ${v}</b></div>
+       <div class="bar"><i style="width:${v}%"></i></div>
+       <div class="progress-info"><span>${rank ? '' : '획득 시 '}${specialtyEffect(i, rank || 1)}</span><b>${rank < 3 ? remaining + '점 더 필요' : '최고 단계'}</b></div>
+      </div>`
+      })
+      .join('')}
+    <button class="secondary full" data-do="records">주간 기록 보기 ${icon('chevron', 18)}</button>${back()}`,
+  )
+}
+
 function summary() {
   const w = state.weeks.at(-1)
+  const before = state.stats.map((v, i) => v - w.gains[i])
+  const level = g.level(state)
+  const levelUp = level > g.level({ stats: before })
+  const awards = state.stats
+    .map((v, i) => {
+      const rank = g.mastery(v)
+      if (rank === g.mastery(before[i])) return ''
+      return `<div class="award">${icon('medal', 30)}<span>${g.specialties[i]} ${rank}단계 달성<small>${specialtyEffect(i, rank)}</small></span></div>`
+    })
+    .join('')
   show(
-    `${icon('star', 28)} ${g.date(state.week)} 훈련 완료`,
-    `<div class="recap">${w.plan.map((i) => art(i, 54)).join('')}</div>
-    ${w.gains
-      .map((gain, i) =>
-        gain
-          ? `<div class="row">${icon(g.activities[i].icon)} ${g.activities[i].stat}
-      <b>${state.stats[i] - gain} → ${state.stats[i]}</b><strong>+${gain}</strong></div>`
-          : '',
-      )
-      .join('')}
-    <div class="row">${icon('heart')} 체력 <b>${w.before} → ${w.energy}</b></div>
-    <p>${g.isMatch(state) ? '이제 ' + g.tour[g.tourIndex(state)].name + '에 출전합니다!' : `다음 주를 시작할 때 체력이 ${g.recovery(state)} 회복됩니다.`}</p>` +
-      next(g.isMatch(state) ? '대회 출전' : g.events[state.week] ? '특별 이벤트' : '다음 주로'),
+    `${icon('check')} ${g.date(state.week)} 훈련 완료`,
+    `
+    <div class="week-result">
+      <img width="104" height="104" src="${portrait(state.player)}" alt="">
+      <div><span>${playerName()} · Lv. ${level}${levelUp ? ' 달성!' : ''}</span>
+        <b>능력치 +${w.gains.reduce((a, b) => a + b, 0)}</b></div>
+    </div>
+    ${awards}
+    ${w.gains.map((v, i) => (v ? `<div class="row gain type${i}">${icon(g.activities[i].icon, 23)}${focusNames[i]}<b>${before[i]} → ${state.stats[i]}</b><strong>+${v}</strong></div>` : '')).join('')}
+    <div class="row">${icon('heart')}체력 <b>${w.before} → ${w.energy}</b></div>
+    <p>${g.isMatch(state) ? '이번 주말은 ' + g.tour[g.tourIndex(state)].name + '입니다.' : `다음 주 시작 체력은 ${Math.min(100, state.energy + g.recovery(state))}입니다.${g.events[state.week] ? ' 주말 선택에 따라 달라질 수 있어요.' : ''}`}</p>` +
+      next(g.isMatch(state) ? '대회 출전' : g.events[state.week] ? '주말 이벤트' : '다음 주로'),
     false,
   )
 }
@@ -352,7 +402,7 @@ function choice() {
   const [title, desc, ...options] = g.events[state.week]
   show(
     `${icon('star')} ${title}`,
-    `<p>${desc}</p>` +
+    `<img class="event-art" alt="" src="assets/events/${state.week}.webp"><p>${desc}</p>` +
       options
         .map(
           ([label, i, n], j) =>
@@ -375,6 +425,7 @@ function round() {
     <div class="row">${last != null ? '직전 홀 ' + ['버디!', '파', '보기'][last + 1] : '1라운드'}<b>합계 ${score(state.round.reduce((a, b) => a + b, 0))}</b></div>
     <div class="leaders">클럽하우스 선두 ${g.rivals[0]} ${score(field[0])} · 3위 기준 ${score(field[2])}</div>
     <p>${hole.desc}</p>
+    ${[id, 3].map((i) => (g.mastery(state.stats[i]) ? `<div class="trait-bonus">${icon('medal', 21)}${g.specialties[i]} · ${specialtyEffect(i, g.mastery(state.stats[i]))} 적용</div>` : '')).join('')}
     ${state.player?.personality < 2 ? `<div class="trait-bonus">${icon(traits.personality.icons[state.player.personality], 20)} ${g.personalities[state.player.personality].name} · ${g.personalities[state.player.personality].tip} 적용</div>` : ''}
     <div class="row">${icon(a.icon)} ${a.stat} ${state.stats[id]} <b>지구력 ${state.stats[3]} · 체력 ${state.energy}</b></div>` +
       ['안전하게 공략', '과감하게 공략']
@@ -486,22 +537,57 @@ function podium() {
     false,
   )
 }
-function results() {
-  return state.results
+function results(s = state) {
+  return s.results
     .map(
       (r, i) =>
         `<div class="row">${art(5, 22)}${g.tour[i].name}<b>${r.rank}위 (${score(r.score)})</b></div>`,
     )
     .join('')
 }
+// Archive only completed golfers when the player confirms the next season.
+// The final card and the replacement game share one storage write.
+function seasonCard(s) {
+  const name = s.player?.name || '한여름'
+  const [title, desc] = g.ending(s)
+  const prizes = s.results.reduce((sum, r) => sum + r.prize, 0)
+  return `<div class="season-card">
+    <div class="finale"><img src="${portrait(s.player)}" alt="">
+      <div>${art(5, 50)}<b>${name} · Lv. ${g.level(s)}</b>
+        ${s.player ? `${s.player.age}세 · ${traits.personality.names[s.player.personality]} · ${traits.body.names[s.player.body]}` : ''}
+      </div>
+    </div>
+    <h3>${title}</h3><p>${desc}</p>
+    <div class="final-skills">${s.stats.map((n, i) => bar(i, focusNames[i], n, g.activities[i].icon)).join('')}</div>
+    ${results(s)}
+    <p>시즌 누적 상금 <b>${money(prizes)}</b></p>
+  </div>`
+}
+function album() {
+  const complete = state.phase === 'end'
+  show(
+    `${icon('trophy')}완주 선수 보관함`,
+    `
+    <p>이 기기에서 끝까지 키운 골퍼의 시즌 기록입니다.</p>
+    ${graduates
+      .map(
+        (s, i) => `<details ${i === 0 ? 'open' : ''}>
+      <summary>${graduates.length - i}번째 시즌 · ${s.player?.name || '한여름'} · Lv. ${g.level(s)}</summary>
+      ${seasonCard(s)}</details>`,
+      )
+      .join('')}
+    ${back(complete ? 'conclude' : 'records')}`,
+    !complete,
+  )
+}
 function end() {
-  const [title, desc] = g.ending(state)
   show(
     `${icon('star')} 시즌 결산`,
-    `<h3>${title}</h3><p>${desc}</p>` +
-      results() +
-      `<p>Lv. ${g.level(state)} ${playerName()} · 누적 상금 ${money(state.results.reduce((a, b) => a + b.prize, 0))}</p>
-    <button class="primary" data-do="restart">처음부터 다시 시작</button>`,
+    seasonCard(state) +
+      (graduates.length
+        ? `<button class="secondary full" data-do="album">이전 시즌 보기</button>`
+        : '') +
+      `<button class="primary" data-do="restart">다음 선수 만들기 ${icon('arrow', 22)}</button>`,
     false,
   )
 }
@@ -520,13 +606,13 @@ function renderCareer() {
 function resetDialog() {
   show(
     '새 게임',
-    `<p>현재 시즌을 지우고 ${draft.name} 선수로 첫 주부터 시작할까요? 이전 기록은 복구할 수 없어요.</p><button class="primary" data-do="reset">새 시즌 시작</button>` +
+    `<p>${state.phase === 'end' ? `${playerName()} 선수의 능력치와 대회 성적은 이 기기의 기록실에 보관됩니다. ${draft.name} 선수로 새 시즌을 시작할까요?` : `진행 중인 시즌을 지우고 ${draft.name} 선수로 시작할까요? 이번 시즌의 기록은 복구할 수 없어요.`}</p><button class="primary" data-do="reset">새 시즌 시작</button>` +
       back('cancel'),
     state.phase === 'plan',
   )
 }
 const actions = {
-  home: () => window.scrollTo({ top: 0, behavior: 'smooth' }),
+  home: () => window.scrollTo({ top: 0, behavior: reducedMotion.matches ? 'auto' : 'smooth' }),
   sound: () => {
     sound = !sound
     save()
@@ -543,11 +629,43 @@ const actions = {
   records,
   edit,
   close: () => popup.close(),
-  auto: () => {
-    state.plan = g.recommend(state)
+  growth,
+  album,
+  conclude: end,
+  textSize: () => {
+    const large = document.documentElement.classList.toggle('large')
+    try {
+      localStorage.setItem(fontKey, large ? 'on' : 'off')
+    } catch {
+      toast('글자 크기는 이번 실행에만 적용됩니다.')
+    }
+    settings()
+    popup.querySelector('[data-do=textSize]').focus()
+  },
+  practice: () => actions.putt(),
+  putt: () => {
+    if (typeof Putting === 'undefined')
+      return toast('인터넷에 연결한 뒤 최신 버전을 다시 불러와 주세요.')
+    Putting.open({
+      week: state.week,
+      previous: state.practice?.[state.week],
+      resolve: (holed) => {
+        const result = g.awardPractice(state, holed)
+        if (result) {
+          save()
+          render()
+        }
+        return result
+      },
+    })
+  },
+  auto: (n) => {
+    state.plan = g.recommend(state, n)
     save()
     schedule()
-    toast('추천 일정을 편성했어요!')
+    $('schedule').querySelector(`.focus [data-n="${n}"]`)?.focus({ preventScroll: true })
+    if (n >= 0 && state.plan.filter((i) => i === n).length < 2)
+      toast('체력 회복을 위해 휴식을 더 넣었어요.')
   },
   clear: () => {
     state.plan.fill(null)
@@ -657,7 +775,9 @@ function guideDialog() {
   show(
     `${icon('records')} 게임 안내`,
     `
-    <p>12주 동안 한 선수를 키우세요. 마지막 대회에서 3위 안에 들면 프로 투어에 진출해요.</p>
+    <p>12주 동안 나만의 골퍼를 키우세요. 마지막 대회에서 3위 안에 들면 프로 투어에 진출해요.</p>
+    <p>한 주의 훈련 방향을 고르고 요일별로 바꿔 보세요. 능력치가 55, 70, 85에 도달하면 특기가 올라 대회에 유리해져요.</p>
+    <p>퍼팅 연습장에서 경사와 거리를 읽어 보세요. 매주 첫 퍼트에 100 G, 홀인하면 200 G를 받아요.</p>
     <p>성별은 외모에만 영향을 줘요. 나이와 체형에 따라 시작 능력치가 달라져요. 모든 선수의 능력치 합은 175예요.</p>
     ${g.ages.map((a) => `<div class="row">${a.name}<b>${a.tip}</b></div>`).join('')}
     <p>성격은 대회 전략이나 주말 체력 회복에 영향을 줘요. 시즌이 시작되면 선택한 특성이 유지돼요.</p>
@@ -677,7 +797,7 @@ function playerDialog() {
       ${g.personalities[p.personality].name} <b>${g.personalities[p.personality].tip}</b></div>
     <div class="row">${icon(traits.body.icons[p.body])}${g.bodies[p.body].name}
       <b>주말 체력 회복 +${g.recovery(state)}</b></div>
-    ${back()}`,
+    <button class="secondary full" data-do="growth">${icon('medal')}특기와 성장 보기</button>${back()}`,
   )
 }
 
@@ -687,7 +807,7 @@ function choices(field, label) {
     .map(
       (name, i) => `
     <button data-do="select" data-field="${field}" data-n="${i}">
-      ${icon(icons[i], field === 'gender' ? 23 : 32)}${name}
+      ${field === 'gender' ? icon(icons[i], 24) : `<img src="assets/trait-${field === 'body' ? i + 3 : i}.webp" alt="" width="39" height="39">`}${name}<i>${icon('check', 14)}</i>
     </button>`,
     )
     .join('')}</div>`
@@ -695,7 +815,7 @@ function choices(field, label) {
 
 function openCreator(mode) {
   creating = mode
-  draft = g.normalizePlayer({})
+  draft = g.normalizePlayer({ age: 45 })
   customName = false
   popup.close()
   document.body.classList.add('creating')
@@ -705,20 +825,18 @@ function openCreator(mode) {
   $('creator').innerHTML = `
     <div class="showcase">
       <div class="portrait">
-        <span class="glint"></span><span class="glint"></span><span class="glint"></span>
         <img id="athlete" alt="" />
-        <button class="watch" data-do="preview">스윙 보기</button>
       </div>
-      <section class="panel scouting" aria-label="능력치 미리보기">
-        <div class="identity"><b id="preview-name"></b><span id="preview-age"></span>
-          <strong>${mode === 'legacy' ? '현재 능력치' : '초기 능력치'}</strong></div>
+      <section class="licence scouting" aria-label="능력치 미리보기">
+        <div class="identity"><b class="player-label" id="preview-name"></b><span id="preview-age"></span>
+          ${swingButton}</div>
         <div id="ratings" aria-live="polite"></div>
       </section>
     </div>
     <section class="panel builder">
       <div class="section-top">
-        <h2>${icon('records', 30)} ${mode === 'legacy' ? '선수 등록' : '선수 만들기'}</h2>
-        <button class="secondary" data-do="roll">${icon('dice', 22)} 무작위</button>
+        <h2>${mode === 'legacy' ? '선수 등록' : '나의 골퍼 만들기'}</h2>
+        <button class="shuffle" data-do="roll">${icon('dice', 20)} 무작위</button>
       </div>
       <div class="basics">
         <label class="name-field">선수 이름
@@ -727,11 +845,11 @@ function openCreator(mode) {
         </label>
         <div class="age-field"><span>나이 <small id="age-bonus"></small></span>
           <span class="age-input">
-            <button data-do="younger" aria-label="한 살 줄이기">−</button>
+            <button data-do="younger" aria-label="한 살 줄이기">${icon('minus', 19)}</button>
             <select id="golfer-age" aria-label="나이">
-              ${Array.from({ length: 43 }, (_, i) => `<option value="${18 + i}">${18 + i}세</option>`).join('')}
+              ${Array.from({ length: 63 }, (_, i) => `<option value="${18 + i}">${18 + i}세</option>`).join('')}
             </select>
-            <button data-do="older" aria-label="한 살 늘리기">+</button>
+            <button data-do="older" aria-label="한 살 늘리기">${icon('plus', 19)}</button>
           </span>
         </div>
       </div>
@@ -747,7 +865,7 @@ function openCreator(mode) {
       ${mode === 'legacy' ? '<small>이전 기록과 능력치는 그대로 유지돼요. 성격 효과는 지금부터 적용돼요.</small>' : ''}
       <div class="start-buttons">
         ${hasSeason ? '<button class="secondary" data-do="abandon">취소</button>' : ''}
-        <button class="primary" data-do="begin">${mode === 'legacy' ? '등록하고 이어하기' : '시즌 시작'} ${icon('play', 26)}</button>
+        <button class="primary" data-do="begin">${mode === 'legacy' ? '등록하고 이어하기' : '시즌 시작'} ${icon('arrow', 23)}</button>
       </div>
     </section>`
   $('golfer-name').addEventListener('input', (e) => {
@@ -766,11 +884,12 @@ function openCreator(mode) {
 
 function drawPlayer() {
   $('golfer-age').value = draft.age
+  $('athlete').alt = '골퍼 미리보기'
   const ageEffect = g.ages[g.ageTier(draft.age)].tip
   $('age-bonus').textContent = creating === 'legacy' ? '' : ageEffect.split(' · ')[0]
   $('age-bonus').title = creating === 'legacy' ? '' : ageEffect
   $('creator').querySelector('[data-do="younger"]').disabled = draft.age === 18
-  $('creator').querySelector('[data-do="older"]').disabled = draft.age === 60
+  $('creator').querySelector('[data-do="older"]').disabled = draft.age === 80
   for (const button of $('creator').querySelectorAll('[data-field]')) {
     const { field, n } = button.dataset
     const selected = field === 'gender' ? genders[n] === draft.gender : draft[field] === Number(n)
@@ -803,7 +922,7 @@ function rollPlayer() {
   draft = {
     name: namePool[gender][random(namePool[gender].length)],
     gender,
-    age: 18 + random(43),
+    age: 18 + random(63),
     personality: random(3),
     body: random(3),
   }
@@ -813,7 +932,7 @@ function rollPlayer() {
 }
 
 function stepAge(by) {
-  draft.age = Math.max(18, Math.min(60, draft.age + by))
+  draft.age = Math.max(18, Math.min(80, draft.age + by))
   drawPlayer()
 }
 
@@ -844,7 +963,13 @@ function requestStart() {
 
 function startSeason() {
   if (creating === 'legacy') state.player = g.normalizePlayer(draft)
-  else state = g.create(draft)
+  else {
+    if (state.phase === 'end') {
+      const { player, stats, results, owned } = state
+      graduates.unshift({ player, stats, results, owned })
+    }
+    state = g.create(draft)
+  }
   creating = null
   hasSeason = true
   line = 0

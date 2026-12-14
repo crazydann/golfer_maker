@@ -69,28 +69,28 @@ const Golf = (() => {
   ]
   const events = {
     2: [
-      '연습 후의 초대',
-      '친구가 연습이 끝나면 같이 바다를 보러 가자고 해요. 오늘은 어떻게 할까요?',
-      ['친구와 산책하기', 4, 20],
-      ['남아서 퍼팅 대결', 2, 4],
+      '해 질 녘의 필드 레슨',
+      '연습 라운드를 마치니 다리가 묵직해요. 마침 레슨 프로가 그린에서 한 시간 더 봐줄 수 있대요.',
+      ['사우나에서 피로 풀기', 4, 20],
+      ['프로와 내리막 퍼트 연습', 2, 4],
     ],
     5: [
-      '선배의 비밀 노트',
-      '투어 선배가 딱 한 가지를 알려 준대요. 어떤 걸 배울까요?',
-      ['장타를 치는 요령', 0, 5],
-      ['꾸준한 체력 관리', 3, 5],
+      '아쉬웠던 마지막 티샷',
+      '첫 대회 마지막 홀에서 평소보다 두 클럽이나 짧게 나갔어요. 다음 대회까지 뭘 보완할까요?',
+      ['체중 이동으로 비거리 늘리기', 0, 5],
+      ['카트 대신 걸어서 라운드', 3, 5],
     ],
     7: [
-      '동네 골프장의 부탁',
-      '주말에 어린이 골프 교실을 도와줄 수 있냐는 연락이 왔어요.',
-      ['보조 코치로 참가', 5, 500],
-      ['개인 레슨 받기', 1, 4],
+      '시타회와 새벽 티타임',
+      '단골 골프숍에서 신제품 시타회 진행을 부탁했어요. 하필 대회 코스를 미리 돌아볼 수 있는 날이에요.',
+      ['시타회 진행비 받기', 5, 500],
+      ['대회장 잔디에서 아이언 점검', 1, 4],
     ],
     10: [
-      '마지막 점검',
-      '챔피언십 코스를 미리 둘러볼 기회예요. 어디부터 볼까요?',
-      ['그린 경사 살피기', 2, 5],
-      ['티샷 위치 정하기', 1, 5],
+      '깃대 뒤의 내리막',
+      '챔피언십 마지막 홀은 핀을 조금만 넘겨도 내리막 퍼트가 남아요. 남은 연습 시간은 30분뿐이에요.',
+      ['긴 퍼트의 거리감 익히기', 2, 5],
+      ['핀 앞에 딱 세우는 샷 연습', 1, 5],
     ],
   }
   const clamp = (n) => Math.max(0, Math.min(100, n))
@@ -100,6 +100,8 @@ const Golf = (() => {
   const cost = (s, i) => activities[i].energy + (i === 4 && s.owned.includes(i) ? 10 : 0)
   const gain = (s, i) => (i === 4 ? 0 : 3 + Number(s.owned.includes(i)))
   const level = (s) => 1 + Math.floor((s.stats.reduce((a, b) => a + b) - 175) / 20)
+  const specialties = ['장타', '핀 공략', '퍼팅 감각', '뒷심']
+  const mastery = (value) => (value >= 85 ? 3 : value >= 70 ? 2 : value >= 55 ? 1 : 0)
 
   const personalities = [
     { name: '승부사', tip: '공격 시 버디 확률 +5%p' },
@@ -109,14 +111,15 @@ const Golf = (() => {
   const ages = [
     { name: '18~24세', tip: '지구력 +4 · 퍼팅 -4' },
     { name: '25~34세', tip: '정확도 +4 · 지구력 -4' },
-    { name: '35~60세', tip: '퍼팅 +4 · 정확도 -4' },
+    { name: '35~54세', tip: '퍼팅 +4 · 정확도 -4' },
+    { name: '55~80세', tip: '퍼팅 +4 · 정확도 -4' },
   ]
   const bodies = [
     { name: '슬림형', tip: '정확도 +5 · 파워 -5' },
     { name: '균형형', tip: '기본 능력치 유지' },
     { name: '근력형', tip: '파워 +5 · 정확도 -5' },
   ]
-  const ageTier = (age) => (age < 25 ? 0 : age < 35 ? 1 : 2)
+  const ageTier = (age) => (age < 25 ? 0 : age < 35 ? 1 : age < 55 ? 2 : 3)
   const recovery = (s) => (s.player?.personality === 2 ? 20 : 15)
 
   function normalizePlayer(player) {
@@ -134,14 +137,14 @@ const Golf = (() => {
     return {
       name: cleanName || '한여름',
       gender: gender === 'male' ? 'male' : 'female',
-      age: Number.isFinite(years) ? Math.max(18, Math.min(60, Math.trunc(years))) : 22,
+      age: Number.isFinite(years) ? Math.max(18, Math.min(80, Math.trunc(years))) : 22,
       personality: [0, 1, 2].includes(personality) ? personality : 0,
       body: [0, 1, 2].includes(body) ? body : 1,
     }
   }
 
   function create(player) {
-    // Preserve the original season and its odds for saves without a custom player.
+    // Saves without a custom player retain their original stats and no personality bonus.
     const profile = player == null ? null : normalizePlayer(player)
     const stats = [45, 50, 42, 38]
     if (profile) {
@@ -149,6 +152,7 @@ const Golf = (() => {
       const [boost, trade] = [
         [3, 2],
         [1, 3],
+        [2, 1],
         [2, 1],
       ][ageTier(profile.age)]
       stats[boost] += 4
@@ -185,16 +189,33 @@ const Golf = (() => {
     return { energy, stats, gains: stats.map((v, i) => v - s.stats[i]) }
   }
 
-  function recommend(s) {
-    const focus = tour[tourIndex(s)].focus
-    const plan = [focus, (focus + 1) % 3, (focus + 2) % 3, 3, 4]
+  function recommend(s, focus = null) {
+    const first = tour[tourIndex(s)].focus
+    const plan = [first, (first + 1) % 3, (first + 2) % 3, 3, 4]
+    if (Number.isInteger(focus) && focus >= 0 && focus < 4) {
+      const others = plan.slice(0, 4).filter((i) => i !== focus)
+      others.sort((a, b) => s.stats[a] - s.stats[b])
+      plan.splice(0, 4, focus, focus, others[0], others[1])
+    }
     const minEnergy = isMatch(s) ? 80 : 55
     while (plan.some((i) => i !== 4)) {
       const p = preview({ ...s, plan })
       if (p.energy >= minEnergy) break
-      plan[p.tired ?? plan.findLastIndex((i) => i !== 4)] = 4
+      // Rest before the first unaffordable workout, dropping the lowest priority one.
+      const last = plan.findLastIndex((i) => i !== 4)
+      plan.splice(last, 1)
+      plan.splice(p.tired ?? last, 0, 4)
     }
     return plan
+  }
+
+  function awardPractice(s, holed) {
+    if (s.phase !== 'plan' || s.practice?.[s.week]) return false
+    const result = { holed: Boolean(holed), prize: holed ? 200 : 100 }
+    s.practice ??= {}
+    s.practice[s.week] = result
+    s.money += result.prize
+    return result
   }
 
   function buy(s, i) {
@@ -245,11 +266,16 @@ const Golf = (() => {
   // Start each three-hole tournament with its signature hole.
   const holeId = (s, n = s.round.length) => (tour[tourIndex(s)].focus + n) % 3
   function odds(s, aggressive) {
-    const skill = s.stats[holeId(s)] * 0.7 + s.stats[3] * 0.15 + s.energy * 0.15
+    const technique = s.stats[holeId(s)]
+    const skill = technique * 0.7 + s.stats[3] * 0.15 + s.energy * 0.15
     const edge = Math.round(skill - (50 + tourIndex(s) * 9))
     let birdie = Math.min(85, Math.max(3, (aggressive ? 49 : 25) + edge))
-    let bogey = Math.min(100 - birdie, Math.max(3, (aggressive ? 34 : 12) - Math.round(edge * 0.7)))
-    if (aggressive && s.player?.personality === 0) birdie += Math.min(5, 100 - birdie - bogey)
+    // Keep room for all three mastery ranks and the aggressive personality bonus.
+    const maxBogey = 100 - birdie - 6 - (aggressive ? 5 : 0)
+    let bogey = Math.min(maxBogey, Math.max(3, (aggressive ? 34 : 12) - Math.round(edge * 0.7)))
+    birdie += 2 * mastery(technique)
+    bogey -= mastery(s.stats[3])
+    if (aggressive && s.player?.personality === 0) birdie += 5
     if (!aggressive && s.player?.personality === 1) bogey = Math.max(0, bogey - 5)
     return [birdie, 100 - birdie - bogey, bogey]
   }
@@ -287,6 +313,9 @@ const Golf = (() => {
     normalizePlayer,
     ageTier,
     recovery,
+    specialties,
+    mastery,
+    awardPractice,
     activities,
     gear,
     tour,

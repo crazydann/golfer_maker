@@ -96,18 +96,22 @@ const Swing = (() => {
       paper = '#fff6df'
     const skin = '#ffc58a',
       tan = '#cc7a54'
-    const hair = male ? ['#3e3030', '#33292c', '#554243'][age] : ['#633823', '#603222', '#644535'][age]
-    const sheen = age === 2 ? '#bea390' : male ? '#785241' : '#b76a36'
+    const hair = male
+      ? ['#3e3030', '#33292c', '#433332', '#99928c'][age]
+      : ['#633823', '#603222', '#503127', '#7b6a62'][age]
+    const sheen = age === 3 ? '#ded6c6' : male ? '#785241' : '#b76a36'
     const [shirt, shade, trim] = male
       ? [
           ['#475c94', '#303b66', '#ffedcc'],
           ['#304569', '#222844', '#f2bd51'],
-          ['#475481', '#2e365f', '#ffd266'],
+          ['#253f62', '#1e2942', '#f3deb9'],
+          ['#1e5847', '#183934', '#f0dfba'],
         ][age]
       : [
           ['#fff1db', '#c8ad9d', '#3a7248'],
           ['#28857b', '#1b554e', '#fce9bf'],
-          ['#435f49', '#294239', '#ffda8d'],
+          ['#205f4b', '#143d36', '#ffda8d'],
+          ['#9d4148', '#692635', '#f4e6c0'],
         ][age]
     const shorts = male ? '#f4deb4' : age ? '#fcf0d4' : '#3d6955'
     const folds = male ? '#b89c81' : age ? '#ceb6a6' : '#25473e'
@@ -153,7 +157,7 @@ const Swing = (() => {
           hair,
           ink,
         )
-        if (!male && age === 2) {
+        if (!male && age >= 2) {
           draw(
             'M-19 -18 Q-42 -7 -34 12 Q-43 10 -47 5 Q-39 25 -18 23 L-9 27 L-15 15 Q-24 12 -19 -18',
             hair,
@@ -168,7 +172,7 @@ const Swing = (() => {
           oval(side - 3, 8, 4.5, 6, skin)
           draw(`M${side - 5} 6 q3 -3 3 2 l-1 2`, null, tan, 1.4)
         }
-        const cap = male && age === 2 ? '#51638d' : paper
+        const cap = male && age === 2 ? '#364e72' : male && age === 3 ? '#d3b992' : paper
         if (male && age !== 1) {
           draw('M-28 -4 Q-31 -32 -7 -33 Q17 -34 21 -13 L14 -8Z', cap, ink)
           draw('M-7 -32 Q5 -29 5 -13 M-25 -11 Q-21 -27 -7 -32', null, '#816a6e', 0.9)

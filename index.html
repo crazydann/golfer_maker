@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>골퍼 메이커</title>
-    <meta name="theme-color" content="#fffdf2" />
+    <meta name="theme-color" content="#103e34" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="골퍼 메이커" />
@@ -12,10 +12,19 @@
     <link rel="icon" type="image/png" href="assets/app/icon-192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="assets/app/apple-touch-icon.png" />
     <link rel="preload" href="assets/coast.webp" as="image" />
+    <link
+      rel="preload"
+      href="assets/fonts/PretendardVariable.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
     <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="assets/putt.css" />
     <script src="icons.js" defer></script>
     <script src="engine.js" defer></script>
     <script src="assets/swing.js" defer></script>
+    <script src="assets/putt.js" defer></script>
     <script src="app.js" defer></script>
     <script src="assets/breeze.js" defer></script>
     <script src="assets/blink.js" defer></script>
@@ -24,31 +33,31 @@
   <body>
     <header>
       <div class="wrap topbar">
-        <h1><img src="assets/item-2.webp" alt="" />골퍼 메이커</h1>
+        <h1><img src="assets/app/icon-192.png" alt="" />골퍼 메이커</h1>
         <nav aria-label="게임 메뉴" id="nav"></nav>
         <div class="tools" id="tools"></div>
       </div>
     </header>
-    <main class="wrap">
-      <section id="creator" aria-label="선수 만들기" hidden></section>
-      <div id="career" hidden>
-        <div class="scene">
-          <div id="date"></div>
-          <img class="player" alt="" />
-          <button class="watch" data-do="preview">스윙 보기</button>
-          <button id="speech" data-do="talk"></button>
-        </div>
-        <div class="board">
-          <section id="profile" class="panel" aria-label="선수 정보"></section>
-          <section id="schedule" class="panel" aria-label="주간 일정"></section>
-        </div>
+    <main>
+      <div id="vista" aria-hidden="true"></div>
+      <section id="creator" class="wrap stage" aria-label="선수 만들기" hidden></section>
+      <div id="career" class="wrap stage" hidden>
+        <section class="showcase" aria-label="선수 정보">
+          <div class="scene">
+            <img class="player" alt="" />
+            <button id="speech" data-do="talk"></button>
+          </div>
+          <div class="licence" id="profile"></div>
+        </section>
+        <section id="schedule" class="panel" aria-label="주간 훈련"></section>
       </div>
-      <button id="install" class="secondary" data-do="install" hidden>
-        <img src="assets/app/icon-192.png" alt="" width="26" height="26" />
-        홈 화면에 추가
-      </button>
-      <button id="update" class="secondary" data-do="update" hidden>새 버전으로 업데이트</button>
-      <p id="save-status" role="status"></p>
+      <footer>
+        <button id="install" class="secondary" data-do="install" hidden>
+          <img src="assets/app/icon-192.png" alt="" width="28" height="28" />홈 화면에 추가
+        </button>
+        <button id="update" class="secondary" data-do="update" hidden>새 버전으로 업데이트</button>
+        <p id="save-status" role="status"></p>
+      </footer>
     </main>
     <dialog aria-labelledby="title" id="popup"></dialog>
     <div id="toast" role="status"></div>

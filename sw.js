@@ -1,7 +1,7 @@
 // Only handle this game's files. Other projects on the same Pages origin are independent.
 const root = self.registration.scope
 const prefix = 'golfer-maker:' + root + ':'
-const cacheName = prefix + '3'
+const cacheName = prefix + '4'
 const shell = [
   './',
   'style.css',
@@ -11,18 +11,38 @@ const shell = [
   'pwa.js',
   'manifest.webmanifest',
   'assets/coast.webp',
+  'assets/namhae.webp',
+  'assets/valley.webp',
   'assets/breeze.js',
   'assets/blink.js',
   'assets/swing.js',
   ...Array.from({ length: 3 }, (_, i) => 'assets/holes/' + i + '.webp'),
-  ...Array.from({ length: 18 }, (_, i) => `assets/players/${Math.floor(i / 6)}-${i % 6}.webp`),
+  ...Array.from({ length: 24 }, (_, i) => `assets/players/${Math.floor(i / 6)}-${i % 6}.webp`),
   ...Array.from({ length: 6 }, (_, i) => 'assets/item-' + i + '.webp'),
-  'assets/fonts/Galmuri11-Bold.woff2',
-  'assets/fonts/Galmuri14.woff2',
+  ...Array.from({ length: 6 }, (_, i) => 'assets/trait-' + i + '.webp'),
+  ...[2, 5, 7, 10].map((week) => 'assets/events/' + week + '.webp'),
+  'assets/putt.js',
+  'assets/putt.css',
+  'assets/putting.webp',
+  'assets/fonts/PretendardVariable.woff2',
   'assets/app/icon-192.png',
   'assets/app/icon-512.png',
   'assets/app/apple-touch-icon.png',
 ].map((path) => new URL(path, root).href)
+
+self.addEventListener('message', (event) => {
+  if (event.data !== 'golfer-maker:check-assets') return
+  event.waitUntil(
+    (async () => {
+      const cache = await caches.open(cacheName)
+      const saved = new Set((await cache.keys()).map((request) => request.url))
+      event.source?.postMessage({
+        type: 'golfer-maker:assets',
+        ready: shell.every((url) => saved.has(url)),
+      })
+    })(),
+  )
+})
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

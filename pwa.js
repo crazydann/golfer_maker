@@ -54,15 +54,32 @@
   }
 
   if (!('serviceWorker' in navigator) || !window.isSecureContext) return
+  // The old worker may still control this page while the new artwork is downloading.
+  function setOfflineStatus(text) {
+    offlineStatus = text
+    if ($('offline-status')) $('offline-status').textContent = text
+  }
+  function checkOffline() {
+    setOfflineStatus(navigator.onLine ? '오프라인 파일 준비 중…' : '오프라인 파일을 확인하려면 다시 연결해 주세요.')
+    navigator.serviceWorker.controller?.postMessage('golfer-maker:check-assets')
+  }
+  navigator.serviceWorker.addEventListener('message', event => {
+    if (event.source !== navigator.serviceWorker.controller || event.data?.type !== 'golfer-maker:assets') return
+    setOfflineStatus(event.data.ready ? '오프라인 플레이 준비 완료' : '인터넷에 연결하고 최신 버전을 불러와 주세요.')
+  })
+  navigator.serviceWorker.addEventListener('controllerchange', checkOffline)
+  window.addEventListener('online', checkOffline)
+  window.addEventListener('offline', checkOffline)
+  checkOffline()
   navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' })
-    .catch(error => console.warn('오프라인 모드를 준비하지 못했습니다.', error))
+    .catch(() => setOfflineStatus('오프라인 파일을 받지 못했어요. 온라인에서 다시 열어 주세요.'))
 
   // Home-screen apps can resume an old page rather than navigating. Check the deployed
   // file validators and offer a reload without interrupting a round or a decision.
   async function watchRelease() {
     const worker = await navigator.serviceWorker.ready
     const sources = ['./', 'app.js', 'engine.js', 'style.css', 'pwa.js', 'icons.js',
-      'assets/swing.js', 'assets/breeze.js', 'assets/blink.js']
+      'assets/swing.js', 'assets/breeze.js', 'assets/blink.js', 'assets/putt.js', 'assets/putt.css']
     const stamp = r => r?.headers.get('etag') || r?.headers.get('last-modified')
     const versions = await Promise.all(sources.map(async path => stamp(await caches.match(path))))
     let checking = false

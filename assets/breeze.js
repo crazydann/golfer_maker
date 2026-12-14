@@ -1,4 +1,4 @@
-// The coast is painted on body::before. Keep movement on one transparent layer above it.
+// The coast is painted on the scenic backdrop. Keep movement on one transparent layer above it.
 ;(() => {
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d')
@@ -6,15 +6,15 @@
   canvas.id = 'breeze'
   canvas.setAttribute('aria-hidden', 'true')
   canvas.style.cssText = `
-    position:absolute; left:0; top:var(--head); width:100%; height:calc(100% - var(--head));
-    pointer-events:none; z-index:-1;
+    position:absolute; left:0; top:0; width:100%; height:100%;
+    pointer-events:none;
   `
-  document.body.prepend(canvas)
+  document.getElementById('vista').append(canvas)
 
   const { sin, cos, min, max, random } = Math
   const motion = matchMedia('(prefers-reduced-motion: reduce)')
   const popup = document.getElementById('popup')
-  let w, h, sky, ripples, leafCount
+  let w, h, sky, ripples, leafCount, terrain
   let time = 0
   let last = 0
   let frame = 0
@@ -29,31 +29,33 @@
     canvas.height = Math.round(h * scale)
     ctx.setTransform(scale, 0, 0, scale, 0, 0)
 
-    // Match the cover crop on the creator and the bottom-aligned crops on the home screen.
-    const bg = getComputedStyle(document.body, '::before')
-    const aspect = 1858 / 846
-    const cover = bg.backgroundSize === 'cover'
-    const ph = cover
-      ? max(h, w / aspect)
-      : h * (parseFloat(bg.backgroundSize.split(' ').pop()) / 100)
-    const pw =
-      cover || bg.backgroundSize.startsWith('auto') ? ph * aspect : max(w, 1.45 * innerHeight)
-    const left = ((w - pw) * parseFloat(bg.backgroundPositionX)) / 100
-    const top = ((h - ph) * parseFloat(bg.backgroundPositionY)) / 100
-    sky = max(36, min(cover ? 112 : 210, top + 0.339 * ph))
-    leafCount = min(22, Math.ceil(w / 90) + 6)
-
-    // Strips of open water between the islands in coast.webp, in source pixels.
+    // Map the water in the full-bleed painting to its visible crop.
+    const scaleBg = max(w / 1672, h / 941)
+    const left = (w - 1672 * scaleBg) * 0.5
+    const top = (h - 941 * scaleBg) * 0.5
+    const pw = 1672 * scaleBg,
+      ph = 941 * scaleBg
+    sky = max(36, top + 0.41 * ph)
+    leafCount = min(18, Math.ceil(w / 100) + 4)
     ripples = []
-    for (const [x, y, dx, dy] of [
-      [650, 309, 238, 36],
-      [810, 348, 418, 23],
-      [1035, 375, 235, 22],
-      [1375, 310, 195, 32],
-    ]) {
+    terrain = Number(document.body.dataset.terrain)
+    // Open water on each course, normalized to the same 1672 × 941 grid.
+    const waterAreas = [
+      [
+        [275, 417, 732, 90],
+        [556, 509, 368, 54],
+        [963, 490, 164, 60],
+      ],
+      [
+        [590, 418, 331, 155],
+        [404, 486, 745, 60],
+      ],
+      [[600, 576, 560, 46]],
+    ]
+    for (const [x, y, dx, dy] of waterAreas[terrain]) {
       for (let i = 0; i < dx / 9; i++) {
-        const u = left + ((x + random() * dx) * pw) / 1858
-        const v = top + ((y + random() * dy) * ph) / 846
+        const u = left + ((x + random() * dx) * pw) / 1672
+        const v = top + ((y + random() * dy) * ph) / 941
         if (u > 0 && u < w && v > 0 && v < h)
           ripples.push({
             u,
@@ -67,7 +69,7 @@
   }
 
   function water() {
-    ctx.fillStyle = '#ffffeb'
+    ctx.fillStyle = terrain === 1 ? '#ffe68d' : '#ffffeb'
     for (const { u, v, phase, rate, radius } of ripples) {
       const gleam = sin(time * rate + phase)
       if (gleam <= 0) continue
@@ -142,17 +144,15 @@
       const spin = time * (2 + depth) + phase * 29
       const x = progress * (w + 64) - 32 + 11 * sin(spin)
       const y =
-        (height + progress * (i % 4 === 1 ? 0.12 : 0.24)) * h +
-        21 * sin(spin * 0.63) +
-        8 * cos(spin)
+        (height + progress * (i % 4 === 1 ? 0.12 : 0.24)) * h + 21 * sin(spin * 0.63) + 8 * cos(spin)
       ctx.save()
       ctx.translate(x, y)
       ctx.rotate(spin * 0.68 + 0.9 * cos(spin))
       ctx.scale(depth, depth * (0.24 + 0.76 * cos(spin)))
       ctx.globalAlpha = 0.52 + depth * 0.45
-      ctx.fillStyle = palette[0]
+      ctx.fillStyle = terrain === 1 ? '#ffb9ba' : palette[0]
       ctx.fill(leaf)
-      ctx.fillStyle = palette[1]
+      ctx.fillStyle = terrain === 1 ? '#ffefdf' : palette[1]
       ctx.fill(light)
       ctx.restore()
     }
@@ -165,7 +165,7 @@
     last = now
     ctx.clearRect(0, 0, w, h)
     water()
-    gulls()
+    if (terrain !== 2) gulls()
     leaves()
   }
 
@@ -178,6 +178,10 @@
   }
 
   new ResizeObserver(resize).observe(canvas)
+  new MutationObserver(resize).observe(document.body, {
+    attributes: true,
+    attributeFilter: ['data-terrain'],
+  })
   new MutationObserver(sync).observe(popup, { attributes: true, attributeFilter: ['open'] })
   document.addEventListener('visibilitychange', sync)
   motion.addEventListener('change', sync)

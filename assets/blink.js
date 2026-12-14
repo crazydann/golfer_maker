@@ -14,21 +14,31 @@
     '1-3': [247, 114, 14, 9, 288, 123, 7, 8],
     '1-4': [245, 114, 13, 9, 288, 123, 8, 8],
     '1-5': [267, 113, 13, 8, 307, 122, 7, 7],
-    '2-0': [244, 135, 16, 10, 293, 146, 9, 9],
-    '2-1': [244, 133, 16, 10, 293, 144, 9, 9],
-    '2-2': [247, 130, 16, 7, 298, 141, 9, 6],
-    '2-3': [231, 110, 14, 6, 276, 119, 8, 6],
-    '2-4': [231, 108, 14, 6, 276, 117, 8, 6],
-    '2-5': [251, 106, 15, 6, 296, 116, 8, 6],
+    '2-0': [271, 102, 13, 5, 311, 97, 10, 5],
+    '2-1': [255, 102, 13, 5, 296, 97, 10, 5],
+    '2-2': [247, 102, 13, 5, 290, 97, 10, 5],
+    '2-3': [284, 84, 13, 4, 323, 83, 10, 4],
+    '2-4': [269, 84, 13, 4, 309, 83, 10, 4],
+    '2-5': [264, 84, 13, 4, 304, 83, 10, 4],
+    '3-0': [267, 108, 12, 5, 306, 101, 10, 5],
+    '3-1': [266, 108, 12, 5, 305, 101, 10, 5],
+    '3-2': [267, 108, 12, 5, 307, 101, 10, 5],
+    '3-3': [274, 85, 12, 4, 312, 93, 10, 4],
+    '3-4': [265, 86, 12, 4, 306, 93, 10, 4],
+    '3-5': [268, 86, 12, 4, 309, 93, 10, 4],
   }
 
   function draw(ctx, id, half = false) {
     const coords = eyes[id]
+    const mature = Number(id[0]) >= 2
+    const woman = Number(id[2]) < 3
+    const angle = Math.atan2(coords[5] - coords[1], coords[4] - coords[0])
+    const rim = mature ? (woman ? '#f0ac74' : '#dc955e') : (woman ? '#ffc186' : '#f8b87c')
     for (const i of [0, 4]) {
       const [x, y, w, h] = coords.slice(i)
       ctx.save()
       ctx.translate(x, y)
-      ctx.rotate(i ? 0.32 : 0.14)
+      ctx.rotate(mature ? angle : i ? 0.32 : 0.14)
       const arc = half ? -6 : i ? 1 : 3
       const r = w * 0.95
       ctx.save()
@@ -44,13 +54,16 @@
       }
       ctx.scale(w + (i ? 1.4 : 4), h + 2)
       const skin = ctx.createRadialGradient(0, 0, 0, 0, 0, 1)
-      skin.addColorStop(0, '#f6b175')
-      skin.addColorStop(0.87, id[2] < 3 ? '#ffc186' : '#f8b87c')
-      skin.addColorStop(1, '#fabc8000')
+      skin.addColorStop(0, mature ? (woman ? '#d88a56' : '#b97445') : '#f6b175')
+      skin.addColorStop(mature ? 0.67 : 0.87, rim)
+      skin.addColorStop(1, rim + '00')
       ctx.fillStyle = skin
       ctx.fillRect(-1, -1, 2, 2)
       ctx.restore()
-      if (i) ctx.rotate(-0.13)
+      if (mature) {
+        if (!half) ctx.translate(0, 1)
+        ctx.globalAlpha = 0.85
+      } else if (i) ctx.rotate(-0.13)
       ctx.beginPath()
       ctx.moveTo(-r, 0)
       ctx.quadraticCurveTo(0, arc, r, 0)

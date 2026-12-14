@@ -42,21 +42,41 @@ test('incomplete plans and workouts before a needed rest do not advance time', (
   assert.equal(Golf.preview(s).energy, 55)
 })
 
-test('recommended plans meet the energy target every week with and without juice', () => {
+test('recommended plans prioritize the chosen skill while still meeting weekly energy targets', () => {
   for (const owned of [[], [4]]) {
     for (let week = 1; week <= 12; week++) {
       for (let energy = 0; energy <= 100; energy++) {
         const s = { ...Golf.create(), week, energy, owned }
-        s.plan = Golf.recommend(s)
-        assert.equal(s.plan.length, 5)
-        const result = Golf.preview(s)
-        assert.ok(
-          result.energy >= (week % 4 === 0 ? 80 : 55) && result.energy <= 100,
-          `week ${week}, energy ${energy}, owned [${owned}], plan [${s.plan}]`,
-        )
+        const target = week % 4 === 0 ? 80 : 55
+        for (const focus of [null, 0, 1, 2, 3]) {
+          const plan = Golf.recommend(s, focus)
+          assert.equal(plan.length, 5)
+          assert.ok(plan.includes(4))
+          const result = Golf.preview({ ...s, plan })
+          assert.ok(
+            result.energy >= target && result.energy <= 100,
+            `week ${week}, energy ${energy}, owned [${owned}], plan [${plan}]`,
+          )
+          if (focus !== null) {
+            const possible = energy + 2 * Golf.cost(s, focus) + 3 * Golf.cost(s, 4) >= target
+            assert.equal(plan.filter((i) => i === focus).length, possible ? 2 : 1)
+          }
+        }
       }
     }
   }
+})
+
+test('focused training fills spare slots with weaker skills and resets next week', () => {
+  const s = Golf.create()
+  const focused = Golf.recommend(s, 0)
+  assert.deepEqual(focused, [0, 0, 3, 2, 4])
+  assert.deepEqual(s, Golf.create())
+  s.plan = focused
+  Golf.train(s)
+  Golf.proceed(s)
+  assert.deepEqual(s.plan, Golf.recommend(s))
+  assert.equal(new Set(s.plan).size, 5)
 })
 
 test('gear is paid for once, improves practice, and respects the stat cap', () => {
@@ -135,15 +155,16 @@ test('custom golfers have safe six-character names, bounded ages and valid choic
   assert.equal(Golf.normalizePlayer({ name: '  김 A2선수님  ' }).name, '김 A2선수')
   assert.equal(Golf.normalizePlayer({ name: '<b>한&빛</b>' }).name, 'b한빛b')
   assert.equal(Golf.normalizePlayer({ age: 17 }).age, 18)
-  assert.equal(Golf.normalizePlayer({ age: '62' }).age, 60)
+  assert.equal(Golf.normalizePlayer({ age: '62' }).age, 62)
+  assert.equal(Golf.normalizePlayer({ age: 99 }).age, 80)
   assert.equal(Golf.normalizePlayer({ age: 27.5 }).age, 27)
   assert.equal(Golf.normalizePlayer({ age: NaN }).age, 22)
 })
 
 test('age and body redistribute the same 175 points, independently of gender', () => {
-  assert.deepEqual([18, 24, 25, 34, 35, 60].map(Golf.ageTier), [0, 0, 1, 1, 2, 2])
+  assert.deepEqual([18, 24, 25, 34, 35, 54, 55, 80].map(Golf.ageTier), [0, 0, 1, 1, 2, 2, 3, 3])
   const combinations = new Set()
-  for (const age of [18, 25, 35]) {
+  for (const age of [18, 25, 35, 55, 60, 80]) {
     const balanced = Golf.create({ age, body: 1 })
     for (const body of [0, 1, 2]) {
       const golfer = Golf.create({ age, body, gender: 'male' })
@@ -163,6 +184,49 @@ test('age and body redistribute the same 175 points, independently of gender', (
   assert.deepEqual(Golf.create({ age: 18 }).stats, [45, 50, 38, 42])
   assert.deepEqual(Golf.create({ age: 25 }).stats, [45, 54, 42, 34])
   assert.deepEqual(Golf.create({ age: 35 }).stats, [45, 46, 46, 38])
+  assert.deepEqual(Golf.create({ age: 60 }).stats, [45, 46, 46, 38])
+})
+
+test('specialties raise birdie odds on the matching hole and endurance lowers bogeys everywhere', () => {
+  assert.deepEqual([0, 54, 55, 69, 70, 84, 85, 100].map(Golf.mastery), [0, 0, 1, 1, 2, 2, 3, 3])
+  const s = Golf.create()
+  for (let hole = 0; hole < 3; hole++) {
+    s.round = Array(hole).fill(0)
+    const skill = Golf.holeId(s)
+    for (const [rank, value] of [40, 55, 70, 85].entries()) {
+      // Holding endurance + energy constant isolates the effect of the endurance rank.
+      s.energy = 100 - value
+      s.stats = [50, 50, 50, value]
+      assert.deepEqual(Golf.odds(s, false), [25, 63 + rank, 12 - rank])
+      s.stats[(skill + 1) % 3] = 100
+      assert.deepEqual(Golf.odds(s, false), [25, 63 + rank, 12 - rank])
+      s.stats[skill] = value
+      const edge = Math.round(value * 0.7 + 15 - 50)
+      assert.equal(Golf.odds(s, false)[0], 25 + edge + 2 * rank)
+    }
+  }
+})
+
+test('putting practice credits only one prize per planning week, including old saves', () => {
+  let s = Golf.create()
+  assert.equal(s.practice, undefined)
+  const first = Golf.awardPractice(s, false)
+  assert.equal(first, s.practice[1])
+  assert.deepEqual(first, { holed: false, prize: 100 })
+  assert.deepEqual(s, { ...Golf.create(), money: 1300, practice: { 1: first } })
+  s = JSON.parse(JSON.stringify(s))
+  assert.equal(Golf.awardPractice(s, true), false)
+  assert.equal(s.money, 1300)
+  Golf.train(s)
+  Golf.proceed(s)
+  assert.deepEqual(Golf.awardPractice(s, true), { holed: true, prize: 200 })
+  assert.deepEqual(s.practice[1], first)
+  assert.equal(s.money, 1500)
+  for (const phase of ['summary', 'choice', 'round', 'podium', 'end']) {
+    const restricted = { ...Golf.create(), phase }
+    assert.equal(Golf.awardPractice(restricted, true), false)
+    assert.deepEqual(restricted, { ...Golf.create(), phase })
+  }
 })
 
 test('shot bonuses affect only the chosen tactic and keep odds valid across all skill levels', () => {
@@ -179,7 +243,8 @@ test('shot bonuses affect only the chosen tactic and keep odds valid across all 
       const [b, p, g] = Golf.odds(legacy, true)
       const [safeB, safeP, safeG] = Golf.odds(legacy, false)
       const saved = Math.min(safeG, 5)
-      assert.ok(p >= 5)
+      assert.ok(p >= 5 && b >= 0 && g >= 0 && b + p + g === 100)
+      assert.ok(safeP >= 0 && safeB >= 0 && safeG >= 0 && safeB + safeP + safeG === 100)
       assert.deepEqual(Golf.odds(bold, true), [b + 5, p - 5, g])
       assert.deepEqual(Golf.odds(bold, false), [safeB, safeP, safeG])
       assert.deepEqual(Golf.odds(calm, false), [safeB, safeP + saved, safeG - saved])

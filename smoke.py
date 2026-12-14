@@ -87,7 +87,13 @@ def check_season(browser, width, height):
 
     player = {"name": "유하늘", "age": 35, "gender": "male", "body": 2, "personality": 2}
     name.fill(player["name"])
+    assert page.input_value("#golfer-age") == "45"
     portraits = [portrait()]
+    page.select_option("#golfer-age", "80")
+    portraits.append(portrait())
+    assert page.locator('[data-do="older"]').is_disabled()
+    page.select_option("#golfer-age", "24")
+    portraits.append(portrait())
     click("select", 1, "gender")
     portraits.append(portrait())
     page.select_option("#golfer-age", "34")
@@ -195,6 +201,16 @@ def check_season(browser, width, height):
     assert game()["week"] == 1 and game()["money"] == 1200
     assert game()["player"]["name"] == "한여름"
 
+    page.reload()
+    click("records")
+    click("album")
+    assert player["name"] in dialog.inner_text()
+    assert page.evaluate("graduates.length") == 1
+    assert page.evaluate("graduates[0].stats") == finished["stats"]
+    assert page.evaluate("graduates[0].results") == finished["results"]
+    click("close")
+    assert game()["week"] == 1
+
     # Simulate a pre-creator save with real training, gear, and a completed tournament.
     page.evaluate("game => localStorage.setItem(saveKey, JSON.stringify({game, sound: false}))", legacy)
     page.reload()
@@ -218,9 +234,79 @@ def check_season(browser, width, height):
     print(f"PASS {width}x{height} — creation, swings, season, reload, reset and legacy registration", flush=True)
 
 
+def check_practice(browser):
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_default_timeout(5000)
+    page.goto(getenv("GOLFER_URL", "http://127.0.0.1:8000/"))
+    page.click('[data-do="begin"]')
+    result = page.locator("#putt-result")
+
+    def saved():
+        game = page.evaluate("JSON.parse(localStorage.getItem(saveKey)).game")
+        assert page.evaluate("state") == game
+        return game
+
+    first = saved()
+    assert first["money"] == 1200
+    page.click('[data-do="putt"]')
+    page.keyboard.press("Escape")
+    assert not page.locator("dialog").is_visible() and saved() == first
+
+    # Compensate for the right break and uphill on the first green.
+    page.click('[data-do="putt"]')
+    page.click('[data-aim="-1"]')
+    page.click('[data-step="0.5"]')
+    page.click("#putt-hit")
+    won = saved()
+    assert won["money"] == 1400 and won["practice"] == {"1": {"holed": True, "prize": 200}}
+    result.wait_for()
+    assert "+200 G" in result.inner_text()
+
+    page.emulate_media(reduced_motion="reduce")
+    for retry in ("#putt-retry", '[data-do="putt"]'):
+        page.click(retry)
+        page.click('[data-aim="1"]')
+        page.click('[data-step="0.5"]')
+        page.click("#putt-hit")
+        assert result.is_visible()  # Reduced motion resolves without waiting for a roll.
+        assert "오른쪽" in result.inner_text() and " G" not in result.inner_text()
+        page.keyboard.press("Escape")
+        page.reload()
+        assert saved() == won
+
+    for n in range(4):
+        focus = page.locator(f'[data-do="auto"][data-n="{n}"]')
+        focus.click()
+        assert focus.get_attribute("aria-pressed") == "true"
+        assert saved()["plan"].count(n) == 2
+    page.click('[data-do="train"]')
+    page.click('[data-do="proceed"]')
+    trained = saved()
+    assert trained["week"] == 2
+    page.click('[data-do="growth"]')
+    assert page.locator(".skill-row").count() == 4
+    assert f'+{sum(trained["weeks"][0]["gains"])}점' in page.locator(".growth-heading").inner_text()
+    page.keyboard.press("Escape")
+
+    # Week two has a fresh reward. A straight putt misses the left break.
+    page.click('[data-do="putt"]')
+    page.click("#putt-hit")
+    assert "+100 G" in result.inner_text()
+    page.reload()
+    second = saved()
+    assert second["money"] == 1500
+    assert second["practice"] == {**won["practice"], "2": {"holed": False, "prize": 100}}
+    assert not errors, errors
+    page.close()
+    print("PASS weekly putting, one-time rewards, focus plans and growth", flush=True)
+
+
 if __name__ == "__main__":
     with sync_playwright() as playwright:
         chromium = playwright.chromium.launch(executable_path=which("chromium"))
+        check_practice(chromium)
         for size in [(1366, 768), (390, 844), (320, 620)]:
             check_season(chromium, *size)
         chromium.close()

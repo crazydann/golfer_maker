@@ -1,506 +1,139 @@
-// Sixteen-pixel sprites. One path per colour keeps repeated icons inexpensive.
+// A 24-unit grid keeps the controls, stat symbols and course markers aligned.
 const icon = (() => {
-  const ink = {
-    '#': '#1a2c41', W: '#ffffff', C: '#fff4cf', T: '#ecc07d',
-    L: '#ffaba0', R: '#ff5658', D: '#cc3046',
-    H: '#fff48a', Y: '#ffce36', O: '#ff902b', U: '#d96326',
-    M: '#99ffca', E: '#39d590', F: '#129774',
-    I: '#aff4ff', B: '#4dabff', J: '#2768c4',
-    A: '#d6e6ee', S: '#95adc2', K: '#617996',
-    V: '#dec8ff', P: '#a37afa', Q: '#6d46bc',
-    G: '#29dfd3', Z: '#ff6ca2', N: '#ffc78a', X: '#ec884f',
-  };
-  const sprites = {
-    home: `
-.......##..###..
-......#LL###D#..
-.....#LRRL#RD#..
-....#LRRRRLRD#..
-...#LRRDDRRLD#..
-..#LRRD##DRRL#..
-.#LRRD#CC#DRRL#.
-#LRRD#CWWC#DRRD#
-#DDD#CWWCCC#DDD#
-.###CCCCCCCT###.
-..#CC##CC##TT#..
-..#C#BI##OU#T#..
-..#C#JB##OU#T#..
-..#CT##T#YU#T#..
-..#TTTTT#UU#T#..
-..############..`,
-    shop: `
-..############..
-.#LRRWWWRRWWRR#.
-.#RRRWWRRRWWRR#.
-#LRRWWWRRWWWRRL#
-#RRRWWWRRWWWRRR#
-#RRRWWWRRWWWRRR#
-#DDD#CC#D#CC#DD#
-.##############.
-.#TTTTTTTTTTTT#.
-.#C#####C####C#.
-.#C#IWB#C#BI#C#.
-.#C#WBB#C#IB#C#.
-.#C#####C#BB#C#.
-.#CCCCCCC#YJ#C#.
-.#TTTTTTT#JJ#T#.
-.##############.`,
-    records: `
-......####......
-..#####AA#####..
-.#IB#AWWWAA#IB#.
-.#BB#SSSSSS#BJ#.
-.#BW########WJ#.
-.#BWWWWWWWWWWJ#.
-.#BW#WKKKKKWAJ#.
-.#BWWWWWWWWWAJ#.
-.#BW#WKKKKKWAJ#.
-.#BWWWWWWWWWAJ#.
-.#BW#WKKKWWWAJ#.
-.#BWWWWWWWWWAJ#.
-.#BWWWWWWWWWAJ#.
-.#BAAAAAAAAAAJ#.
-.#JJJJJJJJJJJJ#.
-..############..`,
-    coin: `
-.....######.....
-...##HHYYYY##...
-..#HWWHHYYYYO#..
-.#HWHOOOOOOYYO#.
-.#WHOYYYHHOYYO#.
-#YHOYHHHHYYOYYO#
-#YHOHHUUWYYOYYO#
-#YHOHUUUWYYOYYO#
-#YHOYYUUWYYOYYO#
-#YHOYYUUWYYOYYO#
-#YYOYYHHYYYOYYU#
-.#YYOYYYYYOYYU#.
-.#OYOOOOOOYYOU#.
-..#OYYYYYYYOU#..
-...##OOOOOU##...
-.....######.....`,
-    settings: `
-......####......
-.....#WWAA#.....
-..##.#WAAS#.##..
-.#WA##AAAS##AA#.
-.#WAAAAAASSSAS#.
-..#AAS####SSS#..
-##WAS#....#SSS##
-#WAAS#....#SSSK#
-#AASS#....#SSSK#
-##ASS#....#SSK##
-..#ASS####SSK#..
-.#AASSSSSSSSSK#.
-.#AS##SSSS##SK#.
-..##.#SSSK#.##..
-.....#KKKK#.....
-......####......`,
-    sound: `
-................
-.......##.......
-......#IB#..##..
-.....#IWB#...##.
-....#IWBJ#.#..#.
-.###IWBBJ#.##.##
-#WI#IBBBJ#..#..#
-#II#BBBBJ#..#..#
-#IB#BBBBJ#..#..#
-#BB#BBJBJ#..#..#
-.###BJJBJ#.##.##
-....#JJBJ#.#..#.
-.....#JBJ#...##.
-......#JJ#..##..
-.......##.......
-................`,
-    muted: `
-................
-.......##.......
-......#AS#......
-.....#AWS#......
-....#AWSK#......
-.###AWSSK#......
-#WA#ASSSK#.##.##
-#AA#SSSSK#..###.
-#AS#SSSSK#...#..
-#SS#SSKSK#..###.
-.###SKKSK#.##.##
-....#KKSK#......
-.....#KSK#......
-......#KK#......
-.......##.......
-................`,
-    calendar: `
-...###....###...
-...#A#....#A#...
-.###S######S###.
-#LR#A#LRRR#A#RR#
-#RR###RRRR###RD#
-#RRRRRRRRRRRRRD#
-################
-#WWWWWWWWWWWWWA#
-#WWRRWWKKWWKKWA#
-#WWRRWWKKWWKKWA#
-#WWWWWWWWWWWWWA#
-#WWRRWWKKWWKKWA#
-#WWRRWWKKWWKKWA#
-#WWWWWWWWWWWWWA#
-.##############.
-................`,
-    sun: `
-.......##.......
-.......##.......
-..##........##..
-..##..####..##..
-....##HHYY##....
-....#HWWYYY#....
-...#HWWHYYYO#...
-##.#HHYYYYYO#.##
-##.#HYYYYYYO#.##
-...#YYYYYYOO#...
-....#YYYYOO#....
-....##OOOO##....
-..##..####..##..
-..##........##..
-.......##.......
-.......##.......`,
-    heart: `
-................
-..####....####..
-.#LLLL#..#LLLL#.
-#LRWWRR##LRRRRR#
-#LWWRRRRRRRRRRD#
-#LWRRRRRRRRRRRD#
-#LRRRRRRRRRRRDD#
-#RRRRRRRRRRRRDD#
-.#RRRRRRRRRRDD#.
-..#RRRRRRRRDD#..
-...#RRRRRRDD#...
-....#RRRRDD#....
-.....#RRDD#.....
-......#DD#......
-.......##.......
-................`,
-    power: `
-.......#######..
-......#HHHHYO#..
-.....#HWWYYO#...
-.....#HWYYO#....
-....#HWYYO#.....
-...#HHYYO######.
-...#HYYYYYYYOO#.
-..#HYYYYYYYOO#..
-.#HYYYYYYYOO#...
-.######YYOO#....
-.....#YYOO#.....
-.....#YOO#......
-....#YOO#.......
-....#OO#........
-...#OO#.........
-...##...........`,
-    aim: `
-.....#####...##.
-...##LRRRR#.#B#.
-..#LRRWWWRR#IB##
-.#LRWWRRRWW#BBJ#
-.#RWWRRRRR##.##.
-#LRWRRWWW##WRD#.
-#RRWRWWA##RWRD#.
-#RWWRWR##RWWRD#.
-#RWWRWRRRRWWRD#.
-#RRWRWWRWWRWRD#.
-#DRWRRWWWRRWRD#.
-.#RRWRRRRRWRD#..
-.#DRWWRRRWWD#...
-..#DRRWWWRD#....
-...##DDDDD#.....
-.....#####......`,
-    putt: `
-.....##.........
-.....#R##.......
-.....#LRR##.....
-.....#RRRRR##...
-.....#RRR##.....
-.....#D##.......
-.....##.........
-.....##.........
-....#######.....
-..##M##MMMM##...
-.#MEE##EEEEEE#..
-#MEE####EE##EE#.
-#EEEEEEEE#WA#EF#
-.#FEEEEEEE##EF#.
-..##FFFFFFFF##..
-....########....`,
-    fitness: `
-.........####...
-........#V#VP#..
-.......#VVP#PP#.
-.......#VPPP#PQ#
-........#PPPP#Q#
-........#WQPPQ#.
-.......#WAS#PQ#.
-..##..#WAS####..
-.#VP##WAS#..##..
-#VPPP#AS#.......
-.#VPPPQ#........
-#V#PPPP#........
-#PP#PPPQ#.......
-.#PQ#QQQ#.......
-..#QQ#Q#........
-...####.........`,
-    star: `
-.......##.......
-......#HH#......
-......#HY#......
-.....#HHYY#.....
-.....#HYYY#.....
-.####HYYYYY####.
-#HHHHYYYYYYYYYO#
-#HWWYYYYYYYYYOO#
-.#HYYYYYYYYYOO#.
-..#HYYYYYYYOO#..
-...#YYYYYYOO#...
-...#YYYYYYOO#...
-..#YYYYOOYYOO#..
-..#YYOO##OYYO#..
-..#OO##..##OO#..
-..###......###..`,
-    wand: `
-...........##...
-....#.....#YH#..
-...#H#..##YHH##.
-..#HYH##YHYHHYY#
-...#H#..#YYYYO#.
-....#...#YYYOO#.
-.......#HYOO##..
-......#WB##.....
-.....#WBJ#..#...
-....#WBJ#..#Y#..
-...#WBJ#..#YHY#.
-..#WBJ#....#Y#..
-.#WBJ#......#...
-#IBJ#...........
-#BJ#............
-.##.............`,
-    reset: `
-................
-.....######.....
-...##MMMMEE##...
-..#MMEEEEEEEE#..
-###MEE#####EEF#.
-#MEE##.....#EEF#
-#MEE####...#EEF#
-#MEEEEF#...#EEF#
-#MEEF##....#EEF#
-#MEF#......#EEF#
-#EF#.......#EEF#
-###..##...#EEF#.
-.....#E###EEF#..
-.....#EEEEEFF#..
-......######....
-................`,
-    play: `
-................
-................
-.##.....##......
-.#W#....#W#.....
-.#WW#...#WW#....
-.#WWW#..#WWW#...
-.#WWWW#.#WWWW#..
-.#WWWWW##WWWWW#.
-.#WWWWW##WWWWW#.
-.#WWWW#.#WWWW#..
-.#WWW#..#WWW#...
-.#WW#...#WW#....
-.#W#....#W#.....
-.##.....##......
-................
-................`,
-    bold: `
-......##........
-......#R#.......
-.....#LRR#......
-.....#LORR#.....
-..#.#LOROR#.#...
-.#R##OROOR##R#..
-.#RRROOYORRRR#..
-#LRROOYYYORORD#.
-#LROOYHYYOOORD#.
-#RROYHHHYYOORD#.
-#DROYYHWHYYORD#.
-.#ROYYHHHYYRD#..
-.#DROYYYYYORD#..
-..#DROOOOORD#...
-...##DDDDD##....
-.....#####......`,
-    calm: `
-.......##.......
-.....##WI##.....
-..#..#IWWI#..#..
-.#I#..#WI#..#I#.
-..#I#.#WI#.#I#..
-.####I#WI#I####.
-.#I###IWWI###I#.
-#IWWIWWGGWWIWWI#
-#IWWIWWGGWWIWWI#
-.#I###IWWI###I#.
-.####I#WI#I####.
-..#I#.#WI#.#I#..
-.#I#..#WI#..#I#.
-..#..#IWWI#..#..
-.....##WI##.....
-.......##.......`,
-    sunny: `
-.......##.......
-..##...##...##..
-..##..####..##..
-....##HHYY##....
-...#HWHHHYYY#...
-...#WWHYYYYY#...
-..#HH#YYYY#YO#..
-###HY#YYYY#YO###
-###YLYYYYYYLO###
-..#YY#YYYY#YO#..
-...#YY####YO#...
-...#YYYYYYOO#...
-....##OOOO##....
-..##..####..##..
-..##...##...##..
-.......##.......`,
-    lean: `
-............###.
-..........##WI#.
-........##WWII#.
-......##WWWIG#..
-.....#WWWIGG#...
-....#WWIIG#IG#..
-...#WWII#IIG#...
-..#WWII#IGG#....
-..#WII#GG##IG#..
-.#WII#GIIIGG#...
-.#WI#GIIGG##....
-.#I#GG####......
-..#G##..........
-.#G#............
-##..............
-................`,
-    balanced: `
-.......##.......
-......#HY#......
-..#####YO#####..
-.#HYYYYHHYYYYO#.
-..#####YO#####..
-..#.#.#YO#.#.#..
-.#...##YO##...#.
-.#...##YO##...#.
-#######YO#######
-#MEEEF#YO#MEEEF#
-.#EEF##YO##EEF#.
-..###.#YO#.###..
-......#YO#......
-....##HYYO##....
-...#MEEEEEEF#...
-....########....`,
-    strong: `
-...#####........
-..#CNNNN#.......
-.#CNNNXX#.......
-.#CNN#NX#.......
-.#NNNX##........
-.#CNX#...####...
-.#CNX#.##CNNN#..
-.#CNNX#CCNNNNN##
-#CNNNX#NNNNNNNN#
-#CNNNXNNNNNNNNX#
-#CNNNNNNNNNNNXX#
-#NNNNNNNNNNNXX#.
-#XNNNNNNNNXXX#..
-.#XXNNNXXXX##...
-..#########.....
-................`,
-    dice: `
-.........###....
-......###WW##...
-...###WWWWWA##..
-.##WWWWWRRWWAS#.
-#WWRRWWWRRWWAS#.
-#WWRRWWWWWWWAS#.
-#WWWWWRRWWWWAS#.
-#WWWWWRRWWWWWAS#
-.#WWWWWWWRRWWAS#
-.#WWRRWWWRRWWAS#
-.#WWRRWWWWWWAAS#
-.#WWWWWWWAAASS#.
-..#WWWWAAASS##..
-..#WAAASS###....
-...######.......
-................`,
-    pencil: `
-...........##...
-..........#LR#..
-.........#LLRR#.
-........#A#RRRD#
-.......#WWA#SD#.
-......#HW#AS##..
-.....#HWYO##....
-....#HWYOO#.....
-...#HWYOO#......
-..#HWYOO#.......
-..#HYOO#........
-.#C#OO#.........
-.#CN##..........
-.##N#...........
-####............
-##..............`,
-    male: `
-.........#######
-.........#IIIBB#
-.........###IBB#
-..........#IIBB#
-.........#IIB#B#
-...#####IIBB##B#
-..#WIIIBIBB#.###
-.#WIBBBIBB#.....
-#WI#####BB#.....
-#IB#...#IB#.....
-#IB#...#IB#.....
-#IB#...#IB#.....
-#IB#####BJ#.....
-.#IBBBBBJ#......
-..#BBBBJ#.......
-...#####........`,
-    female: `
-......####......
-....##WLLZ##....
-...#WLZZZZZZ#...
-...#LZ####LZ#...
-..#WL#....#LZ#..
-..#LZ#....#LZ#..
-...#LZ####ZZ#...
-...#LZZZZZZZ#...
-....##ZZZZ##....
-......#LZ#......
-...####LZ####...
-...#LLLZZLLZ#...
-...#ZZZZZZZZ#...
-...####LZ####...
-......#ZZ#......
-......####......`,
-  };
+  const line = (d) => `<path d="${d}"/>`
+  const tint = (d) => `<path d="${d}" fill="currentColor" fill-opacity=".13"/>`
+  const solid = (d) => `<path d="${d}" fill="currentColor" stroke="none"/>`
+  const circle = (x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}"/>`
+  const dot = (x, y, r = 1.35) =>
+    `<circle cx="${x}" cy="${y}" r="${r}" fill="currentColor" stroke="none"/>`
 
-  const paths = {};
-  for (const [name, sprite] of Object.entries(sprites)) {
-    const byColour = {};
-    sprite.trim().split('\n').forEach((row, y) => {
-      for (const { 0: run, index: x } of row.matchAll(/([A-Z#])\1*/g)) {
-        const colour = ink[run[0]];
-        byColour[colour] = (byColour[colour] || '') + `M${x} ${y}h${run.length}v1H${x}Z`;
-      }
-    });
-    paths[name] = Object.entries(byColour)
-      .map(([fill, d]) => `<path fill="${fill}" d="${d}"/>`).join('');
+  const icons = {
+    // Navigation and club services
+    home: line(
+      'M2 10.5 10.7 3a2 2 0 0 1 2.6 0l8.7 7.5 M4.5 8.8V19q0 2 2 2H10v-7.5h4V21h3.5q2 0 2-2V8.8',
+    ),
+    shop: line(
+      'M4.8 7.4h14.4l1.3 11.4A2 2 0 0 1 18.4 21H5.6a2 2 0 0 1-2.1-2.2Z M8.5 10V6a3.5 3.5 0 0 1 7 0v4',
+    ),
+    records: line(
+      'M17 3H6a2.5 2.5 0 0 0-2.5 2.5v13A2.5 2.5 0 0 0 6 21h13.5V3H17 M4 17.8Q4.6 17 6 17h13.5 M8 13v-2m3.5 2V7m3.5 6V9',
+    ),
+    coin: circle(12, 12, 9.5) + line('M15.5 8a5.2 5.2 0 1 0 .7 7.4V12H13'),
+    settings:
+      line(
+        'M9.9 2h4.2l.9 2.8 2.1 1.3 2.9-.6 2 3.5-2 2.1v2l2 2.1-2 3.5-2.9-.6-2.1 1.2-.9 2.7H9.9L9 19.3l-2.1-1.2-2.9.6-2-3.5 2-2.1v-2L2 9l2-3.5 2.9.6L9 4.8Z',
+      ) + circle(12, 12, 3.25),
+    sound: line('M2.5 9h4l5-4.5v15l-5-4.5h-4Z M15 8.5a5.3 5.3 0 0 1 0 7 M18.3 5a10 10 0 0 1 0 14'),
+    muted: line('M2.5 9h4l5-4.5v15l-5-4.5h-4Z M16 9l6 6m0-6-6 6'),
+    calendar: line(
+      'M5.5 5h13q2 0 2 2v12q0 2-2 2h-13q-2 0-2-2V7q0-2 2-2Z M8 2v5m8-5v5 M4 10h16 M8 14h2m4 0h2m-8 3.5h2',
+    ),
+    sun:
+      circle(12, 12, 4.75) +
+      line(
+        'M12 1.5v2.3m0 16.4v2.3M1.5 12h2.3m16.4 0h2.3M4.6 4.6l1.6 1.6m11.6 11.6 1.6 1.6m0-14.8-1.6 1.6M6.2 17.8l-1.6 1.6',
+      ),
+    sunrise: line(
+      'M2 16h20M6 20h12M6.6 16a5.4 5.4 0 0 1 10.8 0 M3.7 9.4l1.8 1.4m13 0 1.8-1.4 M12 7V2m-3 3 3-3 3 3',
+    ),
+    wind: line('M3 8.5h9a3 3 0 1 0-3-3 M1.8 12.5H19a3 3 0 1 0-3-3 M4.5 16.5h7a2.5 2.5 0 1 1-2.5 2.5'),
+    map: line('M2.5 6.5 9 3l6 3.5L21.5 3v14.5L15 21l-6-3.5L2.5 21Z M9 3v14.5 M15 6.5V21'),
+    pin: line('M19.5 10c0 5-7.5 12-7.5 12S4.5 15 4.5 10a7.5 7.5 0 1 1 15 0Z') + circle(12, 9.8, 2.6),
+
+    // Player attributes and practice
+    heart: tint(
+      'M12 21C8 17.6 2 13.5 2 8.9A5.5 5.5 0 0 1 12 5.6a5.5 5.5 0 0 1 10 3.3c0 4.6-6 8.7-10 12.1Z',
+    ),
+    power: tint('M14 2 4 13.4h7.1L10 22l10-11.4h-7.1Z'),
+    aim: circle(12, 12, 7.8) + dot(12, 12, 2.2) + line('M12 1.5v5m0 11v5M1.5 12h5m11 0h5'),
+    target: circle(12, 12, 9.6) + circle(12, 12, 5.5) + dot(12, 12, 1.9),
+    putt:
+      tint('M9 11V2l10.5 4.5Z') +
+      line('M9 10v7 M5.5 14.6C-1 16.7 2.7 21 11.9 21q5.2 0 7.5-1.2') +
+      dot(18, 15.6, 2.1),
+    fitness: line(
+      'M7 5 5 3l-2 2 2 2m12 12 2 2 2-2-2-2 M8.5 2.5l3 3-6 6-3-3Z M18.5 12.5l3 3-6 6-3-3Z M7.5 9.5l7 7m-5-9 7 7',
+    ),
+    activity: line('M1.8 12h5L10 3l4.1 18 3.2-9h4.9'),
+    driver:
+      line('M5 2.5 11 15M3 16h2m-3 4h4') +
+      tint('M10.5 14.8q10.8-4.4 11 1.4Q21 21 15 21h-3q-2.2 0-2.2-2.2t.7-4Z') +
+      line('M12.8 17v1.2'),
+    iron:
+      line('M2.5 2.5 11 17') +
+      tint('M11 17 20 12q1.5-.6 1.5 1v6q0 2-2 2H12q-3 0-1-4Z') +
+      line('M14 18l4.4-2'),
+    rest: line(
+      'M3 9h13v4.5q0 5.5-5.5 5.5h-2Q3 19 3 13.5ZM16 9h2.7a3.1 3.1 0 1 1 0 6.2H16 M2 22h17 M6 6q1-.9 0-1.9t0-2.2 M11 6q1-.9 0-1.9t0-2.2',
+    ),
+    ball:
+      circle(12, 9, 6.8) + line('M7.5 16.5q4.5 1 4.5 5 0-4 4.5-5') + dot(9.1, 9.7, 1) + dot(12, 12, 1),
+    bag: line('M5 8h12l-1.5 14h-9Z M7.5 8 5 3.5H2M12 8V2h4M16 8l3-4h3 M17 11q7 2 2 9 M6 13h6v5H7'),
+    golf:
+      dot(11.7, 4.2, 2.6) +
+      line('M2.5 21.5 5.2 13 9 8l4.6 5.6 M5.2 13l5.1 2.9-.8 5.6 M13.6 13.6l4.3 7h-3') +
+      dot(21.7, 20.4, 1.3),
+    flag: line('M6 21V2 M3 21h6') + tint('M6 3q4-2 7 .1t7 0v9q-3.8 2-7-.1t-7 0Z'),
+    trophy:
+      tint('M6 3h12v5c0 3.9-2.6 7-6 7s-6-3.1-6-7Z') +
+      line('M6 5H2q0 7 5.5 7 M18 5h4q0 7-5.5 7 M12 15v4 M7 21h10m-8 0 2-2h2l2 2'),
+    medal:
+      line('M6.7 11.6 2.5 2H8l3 6.7 M13 8.7l3-6.7h5.5l-4.2 9.6') +
+      circle(12, 15.3, 6.3) +
+      line('M11 14l1.5-1v4.5'),
+
+    // Traits
+    bold:
+      tint(
+        'M12 2q5.4 3.3 5.4 8.1l2.4-2q2.7 8-2.6 12a8.7 8.7 0 0 1-12.8-3.4Q2.1 12 7.1 7l.5 4.5C11.4 9.2 12 5.5 12 2Z',
+      ) + line('M9.6 21.4q-2-4.4 3.6-8.2-.2 2.1 1.4 4.2 1 1.8-.2 4'),
+    calm: line(
+      'M12 19Q5 11 12 3q7 8 0 16Z M12 19Q2 18 2 8.5q4 0 7 4 M12 19q10-1 10-10.5-4 0-7 4 M4 20q5 2.8 8-1 3 3.8 8 1',
+    ),
+    sunny: circle(12, 12, 9.5) + dot(8.5, 10) + dot(15.5, 10) + line('M8 14q4 5.5 8 0'),
+    lean: line(
+      'M2 22 16.5 7.5 M6 18l.5-6.5q0-1.5 1.4-3L13 3.4a5.4 5.4 0 0 1 7.6 7.6l-2 2h-4l2 2-2 2q-1 1-3.5 1Z',
+    ),
+    balanced: line(
+      'M12 3v18M7 21h10M3.5 6h17 M5.5 6 2 14a4.4 4.4 0 0 0 7 0Zm-3 8h6 M18.5 6 15 14a4.4 4.4 0 0 0 7 0Zm-3 8h6',
+    ),
+    strong: line(
+      'M10.8 14.5a6 6 0 0 1 10.8-.1q1.4 4.8-3.6 5.6h-7c-3.5 0-8-.8-8-4Q3 9 7 4l4-1 2.5 3.5-3 2L9 7.3l-1 6.2m0 2.1q2-3.5 6-1',
+    ),
+
+    // Controls and indicators
+    star: tint('m12 2 3.1 6.4 7 1-5.1 5 .9 6.9-5.9-3.2-6 3.2 1.1-6.9-5.2-5 7-1Z'),
+    wand: line(
+      'M2.5 18.5 15 6l3 3L5.5 21.5Z M11.8 9.2l3 3 M6 2v5M3.5 4.5h5 M19 13v5m-2.5-2.5h5 M20 2v2m-1-1h2',
+    ),
+    sparkle: tint('M10 4q.5 8.5 8 9-7.5.5-8 9-.5-8.5-8-9 7.5-.5 8-9Z') + line('M19 2v6m-3-3h6'),
+    trend: line('m2.5 17 6.8-6.8 4.3 4.3 7.9-8 M14.5 6.5h7v7'),
+    reset: line('M3 4v6h6 M3.5 10A8.8 8.8 0 1 1 5 17'),
+    play: solid('M6 4.6q0-2.6 2.2-1.3l12 7.4q2.2 1.3 0 2.6l-12 7.4Q6 22 6 19.4Z'),
+    dice:
+      line('M6 3h12q3 0 3 3v12q0 3-3 3H6q-3 0-3-3V6q0-3 3-3Z') +
+      dot(7.5, 7.5) +
+      dot(16.5, 7.5) +
+      dot(12, 12) +
+      dot(7.5, 16.5) +
+      dot(16.5, 16.5),
+    pencil: line('M3 21l1.4-5.8L16.8 2.8q1-1 2 0l2.4 2.4q1 1 0 2L8.8 19.6Z M14.5 5l4.5 4.5'),
+    male: circle(9, 15, 6.5) + line('M13.6 10.4 21 3h-7m7 0v7'),
+    female: circle(12, 8.5, 6.5) + line('M12 15v7m-3.8-3.5h7.6'),
+    text: line(
+      'M1.5 19 7 5l5.5 14 M4 14h6 M15.5 11.3Q17 10 19 10q3 0 3 3v6m0-5q-7-.8-7 2.6c0 3.6 5.6 3 7 .4',
+    ),
+    info: circle(12, 12, 9.5) + dot(12, 7.7) + line('M11 11.5h1v5h1'),
+    chevron: line('m9 5 7 7-7 7'),
+    down: line('m5 9 7 7 7-7'),
+    up: line('m5 15 7-7 7 7'),
+    left: line('m15 5-7 7 7 7'),
+    arrow: line('M3 12h18m-7-7 7 7-7 7'),
+    check: line('m4 12 5 5L20 6'),
+    plus: line('M4 12h16M12 4v16'),
+    minus: line('M4 12h16'),
+    close: line('m5 5 14 14M19 5 5 19'),
   }
   return (name, size = 24) =>
-    `<svg class="pixel" width="${size}" height="${size}" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">${paths[name]}</svg>`;
-})();
+    `<svg class="glyph" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">${icons[name] || ''}</svg>`
+})()

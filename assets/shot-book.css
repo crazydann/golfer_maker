@@ -1,0 +1,511 @@
+/* Shot book: share the player's palette and keep a single primary action. */
+.shot-link {
+  display: flex;
+  width: 100%;
+  gap: 12px;
+  background: linear-gradient(112deg, #17392f, #122a23 72%, #18372e);
+  border: 1px solid #b4e8c62c;
+  text-align: left;
+  border-radius: 16px;
+  padding: 14px;
+  margin: 0 0 10px;
+  justify-content: flex-start;
+}
+.shot-symbol {
+  color: var(--green);
+  flex: none;
+  width: 42px;
+  height: 42px;
+  overflow: visible;
+}
+.shot-link > span,
+.shot-card-main span {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.shot-link b {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-weight: 610;
+}
+.shot-link small,
+.shot-book small,
+.shot-card small,
+.shot-result small {
+  display: block;
+  font-size: 0.88rem;
+  line-height: 1.38;
+  color: var(--muted);
+  font-weight: 450;
+}
+.shot-link .glyph {
+  margin-left: auto;
+}
+dialog:has(.shot-book) {
+  max-height: 96dvh;
+  width: min(480px, 96vw);
+}
+dialog:has(.shot-book) .dialog-head {
+  padding: 4px 20px;
+  min-height: 58px;
+  border: 0;
+}
+.content:has(.shot-book) {
+  padding: 0 18px 16px;
+}
+.shot-book {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.shot-range {
+  gap: 10px;
+}
+.shot-tabs,
+.shot-aim,
+.shot-footer,
+.shot-name,
+.shot-card-main,
+.shot-result,
+.shot-history,
+.shot-buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.shot-tabs {
+  padding: 4px;
+  gap: 0;
+  border-radius: 16px;
+  background: #0a1a15;
+}
+.shot-tabs button {
+  flex: 1;
+  color: var(--muted);
+  font-size: 0.95rem;
+  border-radius: 12px;
+  gap: 3px;
+}
+.shot-tabs .shot-symbol {
+  width: 25px;
+  height: 25px;
+  color: inherit;
+}
+.shot-tabs [aria-pressed='true'] {
+  color: var(--pine);
+  background: var(--green);
+}
+.shot-explain {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: space-between;
+  font-size: 0.9rem;
+  color: #d8e6df;
+}
+.shot-explain span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.shot-explain span::before {
+  content: '';
+  display: inline-block;
+  width: 16px;
+  border-bottom: 2px dashed;
+}
+.shot-map {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: 16px;
+  background: center/cover #315a42 url(yardage.svg);
+  cursor: crosshair;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.shot-map svg {
+  width: 100%;
+  display: block;
+  filter: drop-shadow(0 1px 2px #12281add);
+}
+.shot-map span {
+  display: flex;
+  position: absolute;
+  padding: 4px 10px;
+  bottom: 12px;
+  min-height: 30px;
+  align-items: center;
+  background: #081a14cf;
+  color: white;
+  border-radius: 20px;
+  font:
+    550 0.91rem/1.3 DM,
+    Pretendard,
+    sans-serif;
+  letter-spacing: 0;
+}
+.shot-map .shot-wind {
+  left: 10px;
+  color: var(--lime);
+}
+.shot-map .shot-length {
+  right: 10px;
+}
+
+.shot-aim {
+  gap: 14px;
+}
+.shot-aim button {
+  width: 46px;
+  height: 46px;
+  flex: none;
+  border: 1px solid var(--rule);
+  border-radius: 50%;
+  font:
+    450 1.5rem/1 DM,
+    sans-serif;
+}
+.shot-aim > div {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+}
+.shot-aim output {
+  font-weight: 610;
+  color: var(--green);
+  line-height: 1.25;
+  margin-top: 3px;
+}
+#shot-aim {
+  width: 100%;
+  touch-action: pan-y;
+  cursor: pointer;
+  accent-color: var(--green);
+  margin: 0;
+  min-height: 37px;
+}
+#shot-hint {
+  min-height: 2.8em;
+  line-height: 1.4;
+  font-size: 0.97rem;
+  text-align: center;
+  text-wrap: balance;
+}
+.shot-buttons button {
+  min-height: 54px;
+}
+.shot-buttons .secondary {
+  flex: none;
+}
+.shot-range .primary {
+  gap: 8px;
+}
+.shot-footer,
+.shot-history {
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+.shot-footer button {
+  color: var(--green);
+  gap: 2px;
+  flex: none;
+}
+.shot-book .shot-message {
+  background: var(--mint);
+  border-radius: 12px;
+  padding: 10px 14px;
+  font-size: 0.98rem;
+  color: var(--lime);
+  font-weight: 560;
+}
+.shot-card {
+  overflow: hidden;
+  position: relative;
+  border-radius: 16px;
+  border: 1px solid #b8edd734;
+  background: linear-gradient(132deg, #204939, #173a30 48%, #132e27);
+  padding: 17px;
+  display: grid;
+  gap: 13px;
+  overflow-wrap: anywhere;
+}
+.shot-card-main {
+  gap: 12px;
+}
+.shot-card-main .shot-symbol {
+  color: var(--gold);
+  width: 54px;
+  height: 54px;
+  background: #112c22;
+  border: 1px solid #ffdd9944;
+  padding: 5px;
+  border-radius: 50%;
+}
+.shot-card-main b {
+  font-size: 1.45rem;
+  font-weight: 590;
+  line-height: 1.2;
+}
+.shot-achievements,
+.shot-progress {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr 1fr;
+  align-items: center;
+  gap: 5px;
+  padding-top: 13px;
+  border-top: 1px solid var(--rule);
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.shot-achievements b {
+  display: block;
+  font-weight: 560;
+  font-size: 0.97rem;
+  color: var(--ink);
+}
+.shot-progress {
+  grid-template-columns: auto 1fr 1fr;
+  gap: 12px;
+}
+.shot-progress strong {
+  color: var(--ink);
+  font-weight: 550;
+}
+.shot-progress b {
+  color: var(--green);
+  white-space: nowrap;
+  font-weight: 600;
+}
+.shot-progress i {
+  display: block;
+  height: 4px;
+  background: #ffffff24;
+  border-radius: 6px;
+  margin-top: 5px;
+}
+.shot-progress i i {
+  background: var(--green);
+}
+.shot-progress.mastered {
+  display: flex;
+  color: var(--gold);
+}
+.shot-name {
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  padding: 2px 14px;
+}
+.shot-name input {
+  flex: 1;
+  width: 100%;
+  font-size: 1rem;
+}
+.shot-name button {
+  flex: none;
+  color: var(--green);
+  font-size: 0.92rem;
+}
+.shot-history {
+  font-size: 0.94rem;
+}
+.shot-history b {
+  color: var(--green);
+}
+.shot-result,
+.option.signature-option {
+  border: 1px solid #7ab49c75;
+  background: #1b3b30;
+  padding: 12px 14px;
+  border-radius: 12px;
+}
+.shot-result .shot-symbol,
+.signature-option .shot-symbol {
+  width: 34px;
+  height: 34px;
+}
+.option.signature-option small {
+  display: block;
+  margin-block: 2px;
+  color: var(--green);
+}
+.season-card .shot-card {
+  margin: 16px 0 10px;
+}
+.season-card .shot-history {
+  padding: 6px 0;
+}
+@media (max-width: 370px), (max-height: 720px) {
+  .content:has(.shot-book) {
+    padding: 0 12px 10px;
+  }
+  .shot-range {
+    gap: 6px;
+  }
+  .shot-tabs .shot-symbol {
+    width: 20px;
+    height: 20px;
+  }
+  .shot-buttons button {
+    padding-inline: 12px;
+    min-height: 48px;
+  }
+  .shot-card {
+    padding: 12px;
+  }
+  .shot-progress {
+    gap: 8px;
+  }
+}
+@media (max-width: 370px) {
+  .large .shot-tabs .shot-symbol {
+    display: none;
+  }
+  .shot-link {
+    gap: 8px;
+    padding: 10px;
+  }
+  .shot-map span {
+    font-size: 0.8rem;
+    padding-inline: 7px;
+    min-height: 24px;
+    bottom: 8px;
+  }
+  .shot-card-main b {
+    font-size: 1.17rem;
+  }
+  .large .shot-buttons button {
+    padding: 5px;
+    font-size: 0.88rem;
+  }
+  .large .shot-footer {
+    font-size: 0.75rem;
+  }
+  .large .shot-achievements,
+  .large .shot-progress {
+    font-size: 0.75rem;
+  }
+  .large .shot-achievements b {
+    font-size: 0.83rem;
+  }
+}
+@media (max-height: 680px) {
+  .shot-map {
+    width: min(100%, 45dvh);
+    justify-self: center;
+  }
+}
+
+@media (max-width: 900px) {
+  .club-details #profile {
+    border-bottom: none;
+    padding-top: 3px;
+  }
+  .club-details #profile .ratings {
+    padding-bottom: 16px;
+  }
+  .club-details #profile .identity {
+    min-height: 62px;
+  }
+  .club-details .club-choices {
+    padding: 19px 0 23px;
+  }
+  .shot-link {
+    min-height: 50px;
+    padding: 7px 11px;
+    border-radius: 13px;
+    margin-bottom: 0;
+    gap: 8px;
+  }
+  .shot-link > span {
+    flex: 1;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 5px;
+  }
+  .shot-link small {
+    white-space: nowrap;
+    font-size: 0.82rem;
+  }
+  .shot-link .shot-symbol {
+    width: 28px;
+    height: 28px;
+  }
+}
+@media (max-width: 900px) and (max-height: 815px) {
+  .club-details #profile .identity {
+    min-height: 54px;
+  }
+  .club-details #profile .ratings {
+    padding-bottom: 11px;
+  }
+  .club-details .club-choices {
+    padding: 13px 0 18px;
+  }
+  .shot-link {
+    min-height: 46px;
+  }
+  .club-home {
+    --lead-space: clamp(155px, min(88vw, var(--available) - 403px), 390px);
+  }
+}
+@media (max-width: 900px) and (max-height: 735px) {
+  .club-home {
+    --lead-space: clamp(155px, min(83vw, var(--available) - 374px), 345px);
+  }
+}
+@media (max-width: 465px) {
+  .large .shot-link small {
+    display: none;
+  }
+}
+@media (max-width: 375px) {
+  .shot-link small {
+    display: none;
+  }
+  .shot-explain {
+    font-size: 0.84rem;
+  }
+  .shot-explain span {
+    font-size: 0.77rem;
+  }
+}
+@media (max-height: 595px) {
+  .shot-map {
+    width: min(100%, 40dvh);
+  }
+}
+button.shot-history {
+  width: 100%;
+  text-align: left;
+  border-top: 1px solid var(--rule);
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 0;
+  justify-content: flex-start;
+}
+button.shot-history b {
+  margin-left: auto;
+}
+.highlight-hole {
+  padding: 6px 12px;
+  color: var(--green);
+}
+@media (min-width: 560px) and (max-height: 520px) and (orientation: landscape) {
+  .reel:has(.highlight-hole) {
+    grid-template-columns: 1fr;
+    text-align: center;
+  }
+}

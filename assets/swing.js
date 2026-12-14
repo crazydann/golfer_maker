@@ -3,7 +3,8 @@
 const Swing = (() => {
   const { dot, unit, cross, along } = SwingMesh
   const { at, top, impact, finish, ball, iron, smooth: ease } = SwingMotion
-  const landing = impact + 1.75
+  const travel = 1.75
+  const landing = impact + travel
   const duration = 4.3
   const cups = [
     [703, 267],
@@ -217,10 +218,19 @@ const Swing = (() => {
     }
   }
 
+  // Air time and run share one clock. A fade lands softly, while a low
+  // stinger gets down early and uses more of the same green to roll out.
+  const stock = { curve: 0, height: 1, carry: 1.35, run: 15, bounce: 17 }
+  const shapes = {
+    draw: { curve: 65, height: 0.96, carry: 1.31, run: 24, bounce: 15 },
+    fade: { curve: -60, height: 1.2, carry: 1.43, run: 7, bounce: 12 },
+    stinger: { curve: 0, height: 0.53, carry: 1.12, run: 36, bounce: 9 },
+  }
+
   // Power and accuracy determine carry and dispersion in free practice.
   // A scored shot already has a result. Its arc may change but the endpoint
   // must still describe exactly that result, including a sunk near-pin shot.
-  function shot(hole, form, { score, aggressive = true, near }) {
+  function shot(hole, form, { score, aggressive = true, near, shape }) {
     const [cupX, cupY] = cups[hole]
     const target = near && practiceTarget(hole, near)
     const short = 78 * clamp((1.13 - form.speed) / 0.52)
@@ -239,9 +249,11 @@ const Swing = (() => {
     }
     const endX = cupX + dx
     const endY = cupY + dy
-    const loft = ((aggressive ? 208 : 162) - 10 * hole) * (0.36 + 0.7 * form.speed)
-    const bend = 46 * form.drift * side
-    return { cupX, cupY, target, endX, endY, loft, bend, pace: 0.35 + 0.93 * form.speed }
+    const arc = Object.hasOwn(shapes, shape) ? shapes[shape] : stock
+    const loft = ((aggressive ? 208 : 162) - 10 * hole) * (0.36 + 0.7 * form.speed) * arc.height
+    // Keep some dispersion from accuracy without reversing a deliberate curve.
+    const bend = arc.curve + 46 * form.drift * side * (arc === stock ? 1 : 0.23)
+    return { cupX, cupY, target, endX, endY, loft, bend, pace: 0.35 + 0.93 * form.speed, arc }
   }
 
   function scene(canvas, course, player, hole, options) {
@@ -251,7 +263,8 @@ const Swing = (() => {
     const model = swingPlayer(player, form.stats)
     const soft = backdrop(course)
     const shadow = surface(480, 83)
-    const { cupX, cupY, target, endX, endY, loft, bend, pace } = shot(hole, form, options)
+    const { cupX, cupY, target, endX, endY, loft, bend, pace, arc } = shot(hole, form, options)
+    const trail = arc === stock ? 0.41 : arc.carry * 0.72
     const launch = framing(impact, 960, 540, near).camera
 
     return (seconds) => {
@@ -268,15 +281,20 @@ const Swing = (() => {
       const pinX = mix(camera.x, endX, zoom),
         pinY = mix(camera.y, endY, zoom)
       const flight = (time) => {
-        const f = clamp(time / 1.35)
+        const f = clamp(time / arc.carry)
         const depth = 1 + pace * f
         const progress = ((1 + pace) * f) / depth
-        const roll = clamp((time - 1.35) / 0.4)
-        const bounce = Math.abs(Math.sin(2 * Math.PI * roll)) * 17 * (1 - roll) ** 1.45
+        // A draw starts to the right of the target and turns back left.
+        // Apply its offset in perspective so it flattens into the roll.
+        const turn = arc === stock ? f : progress
+        const roll = clamp((time - arc.carry) / (travel - arc.carry))
+        const bounce = Math.abs(Math.sin(2 * Math.PI * roll)) * arc.bounce * (1 - roll) ** 1.45
         const run = (1 - roll) ** 2
-        const ground = pinY + 5 * run
+        const ground = pinY + (arc.run / 3) * run
         return [
-          mix(startX, pinX - 15, progress) + 15 * (1 - run) + 4 * f * (1 - f) * bend,
+          mix(startX, pinX - arc.run, progress) +
+            arc.run * (1 - run) +
+            4 * turn * (1 - turn) * bend,
           mix(startY, ground, progress) - (4 * loft * f * (1 - f)) / depth - bounce,
           radius / (1 + 1.2 * f),
           ground,
@@ -310,8 +328,8 @@ const Swing = (() => {
         }
       }
       const [x, y, r, ground] = flight(t)
-      if (t > 0 && t < 1.35) {
-        const [u, v] = flight(t - 0.41)
+      if (t > 0 && t < arc.carry) {
+        const [u, v] = flight(t - trail)
         const tracer = c.createLinearGradient(u, v, x, y)
         tracer.addColorStop(0, '#ffffec00')
         tracer.addColorStop(1, '#fffff6')
@@ -319,10 +337,12 @@ const Swing = (() => {
         c.lineWidth = 3.5
         c.beginPath()
         for (let j = 0; j <= 18; j++) {
-          const [a, b] = flight(t - 0.41 * (1 - j / 18))
+          const [a, b] = flight(t - trail * (1 - j / 18))
           c.lineTo(a, b)
         }
+        if (arc !== stock) c.globalAlpha = ease((arc.carry - t) / 0.17)
         c.stroke()
+        c.globalAlpha = 1
       }
       const drop = target?.sunk ? ease((t - 1.68) / 0.09) : 0
       if (drop) {
@@ -330,9 +350,9 @@ const Swing = (() => {
         c.globalAlpha = 1 - drop
         c.translate(0, 5 * drop)
       }
-      if (t <= 0 || t > 1.3)
+      if (t <= 0 || t > arc.carry - 0.05)
         oval(x, t <= 0 ? startY + radius + 1 : ground + 4, r * 1.2, 1.8, '#33422899')
-      if (target && t >= 1.35) {
+      if (target && t >= arc.carry) {
         oval(x, y, r + 3.2, r + 3.2, '#183737')
         oval(x, y, r + 1.8, r + 1.8, '#fffdf4')
       }
@@ -340,9 +360,9 @@ const Swing = (() => {
       oval(x, y, r, r, '#ffffff')
       oval(x, y + r * 0.5, r * 0.75, r * 0.37, '#c2dbe4')
       if (drop) c.restore()
-      if (target && t >= 1.35 && drop < 1) {
+      if (target && t >= arc.carry && drop < 1) {
         local(x, ground + 16 + 2 * Math.sin(8 * t), 0, () => {
-          c.globalAlpha = (1 - drop) * ease((t - 1.32) / 0.08)
+          c.globalAlpha = (1 - drop) * ease((t - (arc.carry - 0.03)) / 0.08)
           const chevron = 'M0 0 L15 17 L10 22 L0 16 L-10 22 L-15 17Z'
           draw(chevron, null, '#193531', 7)
           draw(chevron, '#ff5330', '#fffbea', 3)

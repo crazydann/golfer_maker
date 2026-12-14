@@ -1,0 +1,214 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 324" width="400" height="324">
+  <defs>
+    <linearGradient id="water" x1=".06" y1=".6" x2="1" y2=".33">
+      <stop stop-color="#66c6ad"/><stop offset=".42" stop-color="#278e91"/><stop offset="1" stop-color="#164e73"/>
+    </linearGradient>
+    <linearGradient id="grass" x1=".17" y1=".92" x2=".84" y2=".04">
+      <stop stop-color="#285d43"/><stop offset=".28" stop-color="#457846"/><stop offset=".65" stop-color="#528549"/><stop offset="1" stop-color="#356b45"/>
+    </linearGradient>
+    <linearGradient id="approach" x1=".15" y1="1" x2=".7" y2="0">
+      <stop stop-color="#477e49"/><stop offset=".56" stop-color="#62994d"/><stop offset="1" stop-color="#85b454"/>
+    </linearGradient>
+    <radialGradient id="putting" cx=".25" cy=".17" r=".99">
+      <stop stop-color="#abd16d"/><stop offset=".65" stop-color="#88bb5d"/><stop offset="1" stop-color="#6aa054"/>
+    </radialGradient>
+    <linearGradient id="sand" x2=".48" y2="1">
+      <stop stop-color="#967a51"/><stop offset=".23" stop-color="#ceb783"/><stop offset=".7" stop-color="#edd8a1"/><stop offset="1" stop-color="#fff0bd"/>
+    </linearGradient>
+    <linearGradient id="leaf" x2=".68" y2=".96">
+      <stop stop-color="#839e4d"/><stop offset=".45" stop-color="#387249"/><stop offset="1" stop-color="#0c3f38"/>
+    </linearGradient>
+    <pattern id="lines" patternUnits="userSpaceOnUse" width="34" height="34" patternTransform="rotate(-38)">
+      <path fill="#e9faae" opacity=".11" d="M0 0h17v34H0z"/>
+      <path fill="#103e34" opacity=".05" d="M0 0h34v17H0z"/>
+      <path stroke="#ecffbc" stroke-width=".3" fill="none" opacity=".25" d="M.6 0v34m15.8-34v34"/>
+    </pattern>
+    <pattern id="grain" patternUnits="userSpaceOnUse" width="24" height="27" patternTransform="rotate(22)">
+      <path fill="#cbdd84" d="m2 0 1.4 3 .2-2ZM14 5l4 1-3-2zm-9 7 4 1-1 1zm7 5 2 2 1-2zm8 8 2-1-4-1ZM1 23l4-1-2-1Z"/>
+      <path fill="#0b4c3c" d="m7 1 3 2-2 1zm6 8 3 1-5 .4Zm6 6 3 1-4 1ZM1 14l3 2-2 1zm5 6 3-1-2-1Zm3 5h3l-5-1Z"/>
+    </pattern>
+    <pattern id="waves" width="47" height="54" patternUnits="userSpaceOnUse" patternTransform="rotate(16)">
+      <path stroke="#b0ead7" fill="none" stroke-width=".6" d="m4 3-2 6m11 12q-2 3-2 8m12 14 1 5m10-43 2 4m2 1 1 5m2 21q-3 5-2 8"/>
+    </pattern>
+    <path id="land" d="M0 0h317l3 20 6 6 1 7 17 13 3 9-3 7-16 11-4 7-13 9-5 11 4 14-3 12 6 7 3 8 13 7 4 7 10 6 8 15-3 11 4 6-5 7 1 9-9 4-6 9-10 3q-22 17-10 37l6 4 2 8 7 4 3 11 11 6 2 6 12 9-2 14H0Z"/>
+    <path id="fairway" d="M170 24C153 20 141 36 143 51c2 18-11 22-26 31-22 13-32 42-16 69 13 22 32 34 33 56 2 31 18 46 57 43 39-3 34-22 67-34 27-10 33-30 20-51-14-22-2-32-18-49-16-17-38-20-23-31 12-8 20-19 20-39 0-20-24-32-40-30Z"/>
+    <path id="green" d="M154 36C167 16 191 16 207 20c13 3 22-3 36 7 20 16 11 43-10 51-15 6-23 11-45 9-16-2-34-11-40-23-6-11-1-20 6-28Z"/>
+    <g id="traps">
+      <path d="M86 64c2-10 12-13 20-23 6-7 11-23 24-25 12-2 16 6 7 13-9 6-6 9-12 14-7 6-16 4-20 14s-21 18-19 7Z"/>
+      <path d="M255 89c-1-9 10-10 9-23-2-15 5-22 14-19 7 2 9 8 5 15-5 9 6 13-4 20-9 6-13-2-19 8-2 4-5 3-5-1Z"/>
+      <path d="M108 224c-9 1-13-10-7-16 5-5 8-15 0-23-5-5 0-16 10-8 10 9 16 25 13 36-4 13-10 10-16 11Z"/>
+    </g>
+    <path id="oak" d="M-10-4c-2-4 2-7 6-6 3-5 9-4 11 0 5-1 8 3 7 8 4 3 2 9-2 10-1 5-8 7-10 4-4 4-10 1-10-2-6 1-7-6-5-8-3-3-1-6 3-6Z"/>
+    <g id="tree">
+      <use href="#oak" transform="translate(8 11) scale(1.08 1)" fill="#092f2a" opacity=".47"/>
+      <use href="#oak" transform="translate(1 2)" fill="#113e32"/>
+      <use href="#oak" fill="url(#leaf)"/>
+      <path fill="#16462e" opacity=".6" d="M-10 3q0 4 5 4 3 6 9 1 7 4 10-4l-1-4q-7 7-12 3-7 4-11 0Z"/>
+      <path fill="#aabe67" opacity=".57" d="M-11-4q0-6 7-5 5-8 10-1l-5-1-2 4-2-1-3 2-1-1-3 4Zm7 5q1-4 4-5l3 2-1 1-2-1Zm7-8 3-2 3 3-3-1-2 3Z"/>
+      <path fill="#71a054" d="m-12 0 3-2-1 4Zm17 3L7 0l4 1-2 1-1-1Z"/>
+    </g>
+    <g id="pine">
+      <path fill="#123932" opacity=".56" d="M-3 2l17-5 12 14-1 11-6 2-4 4-10-6Z"/>
+      <path fill="#133d34" d="m-1-15 5 2 2-2 4 8 5 1-2 3 4 6-5 1 2 4-5 1v4l-7-2-3 4-6-5-6-1 1-4-5-1 3-6-2-4 7-2-1-3 7 1Z"/>
+      <path fill="#286249" d="m-1-15 3 8 4-8 4 9-4 4 8-2-4 6 4 3-8 1-1 5-6-8-6 7 1-4-7-2 6-6-8-4 8-2-1-3 6 1Z"/>
+      <path fill="#649457" d="m-1-15 2 7-3 5-3-4-8 2 5-4 5 1Zm7 0 1 6-4 5 1-5Zm-7 14 4-1 1-2 2 5-5 1-1-2-5 1-2 3-5-1 6-6Z"/>
+      <path fill="#b9cc70" opacity=".65" d="m-3-12 2-3v4l-2 3-1-1-6 1 2-2 4 1Zm-7 12 5-4v2Z"/>
+    </g>
+    <g id="grove">
+      <use href="#pine" transform="translate(7 4) scale(.65)"/>
+      <use href="#tree" transform="translate(24 1) rotate(-15) scale(1.08)"/>
+      <use href="#tree" transform="translate(-4 14) rotate(12) scale(.85)"/>
+      <use href="#pine" transform="translate(15 17)"/>
+      <use href="#tree" transform="translate(35 21) scale(.66)"/>
+    </g>
+    <g id="rocks">
+      <path fill="#115454" opacity=".65" d="m-5 1 11-4 9 11-1 8-7 5-9-6Z"/>
+      <path fill="#435a54" d="m-9 2 9-7L10 0l3 10-8 7-12-5Z"/>
+      <path fill="#9a9c80" d="m-9 2 9-7 9 5-7 6Z"/>
+      <path fill="#6c7767" d="m-9 2 11 4 3 11-12-5Z"/>
+      <path fill="#aac9a3" d="m-9 2 9-7 4 2-4-1Z"/>
+    </g>
+    <g id="spray" fill="#e0ffea">
+      <path d="M0 0c9 1 9 5 7 7l5 2-3 3c6 1 7 5 4 8l-3 5-7-3-4-12Z" opacity=".34"/>
+      <path d="M2 2q6 2 4 7l4 1-4 4 6 1-1 6-4-3-5 2-2-4Z" opacity=".65"/>
+      <path d="m8 4 1-2 2 4Zm5 6 2-2 1 2Zm2 6 4 2-4 1Zm-1 5q1 5-4 6Z" opacity=".8"/>
+    </g>
+    <g id="reed">
+      <path fill="#285b37" d="M-8 0 1 1l5-2-1-3 5 2 6 6-9-1 5 4-8-1-3 4-2-6-7-1Z"/>
+      <path fill="#a3b450" d="m-9-7 3 6v-9l4 7 1-6 2 8 7-7-5 9 6-1-10 5-9-6Z"/>
+      <path fill="#d2cf67" d="m-7-4 3 3-2-7 4 10Zm7 6 5-7-2 5Z"/>
+    </g>
+    <path id="path" d="M98-10C54 25 93 43 67 81c-41 60 22 73 12 125s-11 56 38 125"/>
+  </defs>
+
+  <!-- Tide and rocky shoreline -->
+  <path fill="url(#water)" d="M0 0h400v324H0z"/>
+  <path fill="url(#waves)" opacity=".33" d="M290 0h110v324H290z"/>
+  <g fill="none" stroke-linejoin="round">
+    <use href="#land" stroke="#82d4ae" stroke-width="50" opacity=".15"/>
+    <use href="#land" stroke="#80d4b5" stroke-width="31" opacity=".33"/>
+    <use href="#land" stroke="#d6f4dd" stroke-width="20" opacity=".34"/>
+    <use href="#land" stroke="#eefff5" stroke-width="13" opacity=".74"/>
+    <path stroke="#e4f9de" stroke-width="1.4" opacity=".72" d="M343-5q2 23 16 34t5 28m15 99q4 16 0 26m-33 58q-6 8-1 17 13 31 31 42M343 86q-25 10-11 39m0-40 15-9"/>
+    <path stroke="#bcefd7" stroke-width=".6" d="M351 0q0 15 9 22t11 19m-22 44q-23 12-6 40m33 70q-1 17-12 23m-15 24q-3 13 8 23"/>
+    <use href="#land" stroke="#485e54" stroke-width="9"/>
+  </g>
+  <use href="#spray" transform="translate(321 8) scale(.87)"/>
+  <use href="#spray" transform="translate(334 31) rotate(-28)"/>
+  <use href="#spray" transform="translate(348 47) rotate(27) scale(1.3)"/>
+  <use href="#spray" transform="translate(331 68) rotate(48) scale(1.15)"/>
+  <use href="#spray" transform="translate(310 92) rotate(6) scale(.89)"/>
+  <use href="#spray" transform="translate(307 113) rotate(-19)"/>
+  <use href="#spray" transform="translate(345 156) rotate(-26)"/>
+  <use href="#spray" transform="translate(356 172) rotate(26) scale(1.45)"/>
+  <use href="#spray" transform="translate(349 199) rotate(41)"/>
+  <use href="#spray" transform="translate(329 220) rotate(56) scale(.75)"/>
+  <use href="#spray" transform="translate(308 254) rotate(-28)"/>
+  <use href="#spray" transform="translate(330 282) rotate(-27) scale(.85)"/>
+  <use href="#spray" transform="translate(355 301)"/>
+  <use href="#land" fill="url(#grass)"/>
+  <use href="#rocks" transform="translate(319 14) scale(.7)"/>
+  <use href="#rocks" transform="translate(332 29) scale(.55)"/>
+  <use href="#rocks" transform="translate(343 50) scale(.93)"/>
+  <use href="#rocks" transform="translate(355 47) scale(.44)"/>
+  <use href="#rocks" transform="translate(331 70) scale(.4)"/>
+  <use href="#rocks" transform="translate(310 95) scale(.76)"/>
+  <use href="#rocks" transform="translate(306 116) scale(.83)"/>
+  <use href="#rocks" transform="translate(320 134) scale(.5)"/>
+  <use href="#rocks" transform="translate(341 157) scale(.6)"/>
+  <use href="#rocks" transform="translate(356 179)"/>
+  <use href="#rocks" transform="translate(345 197) scale(.83)"/>
+  <use href="#rocks" transform="translate(362 195) scale(.52)"/>
+  <use href="#rocks" transform="translate(325 224) scale(.45)"/>
+  <use href="#rocks" transform="translate(312 259) scale(.51)"/>
+  <use href="#rocks" transform="translate(339 292) scale(.86)"/>
+  <use href="#rocks" transform="translate(358 306) scale(.63)"/>
+  <use href="#rocks" transform="translate(351 319) scale(1.1)"/>
+
+  <!-- The cart path through the trees -->
+  <path fill="#194c38" d="M0 0h85q-33 19-14 54t-7 63q-13 19 3 52 21 45-3 69t25 86H0z"/>
+  <g fill="none">
+    <use href="#path" stroke-width="8" stroke="#294e39"/>
+    <use href="#path" stroke="#a2aa79" stroke-width="5"/>
+    <use href="#path" opacity=".54" stroke="#e2d4a5" stroke-width="1"/>
+  </g>
+  <path fill="#a7c556" opacity=".29" d="M251 0q47 28 44 59c-2 19-32 29-19 51s17 33 28 29Q284 84 339 60L309 0Zm41 169q4 41-25 59 54-12 71-31Zm-174 98q20 19 63-5l-29-3-19-22z"/>
+  <path fill="#194833" opacity=".27" d="M298 174c5 22-24 57-63 65s-38 28-84 22l-52-12 49 75h204l-73-60c-24-26 35-50 30-70Z"/>
+  <use href="#land" fill="url(#grain)" opacity=".23"/>
+
+  <!-- First cut and alternating mowing passes -->
+  <g stroke-linejoin="round" fill="none">
+    <use href="#fairway" stroke="#95b657" stroke-width="32" opacity=".12"/>
+    <use href="#fairway" stroke="#8fba51" stroke-width="19" opacity=".39"/>
+    <use href="#fairway" stroke="#335e3c" stroke-width="4" opacity=".31"/>
+  </g>
+  <use href="#fairway" fill="url(#approach)"/>
+  <use href="#fairway" fill="url(#lines)"/>
+  <use href="#fairway" fill="url(#grain)" opacity=".065"/>
+  <use href="#green" fill="none" stroke="#497f40" stroke-width="12"/>
+  <use href="#green" fill="none" stroke="#709e48" stroke-width="9"/>
+  <use href="#green" fill="url(#putting)" stroke="#568a44" stroke-width="1.7"/>
+  <use href="#traps" fill="none" stroke="#85a84c" stroke-width="10"/>
+  <use href="#traps" fill="none" stroke="#355a36" stroke-width="3"/>
+  <use href="#traps" fill="url(#sand)" stroke="#756749" stroke-width="1.1"/>
+  <path fill="none" stroke="#fff5d1" stroke-width="1.3" opacity=".7" d="M89 69q10-2 13-9m163 23q10 3 17-6m-79-58q-21-6-38 7m-46 193q8-12 1-24"/>
+  <path fill="none" stroke="#805329" stroke-width=".6" opacity=".36" d="M115 42q9-18 21-20m-28 23q8-20 26-26m133 52q0-18 12-19m-9 21q0-18 11-17M111 218q8-8 3-26m-9 26q11-14 5-31"/>
+  <path fill="none" stroke="#dee986" stroke-width=".8" opacity=".46" d="M131 64q-2-6 0-10M85 181q12-16 18-15M128 231q-10 9-19 7m136 7q38-9 49-31M289 92q-14 7 6 39m-11-41q-14 7 7 42M278 40q7-1 12 7M266 98q-8 5-19 3M213 259q22-12 28-12"/>
+  <rect x="157" y="273" width="86" height="44" rx="14" fill="#254f34"/>
+  <rect x="157" y="270" width="86" height="44" rx="14" fill="#54874b"/>
+  <rect x="164" y="276" width="72" height="32" rx="7" fill="#7bab50"/>
+  <rect x="164" y="276" width="72" height="32" rx="7" fill="url(#lines)"/>
+
+  <!-- Staggered canopies -->
+  <use href="#grove" transform="translate(3 -3) scale(1.35)"/>
+  <use href="#grove" transform="translate(65 -6) scale(.87)"/>
+  <use href="#grove" transform="translate(100 -11) scale(.77)"/>
+  <use href="#grove" transform="translate(-7 32)"/>
+  <use href="#grove" transform="translate(29 20) scale(.95)"/>
+  <use href="#grove" transform="translate(42 52) scale(.68)"/>
+  <use href="#tree" transform="translate(90 34) scale(.8)"/>
+  <use href="#grove" transform="translate(4 60) scale(.9)"/>
+  <use href="#grove" transform="translate(6 90) rotate(-18) scale(1.2)"/>
+  <use href="#grove" transform="translate(-5 115) scale(1.4)"/>
+  <use href="#pine" transform="translate(70 125) scale(.72)"/>
+  <use href="#grove" transform="translate(22 136) rotate(8)"/>
+  <use href="#grove" transform="translate(-6 162) scale(1.33)"/>
+  <use href="#grove" transform="translate(36 159) rotate(20) scale(.82)"/>
+  <use href="#grove" transform="translate(9 201) scale(1.14)"/>
+  <use href="#pine" transform="translate(57 206) scale(.92)"/>
+  <use href="#grove" transform="translate(-4 236)"/>
+  <use href="#grove" transform="translate(28 228) scale(1.07)"/>
+  <use href="#grove" transform="translate(11 260) scale(1.22)"/>
+  <use href="#grove" transform="translate(52 258) scale(.79)"/>
+  <use href="#grove" transform="translate(2 302) scale(1.25)"/>
+  <use href="#grove" transform="translate(54 292) scale(1.19)"/>
+  <use href="#grove" transform="translate(101 295) scale(1.03)"/>
+  <use href="#grove" transform="translate(89 239) scale(.73)"/>
+  <use href="#tree" transform="translate(139 287) scale(.84)"/>
+  <use href="#grove" transform="translate(270 1) scale(.85)"/>
+  <use href="#tree" transform="translate(313 42) scale(1.02)"/>
+  <use href="#tree" transform="translate(306 60) scale(.7)"/>
+  <use href="#grove" transform="translate(290 144) scale(.69)"/>
+  <use href="#tree" transform="translate(321 179)"/>
+  <use href="#grove" transform="translate(262 249) scale(.86)"/>
+  <use href="#grove" transform="translate(285 278) scale(1.21)"/>
+  <use href="#grove" transform="translate(258 306)"/>
+  <use href="#reed" transform="translate(115 55) rotate(25) scale(.52)"/>
+  <use href="#reed" transform="translate(120 53) rotate(18) scale(.45)"/>
+  <use href="#reed" transform="translate(92 84) scale(.6)"/>
+  <use href="#reed" transform="translate(87 153) rotate(20) scale(.5)"/>
+  <use href="#reed" transform="translate(93 159) rotate(-12) scale(.67)"/>
+  <use href="#reed" transform="translate(99 163) scale(.4)"/>
+  <use href="#reed" transform="translate(141 261) scale(.72)"/>
+  <use href="#reed" transform="translate(143 255) scale(.36)"/>
+  <use href="#reed" transform="translate(153 265) scale(.49)"/>
+  <use href="#reed" transform="translate(262 17) scale(.56)"/>
+  <use href="#reed" transform="translate(266 24) scale(.42)"/>
+  <use href="#reed" transform="translate(298 83) scale(.78)"/>
+  <use href="#reed" transform="translate(290 85) rotate(25) scale(.41)"/>
+  <use href="#reed" transform="translate(289 126) scale(.47)"/>
+  <use href="#reed" transform="translate(325 193) scale(.58)"/>
+  <use href="#reed" transform="translate(307 213) scale(.73)"/>
+  <use href="#reed" transform="translate(298 221) rotate(-29) scale(.51)"/>
+  <use href="#reed" transform="translate(296 218) scale(.41)"/>
+</svg>

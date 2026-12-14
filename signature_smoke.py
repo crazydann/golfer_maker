@@ -1,0 +1,164 @@
+"""Run the mobile shot book through graduation. Set GOLFER_URL to change the server."""
+
+from os import getenv
+from shutil import which
+
+from playwright.sync_api import sync_playwright
+
+
+def check_signature(browser):
+    page = browser.new_page(
+        viewport={"width": 390, "height": 844}, has_touch=True, reduced_motion="reduce"
+    )
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_default_timeout(5000)
+    page.add_init_script(
+        "Date.now = () => Number(sessionStorage.now) || Date.UTC(2026, 11, 14, 14, 59)"
+    )
+    page.goto(getenv("GOLFER_URL", "http://127.0.0.1:8000/"))
+    popup = page.locator("dialog#popup")
+    register = popup.locator("#shot-register")
+    badge = page.locator('[data-do="signature"] .bang')
+
+    def saved():
+        game = page.evaluate("JSON.parse(localStorage.getItem(saveKey)).game")
+        assert game == page.evaluate("state")
+        return game
+
+    def action(name):
+        page.locator(f'button[data-do="{name}"]:visible').tap()
+
+    def midnight():
+        page.evaluate("""() => {
+            const day = g.life.koreaDay(Date.now())
+            sessionStorage.now = (day + 1) * 86400000 - 9 * 3600000
+            document.dispatchEvent(new Event('visibilitychange'))
+        }""")
+
+    def hit(shape):
+        assert popup.locator(f'[data-shape="{shape}"][aria-pressed=true]').is_visible()
+        aim = page.evaluate("""shape => {
+            const {bend, drift} = g.signature.target(state, shape, Date.now())
+            return Math.round(-bend - drift)
+        }""", shape)
+        popup.locator("#shot-aim").fill(str(aim))
+        popup.locator("#shot-hit").tap()
+        assert popup.evaluate("el => el.scrollWidth <= el.clientWidth")
+        assert abs(float(popup.locator("#shot-ball").get_attribute("cx")) - 200) < 3
+
+    action("begin")
+    initial = saved()
+    assert badge.is_visible()
+    action("signature")
+    popup.locator("#shot-aim").fill("-22")
+    popup.locator("#shot-hit").tap()
+    assert not register.is_visible() and saved() == initial
+    hit("draw")
+    assert register.is_visible() and saved() == initial
+    register.tap()
+    name = "바닷길 드로"
+    popup.locator(".shot-name input").fill(name)
+    popup.locator(".shot-name button").tap()
+    first = saved()
+    assert first["signature"]["book"]["draw"]["nickname"] == name
+    assert {k: v for k, v in first.items() if k != "signature"} == initial
+
+    page.reload()
+    assert not badge.count() and name in page.locator(".shot-link").inner_text()
+    action("signature")
+    popup.locator("#shot-retry").tap()
+    hit("draw")
+    assert not register.is_visible() and saved() == first
+    action("close")
+
+    midnight()
+    assert badge.is_visible()
+    action("signature")
+    popup.locator("[data-shape=fade]").tap()
+    hit("fade")
+    midnight()  # Midnight between the swing and the explicit registration.
+    register.tap()
+    assert not register.is_visible() and saved() == first
+    hit("fade")
+    register.tap()
+    assert saved()["signature"]["active"] == "fade"
+    popup.locator("[data-shape=draw]").tap()
+    popup.locator("#shot-equip").tap()
+    assert saved()["signature"]["active"] == "draw"
+    action("close")
+
+    # Use the game transitions for the intervening weeks. The first tournament
+    # choices and the season hand-off go through the regular controls.
+    def advance_to(phase):
+        page.evaluate("""phase => {
+            for (let i = 0; state.phase !== phase; i++) {
+                if (i >= 60) throw Error('Could not reach ' + phase)
+                if (state.phase === 'plan') g.train(state)
+                else if (state.phase === 'choice') g.choose(state, 1)
+                else if (state.phase === 'round') g.play(state, false, () => 0.5)
+                else g.proceed(state)
+            }
+            refresh()
+        }""", phase)
+
+    advance_to("round")
+    popup.locator('[data-do="shot"][data-n="0"]').tap()
+    assert not saved()["signature"]["rounds"]
+    popup.locator(".signature-option").tap()
+    used = saved()
+    history = used["signature"]["rounds"]
+    assert len(history) == 1 and history[0]["id"] == "draw"
+    assert history[0]["index"] == 1 and history[0]["score"] == used["round"][1]
+    page.reload()
+    assert saved() == used and not popup.locator(".signature-option").count()
+    assert name in popup.locator(".shot-result").inner_text()
+    popup.locator('[data-do="shot"][data-n="1"]').tap()
+    assert saved()["results"][0]["holes"][1] == history[0]["score"]
+    def watch_highlight():
+        before = page.evaluate("localStorage.getItem(saveKey)")
+        action("highlight")
+        popup.locator("#swing-play:enabled").wait_for()
+        popup.locator(".moments button").nth(1).tap()
+        recorded = history[0]
+        assert recorded["player"]["name"] in popup.locator("#title").inner_text()
+        assert popup.locator("#swing-stats b").all_inner_texts() == [
+            str(recorded["stats"][i]) for i in [0, 1, 3]
+        ]
+        assert not popup.locator("#swing-compare").count()
+        assert popup.locator(".highlight-hole").is_visible()
+        frame = popup.locator("#swing").evaluate("c => c.toDataURL()")
+        action("skip")
+        assert popup.locator('[data-do="highlight"]').is_visible()
+        assert before == page.evaluate("localStorage.getItem(saveKey)")
+        return frame
+
+    advance_to("plan")
+    action("records")
+    action("shotBook")
+    original = watch_highlight()
+    action("close")
+    advance_to("end")
+    assert watch_highlight() == original
+    action("restart")
+    page.fill("#golfer-name", "새선수")
+    page.select_option("#golfer-age", "22")
+    action("begin")
+    action("reset")
+    page.reload()
+    assert "signature" not in saved()
+    action("records")
+    action("album")
+    assert name in popup.inner_text()
+    assert page.evaluate("graduates[0].signature.rounds") == history
+    assert watch_highlight() == original
+    assert not errors, errors
+    page.close()
+    print("PASS signature shots, Korean midnight, tournament use, reload and archive", flush=True)
+
+
+if __name__ == "__main__":
+    with sync_playwright() as playwright:
+        chromium = playwright.chromium.launch(executable_path=which("chromium"))
+        check_signature(chromium)
+        chromium.close()

@@ -123,6 +123,7 @@ const Checkin = (() => {
       </div>
       <div class="club-details">
         ${profile(d)}
+        ${ShotBook.home(target.day)}
         <div class="club-choices">${others.map(item).join('')}</div>
         ${Clubhouse.collectionLink()}
         <div class="club-links">
@@ -220,6 +221,7 @@ const Checkin = (() => {
   }
   function step(k, d) {
     if (k !== L.cursor(state) || d !== L.today(state)) return
+    const before = g.signature.profile(state)
     const result = L.confirm(state, Date.now())
     if (!result) return update()
     const bonus = Club.collect(state)
@@ -228,6 +230,8 @@ const Checkin = (() => {
     if (state.phase === 'plan') {
       const text = rewardLine(result.gains, result.net, result.energy)
       if (bonus) return toast('입문 미션 완료 · 단풍 마커와 100 G 획득')
+      const shot = g.signature.profile(state)
+      if (shot?.level > before?.level) return toast(shot.title + ' Lv. ' + shot.level + ' 달성!')
       toast(name(result.id) + ' 완료' + (text ? ' · ' + text : ''))
     }
   }

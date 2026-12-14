@@ -88,6 +88,10 @@
       'assets/swing-gpu.js',
       'assets/swing.js', 'assets/putt.js', 'assets/putt.css',
       'assets/life.js', 'assets/routine.js', 'assets/routine.css', 'assets/range-lessons.js', 'assets/checkin.js',
+      'assets/signature.js',
+      'assets/shot-book.js',
+      'assets/shot-book.css',
+      'assets/yardage.svg',
       'assets/club.js', 'assets/clubhouse.js', 'assets/club.css']
     const stamp = r => r?.headers.get('etag') || r?.headers.get('last-modified')
     const versions = await Promise.all(sources.map(async path => stamp(await caches.match(path))))

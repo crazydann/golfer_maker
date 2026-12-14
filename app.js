@@ -164,8 +164,19 @@ function speech() {
             ? '오늘의 한 수를 풀어 봐요.'
             : ''
       : ''
+  const shot = g.signature.profile(state)
+  const intent =
+    shot &&
+    [
+      '이번엔 ‘' + shot.title + '’ 한 번 믿어 볼게요!',
+      '파' + g.holes[shot.hole].par + '에서 ' + shot.name + '로 가죠.',
+      shot.name + ' 연습한 만큼 자신 있어요!',
+    ][state.player?.personality ?? 0]
   const lines = [
-    tip || condition || (g.isMatch(state) ? '대회 전엔 체력을 아껴 두죠!' : `첫 홀은 ${why}`),
+    tip ||
+      condition ||
+      intent ||
+      (g.isMatch(state) ? '대회 전엔 체력을 아껴 두죠!' : `첫 홀은 ${why}`),
     state.energy < 60 ? '체력이 낮아요. 쉬어 갈까요?' : '오늘은 어떤 샷을 연습할까요?',
     `주말에 체력을 ${g.recovery(state)} 회복할 수 있어요.`,
     state.practice?.[state.week]
@@ -394,6 +405,7 @@ function records() {
   show(
     `${icon('records')} 기록실`,
     `<button class="secondary full" data-do="growth">${icon('medal')}내 특기와 성장 보기 ${icon('chevron', 18)}</button>
+    <button class="secondary full" data-do="shotBook">${icon('wind')}나의 샷 노트 ${icon('chevron', 18)}</button>
     <button class="secondary full" data-do="markers">${Clubhouse.playerPin()}볼 마커 컬렉션 · ${Club.owned(state).length}/6 ${icon('chevron', 18)}</button>
     ${graduates.length ? `<button class="secondary full" data-do="album">${icon('trophy')}완주 선수 보관함 · ${graduates.length}명</button>` : ''}
     <p>훈련 ${rows.length}주 · 대회 ${state.results.length}회 · 누적 상금 ${money(state.results.reduce((n, r) => n + r.prize, 0))}</p>` +
@@ -457,6 +469,7 @@ function growth() {
       </div>`
       })
       .join('')}
+    <button class="secondary full" data-do="shotBook">${icon('wind')}나의 샷 노트 ${icon('chevron', 18)}</button>
     <button class="secondary full" data-do="records">주간 기록 보기 ${icon('chevron', 18)}</button>${back()}`,
   )
 }
@@ -482,6 +495,7 @@ function summary() {
         <b>능력치 +${w.gains.reduce((a, b) => a + b, 0)}</b></div>
     </div>
     ${awards}
+    ${ShotBook.trainingNote(state)}
     ${w.gains.map((v, i) => (v ? `<div class="row gain type${i}">${icon(g.activities[i].icon, 23)}${focusNames[i]}<b>${before[i]} → ${state.stats[i]}</b><strong>+${v}</strong></div>` : '')).join('')}
     <div class="row">${icon('heart')}체력 <b>${w.before} → ${w.energy}</b></div>
     ${Routine.weekResult(w.days)}
@@ -526,38 +540,66 @@ function round() {
           const [birdie, par, bogey] = g.odds(state, i)
           return `<button class="option" data-do="shot" data-n="${i}">${art(i ? 0 : 2, 44)}<span><b>${label}</b><br>버디 ${birdie}% · 파 ${par}% · 보기 ${bogey}%</span></button>`
         })
-        .join(''),
+        .join('') +
+      ShotBook.tournament(),
     false,
   )
 }
 // Practice never writes a save. Tournament results are committed before the first frame.
 let currentSwing
-function playSwing(id, result, aggressive = true) {
-  const practice = result == null
-  const player = g.normalizePlayer(creating ? draft : state.player)
+function replayHighlight(week, albumIndex) {
+  const golfer = albumIndex === -1 ? state : graduates[albumIndex]
+  const entry = golfer?.signature?.rounds.find((r) => r.week === week)
+  if (!entry?.stats || !popup.open) return
+  // Restore the same album page, expanded cards and scroll position on exit.
+  const children = [...popup.children]
+  const scroll = popup.scrollTop,
+    focus = document.activeElement,
+    dismissible = canClose
+  playSwing(entry.hole, entry.score, true, entry.id, {
+    entry,
+    restore() {
+      popup.replaceChildren(...children)
+      canClose = dismissible
+      popup.scrollTop = scroll
+      focus?.focus({ preventScroll: true })
+    },
+  })
+}
+function playSwing(id, result, aggressive = true, stroke, highlight) {
+  const memory = highlight?.entry
+  const review = result == null || Boolean(memory)
+  const player = g.normalizePlayer(memory ? memory.player : creating ? draft : state.player)
   if (typeof Swing === 'undefined' || !window.Path2D) {
-    if (!practice) return renderCareer()
+    if (!review) return renderCareer()
     return toast('스윙 화면을 불러오지 못했어요. 앱을 다시 열어 주세요.')
   }
   const hole = g.holes[id]
   // An unregistered legacy golfer keeps the season's trained stats even
   // while trying a new appearance. Other drafts start with their own stats.
   const initial = g.create(player)
-  const season = creating && creating !== 'legacy' ? initial : state
+  const season = memory || (creating && creating !== 'legacy' ? initial : state)
   const current = SwingMotion.form(player, season)
+  const shape =
+    !memory && review && (!creating || creating === 'legacy') ? state.signature?.active : stroke
+  const shapeName = g.signature.types.find((t) => t.id === shape)?.name
   const skills = [0, 1, 3]
-  const compare = practice && skills.some((i) => current.stats[i] !== initial.stats[i])
+  const compare = !memory && review && skills.some((i) => current.stats[i] !== initial.stats[i])
   const basic = compare && SwingMotion.form(player, { ...season, stats: initial.stats })
   let showBasic = compare && !!currentSwing?.basic
-  const title = practice
-    ? `<img class="swing-portrait" src="${portrait(player)}" alt=""><span>${player.name} · 연습 스윙<small>${player.age}세 · ${g.personalities[player.personality].name} · ${g.bodies[player.body].name}</small></span>`
-    : `HOLE ${state.round.length} · ${hole.name}`
-  const courses = g.holes
-    .map(
-      (h, i) =>
-        `<button data-do="preview" data-n="${i}" aria-pressed="${i === id}">${h.name}</button>`,
-    )
-    .join('')
+  const title = memory
+    ? `<img class="swing-portrait" src="${portrait(player)}" alt=""><span>${player.name} · ${shapeName} Lv. ${memory.level}<small>${g.tour[g.tourIndex(memory)].name} · ${memory.index + 1}H</small></span>`
+    : review
+      ? `<img class="swing-portrait" src="${portrait(player)}" alt=""><span>${player.name} · ${shapeName || '연습'} 스윙<small>${player.age}세 · ${g.personalities[player.personality].name} · ${g.bodies[player.body].name}</small></span>`
+      : `HOLE ${state.round.length} · ${hole.name}${shapeName ? ' · ' + shapeName : ''}`
+  const courses = memory
+    ? `<span class="highlight-hole">${hole.name} · ${['버디', '파', '보기'][result + 1]}</span>`
+    : g.holes
+        .map(
+          (h, i) =>
+            `<button data-do="preview" data-n="${i}" aria-pressed="${i === id}">${h.name}</button>`,
+        )
+        .join('')
   const moments = [
     ['어드레스', 0],
     ['백스윙 톱', Swing.top],
@@ -565,8 +607,8 @@ function playSwing(id, result, aggressive = true) {
     ['피니시', Swing.finish],
   ]
   const vertical = matchMedia('(max-width: 640px) and (orientation: portrait)')
-  const height = () => (practice && vertical.matches ? 800 : 540)
-  let rate = practice && currentSwing ? currentSwing.rate : 1
+  const height = () => (review && vertical.matches ? 800 : 540)
+  let rate = review && currentSwing ? currentSwing.rate : 1
   currentSwing?.stop()
   popup.classList.add('cinematic')
   show(
@@ -577,7 +619,7 @@ function playSwing(id, result, aggressive = true) {
       <strong id="verdict" role="status"></strong>
     </div>
     ${
-      practice
+      review
         ? `<div class="swing-readout">
         <div id="swing-stats" aria-live="polite"></div>
         ${compare ? '<button disabled id="swing-compare"></button>' : ''}
@@ -601,7 +643,7 @@ function playSwing(id, result, aggressive = true) {
     .querySelector('.dialog-head')
     .insertAdjacentHTML(
       'beforeend',
-      `<button data-do="skip">${practice ? '닫기' : '건너뛰기'}</button>`,
+      `<button data-do="skip">${review ? '닫기' : '건너뛰기'}</button>`,
     )
   popup.querySelector('[data-do=skip]').focus({ preventScroll: true })
   const canvas = $('swing')
@@ -613,8 +655,8 @@ function playSwing(id, result, aggressive = true) {
   const toggle = $('swing-compare')
   function loadSwing() {
     const form = showBasic ? basic : current
-    paint = Swing.scene(canvas, course, player, id, { form, score: result, aggressive })
-    if (!practice) return
+    paint = Swing.scene(canvas, course, player, id, { form, score: result, aggressive, shape })
+    if (!review) return
     $('swing-stats').innerHTML =
       `<span class="sr-only">${showBasic ? '기본' : '현재'} 능력치</span>` +
       skills.map((i) => `<span>${g.activities[i].stat} <b>${form.stats[i]}</b></span>`).join('')
@@ -637,7 +679,7 @@ function playSwing(id, result, aggressive = true) {
   function draw(t) {
     at = t
     paint(t)
-    if (!practice) {
+    if (!review) {
       if (!shown && t >= Swing.landing) {
         shown = true
         $('verdict').textContent = ['버디! −1', '파', '보기 +1'][result + 1]
@@ -674,7 +716,7 @@ function playSwing(id, result, aggressive = true) {
       silence = swingSound(audio, lead)
     if (t > at) draw(t)
     if (at < Swing.duration) frame = requestAnimationFrame(tick)
-    else if (practice) run(false)
+    else if (review) run(false)
     else finishSwing()
   }
   function run(playing) {
@@ -683,11 +725,12 @@ function playSwing(id, result, aggressive = true) {
     silence = null
     last = null
     if (playing) frame = requestAnimationFrame(tick)
-    if (!practice) return
+    if (!review) return
     play.toggleAttribute('data-playing', playing)
     play.setAttribute('aria-label', playing ? '일시 정지' : '재생')
   }
   currentSwing = {
+    restore: highlight?.restore,
     get rate() {
       return rate
     },
@@ -715,7 +758,7 @@ function playSwing(id, result, aggressive = true) {
     // Load the first pose before starting the clock, even on a cold renderer.
     draw(0)
     canvas.parentElement.setAttribute('aria-busy', 'false')
-    if (practice) {
+    if (review) {
       for (const control of popup.querySelectorAll(':disabled')) control.disabled = false
       if (toggle)
         toggle.onclick = () => {
@@ -747,13 +790,15 @@ function playSwing(id, result, aggressive = true) {
     }
     run(true)
   }
-  if (practice) vertical.addEventListener('change', resize)
+  if (review) vertical.addEventListener('change', resize)
   course.src = `assets/holes/${id}.webp`
 }
 function finishSwing() {
   if (!currentSwing) return
+  const restore = currentSwing.restore
   currentSwing.stop()
   popup.classList.remove('cinematic')
+  if (restore) return restore()
   if (creating || state.phase === 'plan') popup.close()
   else renderCareer()
 }
@@ -766,6 +811,7 @@ function podium() {
     `<h3>${r.field.includes(r.score) ? '공동 ' : ''}${r.rank}위 · ${score(r.score)}</h3>
     <p>${r.holes.map((v, i) => `${i + 1}H ${['버디', '파', '보기'][v + 1]}`).join(' / ')}</p>
     <div class="row">${icon('coin')} 상금 <b>+${money(r.prize)}</b></div>
+    ${ShotBook.result(state)}
     <ol class="standings">${scores
       .map(
         ({ name, points, mine }) => `<li class="${mine ? 'mine' : ''}">
@@ -797,6 +843,7 @@ function seasonCard(s) {
     </div>
     <h3>${title}</h3><p>${desc}</p>
     <div class="final-skills">${s.stats.map((n, i) => bar(i, focusNames[i], n, g.activities[i].icon)).join('')}</div>
+    ${ShotBook.season(s)}
     ${results(s)}
     <p>시즌 누적 상금 <b>${money(prizes)}</b></p>
   </div>`
@@ -850,6 +897,7 @@ function resetDialog() {
   )
 }
 const actions = {
+  ...ShotBook.actions,
   ...Routine.actions,
   ...Checkin.actions,
   ...Clubhouse.actions,
@@ -961,12 +1009,15 @@ const actions = {
     refresh()
   },
   shot: (n) => {
+    if (state.phase !== 'round' || !g.odds(state, n)) return
     const hole = g.holeId(state)
+    const shape = n === 2 ? state.signature.active : undefined
     g.play(state, n)
     save()
-    if (autoSwing && !reducedMotion.matches) playSwing(hole, state.round.at(-1), Boolean(n))
+    if (autoSwing && !reducedMotion.matches) playSwing(hole, state.round.at(-1), Boolean(n), shape)
     else renderCareer()
   },
+  highlight: replayHighlight,
   preview: (id) => playSwing(id || 0),
   replay: () => currentSwing?.replay(),
   skip: finishSwing,
@@ -1037,6 +1088,7 @@ function guideDialog() {
     <p>평일에는 하루 한 번 훈련하거나 쉬어요. 생활 관리에서 나이별 회복 규칙과 주간 목표를 보고, 남은 날을 자동으로 채울 수 있어요.</p>
     <p>첫 활동은 바로 확인할 수 있어요. 다음 활동은 한국 시간 오전 6시, 낮 12시, 오후 6시에 차례로 열려요. 직접 확인할 때만 진행돼요.</p>
     <p>‘주간 훈련’에서 남은 주를 미리 계획하세요. 한 주의 훈련 방향을 고르고 요일별로 바꿔 보세요. 능력치가 55, 70, 85에 도달하면 특기가 올라 대회에 유리해져요.</p>
+    <p>홈에서 ‘나만의 샷 만들기’를 열어 보세요. 바람을 읽고 핀 3 m 안에 붙인 샷을 하루 하나 기록해요. 샷 노트에서 이름을 짓고 주특기를 바꿀 수 있어요. 관련 훈련까지 마치면 샷 레벨이 올라요. 대회마다 세 홀 중 한 곳에서 쓸 수 있어요.</p>
     <p>홈의 ‘스윙 보기’에서 파워가 오르면 백스윙이 커지고, 정확도가 오르면 공이 덜 휘어요. 지구력이 높으면 피니시가 더 안정적이에요. 훈련으로 이 수치가 달라지면 ‘백스윙 톱’이나 ‘피니시’에서 멈추고 ‘기본 보기’와 ‘현재 보기’를 번갈아 눌러 보세요.</p>
     <p>퍼팅 연습장에서 경사와 거리를 읽어 보세요. 매주 첫 퍼트에 100 G, 홀인하면 200 G를 받아요.</p>
     <p>성별은 외모에만 영향을 줘요. 나이와 체형에 따라 시작 능력치가 달라져요. 모든 선수의 능력치 합은 175예요.</p>
@@ -1225,7 +1277,7 @@ function startSeason() {
   else {
     if (state.phase === 'end') {
       const { player, stats, results, owned } = state
-      graduates.unshift({ player, stats, results, owned })
+      graduates.unshift({ player, stats, results, owned, signature: g.signature.archive(state) })
     }
     const lesson = state.lesson
     state = g.create(draft)

@@ -178,6 +178,9 @@ const Golf = (() => {
 
   const makeLife = typeof module === 'undefined' ? createLife : require('./assets/life.js')
   const life = makeLife({ activities, cost, gain, clamp, events, isMatch })
+  const makeSignature =
+    typeof module === 'undefined' ? createSignature : require('./assets/signature.js')
+  const signature = makeSignature(life)
   const preview = life.preview
   const train = life.train
 
@@ -282,6 +285,7 @@ const Golf = (() => {
   // Start each three-hole tournament with its signature hole.
   const holeId = (s, n = s.round.length) => (tour[tourIndex(s)].focus + n) % 3
   function odds(s, aggressive) {
+    if (aggressive === 2) return signature.odds(s, holeId(s), odds(s, false), odds(s, true))
     const technique = s.stats[holeId(s)]
     const skill = technique * 0.7 + s.stats[3] * 0.15 + s.energy * 0.15
     const edge = Math.round(skill - (50 + tourIndex(s) * 9)) + life.edge(s)
@@ -297,9 +301,13 @@ const Golf = (() => {
   }
   function play(s, aggressive, random = Math.random) {
     if (s.phase !== 'round') return
-    const [birdie, par] = odds(s, aggressive)
+    const chances = odds(s, aggressive)
+    if (!chances) return
+    const [birdie, par] = chances
     const roll = random() * 100
-    s.round.push(roll < birdie ? -1 : roll < birdie + par ? 0 : 1)
+    const result = roll < birdie ? -1 : roll < birdie + par ? 0 : 1
+    if (aggressive === 2) signature.spend(s, holeId(s), result)
+    s.round.push(result)
     if (s.round.length < 3) return
     const index = tourIndex(s)
     const score = s.round.reduce((a, b) => a + b)
@@ -335,6 +343,7 @@ const Golf = (() => {
     answerLesson,
     activities,
     life,
+    signature,
     gear,
     tour,
     rivals,

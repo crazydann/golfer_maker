@@ -171,3 +171,46 @@ test('training changes carry and curve but cannot reroll a tournament or move a 
     }
   }
 })
+
+test('signature shots keep their direction and run even at the extremes of accuracy', () => {
+  for (const accuracy of [0, 100]) {
+    const profile = form([60, accuracy, 45, 40], { life: { focus: 0 } })
+    for (const hole of [0, 1, 2]) {
+      const hit = (shape) => Swing.shot(hole, profile, { shape })
+      const draw = hit('draw'),
+        fade = hit('fade'),
+        punch = hit('stinger')
+      assert.ok(draw.bend > 0 && fade.bend < 0)
+      assert.ok(Math.abs(punch.bend) < Math.min(draw.bend, -fade.bend))
+      assert.ok(fade.loft > draw.loft && draw.loft > punch.loft)
+      assert.ok(fade.arc.carry > draw.arc.carry && draw.arc.carry > punch.arc.carry)
+      assert.ok(fade.arc.run < draw.arc.run && draw.arc.run < punch.arc.run)
+      assert.deepEqual(hit('unknown'), hit())
+    }
+  }
+})
+
+test('all signature trajectories preserve tournament, practice and near-pin endpoints', () => {
+  const base = form([45, 46, 46, 38])
+  const trained = form([95, 98, 46, 95])
+  for (const hole of [0, 1, 2]) {
+    for (const options of [
+      {},
+      { score: -1 },
+      { score: 0 },
+      { score: 1, aggressive: false },
+      ...[-8, 0, 3].map((error) => ({ near: { distance: 120, error } })),
+    ]) {
+      const normal = Swing.shot(hole, base, options)
+      for (const shape of ['draw', 'fade', 'stinger']) {
+        const shot = Swing.shot(hole, base, { ...options, shape })
+        const improved = Swing.shot(hole, trained, { ...options, shape })
+        assert.ok(shot.loft < improved.loft && shot.pace < improved.pace)
+        assert.notEqual(shot.bend, improved.bend)
+        assert.equal(shot.endX, normal.endX)
+        assert.equal(shot.endY, normal.endY)
+        assert.deepEqual(shot.target, normal.target)
+      }
+    }
+  }
+})

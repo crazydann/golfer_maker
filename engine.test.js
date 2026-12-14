@@ -6,15 +6,25 @@ test('weekly preview matches training, and each week resolves only once', () => 
   const s = Golf.create()
   const forecast = Golf.preview(s)
   assert.deepEqual(s, Golf.create())
-  assert.deepEqual(forecast, { energy: 70, stats: [48, 53, 45, 41], gains: [3, 3, 3, 3] })
+  const { life, ...totals } = forecast
+  assert.deepEqual(totals, { energy: 91, money: 1350, stats: [48, 53, 45, 41], gains: [3, 3, 3, 3] })
+  assert.deepEqual(
+    life.log.map((d) => d.slots[1]),
+    ['work', 'work', 'family', 'work', 'chores', 'family', 'family'],
+  )
+  assert.deepEqual(
+    life.log.map((d) => d.energy),
+    [70, 59, 55, 41, 78, 82, 91],
+  )
   assert.equal(Golf.train(s), true)
   assert.equal(s.phase, 'summary')
   assert.equal(Golf.train(s), false)
   assert.deepEqual(s.stats, forecast.stats)
   assert.equal(s.energy, forecast.energy)
+  assert.equal(s.money, forecast.money)
   Golf.proceed(s)
   assert.equal(s.week, 2)
-  assert.equal(s.energy, 85)
+  assert.equal(s.energy, 100)
   assert.equal(s.weeks.length, 1)
   Golf.train(s)
   Golf.proceed(s)
@@ -29,17 +39,19 @@ test('weekly preview matches training, and each week resolves only once', () => 
 test('incomplete plans and workouts before a needed rest do not advance time', () => {
   const s = Golf.create()
   s.plan[0] = null
-  assert.deepEqual(Golf.preview(s), { missing: 0 })
+  assert.deepEqual(Golf.preview(s), { missing: 0, slot: 2 })
   assert.equal(Golf.train(s), false)
-  s.energy = 10
+  s.energy = 2
   s.plan = [0, 4, 1, 2, 3]
-  assert.deepEqual(Golf.preview(s), { tired: 0 })
+  assert.deepEqual(Golf.preview(s), { tired: 0, slot: 2 })
   assert.equal(Golf.train(s), false)
   assert.equal(s.weeks.length, 0)
   s.plan = [4, 0, 1, 2, 3]
-  assert.equal(Golf.preview(s).energy, 0)
+  assert.equal(Golf.preview(s, 4).energy, 0)
+  assert.equal(Golf.preview(s).energy, 13)
   s.energy = 90
-  assert.equal(Golf.preview(s).energy, 55)
+  assert.equal(Golf.preview(s, 0).energy, 100)
+  assert.equal(Golf.preview(s).energy, 64)
 })
 
 test('recommended plans prioritize the chosen skill while still meeting weekly energy targets', () => {
@@ -58,8 +70,7 @@ test('recommended plans prioritize the chosen skill while still meeting weekly e
             `week ${week}, energy ${energy}, owned [${owned}], plan [${plan}]`,
           )
           if (focus !== null) {
-            const possible = energy + 2 * Golf.cost(s, focus) + 3 * Golf.cost(s, 4) >= target
-            assert.equal(plan.filter((i) => i === focus).length, possible ? 2 : 1)
+            assert.equal(plan.filter((i) => i === focus).length, 2)
           }
         }
       }
@@ -90,8 +101,10 @@ test('gear is paid for once, improves practice, and respects the stat cap', () =
   s.stats[0] = 99
   assert.equal(Golf.preview(s).gains[0], 1)
   const refreshed = Golf.create()
+  const baseEnergy = Golf.preview(refreshed, 4).energy
   assert.ok(Golf.buy(refreshed, 4))
-  assert.equal(Golf.preview(refreshed).energy, 80)
+  assert.equal(Golf.preview(refreshed, 4).energy, baseEnergy + 10)
+  assert.equal(Golf.preview(refreshed).energy, 100)
 })
 
 test('tournament tactics change odds and a tied score shares rank and prize', () => {
@@ -219,9 +232,10 @@ test('putting practice credits only one prize per planning week, including old s
   assert.equal(s.money, 1300)
   Golf.train(s)
   Golf.proceed(s)
+  assert.equal(s.money, 1450) // Monday, Tuesday and Thursday each paid 50 G.
   assert.deepEqual(Golf.awardPractice(s, true), { holed: true, prize: 200 })
   assert.deepEqual(s.practice[1], first)
-  assert.equal(s.money, 1500)
+  assert.equal(s.money, 1650)
   for (const phase of ['summary', 'choice', 'round', 'podium', 'end']) {
     const restricted = { ...Golf.create(), phase }
     assert.equal(Golf.awardPractice(restricted, true), false)
@@ -261,7 +275,9 @@ test('saved positive golfers recover 20 once per week, capped at 100', () => {
   assert.equal(Golf.recovery(Golf.create()), 15)
   assert.equal(Golf.recovery(Golf.create({ personality: 0 })), 15)
   assert.equal(Golf.recovery(Golf.create({ personality: 1 })), 15)
+  s.energy = 59 // Leave room under the energy cap to observe all 20 points of recovery.
   Golf.train(s)
+  assert.equal(s.energy, 70)
   Golf.proceed(s)
   assert.equal(s.energy, 90)
   s.plan.fill(4)

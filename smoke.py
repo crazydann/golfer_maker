@@ -127,12 +127,14 @@ def check_season(browser, width, height):
         click(menu)
         click("close")
     click("sound")
+    click("weekTab")
     click("clear")
     assert not page.locator('button[data-do="train"]').is_enabled()
     click("edit", 1)
     click("set", 3)
     page.reload()
     assert game()["plan"][1] == 3 and not page.evaluate("sound")
+    click("weekTab")
     click("auto")
     click("shop")
     click("buy", 0)
@@ -145,6 +147,9 @@ def check_season(browser, width, height):
         if week == 5:
             legacy = game()
             del legacy["player"]
+            del legacy["life"]
+            for history in legacy["weeks"]:
+                del history["days"]
         for _ in range(4):
             assert page.evaluate("""() =>
                 document.querySelector('#speech').getBoundingClientRect().bottom <
@@ -161,6 +166,7 @@ def check_season(browser, width, height):
         click("proceed")
         if week == 1:
             assert game()["energy"] == min(100, post_training + 20)
+            click("weekTab")  # Reloading the training summary reset the schedule to daily mode.
         if week in (2, 5, 7, 10):
             click("choice", 1)
         if week % 4 == 0:
@@ -181,6 +187,8 @@ def check_season(browser, width, height):
             assert page.locator(".standings li").count() == 8
             assert player["name"] in page.locator(".standings .mine").inner_text()
             click("proceed")
+            if week < 12:
+                click("weekTab")  # The round also reloaded after the first shot.
         if week == 11:
             click("records")
             assert page.locator(".record").count() == week
@@ -276,6 +284,7 @@ def check_practice(browser):
         page.reload()
         assert saved() == won
 
+    page.click('[data-do="weekTab"]')
     for n in range(4):
         focus = page.locator(f'[data-do="auto"][data-n="{n}"]')
         focus.click()
@@ -285,6 +294,10 @@ def check_practice(browser):
     page.click('[data-do="proceed"]')
     trained = saved()
     assert trained["week"] == 2
+    days = trained["weeks"][0]["days"]
+    net = sum(day["net"] for day in days)
+    assert len(days) == 7 and net == 150
+    assert trained["money"] == won["money"] + net
     page.click('[data-do="growth"]')
     assert page.locator(".skill-row").count() == 4
     assert f'+{sum(trained["weeks"][0]["gains"])}점' in page.locator(".growth-heading").inner_text()
@@ -296,7 +309,7 @@ def check_practice(browser):
     assert "+100 G" in result.inner_text()
     page.reload()
     second = saved()
-    assert second["money"] == 1500
+    assert second["money"] == trained["money"] + 100
     assert second["practice"] == {**won["practice"], "2": {"holed": False, "prize": 100}}
     assert not errors, errors
     page.close()

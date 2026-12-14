@@ -79,7 +79,8 @@
   async function watchRelease() {
     const worker = await navigator.serviceWorker.ready
     const sources = ['./', 'app.js', 'engine.js', 'style.css', 'pwa.js', 'icons.js',
-      'assets/swing.js', 'assets/breeze.js', 'assets/blink.js', 'assets/putt.js', 'assets/putt.css']
+      'assets/swing.js', 'assets/breeze.js', 'assets/blink.js', 'assets/putt.js', 'assets/putt.css',
+      'assets/life.js', 'assets/routine.js', 'assets/routine.css']
     const stamp = r => r?.headers.get('etag') || r?.headers.get('last-modified')
     const versions = await Promise.all(sources.map(async path => stamp(await caches.match(path))))
     let checking = false

@@ -1,0 +1,380 @@
+/* The schedule remains readable at the game's larger text setting. */
+#schedule {
+  grid-template-columns: minmax(0, 1fr);
+}
+#schedule:empty {
+  visibility: hidden;
+}
+.schedule-tabs,
+.move-training,
+.day-strip {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 5px;
+}
+.schedule-tabs,
+.move-training {
+  border-radius: 14px;
+  background: #ecf0e9;
+  padding: 4px;
+}
+.schedule-tabs button,
+.move-training button,
+.day-strip button {
+  color: var(--muted);
+  border-radius: 10px;
+  gap: 5px;
+  font-weight: 710;
+}
+.schedule-tabs button[aria-pressed='true'],
+.move-training button[aria-pressed='true'] {
+  color: var(--pine);
+  background: white;
+  box-shadow: 0 1px 5px #103e3429;
+}
+.schedule-tabs button[aria-pressed='true'] .glyph {
+  color: #127059;
+}
+.day-strip button {
+  background: #fff;
+  border: 1px solid var(--rule);
+  position: relative;
+  gap: 0;
+}
+.day-strip button[aria-current='date'] {
+  color: var(--pine);
+  border-color: var(--green);
+}
+.day-strip button[aria-pressed='true'] {
+  background: var(--green);
+  color: white;
+  border-color: var(--green);
+  box-shadow: 0 3px 6px #103e3426;
+}
+.day-strip button:nth-child(7):not([aria-pressed='true']) {
+  color: #a13b25;
+}
+.day-strip .glyph {
+  color: #0b7661;
+}
+.day-strip [aria-pressed='true'] .glyph {
+  color: var(--gold);
+}
+.routine-scene {
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 92px;
+  padding: 16px 20px;
+  color: white;
+  background:
+    linear-gradient(95deg, #082f2cf0 0%, #092f29b0 32%, #0b362200 83%),
+    var(--image) center 57% / cover;
+  text-shadow: 0 1px 3px #0b2417a1;
+}
+.scene-0 {
+  --image: url(daily/morning.webp);
+}
+.scene-1 {
+  --image: url(daily/daytime.webp);
+}
+.scene-2 {
+  --image: url(daily/night.webp);
+}
+.routine-scene h2 {
+  color: white;
+  font-size: 1.33rem;
+  font-weight: 740;
+  letter-spacing: -0.04em;
+  line-height: 1.28;
+  margin-top: 3px;
+}
+.routine-scene span {
+  color: #ffe2a7;
+  font-size: 0.94rem;
+  font-weight: 660;
+}
+.routine-scene button {
+  flex: none;
+  padding: 0 11px 0 14px;
+  border: 1px solid #fff1ccce;
+  background: #123b32ed;
+  box-shadow: 0 1px 7px #071f2466;
+  border-radius: 24px;
+  font-size: 0.94rem;
+  gap: 2px;
+}
+.timeline {
+  display: grid;
+}
+.life-entry {
+  display: grid;
+  grid-template-columns: 2.35em 46px 1fr auto 17px;
+  min-height: 57px;
+  gap: 11px;
+  align-items: center;
+  padding: 4px 6px;
+  text-align: left;
+  border-bottom: 1px solid #e0e4dc;
+}
+.life-entry:last-child {
+  border-bottom: none;
+}
+.life-entry img,
+.daily-option img {
+  object-fit: contain;
+}
+.life-entry b {
+  font-size: 1.07rem;
+  line-height: 1.27;
+}
+.life-entry span {
+  font-size: 0.92rem;
+  color: var(--muted);
+  font-weight: 630;
+}
+.life-entry small {
+  color: var(--green);
+  font-size: 0.94rem;
+  font-weight: 660;
+}
+.life-entry .glyph,
+.day-prediction .glyph {
+  color: var(--muted);
+}
+.life-entry .glyph:first-of-type:not(:last-child) {
+  margin: auto;
+}
+.day-prediction {
+  display: grid;
+  justify-content: stretch;
+  text-align: left;
+  gap: 4px;
+  border-radius: 13px;
+  background: #eaf3e8;
+  padding: 11px 14px;
+}
+.day-prediction.problem {
+  grid-template-columns: 1fr auto;
+  background: #fff1da;
+}
+.day-prediction > span,
+.life-deltas,
+.life-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.day-prediction strong {
+  margin-left: auto;
+  color: var(--green);
+}
+.life-deltas {
+  font-size: 0.92rem;
+  justify-content: space-between;
+  color: #365749;
+  line-height: 1.5;
+  font-weight: 610;
+}
+.life-deltas span {
+  white-space: nowrap;
+}
+.receipt {
+  font-size: 1rem;
+}
+.life-note {
+  color: var(--green);
+  font-weight: 680;
+  background: #edf4ea;
+  padding: 10px 13px;
+  border-radius: 11px;
+  gap: 8px;
+}
+.life-note:has(.glyph) {
+  display: grid;
+  grid-template-columns: auto 1fr;
+}
+.life-goals {
+  display: grid;
+  gap: 12px;
+}
+.life-goals > div {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1fr auto auto;
+  gap: 5px 12px;
+  font-size: 0.96rem;
+}
+.life-goals strong {
+  display: flex;
+  align-items: center;
+  color: var(--green);
+  gap: 3px;
+}
+.life-goals progress {
+  width: 100%;
+  height: 8px;
+  grid-column: 1/-1;
+  appearance: none;
+  border: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #e6ebe3;
+}
+.life-goals progress::-webkit-progress-bar {
+  background: #e6ebe3;
+}
+.life-goals progress::-webkit-progress-value {
+  background: #288862;
+  border-radius: 10px;
+}
+.life-goals progress::-moz-progress-bar {
+  background: #288862;
+  border-radius: 10px;
+}
+.life-hint {
+  color: var(--muted);
+  font-size: 0.94rem;
+}
+.days-log {
+  width: 100%;
+  background: #f5f3e9;
+  border-radius: 12px;
+  padding: 0 12px;
+}
+.days-log summary {
+  cursor: pointer;
+  font-weight: 690;
+  color: var(--pine);
+  padding: 11px 0;
+}
+.days-log div,
+.days-log > p {
+  padding: 10px 0;
+  border-top: 1px solid var(--rule);
+  font-size: 0.95rem;
+}
+.days-log small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.94rem;
+}
+.daily-option small {
+  display: block;
+  margin: 3px 0;
+  font-size: 0.92rem;
+}
+@media (hover: hover) {
+  button.life-entry:hover {
+    background: var(--mint);
+    border-radius: 9px;
+  }
+}
+@media (max-width: 560px), (min-width: 901px) and (max-width: 1099px), (max-height: 810px) {
+  .routine-scene {
+    min-height: 76px;
+    padding: 10px 14px;
+  }
+  .routine-scene h2 {
+    font-size: 1.18rem;
+  }
+  .schedule-tabs button,
+  .move-training button {
+    font-size: 1rem;
+  }
+  .life-entry {
+    min-height: 50px;
+    grid-template-columns: 2.3em 40px 1fr auto 17px;
+    padding: 3px;
+    gap: 7px;
+  }
+  .life-entry img {
+    width: 40px;
+    height: 40px;
+  }
+  .day-prediction {
+    padding: 9px 11px;
+  }
+  .day-strip {
+    gap: 4px;
+  }
+}
+@media (max-width: 415px) {
+  .routine-scene button {
+    padding-inline: 10px 6px;
+  }
+  .life-entry {
+    gap: 5px;
+    padding-inline: 0;
+  }
+  .life-entry b {
+    font-size: 1.01rem;
+  }
+  .life-entry small {
+    font-size: 0.9rem;
+  }
+  .life-deltas {
+    font-size: 0.87rem;
+    gap: 2px 6px;
+  }
+  .life-goals > div {
+    gap: 4px 6px;
+  }
+}
+@media (max-width: 365px) {
+  .day-strip {
+    gap: 2px;
+  }
+  .life-entry {
+    grid-template-columns: 2.1em 35px minmax(0, 1fr) auto 17px;
+    gap: 4px;
+  }
+  .life-entry img {
+    width: 35px;
+    height: 35px;
+  }
+  .routine-scene {
+    padding-inline: 10px;
+  }
+  .day-prediction {
+    padding: 9px;
+  }
+  .day-prediction strong {
+    font-size: 0.91rem;
+  }
+  .schedule-tabs button {
+    gap: 3px;
+  }
+}
+
+.life-goals small {
+  grid-column: 1/-1;
+  color: var(--green);
+  font-size: 0.91rem;
+}
+.forecast.problem {
+  padding: 0;
+}
+.problem.day-prediction {
+  width: 100%;
+}
+@media (min-width: 901px) {
+  nav [data-do='putt'] {
+    display: inline-flex;
+  }
+}
+@media (min-width: 901px) and (max-width: 1024px) {
+  nav [data-do='putt'] img {
+    display: none;
+  }
+  nav button {
+    padding-inline: 2px;
+  }
+  .tools .balance {
+    margin-right: 3px;
+  }
+}

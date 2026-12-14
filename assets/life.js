@@ -1,0 +1,436 @@
+// A day is resolved in order, first the sleep leading into it and then three waking slots.
+// All numbers below are simulation rules. No sensor data or calendar permissions are needed.
+function createLife({ activities, cost, gain, clamp, events, isMatch }) {
+  const names = ['월', '화', '수', '목', '금', '토', '일']
+  const times = ['아침', '낮', '저녁']
+  const options = [
+    ['walk', 'balance', 'meal', 'watch', 'strength'],
+    ['work', 'chores', 'family', 'screen', 'video', 'walk', 'balance'],
+    ['family', 'dinner', 'journal', 'screen', 'video', 'strength'],
+  ]
+  const actions = {
+    walk: {
+      name: '빠르게 걷기',
+      art: 0,
+      energy: -3,
+      focus: 3,
+      fatigue: 1,
+      minutes: 30,
+      tip: '활동 30분을 채우고 집중을 다져요.',
+    },
+    balance: {
+      name: '균형 운동',
+      art: 1,
+      energy: -2,
+      focus: 4,
+      fatigue: -5,
+      tip: '피로를 풀고 무게중심을 잡아요.',
+    },
+    meal: { name: '아침 식사', art: 2, energy: 4, focus: 1, fatigue: -1, tip: '훈련할 체력을 채워요.' },
+    work: {
+      name: '업무 집중',
+      art: 3,
+      energy: -6,
+      focus: -6,
+      fatigue: 7,
+      money: 50,
+      tip: '장비와 레슨에 쓸 돈을 벌어요.',
+    },
+    family: {
+      name: '가족과 차 한잔',
+      art: 4,
+      energy: 2,
+      focus: 4,
+      fatigue: -4,
+      tip: '일상의 긴장을 풀어요.',
+    },
+    chores: {
+      name: '집안일',
+      art: 5,
+      energy: -2,
+      focus: 2,
+      fatigue: 1,
+      tip: '가벼운 정리로 집중을 되찾아요.',
+    },
+    video: {
+      name: '스윙 영상 분석',
+      art: 7,
+      energy: -2,
+      focus: 4,
+      fatigue: 1,
+      money: -60,
+      tip: '다음 드라이버·아이언 훈련에 +1. 한 번만 쌓여요.',
+    },
+    screen: {
+      name: '스크린 라운드',
+      art: 8,
+      energy: -8,
+      focus: 2,
+      fatigue: 8,
+      money: -80,
+      tip: '이번 주 첫 두 번은 정확도와 퍼팅 중 낮은 능력 +1.',
+    },
+    watch: {
+      name: '워치 걷기',
+      art: 9,
+      energy: -5,
+      focus: 4,
+      fatigue: 3,
+      minutes: 40,
+      tip: '시계로 페이스를 맞추며 활동 40분을 채워요.',
+    },
+    journal: {
+      name: '라운드 복기',
+      art: 10,
+      energy: 0,
+      focus: 6,
+      fatigue: -2,
+      tip: '오늘 훈련을 돌아보며 내일을 준비해요.',
+    },
+    dinner: {
+      name: '저녁 모임',
+      art: 11,
+      energy: 1,
+      focus: 15,
+      fatigue: 3,
+      late: true,
+      tip: '기분을 전환해요. 귀가가 늦어 다음 날 수면은 최대 6시간이에요.',
+    },
+    strength: {
+      name: '근력 운동',
+      item: 3,
+      energy: -7,
+      focus: 1,
+      fatigue: 7,
+      tip: '주 2일 이상 하면 지구력 +1.',
+    },
+  }
+  const presets = {
+    balanced: { name: '균형 생활', tip: '세 번의 출근과 운동, 가족 시간을 고르게 배분해요.' },
+    office: { name: '직장 생활', tip: '평일에 일하고 퇴근 후 훈련해요. 토요일에는 저녁 모임이 있어요.' },
+    active: { name: '필드 준비', tip: '걷기와 균형 운동, 영상 분석, 스크린 라운드를 섞어요.' },
+    rest: { name: '회복 주간', tip: '수면과 가족 시간을 확보하고 피로를 낮춰요.' },
+  }
+  const today = (s) => s.life?.log?.length ?? 0
+  const age = (s) => s.player?.age ?? 45
+  const sleepGuide = (s) => (age(s) >= 65 ? '7~8시간' : age(s) >= 61 ? '7~9시간' : '7시간 이상')
+  // Older players can offset accumulated physical strain with balance work.
+  const strain = (s) => (age(s) < 40 ? 0 : age(s) < 55 ? 1 : age(s) < 65 ? 2 : 3)
+  function sleepEffect(s, sleep) {
+    const rested = sleep >= 7
+    const preferred = rested && (age(s) < 65 || sleep <= 8)
+    return {
+      energy: [2, 7, 9, 10][sleep - 6],
+      focus: preferred ? (sleep === 7 ? 3 : 2) : rested ? 0 : -8,
+      fatigue: rested ? -8 : 6,
+    }
+  }
+  const scheduled = (s, d) => d === 6 && (isMatch(s) || !!events[s.week])
+  const base = () => ({ focus: 60, fatigue: 10, late: false, video: false, hardDays: 0, log: [] })
+  function routine(key, d) {
+    const weekday = d < 5
+    let morning = ['meal', 'balance', 'watch', 'walk', 'walk', 'watch', 'balance'][d]
+    let noon = ['work', 'work', 'family', 'work', 'chores', 'family', 'family'][d]
+    let evening = d === 5 ? 'journal' : 'family'
+    let sleep = 7
+    if (key === 'office') {
+      morning = ['meal', 'walk', 'meal', 'balance', 'walk', 'watch', 'meal'][d]
+      noon = weekday ? 'work' : 'family'
+      evening = d === 5 ? 'dinner' : 'family'
+      sleep = weekday ? 7 : 8
+    } else if (key === 'active') {
+      morning = ['watch', 'balance', 'watch', 'balance', 'watch', 'strength', 'watch'][d]
+      noon = ['video', 'work', 'balance', 'work', 'work', 'screen', 'family'][d]
+      evening = d === 5 ? 'strength' : 'journal'
+      sleep = 8
+    } else if (key === 'rest') {
+      morning = d % 2 ? 'balance' : 'meal'
+      noon = d === 2 ? 'chores' : 'family'
+      sleep = 8
+    }
+    return { slots: [morning, noon, evening], training: weekday ? 2 : -1, sleep }
+  }
+  function calendar(s) {
+    return Array.from({ length: 7 }, (_, d) => {
+      const saved = s.life?.calendar?.[d]
+      const p = saved && valid(saved, d) ? saved : routine('balanced', d)
+      return { ...p, slots: [...p.slots] }
+    })
+  }
+  function cell(s, d, plan, k) {
+    if (scheduled(s, d) && k === 2) return 'reserved'
+    return plan.training === k ? s.plan[d] : plan.slots[k]
+  }
+  function valid(p, d) {
+    return (
+      Number.isInteger(p.training) &&
+      (d < 5 ? p.training >= 0 && p.training <= 2 : p.training === -1) &&
+      [6, 7, 8, 9].includes(p.sleep) &&
+      Array.isArray(p.slots) &&
+      p.slots.length === 3 &&
+      options.every((values, k) => values.includes(p.slots[k]))
+    )
+  }
+  function set(s, d, patch) {
+    if (s.phase !== 'plan' || !Number.isInteger(d) || d < today(s) || d > 6 || !patch) return false
+    const plans = calendar(s)
+    const p = { ...plans[d], ...patch }
+    if (!valid(p, d) || (scheduled(s, d) && p.slots[2] !== plans[d].slots[2])) return false
+    plans[d] = { sleep: p.sleep, slots: [...p.slots], training: p.training }
+    s.life = { ...(s.life || base()), calendar: plans }
+    return true
+  }
+  function preset(s, key) {
+    if (s.phase !== 'plan' || !Object.hasOwn(presets, key)) return false
+    const plans = calendar(s)
+    for (let d = today(s); d < 7; d++) plans[d] = routine(key, d)
+    s.life = { ...(s.life || base()), calendar: plans }
+    return true
+  }
+  function nextWeek(s) {
+    if (!s.life) return
+    const { focus, fatigue, late, video, hardDays } = s.life
+    // The week starts with a fresh, editable copy of the previous routine.
+    s.life = {
+      ...base(),
+      focus: Math.round((focus + 60) / 2),
+      fatigue: Math.max(0, fatigue - 10),
+      late,
+      video,
+      hardDays,
+      calendar: calendar(s),
+    }
+  }
+  // Fatigue and concentration also change the actual tournament, within a narrow range.
+  function edge(s) {
+    if (!s.life) return 0
+    const { focus, fatigue } = s.life
+    return (focus >= 80 ? 2 : focus < 40 ? -2 : 0) - (fatigue >= 60 ? 4 : fatigue >= 35 ? 2 : 0)
+  }
+  function progress(rows) {
+    const totals = { minutes: 0, strength: 0, balance: 0, screen: 0 }
+    for (const row of rows) {
+      for (const id of row.slots) {
+        totals.minutes += actions[id]?.minutes || 0
+        if (id === 'screen') totals.screen++
+      }
+      if (row.slots.includes(3) || row.slots.includes('strength')) totals.strength++
+      if (row.slots.includes('balance')) totals.balance++
+    }
+    return totals
+  }
+  function targets(s, totals) {
+    return [
+      {
+        id: 'minutes',
+        label: '빠르게 걷기',
+        count: totals.minutes,
+        goal: 150,
+        unit: '분',
+        prize: '지구력 +1',
+        skill: 3,
+        bonus: '걷기 체력 소모 2 감소',
+      },
+      {
+        id: 'strength',
+        label: '근력·체력 훈련',
+        count: totals.strength,
+        goal: 2,
+        unit: '일',
+        prize: '지구력 +1',
+        skill: 3,
+        bonus: '드라이버·체력 훈련 피로 2 감소',
+      },
+      {
+        id: 'balance',
+        label: '균형 운동',
+        count: totals.balance,
+        goal: 3,
+        unit: '일',
+        prize: age(s) >= 65 ? '정확도 +2' : '정확도 +1',
+        skill: 1,
+        bonus: '균형 운동 시 집중 2 추가',
+      },
+    ]
+  }
+
+  // Count only closed weeks. Replaying or previewing a day cannot advance a streak.
+  function streaks(s, through = s.week - 1) {
+    const runs = { minutes: 0, strength: 0, balance: 0 }
+    for (let i = 0; i < through; i++) {
+      const totals = progress(s.weeks[i]?.days || [])
+      for (const t of targets(s, totals)) runs[t.id] = t.count >= t.goal ? runs[t.id] + 1 : 0
+    }
+    return runs
+  }
+  function activity(id, runs) {
+    const a = actions[id]
+    if (a.minutes && runs.minutes >= 2)
+      return { ...a, energy: a.energy + 2, habit: '걷기 습관 · 체력 소모 2 감소' }
+    if (id === 'balance' && runs.balance >= 2)
+      return { ...a, focus: a.focus + 2, habit: '균형 습관 · 집중 2 추가' }
+    return a
+  }
+
+  // Forecast and commit share one reducer. Invalid weeks never partially spend gold or energy.
+  function preview(s, end = 6) {
+    if (!Number.isInteger(end) || end < 0 || end > 6) return { missing: today(s) }
+
+    const plans = calendar(s)
+    const life = { ...(s.life || base()), calendar: plans, log: [...(s.life?.log || [])] }
+    const runs = streaks(s)
+    const stats = [...s.stats]
+    let { energy, money } = s
+    for (let d = today(s); d <= end; d++) {
+      const plan = plans[d]
+      const slots = times.map((_, k) => cell(s, d, plan, k))
+      const notes = []
+      const before = energy,
+        cash = money,
+        previous = [...stats],
+        oldFocus = life.focus,
+        oldFatigue = life.fatigue
+      const last = progress(life.log)
+      const sleep = life.late ? 6 : plan.sleep
+      const rest = sleepEffect(s, sleep)
+      energy = clamp(energy + rest.energy)
+      life.focus = clamp(life.focus + rest.focus)
+      life.fatigue = clamp(life.fatigue + rest.fatigue)
+      if (sleep < 7) notes.push((life.late ? '전날 모임으로 ' : '') + '수면 6시간 · 집중 −8, 피로 +6')
+      life.late = false
+      let hard = false,
+        immersed = false
+      function improve(i, v, why) {
+        const change = clamp(stats[i] + v) - stats[i]
+        stats[i] += change
+        notes.push(`${why} · ${activities[i].stat} ${change ? '+' + change : '최고치'}`)
+      }
+      for (const [k, id] of slots.entries()) {
+        if (id === 'reserved') continue
+        if (id == null || (Number.isInteger(id) ? !activities[id] : !Object.hasOwn(actions, id)))
+          return { missing: d, slot: k }
+        const workout = Number.isInteger(id)
+        const a = workout ? activities[id] : activity(id, runs)
+        const de = workout ? cost(s, id) : a.energy
+        if (energy + de < 0) return { tired: d, slot: k }
+        if (money + (a.money || 0) < 0) return { short: d, slot: k }
+        energy = clamp(energy + de)
+        if (!workout) {
+          if (a.habit && !notes.includes(a.habit)) notes.push(a.habit)
+          money += a.money || 0
+          life.focus = clamp(life.focus + a.focus)
+          life.fatigue = clamp(life.fatigue + a.fatigue)
+          if (a.late) life.late = true
+          if (id === 'video') life.video = true
+          if (id === 'screen' && last.screen++ < 2)
+            improve(stats[1] <= stats[2] ? 1 : 2, 1, '스크린 실전')
+          if (id === 'strength') hard = true
+          continue
+        }
+        if (id === 4) {
+          life.focus = clamp(life.focus + 6)
+          life.fatigue = clamp(life.fatigue - 20)
+          continue
+        }
+        const reasons = []
+        let amount = gain(s, id)
+        if (id <= 1 && life.video) {
+          amount++
+          reasons.push('영상 복습 +1')
+          life.video = false
+        }
+        if (life.focus >= 80 && life.log.filter((row) => row.immersed).length < 2) {
+          amount++
+          immersed = true
+          reasons.push('몰입 +1')
+        } else if (life.focus < 40) {
+          amount--
+          reasons.push('집중 부족 −1')
+        }
+        if (life.fatigue >= 35) {
+          amount--
+          reasons.push('피로 누적 −1')
+        }
+        const heavy = id === 0 || id === 3
+        if (heavy) hard = true
+        const sequence = heavy && life.hardDays > 0 && !slots.slice(0, k).includes('balance')
+        const extra = sequence ? strain(s) * 2 : 0
+        if (extra) notes.push(`연속 강훈련 · 피로 +${extra}`)
+        const relief = heavy && runs.strength >= 2 ? 2 : 0
+        if (relief) notes.push('근력 습관 · 훈련 피로 2 감소')
+        life.fatigue = clamp(life.fatigue + [11, 7, 4, 10][id] + extra - relief)
+        life.focus = clamp(life.focus - 3)
+        improve(id, Math.max(1, amount), [a.name, ...reasons].join(' · '))
+      }
+      const gained = () => {
+        const gains = stats.map((v, i) => v - previous[i])
+        return {
+          slots,
+          sleep,
+          immersed,
+          notes,
+          before,
+          energy,
+          net: money - cash,
+          oldFocus,
+          oldFatigue,
+          focus: life.focus,
+          fatigue: life.fatigue,
+          gains,
+        }
+      }
+      life.hardDays = hard ? life.hardDays + 1 : 0
+      const beforeGoals = targets(s, progress(life.log))
+      life.log.push(gained())
+      for (const [i, t] of targets(s, progress(life.log)).entries()) {
+        if (t.count >= t.goal && beforeGoals[i].count < t.goal)
+          improve(t.skill, t.id === 'balance' && age(s) >= 65 ? 2 : 1, t.label + ' 달성')
+      }
+      life.log[d] = gained()
+    }
+    return { energy, money, stats, life, gains: stats.map((v, i) => v - s.stats[i]) }
+  }
+  function commit(s, end) {
+    if (s.phase !== 'plan' || today(s) > end || end > 6) return false
+    const p = preview(s, end)
+    if (!p.stats) return false
+    s.energy = p.energy
+    s.money = p.money
+    s.stats = p.stats
+    s.life = p.life
+    if (end === 6) {
+      const days = p.life.log
+      const gains = s.stats.map((_, i) => days.reduce((n, day) => n + day.gains[i], 0))
+      s.weeks.push({ plan: [...s.plan], days, gains, before: days[0].before, energy: s.energy })
+      s.phase = 'summary'
+    }
+    return true
+  }
+  return {
+    names,
+    times,
+    options,
+    actions,
+    presets,
+    age,
+    sleepGuide,
+    sleepEffect,
+    strain,
+    scheduled,
+    cell,
+    today,
+    calendar,
+    set,
+    preset,
+    progress,
+    targets,
+    preview,
+    nextWeek,
+    edge,
+    streaks,
+    activity,
+    step: (s) => commit(s, today(s)),
+    train: (s) => commit(s, 6),
+  }
+}
+if (typeof module !== 'undefined') module.exports = createLife

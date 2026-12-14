@@ -176,18 +176,10 @@ const Golf = (() => {
     }
   }
 
-  // Rest is capped on the day it occurs. A later break cannot pay for an earlier workout.
-  function preview(s) {
-    const stats = [...s.stats]
-    let energy = s.energy
-    for (const [day, i] of s.plan.entries()) {
-      if (i === null) return { missing: day }
-      if (energy + cost(s, i) < 0) return { tired: day }
-      energy = clamp(energy + cost(s, i))
-      if (i < 4) stats[i] = clamp(stats[i] + gain(s, i))
-    }
-    return { energy, stats, gains: stats.map((v, i) => v - s.stats[i]) }
-  }
+  const makeLife = typeof module === 'undefined' ? createLife : require('./assets/life.js')
+  const life = makeLife({ activities, cost, gain, clamp, events, isMatch })
+  const preview = life.preview
+  const train = life.train
 
   function recommend(s, focus = null) {
     const first = tour[tourIndex(s)].focus
@@ -197,14 +189,27 @@ const Golf = (() => {
       others.sort((a, b) => s.stats[a] - s.stats[b])
       plan.splice(0, 4, focus, focus, others[0], others[1])
     }
+    const start = life.today(s)
+    if (start) {
+      const finished = s.plan.slice(0, start)
+      // A balanced week still covers skills already practised. A new focus starts today.
+      if (!Number.isInteger(focus) || focus < 0 || focus > 3) {
+        for (const id of finished) {
+          const i = plan.indexOf(id)
+          if (i >= 0) plan.splice(i, 1)
+        }
+      }
+      plan.splice(0, 5, ...finished, ...plan.slice(0, Math.max(0, 5 - start)))
+    }
     const minEnergy = isMatch(s) ? 80 : 55
-    while (plan.some((i) => i !== 4)) {
+    for (let n = start; n < 5; n++) {
       const p = preview({ ...s, plan })
-      if (p.energy >= minEnergy) break
-      // Rest before the first unaffordable workout, dropping the lowest priority one.
-      const last = plan.findLastIndex((i) => i !== 4)
+      if (p.energy >= minEnergy || p.short != null) break
+      const last = plan.findLastIndex((i, day) => day >= start && i !== 4)
+      if (last < 0) break
       plan.splice(last, 1)
-      plan.splice(p.tired ?? last, 0, 4)
+      const beforeSession = p.tired != null && p.slot < life.calendar(s)[p.tired].training
+      plan.splice(Math.max(start, Math.min(last, (p.tired ?? last) - Number(beforeSession))), 0, 4)
     }
     return plan
   }
@@ -224,15 +229,6 @@ const Golf = (() => {
     s.owned.push(i)
     return true
   }
-  function train(s) {
-    const p = preview(s)
-    if (s.phase !== 'plan' || !p.stats) return false
-    s.weeks.push({ plan: [...s.plan], gains: p.gains, before: s.energy, energy: p.energy })
-    s.stats = p.stats
-    s.energy = p.energy
-    s.phase = 'summary'
-    return true
-  }
   function advance(s) {
     if (s.week === 12) {
       s.phase = 'end'
@@ -241,6 +237,7 @@ const Golf = (() => {
     s.week++
     s.energy = clamp(s.energy + recovery(s))
     s.phase = 'plan'
+    life.nextWeek(s)
     s.plan = recommend(s)
   }
   function proceed(s) {
@@ -268,7 +265,7 @@ const Golf = (() => {
   function odds(s, aggressive) {
     const technique = s.stats[holeId(s)]
     const skill = technique * 0.7 + s.stats[3] * 0.15 + s.energy * 0.15
-    const edge = Math.round(skill - (50 + tourIndex(s) * 9))
+    const edge = Math.round(skill - (50 + tourIndex(s) * 9)) + life.edge(s)
     let birdie = Math.min(85, Math.max(3, (aggressive ? 49 : 25) + edge))
     // Keep room for all three mastery ranks and the aggressive personality bonus.
     const maxBogey = 100 - birdie - 6 - (aggressive ? 5 : 0)
@@ -317,6 +314,7 @@ const Golf = (() => {
     mastery,
     awardPractice,
     activities,
+    life,
     gear,
     tour,
     rivals,

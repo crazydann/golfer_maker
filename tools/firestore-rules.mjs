@@ -1,5 +1,5 @@
 // firebase emulators:exec --project demo-golfer-maker --only auth,firestore "node tools/firestore-rules.mjs"
-// Use the same Firestore rules with local guest and simulated Google identities.
+// Exercise the project rules with local guest, federated and password identities.
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 
@@ -28,22 +28,34 @@ async function authenticate(operation, details = {}) {
     body: JSON.stringify({ returnSecureToken: true, ...details }),
   })
   assert.equal(res.status, 200)
-  const { localId, idToken } = await res.json()
-  return { uid: localId, token: idToken }
+  const { localId, idToken, refreshToken } = await res.json()
+  return { uid: localId, token: idToken, refreshToken }
 }
 const anonymous = () => authenticate('signUp')
 
+async function refresh(user) {
+  const res = await fetch(`http://${FIREBASE_AUTH_EMULATOR_HOST}/securetoken.googleapis.com/v1/token?key=demo`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ grant_type: 'refresh_token', refresh_token: user.refreshToken }),
+  })
+  assert.equal(res.status, 200)
+  const { id_token, user_id } = await res.json()
+  assert.equal(user_id, user.uid)
+  return { uid: user_id, token: id_token }
+}
+
 // The Auth emulator accepts JSON fixtures as identity provider tokens.
-function google(existing) {
+function federated(providerId, existing) {
   const sub = randomBytes(10).toString('hex')
   const idToken = JSON.stringify({
     sub, email: existing?.email || sub + '@example.test', email_verified: true,
   })
   return authenticate('signInWithIdp', {
     requestUri: 'http://localhost', idToken: existing?.token,
-    postBody: new URLSearchParams({ providerId: 'google.com', id_token: idToken }).toString(),
+    postBody: new URLSearchParams({ providerId, id_token: idToken }).toString(),
   })
 }
+const google = existing => federated('google.com', existing)
 
 async function request(user, suffix, status, body, method = body ? 'POST' : 'GET') {
   const headers = { 'Content-Type': 'application/json' }
@@ -167,13 +179,52 @@ const s = profile('감각' + run, '11' + run + '4')
 const [a, b, c] = await Promise.all([google(), google(), google(third)])
 assert.equal(c.uid, third.uid, 'Google sign-up should preserve the linked guest seat')
 
-// A different sign-in provider in the same Firebase project does not
-// confer access. A subsequently linked Google identity qualifies.
+// A verified email claim from an unrelated provider in the shared project
+// doesn't make it an approved sign-in method.
+const companionGuest = await anonymous()
+const unrelated = await federated('oidc.companion', companionGuest)
+await request(unrelated, member(unrelated), 403)
+await request(unrelated, takenName(p), 403)
+await request(await refresh(companionGuest), takenName(p), 403)
+await commit(unrelated, 403, ...register(unrelated, p))
+
+// Verify a linked guest through the Auth emulator's local mail outbox.
+const credentials = { email: randomBytes(10).toString('hex') + '@example.test', password: randomBytes(10).toString('hex') }
+const pending = await authenticate('update', { idToken: fourth.token, ...credentials })
+assert.equal(pending.uid, fourth.uid)
+await request(pending, path, 200)
+await request(pending, member(pending), 403)
+await request(pending, takenName(p), 403)
+await request(await refresh(fourth), takenName(p), 403)
+await commit(pending, 403, ...register(pending, p))
+await authenticate('sendOobCode', { requestType: 'VERIFY_EMAIL', idToken: pending.token })
+const mailbox = await fetch(`http://${FIREBASE_AUTH_EMULATOR_HOST}/emulator/v1/projects/${project}/oobCodes`)
+assert.equal(mailbox.status, 200)
+const { oobCodes } = await mailbox.json()
+const verification = oobCodes.find(code => code.email === credentials.email && code.requestType === 'VERIFY_EMAIL')
+assert.ok(verification?.oobCode)
+await authenticate('update', { oobCode: verification.oobCode })
+const verified = await refresh(pending)
+await request(await refresh(fourth), takenName(p), 404)
+await request(await refresh(third), takenName(p), 404)
+await request(verified, member(verified), 404)
+await request(verified, save(verified), 403)
+await commit(verified, 200, ...register(verified, profile('메일' + run, '11' + run + '5')))
+await commit(verified, 200, put(save(verified), { data: '{}', rev: 1 }, 'updatedAt'))
+await request(verified, save(verified), 200)
+await request(await authenticate('signInWithPassword', credentials), save(verified), 200)
+await request(pending, save(verified), 403)
+await request(unrelated, save(verified), 403)
+await request(verified, save(a), 403)
+console.log('PASS verified email enrollment, linked guest IDs, unrelated providers and private saves')
+
+// Linking Google confirms the same address and preserves the UID.
 const account = { email: randomBytes(10).toString('hex') + '@example.test', password: randomBytes(10).toString('hex') }
 const other = await authenticate('signUp', account)
 await request(other, member(other), 403)
 await request(other, takenName(p), 403)
 await commit(other, 403, ...register(other, p))
+await request(await authenticate('signInWithPassword', account), takenName(p), 403)
 await google({ ...other, email: account.email })
 const d = await authenticate('signInWithPassword', account)
 assert.equal(d.uid, other.uid)

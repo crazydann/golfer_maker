@@ -4,6 +4,8 @@ import { service } from './firebase-transport.js'
 import { emulator } from './firebase-config.js'
 import {
   GoogleAuthProvider, linkWithPopup, signInWithPopup, linkWithCredential,
+  EmailAuthProvider, createUserWithEmailAndPassword, signInWithEmailAndPassword,
+  sendEmailVerification, sendPasswordResetEmail, reload, getIdToken,
   signInWithCredential, signOut, doc, getDocFromServer, serverTimestamp,
   runTransaction, collection, query, where, onSnapshot,
 } from './firebase-sdk.js'
@@ -15,7 +17,14 @@ let account = null
 export async function ready() {
   const { auth } = service()
   await auth.authStateReady()
-  account = auth.currentUser?.isAnonymous ? null : auth.currentUser?.uid ?? null
+  const user = auth.currentUser
+  account = user?.isAnonymous ? null : user?.uid ?? null
+  // A mail link can update the profile while this phone is away. After a
+  // reload the cached token may still predate verification.
+  if (account && user.emailVerified && user.providerData.some(p => p.providerId === 'password')
+      && !(await user.getIdTokenResult()).claims.email_verified) {
+    await getIdToken(user, true)
+  }
   return account
 }
 
@@ -28,7 +37,7 @@ export async function login() {
 
 async function signInGoogle(auth) {
   const user = auth.currentUser
-  if (user && !user.isAnonymous) return user.uid
+  if (user && !user.isAnonymous) throw Error('identity')
   let demo
   if (emulator) {
     // service() requires both a loopback origin and the isolated demo project.
@@ -56,6 +65,52 @@ async function signInGoogle(auth) {
   }
 }
 
+// Creating a new account can retain a guest's match seats. Signing in to an
+// existing account never attaches a password to a different Firebase UID.
+export async function emailLogin(email, password, create) {
+  const { auth } = service()
+  const current = auth.currentUser
+  if (current && !current.isAnonymous) throw Error('identity')
+  let result
+  if (!create) result = await signInWithEmailAndPassword(auth, email, password)
+  else if (current) result = await linkWithCredential(current, EmailAuthProvider.credential(email, password))
+  else result = await createUserWithEmailAndPassword(auth, email, password)
+  account = result.user.uid
+  return account
+}
+
+export async function resetPassword(email) {
+  try { await sendPasswordResetEmail(service().auth, email) }
+  catch (error) { if (error.code !== 'auth/user-not-found') throw error }
+}
+
+function currentUser() {
+  const { auth } = service()
+  const current = auth.currentUser
+  if (!account || current?.uid !== account) throw Error('identity')
+  return current
+}
+
+export function pendingEmail() {
+  const user = currentUser()
+  return !user.emailVerified && user.providerData.some(p => p.providerId === 'password')
+    ? user.email : null
+}
+
+export async function sendVerification() {
+  if (!pendingEmail()) return
+  await sendEmailVerification(currentUser())
+}
+
+export async function checkVerification() {
+  const user = currentUser()
+  await reload(user)
+  if (!currentUser().emailVerified) throw Error('verify-email')
+  // Firestore reads the ID token, which may still have email_verified=false.
+  await getIdToken(user, true)
+  return currentUser().uid
+}
+
 export async function logout() {
   const { auth } = service()
   if (auth.currentUser && auth.currentUser.uid !== account) throw Error('identity')
@@ -80,6 +135,7 @@ function member() {
   const user = auth.currentUser
   if (!user || user.isAnonymous) throw Error('login')
   if (user.uid !== account) throw Error('identity')
+  if (pendingEmail()) throw Error('verify-email')
   return { db, uid: user.uid }
 }
 
@@ -319,9 +375,9 @@ export function watchSocial(onChange, onError) {
 // Setup failures cannot be repaired by repeatedly signing in. Keep the
 // corresponding client messages independent of the operator's console.
 const setupMessages = {
-  'auth/operation-not-allowed': '아직 Google 로그인을 사용할 수 없어요.',
-  'auth/configuration-not-found': '아직 Google 로그인을 사용할 수 없어요.',
-  'auth/unauthorized-domain': '이 주소에서는 Google 로그인을 이용할 수 없어요.',
+  'auth/operation-not-allowed': '이 로그인 방법은 아직 준비 중이에요. 다른 방법을 선택해 주세요.',
+  'auth/configuration-not-found': '이 로그인 방법은 아직 준비 중이에요. 다른 방법을 선택해 주세요.',
+  'auth/unauthorized-domain': '이 주소에서는 로그인을 이용할 수 없어요.',
   'auth/invalid-api-key': '온라인 멤버십을 준비하고 있어요.',
   'auth/app-not-authorized': '온라인 멤버십을 준비하고 있어요.',
   'auth/auth-domain-config-required': '온라인 멤버십을 준비하고 있어요.',
@@ -337,6 +393,16 @@ export function errorText(error) {
   if (setupIssue(error)) return setupMessages[error.code]
   if (error?.code === 'unavailable') return '서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.'
   const messages = {
+    'auth/invalid-email': '이메일 주소를 확인해 주세요.',
+    'auth/invalid-credential': '로그인 정보를 확인해 주세요. 처음이라면 이메일로 가입할 수 있어요.',
+    'auth/wrong-password': '이메일 또는 비밀번호를 확인해 주세요.',
+    'auth/user-not-found': '이메일 또는 비밀번호를 확인해 주세요.',
+    'auth/weak-password': '더 안전한 비밀번호를 입력해 주세요.',
+    'auth/password-does-not-meet-requirements': '영문 대소문자와 숫자, 기호를 섞어 더 긴 비밀번호를 만들어 주세요.',
+    'auth/email-already-in-use': '이 주소로 가입할 수 없어요. 기존 로그인 방법을 사용하거나 비밀번호를 재설정해 주세요.',
+    'auth/credential-already-in-use': '이미 연결된 계정이에요. 기존 방법으로 로그인해 주세요.',
+    'auth/account-exists-with-different-credential': '가입할 때 사용한 방법으로 로그인해 주세요. 다른 계정과 자동으로 합쳐지지 않아요.',
+    'verify-email': '메일 속 인증 링크를 먼저 누른 뒤 다시 확인해 주세요.',
     'auth/popup-blocked': '팝업이 차단됐어요. Safari나 Chrome에서 팝업을 허용한 뒤 다시 로그인해 주세요.',
     'auth/popup-closed-by-user': '로그인 창을 닫았어요. 언제든 다시 시작할 수 있어요.',
     'auth/cancelled-popup-request': '로그인 창이 이미 열려 있어요.',
@@ -344,7 +410,7 @@ export function errorText(error) {
     'auth/network-request-failed': '로그인 중 연결이 끊겼어요. 인터넷 연결을 확인해 주세요.',
     'resource-exhausted': '이용 요청이 많아요. 잠시 후 다시 시도해 주세요.',
     identity: '다른 창에서 로그인 계정이 바뀌었어요. 게임을 다시 열어 주세요.',
-    login: '먼저 Google 계정으로 로그인해 주세요.',
+    login: '먼저 로그인해 주세요.',
     register: '먼저 닉네임을 등록해 주세요.',
     number: '회원번호 여덟 자리를 입력해 주세요.',
     nickname: '한글, 영문, 숫자로 2~8자의 사용 가능한 닉네임을 입력해 주세요.',

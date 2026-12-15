@@ -27,7 +27,7 @@ const MemberView = (() => {
   function stage(text) {
     panel(`<p role="status">${text}</p>`)
   }
-  // Before golf enrollment, a Google session may exist without a golfer.
+  // Before golf enrollment, a login session may exist without a golfer.
   // Never run the registered player's save-and-logout flow in that case.
   function canSwitch() {
     return !!user && !member && !prefers() && !syncing && !conflict && !connected &&
@@ -36,14 +36,15 @@ const MemberView = (() => {
   function switchButton() {
     if (!user || member || prefers()) return ''
     return canSwitch()
-      ? '<button class="member-sub" data-do="memberSwitch">다른 Google 계정으로 로그인</button>'
-      : '<small>진행 중인 온라인 대결과 점수 전송을 마치면 Google 계정을 바꿀 수 있어요.</small>'
+      ? '<button class="member-sub" data-do="memberSwitch">다른 계정으로 로그인</button>'
+      : '<small>진행 중인 온라인 대결과 점수 전송을 마치면 계정을 바꿀 수 있어요.</small>'
   }
   function problem(err) {
     const setup = service?.setupIssue?.(err)
     panel(`<p role="alert">${message(err)}</p>
       ${setup ? '<small>이 기기에서 계속 키우고 친구와 링크로 대결할 수 있어요.</small>' :
         '<button class="secondary full" data-do="memberRetry">다시 연결</button>'}
+      ${!user && !member && service ? '<button class="member-sub" data-do="member">다른 로그인 방법</button>' : ''}
       <button class="${setup ? 'primary' : 'member-sub'}" data-do="close">이 기기에서 계속하기</button>
       ${switchButton()}`)
   }
@@ -135,11 +136,119 @@ const MemberView = (() => {
 
   function signedOut() {
     panel(`<div class="member-cover"><small>GOLFER MAKER</small><h3>어디서든 내 골퍼로</h3>
-      <p>선수와 훈련 기록을 이어가고 친구와 한 라운드 즐겨보세요.</p></div>
-      ${InviteGate.inApp() ? InviteGate.guide() :
-        '<button class="member-google" data-do="memberLogin">Google로 계속하기</button>'}
-      <small>처음이라면 Google 로그인 후 닉네임을 정해 골퍼 메이커에 가입할 수 있어요. Google 이메일은 친구에게 공개되지 않아요.</small>
-      <button class="member-sub" data-do="close">가입 없이 계속하기</button>`)
+      <p>키우던 선수를 불러오고 친구와 라운드를 즐겨보세요.</p></div>
+      ${InviteGate.inApp() ? InviteGate.guide() : `<div class="member-methods">
+        <button class="member-google" data-do="memberLogin">Google로 계속하기</button>
+        <button class="secondary full" data-do="memberEmail">이메일로 계속하기</button>
+      </div>`}
+      <button class="member-sub" data-do="close">가입 없이 계속하기</button>
+      <small>기존 회원은 가입할 때 사용한 방법을 선택하세요.</small>`)
+  }
+
+  function emailForm(mode) {
+    if (busy || !service) return
+    const create = mode === 'join', reset = mode === 'reset'
+    const previous = $('auth-email')?.value || ''
+    const title = create ? '이메일로 가입하기' : reset ? '비밀번호 재설정' : '이메일 로그인'
+    panel(`<h3>${title}</h3>
+      ${create ? '<small>메일 인증 후 닉네임을 정해요. 친구에게 이메일은 보이지 않아요.</small>'
+        : reset ? '<small>가입한 이메일로 비밀번호를 바꿀 수 있는 링크를 보내요.</small>' : ''}
+      <form id="member-credentials" method="post">
+        <label for="auth-email">이메일</label>
+        <input id="auth-email" type="email" required autocomplete="username" autocapitalize="none" spellcheck="false"
+          placeholder="name@example.com" enterkeyhint="${reset ? 'send' : 'next'}">
+        ${reset ? '' : `<label for="auth-password">비밀번호</label>
+          <div class="member-secret">
+            <input id="auth-password" type="password" required autocomplete="${create ? 'new-password' : 'current-password'}"
+              ${create ? 'minlength="8" placeholder="8자 이상"' : ''} enterkeyhint="done">
+            <button type="button" aria-controls="auth-password" aria-pressed="false" id="auth-reveal">보기</button>
+          </div>`}
+        <small id="auth-notice" role="alert"></small>
+        <button type="submit" class="primary" data-do="emailSubmit">${create ? '가입하고 인증 메일 받기' : reset ? '재설정 메일 받기' : '로그인'}</button>
+      </form>
+      ${create || reset ? '<button class="member-sub" data-do="memberEmail">로그인으로 돌아가기</button>' :
+        `<button class="secondary full" data-do="emailJoin">이메일로 가입하기</button>
+        <button class="member-sub" data-do="emailReset">비밀번호 재설정</button>
+        <button class="member-sub" data-do="member">다른 로그인 방법</button>`}`)
+    const form = $('member-credentials'), email = $('auth-email'), password = $('auth-password')
+    const submit = form.querySelector('[type=submit]'), label = submit.textContent
+    email.value = previous
+    if (password) $('auth-reveal').onclick = function () {
+      const reveal = password.type === 'password'
+      password.type = reveal ? 'text' : 'password'
+      this.setAttribute('aria-pressed', String(reveal))
+      this.textContent = reveal ? '숨기기' : '보기'
+    }
+    form.onsubmit = async event => {
+      event.preventDefault()
+      if (busy || !form.isConnected) return
+      if (staleSeason()) return location.reload()
+      busy = true
+      const controls = $('membership').querySelectorAll('input,button')
+      controls.forEach(control => { control.disabled = true })
+      $('auth-notice').textContent = ''
+      submit.setAttribute('aria-busy', 'true')
+      submit.textContent = reset ? '메일 보내는 중…' : create ? '가입하는 중…' : '로그인 중…'
+      try {
+        if (reset) {
+          await service.resetPassword(email.value.trim())
+          if (onScreen() && form.isConnected) panel(`<h3 id="reset-sent">메일함을 확인해 주세요</h3>
+            <p>가입된 주소라면 재설정 링크가 도착해요. 스팸함도 확인해 주세요.</p>
+            <button class="primary" data-do="memberEmail">이메일 로그인</button>`)
+          return
+        }
+        user = await service.emailLogin(email.value.trim(), password.value, create)
+        if (onScreen()) stage(create ? '인증 메일을 보내고 있어요…' : '골퍼를 확인하고 있어요…')
+        await fetchAccount(create)
+      } catch (error) {
+        if (!onScreen()) return
+        if (!form.isConnected) return problem(error)
+        controls.forEach(control => { control.disabled = false })
+        submit.removeAttribute('aria-busy')
+        submit.textContent = label
+        $('auth-notice').textContent = message(error)
+      } finally {
+        if (password) password.value = ''
+        busy = false
+      }
+    }
+  }
+
+  function verification(address, warning = '') {
+    panel(`<div id="email-verification">
+        <h3>이메일을 인증해 주세요</h3>
+        <strong id="verify-address"></strong>
+        <p>메일 속 링크를 누른 뒤 이 화면으로 돌아와 아래 버튼을 눌러 주세요.</p>
+        <small>메일이 보이지 않으면 스팸함을 확인하세요.</small>
+      </div>
+      <small id="auth-notice" role="status"></small>
+      <button class="primary" data-do="emailVerify">인증 완료 · 계속하기</button>
+      <button class="secondary full" data-do="emailResend">인증 메일 다시 받기</button>
+      ${switchButton()}
+      <button class="member-sub" data-do="close">나중에 인증하기</button>`)
+    $('verify-address').textContent = address
+    $('auth-notice').textContent = warning
+  }
+  async function verify(resend) {
+    if (busy || !$('email-verification')) return
+    const notice = $('auth-notice')
+    const controls = $('membership').querySelectorAll('button')
+    controls.forEach(control => { control.disabled = true })
+    busy = true
+    notice.textContent = resend ? '메일을 보내고 있어요…' : '인증을 확인하고 있어요…'
+    try {
+      if (resend) {
+        await service.sendVerification()
+        notice.textContent = '인증 메일을 다시 보냈어요.'
+      } else {
+        user = await service.checkVerification()
+        await fetchAccount()
+      }
+    } catch (error) { notice.textContent = message(error) }
+    finally {
+      controls.forEach(control => { control.disabled = false })
+      busy = false
+    }
   }
   function card() {
     const p = member
@@ -212,7 +321,17 @@ const MemberView = (() => {
     await reconcile(interactive, created)
     OnlineSync.refresh(true)
   }
-  async function fetchAccount() {
+  async function fetchAccount(send = false) {
+    const pending = service.pendingEmail?.()
+    if (pending) {
+      let warning = ''
+      if (send) {
+        try { await service.sendVerification() }
+        catch (error) { warning = message(error) }
+      }
+      if (onScreen()) verification(pending, warning)
+      return
+    }
     const profile = await service.getProfile(user)
     if (!profile) {
       if (onScreen()) editor(false)
@@ -392,6 +511,9 @@ const MemberView = (() => {
   }
   function listen() {
     if (prefers()) initialize()
+    popup.addEventListener('close', () => {
+      if (!popup.open && $('auth-password')) $('auth-password').value = ''
+    })
     window.addEventListener('storage', event => {
       if (event.key === session) {
         usage.reset()
@@ -413,7 +535,11 @@ const MemberView = (() => {
         if (!usage.setConsent(value === 1)) return toast('설정을 저장하지 못했어요.')
         card()
       },
-      member: open, memberLogin: login, memberRetry: open, memberSwitch: switchAccount,
+      member: open, memberLogin: login,
+      memberEmail: () => emailForm('login'), emailJoin: () => emailForm('join'),
+      emailReset: () => emailForm('reset'), emailSubmit: () => {},
+      emailResend: () => verify(true), emailVerify: () => verify(false),
+      memberRetry: open, memberSwitch: switchAccount,
       memberRename: () => editor(true), memberRegister: () => {},
       memberKeep: () => resolve(false), memberRestore: () => resolve(true),
       memberToggle: async () => {
@@ -430,7 +556,7 @@ const MemberView = (() => {
         await flush()
         if (onScreen()) card()
       },
-      memberLogout: () => panel(`<h3>로그아웃할까요?</h3><p>내 골퍼를 계정에 저장한 뒤 이 기기의 시즌을 닫아요. 같은 Google 계정으로 다시 불러올 수 있어요.</p>
+      memberLogout: () => panel(`<h3>로그아웃할까요?</h3><p>내 골퍼를 계정에 저장한 뒤 이 기기의 시즌을 닫아요. 같은 계정으로 다시 불러올 수 있어요.</p>
         <button class="primary" data-do="confirmLogout">저장하고 로그아웃</button>
         <button class="member-sub" data-do="member">돌아가기</button>`),
       confirmLogout: logout,

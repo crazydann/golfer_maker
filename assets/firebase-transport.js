@@ -18,6 +18,7 @@ export function service() {
       // Firebase warms up the popup handler on mobile. Tests are local only.
       popupRedirectResolver: emulator ? undefined : browserPopupRedirectResolver,
     })
+    auth.languageCode = 'ko'
     db = getFirestore(app)
     if (emulator) {
       connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true })

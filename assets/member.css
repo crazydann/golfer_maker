@@ -44,8 +44,13 @@
 #membership h3, #membership p { margin: 0; }
 #membership .member-line { justify-content: space-between; border-bottom: 1px solid var(--rule); padding-block: 8px; }
 .member-sub, #member-suggestions button { color: var(--green); min-height: 44px; }
+.member-methods, #member-credentials, #email-verification {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
 .member-google { min-height: 52px; border-radius: 28px; background: white; color: #192022; font-weight: 650; }
-#member-name {
+#member-name, #auth-email, .member-secret {
   min-width: 0;
   font: inherit;
   border-radius: 14px;
@@ -54,7 +59,15 @@
   border: 1px solid var(--rule);
   padding: 13px;
 }
-#member-name:focus { outline: 2px solid var(--green); }
+#member-name:focus, #auth-email:focus, .member-secret:focus-within { outline: 2px solid var(--green); }
+.member-secret { display: flex; align-items: center; padding-block: 2px; }
+.member-secret input { flex: 1; outline: none; }
+.member-secret button { color: var(--green); min-width: 48px; font-size: .9rem; }
+#auth-notice:empty { display: none; }
+#membership #auth-notice { color: #ffdaad; }
+#verify-address { overflow-wrap: anywhere; color: var(--green); }
+#member-credentials label { font-size: .94rem; }
+#member-credentials .primary { margin-top: 5px; }
 #member-suggestions { display: flex; flex-wrap: wrap; gap: 8px; }
 #member-suggestions button { background: var(--mint); border-radius: 12px; padding-inline: 12px; }
 #member-suggestions:empty, #member-check:empty { display: none; }
@@ -76,6 +89,9 @@
   #membership .primary[aria-busy=true]::before { display: none; }
 }
 @media (max-width: 370px) {
+  #membership:has(#member-credentials, .member-methods) { gap: 8px; }
+  #member-credentials, .member-methods { gap: 7px; }
+  .member-cover { gap: 11px; }
   #member-card img { width: 54px; height: 54px; }
   #member-card b { font-size: 1.15rem; }
 }

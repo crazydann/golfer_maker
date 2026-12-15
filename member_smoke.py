@@ -160,6 +160,21 @@ def check_site_login(browser):
     login = page.locator("dialog [data-do=memberLogin]").filter(has_text="Google")
     login.wait_for()
     assert login.is_enabled()
+    assert page.locator(".member-methods button").count() == 2
+    tap(page, "memberEmail")
+    page.fill("#auth-email", "nobody@example.test")
+    tap(page, "emailJoin")
+    assert page.input_value("#auth-email") == "nobody@example.test"
+    assert page.locator("#auth-password").get_attribute("autocomplete") == "new-password"
+    assert page.locator("#auth-password").get_attribute("minlength") == "8"
+    page.tap("#auth-reveal")
+    assert page.locator("#auth-password").get_attribute("type") == "text"
+    tap(page, "memberEmail")
+    tap(page, "emailReset")
+    assert not page.locator("#auth-password").count()
+    tap(page, "memberEmail")
+    tap(page, "member")
+    login.wait_for()
     assert not page.locator("#web-key, [data-do=onlineConfig], #member-pending").count()
     page.get_by_role("button", name="가입 없이 계속하기").tap()
     before = create(page, "주말라운드")
@@ -175,7 +190,7 @@ def check_site_login(browser):
     page.locator("dialog [data-do=friendStart]").wait_for()
     assert not errors, errors
     page.close()
-    print("PASS shared web configuration, Google button and unchanged guest save (no sign-in)", flush=True)
+    print("PASS Google and email choices, join/reset forms and unchanged guest save (no sign-in)", flush=True)
 
 
 def check_registration_steps(browser):
@@ -231,9 +246,14 @@ def companion_login(page):
     }""")
 
 
-def register(page, nickname, duplicate=None, shared_uid=None):
+def register(page, nickname, duplicate=None, shared_uid=None, email=None):
     settings(page)
-    tap(page, "memberLogin")
+    if email:
+        begin_email_signup(page, email)
+        confirm_demo_mail(page, email)
+        tap(page, "emailVerify")
+    else:
+        tap(page, "memberLogin")
     field = page.locator("#member-name")
     field.wait_for()
     if shared_uid:
@@ -280,11 +300,102 @@ def shot(page, hole, pick):
     page.locator(f"#online-room[data-hole='{hole + 1}']").wait_for()
 
 
+def confirm_demo_mail(page, email, new_password=None):
+    # Redeem the one-time code directly on loopback. Do not follow a link from
+    # the message or send a test credential to any configured external domain.
+    auth = "http://127.0.0.1:9099"
+    inbox = page.request.get(auth + "/emulator/v1/projects/demo-golfer-maker/oobCodes", max_redirects=0)
+    kind = "PASSWORD_RESET" if new_password else "VERIFY_EMAIL"
+    code = next(item["oobCode"] for item in inbox.json()["oobCodes"]
+                if item["email"] == email and item["requestType"] == kind)
+    method = "resetPassword" if new_password else "update"
+    data = {"oobCode": code}
+    if new_password:
+        data["newPassword"] = new_password
+    reply = page.request.post(auth + "/identitytoolkit.googleapis.com/v1/accounts:" + method + "?key=demo-key",
+                              data=data, max_redirects=0)
+    assert reply.ok and reply.json()["email"] == email
+
+
+def begin_email_signup(page, email):
+    tap(page, "memberEmail")
+    tap(page, "emailJoin")
+    page.fill("#auth-email", email)
+    page.fill("#auth-password", "Demo!" + token_hex(8))
+    tap(page, "emailSubmit")
+    page.locator("#email-verification").wait_for()
+
+
+def check_email_member(browser, suffix):
+    errors = []
+    identity = "email" + suffix
+    email = identity + "@example.test"
+    page = phone(browser, errors, identity, large=True)
+    golf = create(page, "아침산책")
+    # A player who has already connected to an online room has a guest UID.
+    guest_uid = page.evaluate("import('./assets/firebase-transport.js').then(async m => (await m.connect()).uid)")
+    settings(page)
+    begin_email_signup(page, email)
+    tap(page, "emailVerify")
+    page.locator("#auth-notice").filter(has_text="인증 링크").wait_for()
+    assert not page.locator("#member-name").count()
+    assert page.evaluate("localStorage.getItem('gm-session')") is None
+    page.reload()
+    settings(page)
+    page.locator("#email-verification").wait_for()
+    confirm_demo_mail(page, email)
+    tap(page, "emailVerify")
+    page.fill("#member-name", "아침" + suffix)
+    tap(page, "memberRegister")
+    page.locator("#sync-state").filter(has_text="계정에 저장됨").wait_for()
+    profile = page.evaluate("MemberView.profile()")
+    assert profile["uid"] == guest_uid
+    assert email not in page.evaluate("MemberView.api().readSave().then(save => save.data)")
+    page.close()
+
+    restore = phone(browser, errors, identity)
+    restore.tap("#creator [data-do=member]")
+    tap(restore, "memberEmail")
+    tap(restore, "emailReset")
+    restore.fill("#auth-email", email)
+    tap(restore, "emailSubmit")
+    restore.locator("#reset-sent").wait_for()
+    password = "New!" + token_hex(8)
+    confirm_demo_mail(restore, email, password)
+    restore.reload()
+    restore.tap("#creator [data-do=member]")
+    tap(restore, "memberEmail")
+    restore.fill("#auth-email", email)
+    restore.fill("#auth-password", password)
+    # Restoring the remote season triggers navigation immediately.
+    restore.tap("dialog [data-do=emailSubmit]")
+    restore.locator(HOME).wait_for()
+    restore.wait_for_function("uid => MemberView.profile()?.uid === uid", arg=guest_uid)
+    assert restore.evaluate("MemberView.profile()") == profile
+    assert restore.evaluate("state.player") == golf["player"]
+    restore.close()
+
+    # If the game was closed while reading the mail, Auth can load the
+    # verified profile with an old token. The first Firestore read must work.
+    fresh = phone(browser, errors, "fresh" + suffix)
+    fresh.tap("#creator [data-do=member]")
+    begin_email_signup(fresh, "fresh" + email)
+    confirm_demo_mail(fresh, "fresh" + email)
+    fresh.reload()
+    fresh.tap("#creator [data-do=member]")
+    fresh.locator("#member-name").wait_for()
+    assert fresh.evaluate("MemberView.profile()") is None
+    assert not errors, errors
+    fresh.close()
+    print("PASS guest UID, verified email signup, password reset and fresh device restore", flush=True)
+
+
 def check_members(browser):
     if urlsplit(SITE).hostname not in ("localhost", "127.0.0.1"):
         raise ValueError("Member emulator tests must use a local checkout")
     errors = []
     suffix = token_hex(2)
+    check_email_member(browser, suffix)
     host_id = "alice" + suffix
     name, friend = "마스터A" + suffix, "마스터B" + suffix
     host = phone(browser, errors, host_id)
@@ -293,8 +404,8 @@ def check_members(browser):
     number = register(host, name, shared_uid=shared_uid)
     guest = phone(browser, errors, "bob" + suffix, large=True)
     create(guest, "한강주말골퍼")
-    assert register(guest, friend, duplicate=name) != number
-    print("PASS member registration, nickname conflict and distinct member numbers", flush=True)
+    assert register(guest, friend, duplicate=name, email="bob" + suffix + "@example.test") != number
+    print("PASS Google and verified email registration, nickname conflict and distinct member numbers", flush=True)
 
     # A request is not a friendship. The recipient must see the notification and opt in.
     guest.tap(CLOSE)

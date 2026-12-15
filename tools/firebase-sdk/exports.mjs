@@ -3,6 +3,8 @@ export { initializeApp } from 'firebase/app'
 export {
   initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserPopupRedirectResolver,
   signInAnonymously, GoogleAuthProvider, signInWithPopup, linkWithPopup,
+  EmailAuthProvider, createUserWithEmailAndPassword, signInWithEmailAndPassword,
+  sendEmailVerification, sendPasswordResetEmail, reload, getIdToken,
   linkWithCredential, signInWithCredential, signOut, connectAuthEmulator,
 } from 'firebase/auth'
 export {

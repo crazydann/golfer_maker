@@ -59,6 +59,7 @@ def check(browser, *, live=False, missing=False):
     page.on("pageerror", lambda _: errors.append("Operator page script error"))
     page.goto(SITE + "setup.html")
     page.locator("#copy:enabled").wait_for()
+    page.locator("#email").filter(has_text="이메일/비밀번호").wait_for()
     button = page.get_by_role("button", name="로그인 도메인 확인")
     result = page.locator("#auth-result")
     assert result.get_attribute("data-status") == "idle" and not errors and not requests

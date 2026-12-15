@@ -1,0 +1,474 @@
+/* The two invitations share a shelf. One is for friends, the other for the
+   nine-hole event with the game's playing partner. */
+.club-events {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.club-events > :only-child {
+  grid-column: 1 / -1;
+}
+.friend-link,
+.club-events .invite-link {
+  position: relative;
+  min-width: 0;
+  display: grid;
+  align-content: center;
+  justify-content: stretch;
+  gap: 4px;
+  text-align: left;
+  padding: 13px 15px;
+  min-height: 74px;
+  border: 1px solid #f3d8a259;
+  border-radius: 16px;
+  color: #fff6dc;
+  background:
+    linear-gradient(90deg, #10261ee8 4%, #0c291f83),
+    var(--course, url(holes/0.webp)) center 56% / cover;
+}
+.friend-link {
+  background:
+    linear-gradient(100deg, #0b1f24ed 6%, #0e292d69),
+    url(holes/2.webp) center 64% / cover;
+  border-color: #8dcbb9a6;
+}
+.club-events button > .glyph {
+  position: absolute;
+  right: 10px;
+  top: 16px;
+}
+.friend-link b,
+.club-events .invite-link b {
+  font-size: 1.05rem;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 630;
+}
+.friend-link small,
+.club-events .invite-link small {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 3px;
+  padding: 0;
+  font-size: 0.86rem;
+  font-weight: 500;
+  color: #f3e9d1;
+  background: transparent;
+}
+.friend-link small {
+  color: #c7f2e6;
+}
+.friend-welcome {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid #f3d8a259;
+  background: var(--mint);
+  border-radius: 16px;
+}
+.friend-welcome small {
+  color: var(--muted);
+}
+#friendly,
+#friend-tee,
+#friend-board {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+#friendly {
+  text-wrap: pretty;
+  font-variant-numeric: tabular-nums;
+}
+#friendly small {
+  color: var(--muted);
+  font-size: 0.88rem;
+  font-weight: 490;
+}
+#friendly .primary {
+  background: linear-gradient(110deg, #fff5d6, #edce92);
+  border-radius: 16px;
+  min-height: 54px;
+}
+#friendly .secondary {
+  border-radius: 16px;
+}
+#friendly details {
+  border-top: 1px solid var(--rule);
+}
+#friendly summary,
+.friend-sub {
+  color: var(--green);
+  font-weight: 600;
+  font-size: 0.98rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+#friendly summary::-webkit-details-marker {
+  display: none;
+}
+#friendly details[open] summary .glyph {
+  transform: rotate(180deg);
+}
+#friendly ol {
+  display: grid;
+  padding: 4px 0 12px 22px;
+  gap: 10px;
+  color: var(--muted);
+}
+#friendly li::marker {
+  color: var(--gold);
+}
+.friend-cover {
+  background:
+    linear-gradient(107deg, #091e1bde, #0f251866 72%, #03191d20),
+    linear-gradient(0deg, #0b1b18a1, transparent 65%),
+    var(--scenery, url(daily/range.webp)) center 60% / cover;
+  border-radius: 17px;
+  padding: 18px;
+  color: #fff9e8;
+  border: 1px solid #ffecba3a;
+}
+.friend-cover[data-course="0"] { --scenery: url(holes/0.webp); }
+.friend-cover[data-course="1"] { --scenery: url(holes/1.webp); }
+.friend-cover[data-course="2"] { --scenery: url(holes/2.webp); }
+#friendly .friend-cover > small {
+  font-weight: 580;
+  color: #ffe5b5;
+}
+#friendly .friend-cover h3 {
+  color: inherit;
+  font-size: 1.53rem;
+  margin-top: 4px;
+  word-break: keep-all;
+  text-shadow: 0 2px 8px #11241988;
+}
+.friend-cover :is(.friend-player, .friend-group) {
+  margin-top: 18px;
+}
+.friend-player,
+.friend-state,
+.friend-room,
+.friend-group,
+.friend-focus,
+.friend-used,
+.friend-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.friend-face {
+  display: block;
+  flex: none;
+  overflow: hidden;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 1.5px solid #ffe9b7ba;
+}
+.friend-face img {
+  width: 100%;
+  height: 100%;
+  transform: scale(2.15);
+  transform-origin: 59% 7%;
+}
+.friend-group {
+  flex: none;
+  gap: 0;
+}
+.friend-group .friend-face + .friend-face {
+  margin-left: -13px;
+}
+.friend-room {
+  width: 100%;
+  min-height: 77px;
+  text-align: left;
+  padding: 9px 0;
+  border-top: 1px solid var(--rule);
+}
+.friend-room .friend-face {
+  width: 35px;
+  height: 35px;
+}
+.friend-room > span:nth-child(2) {
+  flex: 1;
+}
+.friend-room small,
+.friend-state small,
+.friend-standing small,
+.friend-scores small {
+  display: block;
+  margin-top: 3px;
+}
+.friend-room > .bang {
+  position: static;
+  margin-right: 2px;
+}
+.friend-room .glyph {
+  order: 1;
+}
+.friend-exit,
+.friend-paste-link,
+.friend-tools button {
+  min-height: 44px;
+  font-size: 0.93rem;
+  color: var(--green);
+}
+.friend-tools {
+  justify-content: space-between;
+  border-top: 1px solid var(--rule);
+  padding-top: 4px;
+}
+.friend-tools button:last-child {
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+.friend-remove,
+#friendly [role='alert'] {
+  color: #ffcbbb;
+}
+#friend-tee .friend-cover {
+  position: relative;
+}
+#friend-tee .friend-cover div {
+  position: absolute;
+  bottom: 17px;
+  right: 14px;
+  border-radius: 30px;
+  background: #0b211dd6;
+  padding: 6px 11px;
+  font-size: 0.87rem;
+}
+.friend-state > span:nth-child(3) {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  text-align: right;
+  max-width: 48%;
+}
+.friend-state > span .friend-face {
+  width: 32px;
+  height: 32px;
+  order: 1;
+}
+.friend-state > span b {
+  font-size: 0.98rem;
+}
+.friend-state strong {
+  font-weight: 620;
+  color: var(--gold);
+  margin-left: 3px;
+}
+.friend-target {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--gold);
+  font-weight: 580;
+  font-size: 0.94rem;
+}
+#friendly .friend-used {
+  min-height: 38px;
+}
+.friend-focus {
+  width: 100%;
+  justify-content: flex-start;
+  border: 1px solid var(--rule);
+  border-radius: 13px;
+  padding: 9px 14px;
+  min-height: 49px;
+}
+.friend-focus .glyph,
+.friend-focus b {
+  color: var(--gold);
+}
+.friend-focus i {
+  flex: none;
+  margin-left: auto;
+  width: 40px;
+  height: 24px;
+  background: #43655b;
+  border-radius: 16px;
+  padding: 3px;
+}
+.friend-focus i::after {
+  display: block;
+  content: '';
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: white;
+}
+.friend-focus[aria-pressed='true'] {
+  background: #463e2480;
+  border-color: var(--gold);
+}
+.friend-focus[aria-pressed='true'] i {
+  background: var(--gold);
+}
+.friend-focus[aria-pressed='true'] i::after {
+  background: var(--pine);
+  margin-left: 16px;
+}
+.friend-lines {
+  display: grid;
+  gap: 9px;
+}
+.friend-lines button {
+  border: 1px solid #a0e2c64a;
+  background: #1b3e34;
+  border-radius: 15px;
+  min-height: 75px;
+  padding: 12px 18px;
+  text-align: left;
+  display: grid;
+  justify-content: start;
+  gap: 5px;
+}
+.friend-lines b {
+  padding-right: 7px;
+}
+.friend-lines b span {
+  color: var(--green);
+  font-size: 0.87em;
+  margin-right: 0.55em;
+  padding-right: 0.55em;
+  border-right: 1px solid var(--rule);
+}
+.friend-lines button + button {
+  border-color: #efd6a745;
+  background: #383727;
+}
+.friend-lines button + button b span {
+  color: var(--gold);
+}
+#friendly .friend-note {
+  color: var(--muted);
+  font-size: 0.88rem;
+  text-align: center;
+}
+.friend-standing {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 22px 42px 1fr auto;
+  padding: 10px 0;
+  gap: 10px;
+}
+.friend-standing + .friend-standing {
+  border-top: 1px solid var(--rule);
+}
+.friend-standing > strong {
+  font: 560 1.35rem DM, sans-serif;
+}
+.friend-standing[data-place='1'] > :is(strong, span:first-child),
+.friend-room strong {
+  color: var(--gold);
+}
+.friend-standing em {
+  display: inline-block;
+  font-style: normal;
+  font-size: 0.8rem;
+  padding: 1px 6px;
+  color: var(--pine);
+  background: var(--green);
+  border-radius: 6px;
+}
+.friend-team {
+  padding: 12px 16px;
+  background: var(--mint);
+  border-radius: 14px;
+}
+.friend-team div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  color: var(--green);
+}
+.friend-team div:last-child {
+  color: var(--ink);
+  margin-top: 10px;
+  border-top: 1px solid var(--rule);
+  padding-top: 8px;
+  font-size: 0.9rem;
+}
+.friend-team strong {
+  font-size: 1.2rem;
+}
+.friend-scores {
+  display: grid;
+  grid-template-columns: 1.75fr repeat(3, 1fr);
+  font-size: 0.92rem;
+  padding: 9px 0;
+  text-align: center;
+  align-items: center;
+  border-bottom: 1px solid var(--rule);
+}
+.friend-scores > span:first-child {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.friend-copy {
+  display: flex;
+  align-items: stretch;
+  gap: 7px;
+}
+#friend-input,
+#friend-url {
+  font: 480 17px/1.4 Pretendard, sans-serif;
+  color: var(--ink);
+  background: var(--pine);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  min-width: 0;
+  padding: 12px;
+  resize: vertical;
+  width: 100%;
+}
+.friend-copy button {
+  flex: none;
+  background: var(--mint);
+  color: var(--green);
+  padding: 0 13px;
+  border-radius: 12px;
+  border: 1px solid var(--rule);
+}
+#friend-copy-note {
+  font-size: 0.92rem;
+  color: var(--green);
+}
+#friend-copy-note:empty {
+  display: none;
+}
+@media (max-width: 380px), (max-height: 710px) {
+  .club-events { gap: 7px; }
+  .friend-link,
+  .club-events .invite-link { padding: 10px; }
+  .club-events button > .glyph { display: none; }
+  .friend-link b,
+  .club-events .invite-link b { font-size: 0.97rem; }
+  .friend-link small,
+  .club-events .invite-link small { font-size: 0.8rem; }
+  #friendly,
+  #friend-tee,
+  #friend-board { gap: 9px; }
+  .friend-cover { padding: 12px 14px; }
+  .friend-cover :is(.friend-player, .friend-group) { margin-top: 10px; }
+  #friendly .friend-cover h3 { font-size: 1.27rem; }
+  .friend-lines button { min-height: 66px; padding: 9px 12px; }
+  .friend-state { gap: 6px; }
+  .friend-state > span b { font-size: 0.9rem; }
+  .friend-state > span .friend-face { display: none; }
+  .friend-room { gap: 7px; }
+  .friend-room .friend-group .friend-face + .friend-face { display: none; }
+  .friend-face { width: 36px; height: 36px; }
+  .friend-standing { grid-template-columns: 15px 36px 1fr auto; gap: 8px; }
+  .friend-focus { padding-inline: 10px; }
+  .friend-team { padding: 11px; }
+  .friend-team div:last-child { font-size: 0.82rem; }
+}

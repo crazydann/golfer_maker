@@ -67,7 +67,7 @@
     if (event.source !== navigator.serviceWorker.controller || event.data?.type !== 'golfer-maker:assets') return
     // Before this release the worker could confirm only the old set of
     // cached files. Wait for controllerchange before promising offline use.
-    if (!(event.data.version >= 20)) return
+    if (!(event.data.version >= 21)) return
     setOfflineStatus(event.data.ready ? '오프라인 플레이 준비 완료' : '인터넷에 연결하고 최신 버전을 불러와 주세요.')
   })
   navigator.serviceWorker.addEventListener('controllerchange', checkOffline)
@@ -108,6 +108,11 @@
       'assets/studio.js',
       'assets/return-shot.js',
       'assets/journey.js',
+      'assets/friendly.js',
+      'assets/friendly-link.js',
+      'assets/friendly-book.js',
+      'assets/friendly-view.js',
+      'assets/friendly.css',
       'assets/home.css', 'assets/odds.css', 'assets/odds-view.js',
       'assets/invite.js', 'assets/invite-view.js', 'assets/invite.css', 'assets/markers/6.svg',
       'assets/training.js', 'assets/training-view.js', 'assets/training.css',

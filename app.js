@@ -376,7 +376,7 @@ const parentMenus = [
   ['.pin-grid', 'markers'],
 ]
 const childMenus = new Set([
-  'growth', 'training', 'invite', 'near', 'lesson', 'coach', 'signature', 'putt',
+  'growth', 'training', 'invite', 'friends', 'near', 'lesson', 'coach', 'signature', 'putt',
   'journey', 'shotBook', 'markers', 'album', 'records', 'player', 'guide', 'tour',
 ])
 function rememberMenu(button, action) {
@@ -485,6 +485,7 @@ function records() {
   const shot = g.signature.profile(state)
   const tiles = [
     ['growth', icon('trend', 24), '특기와 성장', nextSpecialty()],
+    ['friends', icon('pair', 24), '친구 대결', FriendlyView.teaser()],
     ['shotBook', icon('wind', 24), '나의 샷 노트', shot ? shot.title + ' Lv.' + shot.level : '첫 주특기 기록하기'],
     ['markers', Clubhouse.playerPin(), '볼 마커 컬렉션', Club.owned(state).length + ' / ' + Club.markers.length + '개 수집'],
   ]
@@ -685,7 +686,7 @@ function replayMemory(entry) {
 function playSwing(id, result, aggressive = true, stroke, highlight) {
   const memory = highlight?.entry
   const review = result == null || Boolean(memory)
-  const player = g.normalizePlayer(memory ? memory.player : creating ? draft : state.player)
+  const player = g.normalizePlayer(highlight?.friend ?? (memory ? memory.player : creating ? draft : state.player))
   if (typeof Swing === 'undefined' || !window.Path2D) {
     if (highlight?.restore && !review) return highlight.restore()
     if (!review) return renderCareer()
@@ -695,7 +696,7 @@ function playSwing(id, result, aggressive = true, stroke, highlight) {
   // An unregistered legacy golfer keeps the season's trained stats even
   // while trying a new appearance. Other drafts start with their own stats.
   const initial = g.create(player)
-  const season = memory || (creating && creating !== 'legacy' ? initial : state)
+  const season = highlight?.friend || memory || (creating && creating !== 'legacy' ? initial : state)
   const current = SwingMotion.form(player, season)
   const shape =
     !memory && review && (!creating || creating === 'legacy') ? state.signature?.active : stroke
@@ -1007,8 +1008,10 @@ function renderCareer() {
   $('creator').hidden = true
   $('career').hidden = false
   render()
-  if (state.phase === 'plan') popup.close()
-  else ({ summary, choice, round, podium, end })[state.phase]()
+  if (state.phase === 'plan') {
+    popup.close()
+    FriendlyView.receive()
+  } else ({ summary, choice, round, podium, end })[state.phase]()
 }
 function resetDialog() {
   show(
@@ -1072,6 +1075,7 @@ function newYear() {
 const actions = {
   ...GolfStory.actions,
   ...InviteView.actions,
+  ...FriendlyView.actions,
   ...TrainingView.actions,
   yearOffer,
   newYear,
@@ -1298,6 +1302,10 @@ function guideDialog() {
         <p>최근 7일 중 3일, 5일 연습하면 버디 확률이 오르고 다음 훈련 시간이 줄어요. 대회에서 ‘훈련 효과’를 펼쳐 공략별 차이를 보세요.</p>
         <p>한 종목을 7일, 14일 쉬면 실전 감각이 한 단계씩 떨어져요. 배운 레벨은 유지돼요. 1분 복습이나 관련 일정 한 번으로 회복할 수 있어요.</p>
         <p>능력치가 55, 70, 85에 도달하면 특기가 올라요. 홈에서 ‘성장 보기’를 눌러 다음 목표를 확인하세요.</p>`)}
+      ${topic('trophy', '친구와 3홀 대결하기', `
+        <p>홈에서 ‘친구 대결’을 열고 먼저 3홀을 치세요. 초대 링크를 친구에게 보내면 각자 키운 선수로 같은 코스에서 겨룰 수 있어요.</p>
+        <p>친구가 경기를 마치면 결과 링크를 받아 열고 내 순위표에 추가하세요. 단체 채팅방에서는 최신 순위표 링크를 다시 공유하면 최대 4명이 같은 결과를 볼 수 있어요.</p>
+        <p>홈 화면에 설치한 앱에서 플레이 중이라면 ‘친구 대결 → 링크 입력’에 받은 링크를 붙여 넣으세요.</p>`)}
       ${topic('pair', '하루 한 홀과 원포인트 레슨', `
         <p>‘하루 한 홀’에서 가상 동반자 서진과 9홀을 돌아보세요. 비긴 홀의 깃발은 다음 홀로 넘어가요. 며칠 쉬어도 기록은 그대로예요.</p>
         <p>‘오늘의 한 수’를 푼 뒤 원포인트 레슨을 받아 보세요. 게임 속 한 주에 한 번, 고른 장면에서 직접 치면 파워·정확도·퍼팅 중 하나가 1 올라요. 다음 일정의 시간과 체력은 그대로예요.</p>`)}
@@ -1406,6 +1414,7 @@ function openCreator(mode) {
       </section>
     </div>
     <section class="panel builder">
+      ${FriendlyView.welcome()}
       <div class="section-top">
         <span class="draft-preview" aria-hidden="true"><img id="draft-portrait" alt=""></span>
         <h2>${mode === 'legacy' ? '선수 등록' : '나의 골퍼 만들기'}</h2>
@@ -1557,3 +1566,4 @@ function startSeason() {
 
 if (hasSeason) renderCareer()
 else openCreator('new')
+FriendlyView.listen()

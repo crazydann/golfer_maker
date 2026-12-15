@@ -549,7 +549,7 @@ nav button[aria-current]::before {
   .club-home {
     --inset: var(--panel);
     --available: calc(100svh - env(safe-area-inset-top) - var(--nav));
-    --lead-space: clamp(170px, min(77vw, var(--available) - 405px), 385px);
+    --lead-space: clamp(170px, min(71vw, var(--available) - 448px), 385px);
     display: block;
   }
   .club-hero .today-link {

@@ -71,6 +71,9 @@ jobs:
       - name: Play the daily invitation over nine days
         if: matrix.suite == 'mobile'
         run: python invite_smoke.py
+      - name: Play and share a match across two phones
+        if: matrix.suite == 'mobile'
+        run: python friendly_smoke.py
       - name: Check timed training and recovery
         if: matrix.suite == 'mobile'
         run: python training_smoke.py
@@ -124,6 +127,10 @@ jobs:
         env:
           GOLFER_BROWSER: webkit
         run: python invite_smoke.py
+      - name: Play and share a match across two phones on WebKit
+        env:
+          GOLFER_BROWSER: webkit
+        run: python friendly_smoke.py
       - name: Check timed training and recovery on WebKit
         env:
           GOLFER_BROWSER: webkit

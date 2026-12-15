@@ -90,8 +90,23 @@ def check(browser):
         page.evaluate("() => { const end = state.journey.training.job.end; Date.now = () => end; Checkin.update() }")
         page.tap("#training [data-do=trainClaim]")
         assert page.evaluate("Training.read(state, Date.now()).rows.some(r => r.level === 1)")
+        page.tap("dialog .dialog-head button[data-do=close]")
+        before = page.evaluate("localStorage.getItem(saveKey)")
+        page.tap("#schedule [data-do=friends]")
+        page.tap("[data-do=friendStart]")
+        page.tap("#friend-tee [data-do=friendPlay][data-n='0']")
+        page.reload()
+        page.tap("#schedule [data-do=friends]")
+        page.tap(".friend-room")
+        for n in (2, 3):
+            page.tap(f"#friend-tee[data-hole='{n}'] [data-do=friendPlay][data-n='1']")
+        page.tap("[data-do=friendShare]")
+        invite = page.input_value("#friend-url")
+        assert invite.startswith(SITE + "#friends=")
+        assert page.evaluate("url => FriendlyLink.parse(url)[0].picks", invite) == [0, 1, 1]
+        assert before == page.evaluate("localStorage.getItem(saveKey)")
         assert not errors, errors
-        print(f"PASS {SITE} v{VERSION} · {len(hashes)} cached SHA-256 matches · check-in, offline reload, daily shot, approach, putt, invitation and training")
+        print(f"PASS {SITE} v{VERSION} · {len(hashes)} cached SHA-256 matches · check-in, offline reload, daily shot, approach, putt, invitation, training and friend match")
     finally:
         context.close()
 

@@ -22,6 +22,7 @@ const DailyActions = (() => {
     const ready = now >= at
     const step = ready && !!p.stats
     const repair = !p.stats && (ready || L.planDay(s, d, now) === day)
+    const friends = typeof FriendlyView !== 'undefined' && FriendlyView.pending()
     const invite = event.available(s, day)
     const near = !(s.near?.day >= day)
     const answer = !(s.lesson?.day >= day)
@@ -52,6 +53,7 @@ const DailyActions = (() => {
       step && 'toSlot',
       repair && 'repairSlot',
       near && 'near',
+      friends && 'friends',
       invite && 'invite',
       session.available && 'training',
       answer && 'lesson',
@@ -78,6 +80,7 @@ const DailyActions = (() => {
       toSlot: step,
       near,
       invite,
+      friends,
       invitePlay: invite,
       answer,
       coach,
@@ -88,7 +91,7 @@ const DailyActions = (() => {
       practice: putt,
       markers,
       journey,
-      records: signature || markers || journey || invite || session.available,
+      records: signature || markers || journey || invite || friends || session.available,
     }
     return { day, d, k, id, at, p, ready, repair, session, primary, items, routes }
   }
@@ -141,7 +144,7 @@ const DailyActions = (() => {
     }
     if (dot) return
     const target =
-      button.querySelector('nav button > span, .club-row b, .shot-link b, .club-mission b, .invite-link b, .training-link b, .growth-link, .record-menu b, .story-link b') ||
+      button.querySelector('nav button > span, .club-row b, .shot-link b, .club-mission b, .friend-link b, .invite-link b, .training-link b, .growth-link, .record-menu b, .story-link b') ||
       button
     target.insertAdjacentHTML('beforeend', '<i class="bang" aria-hidden="true"></i>')
     button.setAttribute('aria-describedby', 'task-hint')

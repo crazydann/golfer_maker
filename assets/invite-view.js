@@ -9,10 +9,14 @@ const InviteView = (() => {
     return `서진과 ${current.number}번 홀 · 깃발 ${tally.carry + 1}개`
   }
 
-  function link(day) {
+  function link(day, compact = false) {
     if (state.phase !== 'plan') return ''
     const { ready, current, next, tally } = Invite.card(state, day)
     const course = ready ? current : next
+    if (compact) return `<button data-do="invite" class="invite-link" data-hole="${course.id}">
+      <span><b>하루 한 홀</b><small>${ready ? '서진과 · ' + current.number + '/9홀' : '오늘 완료'}</small></span>
+      ${icon('chevron', 18)}
+    </button>`
     const tip = ready
       ? current.number === 1
         ? '서진과 9홀 초청전'

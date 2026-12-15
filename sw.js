@@ -1,12 +1,13 @@
 // Only handle this game's files. Other projects on the same Pages origin are independent.
 const root = self.registration.scope
 const prefix = 'golfer-maker:' + root + ':'
-const version = 25
+const version = 26
 const cacheName = prefix + version
 const shell = [
   './',
   'style.css',
   'icons.js',
+  'assets/portfolio.js',
   'engine.js',
   'app.js',
   'assets/audio.js',

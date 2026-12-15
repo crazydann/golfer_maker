@@ -56,7 +56,7 @@
     if (event.source !== navigator.serviceWorker.controller || event.data?.type !== 'golfer-maker:assets') return
     // Before this release the worker could confirm only the old set of
     // cached files. Wait for controllerchange before promising offline use.
-    if (!(event.data.version >= 25)) return
+    if (!(event.data.version >= 26)) return
     setOfflineStatus(event.data.ready ? '오프라인 플레이 준비 완료' : '인터넷에 연결하고 최신 버전을 불러와 주세요.')
   })
   navigator.serviceWorker.addEventListener('controllerchange', checkOffline)
@@ -106,6 +106,7 @@
       'assets/online-view.js',
       'assets/cloud-season.js',
       'assets/member-view.js',
+      'assets/portfolio.js',
       'assets/social-view.js',
       'assets/invite-gate.js',
       'assets/induction.js',

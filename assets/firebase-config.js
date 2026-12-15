@@ -1,6 +1,6 @@
 // Shared public Firebase web configuration. No private credentials.
 export const firebaseConfig = {
-  apiKey: '',
+  apiKey: 'AIzaSyBIIJUUw3kIhV8uiLGqJ-FGJO76eWDsIDM',
   authDomain: 'golfer-maker-mvp.firebaseapp.com',
   projectId: 'golfer-maker-mvp',
   storageBucket: 'golfer-maker-mvp.firebasestorage.app',

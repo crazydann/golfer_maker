@@ -81,6 +81,7 @@ const OnlineView = (() => {
     } catch (error) {
       if (active.isConnected) panel('온라인 대결', `<p role="alert">${S.errorText(error)}</p>
         ${id && S.configured() ? '<button class="secondary full" data-do="onlineInvite">초대 다시 확인</button><button class="friend-exit" data-do="onlineReject">초대 닫기</button>' : ''}
+        <button class="secondary full" data-do="friendStart">3홀 치고 결과 링크 보내기</button>
         ${lobby}`)
     } finally { busy = false }
   }
@@ -165,6 +166,7 @@ const OnlineView = (() => {
     try {
       const focus = !!popup.querySelector('.friend-focus[aria-pressed=true]')
       const after = S.play(entry.token, index, pick, focus)
+      if (after.me.scores.length === 3) usage.record('online_round_completed')
       schedule()
       V.animate(after.me, entry.course, index, pick, () => room(entry.token))
     } catch (error) { panel('온라인 대결', '<p role="alert">' + S.errorText(error) + '</p>' + back) }

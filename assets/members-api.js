@@ -83,6 +83,10 @@ function member() {
   return { db, uid: user.uid }
 }
 
+export function verifiedMember(uid) {
+  return !emulator && member().uid === uid
+}
+
 function profile(uid, value) {
   if (!value) return null
   const { nickname, key, number, changes, accepts } = value
@@ -309,16 +313,32 @@ export function watchSocial(onChange, onError) {
   }
 }
 
+// Setup failures cannot be repaired by repeatedly signing in. Keep the
+// corresponding client messages independent of the operator's console.
+const setupMessages = {
+  'auth/operation-not-allowed': '아직 Google 로그인을 사용할 수 없어요.',
+  'auth/configuration-not-found': '아직 Google 로그인을 사용할 수 없어요.',
+  'auth/unauthorized-domain': '이 주소에서는 Google 로그인을 이용할 수 없어요.',
+  'auth/invalid-api-key': '온라인 멤버십을 준비하고 있어요.',
+  'auth/app-not-authorized': '온라인 멤버십을 준비하고 있어요.',
+  'auth/auth-domain-config-required': '온라인 멤버십을 준비하고 있어요.',
+  'failed-precondition': '아직 온라인 기록을 불러올 수 없어요.',
+  'not-found': '아직 온라인 기록을 불러올 수 없어요.',
+  'permission-denied': '현재 계정으로는 이 기록에 접근할 수 없어요.',
+}
+export function setupIssue(error) {
+  return Object.hasOwn(setupMessages, error?.code)
+}
+
 export function errorText(error) {
+  if (setupIssue(error)) return setupMessages[error.code]
+  if (error?.code === 'unavailable') return '서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.'
   const messages = {
     'auth/popup-blocked': '팝업이 차단됐어요. Safari나 Chrome에서 팝업을 허용한 뒤 다시 로그인해 주세요.',
     'auth/popup-closed-by-user': '로그인 창을 닫았어요. 언제든 다시 시작할 수 있어요.',
     'auth/cancelled-popup-request': '로그인 창이 이미 열려 있어요.',
-    'auth/operation-not-allowed': '아직 Google 로그인을 사용할 수 없어요.',
-    'auth/unauthorized-domain': '이 주소에서는 Google 로그인을 이용할 수 없어요.',
     'auth/too-many-requests': '요청이 많아요. 잠시 후 다시 시도해 주세요.',
     'auth/network-request-failed': '로그인 중 연결이 끊겼어요. 인터넷 연결을 확인해 주세요.',
-    'permission-denied': '현재 계정으로 진행할 수 없어요. 로그인과 초대 상태를 확인해 주세요.',
     'resource-exhausted': '이용 요청이 많아요. 잠시 후 다시 시도해 주세요.',
     identity: '다른 창에서 로그인 계정이 바뀌었어요. 게임을 다시 열어 주세요.',
     login: '먼저 Google 계정으로 로그인해 주세요.',

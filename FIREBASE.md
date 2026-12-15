@@ -2,6 +2,10 @@
 
 [운영자 설정 안내](https://crazydann.github.io/golfer_maker/setup.html)에서 콘솔을 열고 현재 배포본과 같은 보안 규칙을 복사할 수 있습니다. 계정 설정은 운영자가 한 번 진행합니다. 플레이어가 키를 입력하는 화면은 없습니다. 버전 23에서 기기에 넣어 둔 시험용 웹 키는 버전 24에서 제거됩니다.
 
+게임 웹 앱의 공개 설정을 등록했습니다. [운영자 설정 안내](https://crazydann.github.io/golfer_maker/setup.html)에서 **로그인 도메인 확인**을 누르면 공개된 승인 도메인 목록에 게임 주소가 있는지 확인합니다. 이 검사는 로그인 계정을 만들거나 게임 데이터를 쓰지 않습니다. 로그인 방법과 Firestore 규칙은 따로 확인하세요.
+
+[Amplitude 포트폴리오 연동 안내](PORTFOLIO.md)에서 두 서비스의 공통 회원 식별 규칙을 확인하세요. 아직 Amplitude 프로젝트를 연결하지 않았으며 이용 통계 전송은 꺼져 있습니다.
+
 ## 두 서비스에서 한 계정 사용하기
 
 같은 운영자가 관리하는 두 서비스가 계정을 함께 쓰려면 기존 `golfer-maker-mvp`의 Firebase Authentication을 한 곳에서 사용합니다. 앞으로 추가할 서비스는 별도 웹 앱으로 등록합니다. 현재 다른 서비스는 연결하지 않았습니다. 비어 있는 별도 프로젝트를 삭제하거나 그곳에서 먼저 회원을 발급할 필요는 없습니다.
@@ -31,7 +35,7 @@
 2. [로그인 방법](https://console.firebase.google.com/project/golfer-maker-mvp/authentication/providers)에서 **익명**과 **Google**을 사용 설정하고 지원 이메일을 지정합니다. [Authentication 설정](https://console.firebase.google.com/project/golfer-maker-mvp/authentication/settings)의 승인된 도메인에서 `crazydann.github.io`를 허용합니다. GitHub Pages의 하위 경로는 넣지 않습니다.
 3. [Firestore](https://console.firebase.google.com/project/golfer-maker-mvp/firestore)에서 `(default)`가 없는 경우에만 Standard · 프로덕션 모드로 생성합니다. 한국 사용자 중심이면 서울(`asia-northeast3`)을 권장합니다. 설치 후 위치 변경은 어렵습니다.
 4. [운영자 설정 안내](https://crazydann.github.io/golfer_maker/setup.html)에서 **보안 규칙 복사**를 누릅니다. 아직 다른 서비스가 연결되지 않았다면 [Firestore 규칙](https://console.firebase.google.com/project/golfer-maker-mvp/firestore/rules)에서 [firestore.rules](firestore.rules) 전체를 게시합니다. 기존 다른 서비스의 규칙을 덮어쓰지 마세요. 전체 허용 규칙이 남아 있으면 보호가 적용되지 않습니다. GitHub Pages의 자동 배포는 Firebase 규칙에 적용되지 않습니다.
-5. [프로젝트 설정 → 내 앱](https://console.firebase.google.com/project/golfer-maker-mvp/settings/general)에서 웹 앱의 `apiKey`를 확인하고 [공통 웹 설정](assets/firebase-config.js)에 반영해 `main`에 저장합니다. 웹 키는 저장소와 브라우저에서 볼 수 있습니다. [공식 안내](https://firebase.google.com/docs/projects/api-keys)에 따라 웹 앱용 키의 API 및 웹사이트 제한을 검토합니다. 게임 주소는 `https://crazydann.github.io/*`입니다. 비밀번호나 서비스 계정 개인 키를 입력하면 안 됩니다.
+5. [공통 웹 설정](assets/firebase-config.js)은 등록했습니다. 키를 교체하는 경우에만 [프로젝트 설정 → 내 앱](https://console.firebase.google.com/project/golfer-maker-mvp/settings/general)에서 발급한 웹 앱 설정을 반영해 `main`에 저장합니다. 웹 키는 저장소와 브라우저에서 볼 수 있습니다. [공식 안내](https://firebase.google.com/docs/projects/api-keys)에 따라 웹 앱용 키의 API 및 웹사이트 제한을 검토합니다. 게임 주소는 `https://crazydann.github.io/*`입니다. 비밀번호나 서비스 계정 개인 키를 입력하면 안 됩니다.
 6. 배포 후 일반 브라우저 두 곳에서 서로 다른 계정으로 가입하고, 친구 신청과 수락, 대결 초대, 나중에 수락과 결과 집계를 확인합니다. 한 회원은 다른 브라우저에서 같은 Google 계정으로 다시 로그인해 선수와 경기를 확인하세요. Google 로그인은 Safari 또는 Chrome 등 외부 브라우저에서 진행합니다.
 
 ## 플레이어 경로
@@ -75,6 +79,7 @@ python3 -m http.server 8029 --bind 127.0.0.1
 ```sh
 export GOLFER_URL=http://127.0.0.1:8029/
 python3 member_smoke.py
+python3 operator_smoke.py
 python3 online_smoke.py
 python3 install_smoke.py
 python3 induction_smoke.py
@@ -83,4 +88,4 @@ GOLFER_EMULATOR=1 npx --yes firebase-tools@15.40.0 emulators:exec \
   'node tools/firestore-rules.mjs && python3 online_smoke.py && python3 member_smoke.py'
 ```
 
-Pages QA에서 Firestore 규칙과 Firebase JS SDK는 데모 프로젝트에서 실행합니다. 회원 테스트는 에뮬레이터에만 전달하는 테스트 계정으로 로그인합니다. 공개 주소에서는 운영 데이터를 쓰지 않고 Chromium과 WebKit으로 게스트 동선과 모의 경기, 설치 안내를 확인합니다. 실제 프로젝트의 승인된 도메인, 로그인 팝업, 운영 규칙, 할당량은 프로젝트 소유자의 별도 확인이 필요합니다.
+Pages QA에서 Firestore 규칙과 Firebase JS SDK는 데모 프로젝트에서 실행합니다. 회원 테스트는 에뮬레이터에만 전달하는 테스트 계정으로 로그인합니다. 공개 주소에서는 운영 데이터를 쓰지 않고 Chromium과 WebKit으로 게스트 동선과 모의 경기, 설치 안내를 확인합니다. 운영자 화면 검사는 Pages QA에서만 Firebase Auth의 공개 설정을 읽어 승인된 도메인 상태를 표시합니다. 실제 로그인 제공자, 팝업, 운영 규칙과 할당량은 프로젝트 소유자의 별도 확인이 필요합니다.

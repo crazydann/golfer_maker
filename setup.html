@@ -33,6 +33,9 @@
     code { color: var(--ink); overflow-wrap: anywhere; }
     button, a.play { display: block; width: 100%; padding: 13px; border-radius: 15px; color: var(--pine); background: #fff4dc; text-align: center; text-decoration: none; font-weight: 700; }
     button:disabled { opacity: .6; }
+    #auth-result { color: var(--gold); }
+    #auth-result[data-status="ready"] { color: var(--green); }
+    #auth-result:empty { display: none; }
     textarea { display: block; width: 100%; font-size: 16px; margin-block: 12px; }
     body [hidden] { display: none; }
   </style>
@@ -42,10 +45,14 @@
   <h1>온라인 멤버십 열기</h1>
   <p>프로젝트 소유자가 한 번만 설정합니다. 친구들은 게임 링크만 받으면 됩니다. 이 페이지에서는 로그인 정보나 키를 입력받지 않습니다.</p>
   <p>현재 연결 대상은 <code>golfer-maker-mvp</code>입니다. 나중에 계정을 함께 쓸 서비스는 이 프로젝트에 웹 앱으로 추가하세요. 앱마다 로그인과 서비스 가입을 따로 진행합니다.</p>
+  <p id="configured"></p>
   <section>
     <h2>1. 로그인 허용하기</h2>
     <p><a target="_blank" rel="noreferrer" href="https://console.firebase.google.com/project/golfer-maker-mvp/authentication/providers">로그인 방법 열기</a>에서 <b>익명</b>과 <b>Google</b>을 각각 켜고 저장합니다. Google은 지원 이메일을 선택합니다.</p>
     <p><a target="_blank" rel="noreferrer" href="https://console.firebase.google.com/project/golfer-maker-mvp/authentication/settings">Authentication 설정</a>의 승인된 도메인에 <code>crazydann.github.io</code>를 추가합니다.</p>
+    <button id="check-auth" disabled>로그인 도메인 확인</button>
+    <p id="auth-result" data-status="idle" role="status"></p>
+    <p>버튼을 누르면 Firebase의 공개 설정에서 게임 주소만 확인합니다. 익명·Google 로그인 사용 여부와 Firestore 보안 규칙은 별도로 확인하세요.</p>
   </section>
   <section>
     <h2>2. 게임 기록 보호하기</h2>
@@ -56,9 +63,8 @@
     <textarea hidden readonly rows="5" aria-label="보안 규칙 전체"></textarea>
     <a href="https://github.com/crazydann/golfer_maker/blob/main/firestore.rules" target="_blank" rel="noreferrer">규칙 확인하기</a>
   </section>
-  <section>
-    <h2>3. 웹 앱 연결하기</h2>
-    <p id="configured"></p>
+  <section id="edit-config" hidden>
+    <h2>웹 앱 연결하기</h2>
     <p><a target="_blank" rel="noreferrer" href="https://console.firebase.google.com/project/golfer-maker-mvp/settings/general">프로젝트 설정</a> → 내 앱에서 웹 앱의 <code>apiKey</code>를 확인합니다. <a target="_blank" rel="noreferrer" href="https://github.com/crazydann/golfer_maker/edit/main/assets/firebase-config.js">웹 설정 파일 편집</a>에서 <code>apiKey: ''</code>의 따옴표 사이에 웹 키만 넣고 <b>Commit changes</b>로 main에 저장하면 자동 배포됩니다.</p>
     <p>웹 키는 공개됩니다. Firebase용 API와 게임 사이트로 사용 범위를 제한하세요. 서비스 계정, 비밀번호, 개인 키는 절대 넣지 마세요.</p>
   </section>
@@ -66,9 +72,62 @@
   <a class="play" href="./">게임 열기</a>
   <script type="module">
     import { firebaseConfig } from './assets/firebase-config.js'
-    document.querySelector('#configured').textContent = firebaseConfig.apiKey ?
-      '공통 웹 키가 등록되어 있습니다. 로그인과 규칙은 게임에서 따로 확인하세요.' :
-      '현재 배포본에는 공통 웹 키가 없습니다.'
+    const check = document.querySelector('#check-auth')
+    const result = document.querySelector('#auth-result')
+    const hasKey = Boolean(firebaseConfig.apiKey)
+    document.querySelector('#edit-config').hidden = hasKey
+    document.querySelector('#configured').textContent = hasKey
+      ? '공통 웹 키가 등록되어 있습니다. 플레이어가 따로 입력할 필요가 없습니다.'
+      : '공통 웹 키가 없습니다. 아래 웹 앱 연결 안내를 먼저 확인하세요.'
+    check.disabled = !hasKey
+
+    const messages = {
+      checking: '로그인 도메인을 확인하고 있어요…',
+      ready: '게임 주소가 승인된 도메인에 있습니다.',
+      domain: '승인된 도메인에 crazydann.github.io를 추가한 뒤 다시 확인하세요.',
+      config: 'Firebase Authentication에서 로그인 설정을 시작한 뒤 다시 확인하세요.',
+      mismatch: '게임에 등록한 웹 앱과 다른 프로젝트입니다. 프로젝트 설정에서 웹 앱 정보를 확인하세요.',
+      invalid: '등록한 웹 키가 유효하지 않습니다. 프로젝트 설정에서 웹 앱 정보를 확인하세요.',
+      blocked: '설정 조회가 차단됐습니다. 웹 키의 허용 사이트와 Identity Toolkit API 사용 권한을 확인하세요.',
+      network: '설정을 읽지 못했습니다. 인터넷 연결을 확인하고 잠시 후 다시 시도하세요.',
+    }
+    function report(code) {
+      result.dataset.status = code
+      result.textContent = messages[code]
+    }
+    function classify(response, data) {
+      if (!response.ok) {
+        const reason = JSON.stringify(data?.error || {}).toUpperCase()
+        if (reason.includes('CONFIGURATION_NOT_FOUND')) return 'config'
+        if (/API_KEY_(INVALID|EXPIRED|NOT_FOUND)|INVALID_API_KEY|API KEY NOT VALID/.test(reason)) return 'invalid'
+        if (response.status === 403 || /PERMISSION_DENIED|REFER(R)?ER|_BLOCKED/.test(reason)) return 'blocked'
+        return 'network'
+      }
+      if (data?.projectId != null && ![firebaseConfig.projectId, firebaseConfig.messagingSenderId]
+          .includes(String(data.projectId))) return 'mismatch'
+      if (!Array.isArray(data?.authorizedDomains)) return 'network'
+      return data.authorizedDomains.includes('crazydann.github.io') ? 'ready' : 'domain'
+    }
+    check.onclick = async () => {
+      check.disabled = true
+      report('checking')
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 8000)
+      try {
+        const url = new URL('https://identitytoolkit.googleapis.com/v1/projects')
+        url.search = new URLSearchParams({ key: firebaseConfig.apiKey })
+        const response = await fetch(url, {
+          method: 'GET', credentials: 'omit', redirect: 'error', cache: 'no-store', signal: controller.signal,
+        })
+        report(classify(response, await response.json()))
+      } catch {
+        report('network')
+      } finally {
+        clearTimeout(timer)
+        check.disabled = false
+      }
+    }
+
     const button = document.querySelector('#copy')
     const status = document.querySelector('#status')
     try {

@@ -1,6 +1,7 @@
 'use strict'
 const $ = (id) => document.getElementById(id)
 const g = Golf
+const usage = GolfPortfolio.start()
 const playerName = () => state.player?.name || '한여름'
 function portrait(player) {
   if (!player) return 'assets/players/0-1.webp'
@@ -1575,6 +1576,7 @@ function startSeason() {
     if (draftGoal) Journey.choose(state, draftGoal)
     Induction.apply(state)
     if (lesson) state.lesson = lesson
+    usage.record('golfer_created')
   }
   creating = null
   hasSeason = true

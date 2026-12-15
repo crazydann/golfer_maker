@@ -394,6 +394,7 @@ const SocialView = (() => {
   function change(uid, action, message) {
     return run(async active => {
       await api().relation(uid, action)
+      if (action === 'accept') usage.record('friend_accepted')
       if (active()) home(message)
     })
   }
@@ -430,6 +431,7 @@ const SocialView = (() => {
         player(p.uid)
         return fail((invitedRoom ? '' : '경기는 만들었지만 초대를 보내지 못했어요. ') + api().errorText(error))
       }
+      usage.record('match_invitation_sent')
       if (active()) OnlineView.room(token)
     })
   }

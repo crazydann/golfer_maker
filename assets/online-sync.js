@@ -104,11 +104,11 @@ const OnlineSync = (() => {
   }
   function errorText(error) {
     const messages = {
-      'auth/operation-not-allowed': '익명 로그인이 꺼져 있어요. 운영자가 Firebase에서 사용 설정해야 해요.',
-      'auth/configuration-not-found': 'Firebase 로그인을 먼저 설정해 주세요.',
-      'auth/invalid-api-key': 'Firebase 웹 앱 설정을 확인해 주세요.',
-      'permission-denied': '경기에 접근할 수 없어요. 운영자에게 경기방 권한 확인을 요청하세요.',
-      'failed-precondition': '온라인 경기장 설정을 확인해 주세요.',
+      'auth/operation-not-allowed': '아직 게스트로 온라인 경기에 참가할 수 없어요. 링크로 점수를 주고받을 수 있어요.',
+      'auth/configuration-not-found': '온라인 경기장을 준비하고 있어요. 지금은 링크로 점수를 주고받으세요.',
+      'auth/invalid-api-key': '온라인 경기장을 준비하고 있어요. 일반 친구 대결은 이용할 수 있어요.',
+      'permission-denied': '이 경기에 접근할 수 없어요. 다른 초대를 열거나 링크 대결을 즐겨보세요.',
+      'failed-precondition': '온라인 경기를 준비하고 있어요. 일반 친구 대결은 이용할 수 있어요.',
       'not-found': '경기장을 찾을 수 없어요. 초대 주소를 확인해 주세요.',
       'resource-exhausted': '온라인 경기장 사용량이 많아요. 잠시 후 다시 시도해 주세요.',
       'auth/too-many-requests': '잠시 후 다시 시도해 주세요.',
@@ -122,7 +122,7 @@ const OnlineSync = (() => {
       conflict: '기록이 일치하지 않아 전송을 멈췄어요. 원래 경기를 진행한 기기에서 확인해 주세요.',
       limit: '경기 보관함이 가득 찼어요. 완료한 경기를 정리해 주세요.',
     }
-    return messages[error.code] || messages[error.message] || '경기장에 연결하지 못했어요. 인터넷 연결과 경기장 설정을 확인해 주세요.'
+    return messages[error.code] || messages[error.message] || '경기장에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.'
   }
 
   function confirm(entry) {
@@ -310,6 +310,7 @@ const OnlineSync = (() => {
   return {
     setup, useAccount, restore, listen, byToken, preview, enter, play, watch, leave, refresh, errorText,
     rooms: () => book, problem: id => problems.get(id),
+    hasReservation: () => !!joining || reserving || !!recovery || sends.size > 0 || broken,
     configured: () => configured, enabled: () => configured || book.length > 0,
     remove: id => write(book.filter(e => e.token !== id)),
   }

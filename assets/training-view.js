@@ -206,6 +206,7 @@ const TrainingView = (() => {
     const result = Training.claim(state, now, index)
     if (!result) return open()
     save()
+    usage.record('training_claimed')
     playCue('confirm')
     render()
     open(result.index, { restore: result.restore, before: rows[result.index].active })

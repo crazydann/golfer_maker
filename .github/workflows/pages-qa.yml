@@ -70,6 +70,8 @@ jobs:
         env:
           PAGES_WAIT_SECONDS: 690
         run: python tools/check_release.py
+      - name: Verify operator guide and check the public Firebase login domain
+        run: python operator_smoke.py
 
   play:
     needs: release

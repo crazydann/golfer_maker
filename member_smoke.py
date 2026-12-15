@@ -26,7 +26,7 @@ HOME = "#schedule [data-do=friends]"
 CLOSE = "dialog .dialog-head [data-do=close]"
 
 
-def phone(browser, errors, identity=None, *, large=False):
+def phone(browser, errors, identity=None, *, large=False, site_config=False):
     width, height = (320, 620) if large else (390, 844)
     page = browser.new_page(
         viewport={"width": width, "height": height}, has_touch=True, is_mobile=True,
@@ -38,16 +38,20 @@ def phone(browser, errors, identity=None, *, large=False):
         # Never authenticate or submit game data to the site's configured project.
         dest = urlsplit(route.request.url)
         if dest[:2] == urlsplit(SITE)[:2]:
-            if dest.path.endswith("/assets/firebase-config.js"):
+            if not site_config and dest.path.endswith("/assets/firebase-config.js"):
                 return route.fulfill(content_type="text/javascript", body=DEMO if identity else DISABLED)
             return route.continue_()
         if identity and dest.scheme == "http" and dest.netloc in ("127.0.0.1:8080", "127.0.0.1:9099"):
             return route.continue_()
+        # On mobile, Firebase Auth may try to pre-load its Google popup
+        # resolver. Block even this read, and fail for any backend calls.
+        if site_config and dest.hostname == "apis.google.com" and dest.path == "/js/api.js":
+            return route.abort()
         errors.append(("Unexpected external destination", dest.hostname))
         route.abort()
 
     page.context.route("**/*", guard)
-    page.on("pageerror", lambda err: errors.append((width, str(err))))
+    page.on("pageerror", lambda err: errors.append((width, type(err).__name__ if site_config else str(err))))
     page.on("response", lambda r: errors.append((width, r.status, urlsplit(r.url).path))
             if r.status >= 400 and r.url.startswith(SITE) else None)
     if large:
@@ -111,6 +115,47 @@ def check_guest(browser):
     print("PASS no player key prompt, guest season and local friend match resume", flush=True)
 
 
+def check_site_login(browser):
+    # A fresh context loads the actual published configuration. Never copy
+    # the browser key into the test process, URLs, assertions or reports.
+    errors = []
+    page = phone(browser, errors, site_config=True)
+    configured = page.evaluate("""async () => {
+        const { firebaseConfig, emulator } = await import('./assets/firebase-config.js')
+        if (emulator) throw Error('Unexpected emulator configuration')
+        if (!firebaseConfig.apiKey) return false
+        if (!firebaseConfig.authDomain || !firebaseConfig.projectId || !firebaseConfig.appId)
+            throw Error('Incomplete common Firebase web app configuration')
+        return true
+    }""")
+    assert page.evaluate("OnlineSync.setup.then(() => OnlineSync.configured())") == configured
+    if not configured:
+        assert not errors, errors
+        page.close()
+        print("SKIP Google login screen while shared app configuration is disabled", flush=True)
+        return
+    page.tap("#creator [data-do=member]")
+    login = page.locator("dialog [data-do=memberLogin]").filter(has_text="Google")
+    login.wait_for()
+    assert login.is_enabled()
+    assert not page.locator("#web-key, [data-do=onlineConfig], #member-pending").count()
+    page.get_by_role("button", name="가입 없이 계속하기").tap()
+    before = create(page, "주말라운드")
+    page.reload()
+    page.locator(HOME).wait_for()
+    settings(page)
+    login.wait_for()
+    assert page.evaluate("localStorage.getItem('gm-session')") is None
+    assert page.evaluate("state") == before
+    page.tap(CLOSE)
+    page.tap(HOME)
+    page.locator("dialog [data-do=online]").wait_for()
+    page.locator("dialog [data-do=friendStart]").wait_for()
+    assert not errors, errors
+    page.close()
+    print("PASS shared web configuration, Google button and unchanged guest save (no sign-in)", flush=True)
+
+
 def companion_login(page):
     # Simulate another web app with its own session in the same Auth project.
     # This second app exists only inside an isolated emulator browser.
@@ -146,7 +191,13 @@ def register(page, nickname, duplicate=None, shared_uid=None):
         assert page.evaluate("localStorage.getItem(saveKey)") == before
         settings(page)
         field.wait_for()
-        print("PASS same project UID, separate game opt-in and unchanged local golfer", flush=True)
+        tap(page, "memberSwitch")
+        page.locator("dialog [data-do=memberLogin]").wait_for()
+        assert page.evaluate("MemberView.api().ready()") is None
+        assert page.evaluate("localStorage.getItem(saveKey)") == before
+        tap(page, "memberLogin")
+        field.wait_for()
+        print("PASS same project UID, account switch, separate opt-in and unchanged local golfer", flush=True)
     submit = page.locator("[data-do=memberRegister]")
     if duplicate:
         field.fill(duplicate.swapcase())
@@ -160,6 +211,8 @@ def register(page, nickname, duplicate=None, shared_uid=None):
     profile = page.evaluate("MemberView.profile()")
     assert re.fullmatch("[0-9]{8}", profile["number"])
     assert profile["nickname"] == nickname
+    assert not page.locator("dialog [data-do=usageInfo]").count()
+    assert not page.evaluate("usage.available()")
     if shared_uid:
         assert profile["uid"] == shared_uid
         page.evaluate("signOutCompanion()")
@@ -261,7 +314,11 @@ if __name__ == "__main__":
         browser = (pw.webkit.launch() if getenv("GOLFER_BROWSER") == "webkit"
                    else pw.chromium.launch(executable_path=which("chromium")))
         try:
-            (check_members if EMULATOR else check_guest)(browser)
+            if EMULATOR:
+                check_members(browser)
+            else:
+                check_guest(browser)
+                check_site_login(browser)
         except Exception:
             trace = traceback.format_exc()
             print("::error::" + (trace[:640] + " " + trace[-480:]).replace("\n", " "))

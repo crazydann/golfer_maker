@@ -1,0 +1,111 @@
+'use strict'
+
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const portfolio = require('./assets/portfolio.js')
+const uid = 'demoSharedMember01'
+const expected = '8b23d8c5374605f8229100d40884c5d040b3440fba42b298965cee27af847fa1'
+const project = { projectKey: 'only-this-game', region: 'US' }
+
+function fixture(settings = project, origin = 'https://crazydann.github.io') {
+  const entries = new Map([['gm-session', uid]])
+  const sent = []
+  const env = {
+    location: { origin, pathname: '/golfer_maker/', hash: '#match=do-not-share' },
+    navigator: { onLine: true },
+    matchMedia: () => ({ matches: false }),
+    localStorage: {
+      getItem: key => entries.get(key),
+      setItem: (key, value) => entries.set(key, value),
+      removeItem: key => entries.delete(key),
+    },
+    fetch: async (url, request) => {
+      sent.push({ url, ...request, body: JSON.parse(request.body) })
+      return { ok: true }
+    },
+  }
+  const auth = { current: uid }
+  return { client: portfolio.create(settings, () => auth.current, env), auth, entries, sent, env }
+}
+
+test('the portfolio ID matches the shared UTF-8 test vector and never uses an email', async () => {
+  assert.equal(await portfolio.userId(uid), expected)
+  assert.notEqual(await portfolio.userId(uid.toLowerCase()), expected)
+  await assert.rejects(portfolio.userId('private@example.test'))
+  await assert.rejects(portfolio.userId(null))
+})
+
+test('unconfigured, development, guest, unconsented and stale profiles send nothing', async () => {
+  for (const f of [fixture({ ...project, projectKey: '' }), fixture(project, 'http://localhost'),
+    fixture({ ...project, region: 'unknown' })]) {
+    assert.equal(f.client.available(), false)
+    assert.equal(f.client.setConsent(true), false)
+    assert.equal(await f.client.record('golfer_created'), false)
+    assert.deepEqual(f.sent, [])
+  }
+  const { client, auth, sent } = fixture()
+  assert.equal(await client.record('service_opened'), false)
+  auth.current = null
+  assert.equal(client.available(), false)
+  auth.current = 'anotherMember'
+  assert.equal(client.setConsent(true), false)
+  assert.deepEqual(sent, [])
+})
+
+test('one destination, one foreground event and only allowlisted non-personal properties', async () => {
+  const { client, sent, env } = fixture()
+  assert.equal(client.setConsent(true), true)
+  assert.equal(sent.length, 0)
+  await client.record('service_opened')
+  await client.record('service_opened')
+  await client.record('unknown_event')
+  env.navigator.standalone = true
+  await client.record('training_claimed', { email: 'x@y.test', room: env.location.hash })
+  assert.equal(sent.length, 2)
+  const delivery = sent[1]
+  assert.equal(delivery.url, 'https://api2.amplitude.com/2/httpapi')
+  assert.equal(delivery.credentials, 'omit')
+  assert.equal(delivery.referrerPolicy, 'no-referrer')
+  assert.equal(delivery.body.api_key, project.projectKey)
+  assert.equal(delivery.body.events.length, 1)
+  const event = delivery.body.events[0]
+  assert.equal(event.user_id, expected)
+  assert.equal(event.event_type, 'training_claimed')
+  assert.deepEqual(event.event_properties, { service: 'golfer-maker', schema_version: 1, display_mode: 'standalone' })
+  assert.notEqual(event.insert_id, sent[0].body.events[0].insert_id)
+  assert.doesNotMatch(JSON.stringify(sent), /demoSharedMember01|x@y|do-not-share|#match|device_id/)
+})
+
+test('revocation, sign-out and account changes cancel pending events without carrying consent', async () => {
+  const { client, entries, sent, auth } = fixture()
+  client.setConsent(true)
+  const during = client.record('link_round_completed')
+  client.setConsent(false)
+  assert.equal(await during, false)
+  client.setConsent(true)
+  const signedOut = client.record('online_round_completed')
+  client.reset()
+  assert.equal(await signedOut, false)
+  const switched = client.record('friend_accepted')
+  auth.current = 'newAccount'
+  entries.set('gm-session', auth.current)
+  assert.equal(await switched, false)
+  assert.equal(client.consent(), false)
+  await client.record('service_opened')
+  assert.deepEqual(sent, [])
+})
+
+test('offline play, inaccessible storage and transport failure never interrupt gameplay', async () => {
+  const { client, sent, env } = fixture({ ...project, region: 'EU' })
+  client.setConsent(true)
+  env.navigator.onLine = false
+  assert.equal(await client.record('match_invitation_sent'), false)
+  env.navigator.onLine = true
+  assert.equal(await client.record('golfer_created'), true)
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0].url, 'https://api.eu.amplitude.com/2/httpapi')
+  env.fetch = () => { throw Error('offline') }
+  assert.equal(await client.record('friend_accepted'), false)
+  env.localStorage.getItem = () => { throw Error('storage') }
+  assert.equal(await client.record('training_claimed'), false)
+})

@@ -228,6 +228,7 @@ const FriendlyView = (() => {
     if (!room || room.me.scores.length !== index) return
     const focused = !!popup.querySelector('.friend-focus[aria-pressed="true"]')
     if (!commit(B.play(book, room.id, index, pick, focused, Date.now()))) return
+    if (book[0].me.scores.length === 3) usage.record('link_round_completed')
     animate(book[0].me, room.id, index, pick, () => openRoom(room.id))
   }
   function animate(me, course, index, pick, restore) {

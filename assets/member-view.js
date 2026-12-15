@@ -27,10 +27,25 @@ const MemberView = (() => {
   function stage(text) {
     panel(`<p role="status">${text}</p>`)
   }
+  // Before golf enrollment, a Google session may exist without a golfer.
+  // Never run the registered player's save-and-logout flow in that case.
+  function canSwitch() {
+    return !!user && !member && !prefers() && !syncing && !conflict && !connected &&
+      !OnlineSync.hasReservation() && !OnlineSync.rooms().some(room => OnlineBook.pending(room) || OnlineBook.dirty(room))
+  }
+  function switchButton() {
+    if (!user || member || prefers()) return ''
+    return canSwitch()
+      ? '<button class="member-sub" data-do="memberSwitch">다른 Google 계정으로 로그인</button>'
+      : '<small>진행 중인 온라인 대결과 점수 전송을 마치면 Google 계정을 바꿀 수 있어요.</small>'
+  }
   function problem(err) {
+    const setup = service?.setupIssue?.(err)
     panel(`<p role="alert">${message(err)}</p>
-      <button class="secondary full" data-do="memberRetry">다시 연결</button>
-      <button class="member-sub" data-do="close">이 기기에서 계속하기</button>`)
+      ${setup ? '<small>이 기기에서 계속 키우고 친구와 링크로 대결할 수 있어요.</small>' :
+        '<button class="secondary full" data-do="memberRetry">다시 연결</button>'}
+      <button class="${setup ? 'primary' : 'member-sub'}" data-do="close">이 기기에서 계속하기</button>
+      ${switchButton()}`)
   }
 
   const snapshot = () => CloudSeason.pack(localStorage.getItem(saveKey), OnlineSync.rooms(), member.uid)
@@ -138,7 +153,19 @@ const MemberView = (() => {
       <button class="member-line" data-do="memberBackup">지금 저장하기 ${icon('chevron',18)}</button>
       ${p.changes ? '' : '<button class="member-line" data-do="memberRename">닉네임 변경 <small>1회 가능</small></button>'}
       <button class="member-line" data-do="memberToggle" aria-pressed="${p.accepts}">친구 신청과 대결 초대 <b>${p.accepts ? '받기' : '받지 않기'}</b></button>
+      ${usage.available() ? `<button class="member-line" data-do="usageInfo">이용 통계 공유 <b>${usage.consent() ? '켜짐' : '꺼짐'}</b></button>` : ''}
       <button class="member-sub" data-do="memberLogout">골퍼 메이커에서 로그아웃</button>`)
+  }
+
+  function usageInfo() {
+    if (!usage.available()) return card()
+    const enabled = usage.consent()
+    panel(`<h3>이용 통계 공유 · 선택</h3>
+      <p>게임을 개선하기 위해 이 기기에서 게임 접속, 선수 생성, 훈련 완료, 친구 수락, 대결 초대와 완주 여부를 Amplitude에 전송해요.</p>
+      <p>같은 계정으로 통계 공유에 동의한 다른 서비스와 이용 흐름을 함께 분석할 수 있도록 공통 가명 ID를 사용해요.</p>
+      <small>이름, 이메일, 초대 주소는 전송하지 않아요. 거절해도 모든 기능을 이용할 수 있고, 언제든 이 설정에서 중단할 수 있어요.</small>
+      <button class="primary" data-do="usageConsent" data-n="${enabled ? 0 : 1}">${enabled ? '공유 중단하기' : '동의하고 공유하기'}</button>
+      <button class="member-sub" data-do="member">${enabled ? '돌아가기' : '공유하지 않기'}</button>`)
   }
 
   async function reconcile(interactive) {
@@ -171,6 +198,7 @@ const MemberView = (() => {
     connected = false
     localStorage.setItem(session, user)
     OnlineSync.useAccount(user)
+    usage.record('service_opened')
     paint()
     SocialView.start()
     await reconcile(interactive)
@@ -221,6 +249,21 @@ const MemberView = (() => {
     finally { busy = false }
   }
 
+  async function switchAccount() {
+    if (busy || task || !canSwitch() || staleSeason()) return
+    busy = true
+    try {
+      // Reset cached room credentials while keeping the local golfer,
+      // invitations and all guest scorecards in this browser.
+      OnlineSync.useAccount(null)
+      stage('계정을 전환하고 있어요…')
+      await service.logout()
+      user = null
+      if (onScreen()) signedOut()
+    } catch (error) { if (onScreen()) problem(error) }
+    finally { busy = false }
+  }
+
   function editor(rename) {
     panel(`<h3>${rename ? '새 닉네임 정하기' : '골퍼 메이커 가입'}</h3>
       <p>${rename ? '한 번만 바꿀 수 있어요. 선수 이름은 유지돼요.' : '친구에게 보여줄 닉네임을 정해 주세요. 선수 이름과 달라도 돼요.'}</p>
@@ -231,7 +274,8 @@ const MemberView = (() => {
       <div id="member-suggestions"></div>
       <button class="primary" data-do="memberRegister" disabled>${rename ? '이 이름으로 변경' : '가입하고 골퍼 연결하기'}</button>
       ${rename ? '' : `<small>가입하면 다른 골퍼가 닉네임과 회원번호로 나를 찾을 수 있어요. 선수와 훈련 기록은 내 계정에 저장돼요.</small>
-        <button class="member-sub" data-do="close">나중에 가입하기</button>`}`)
+        <button class="member-sub" data-do="close">나중에 가입하기</button>
+        ${switchButton()}`}`)
     const input = $('member-name')
     const submit = popup.querySelector('[data-do=memberRegister]')
     const name = () => input.value.normalize().trim()
@@ -304,6 +348,7 @@ const MemberView = (() => {
       if (conflict || (savedSnapshot && snapshot() !== lastData)) throw Error('conflict')
       await service.logout()
       connected = false
+      usage.reset()
       SocialView.stop()
       localStorage.removeItem(session)
       localStorage.removeItem(revision)
@@ -315,7 +360,10 @@ const MemberView = (() => {
   function listen() {
     if (prefers()) initialize()
     window.addEventListener('storage', event => {
-      if (event.key === session) location.reload()
+      if (event.key === session) {
+        usage.reset()
+        location.reload()
+      }
     })
     window.addEventListener('online', () => {
       if (prefers() && !connected) initialize()
@@ -327,7 +375,12 @@ const MemberView = (() => {
     profile: () => member, api: () => service,
     creator, changed, open, link, listen,
     actions: {
-      member: open, memberLogin: login, memberRetry: open,
+      usageInfo,
+      usageConsent: value => {
+        if (!usage.setConsent(value === 1)) return toast('설정을 저장하지 못했어요.')
+        card()
+      },
+      member: open, memberLogin: login, memberRetry: open, memberSwitch: switchAccount,
       memberRename: () => editor(true), memberRegister: () => {},
       memberKeep: () => resolve(false), memberRestore: () => resolve(true),
       memberToggle: async () => {

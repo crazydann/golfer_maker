@@ -1,0 +1,132 @@
+"""Check operator guidance without signing in, writing data or logging the web key."""
+
+from os import getenv
+from pathlib import Path
+from shutil import which
+from urllib.parse import parse_qs, urlsplit
+
+from playwright.sync_api import sync_playwright
+
+
+PUBLIC = "https://crazydann.github.io/golfer_maker/"
+SITE = getenv("GOLFER_URL", "http://127.0.0.1:8000/").rstrip("/") + "/"
+LIVE = getenv("GITHUB_ACTIONS") == "true" and getenv("GOLFER_URL") == PUBLIC
+HOST = "identitytoolkit.googleapis.com"
+DOMAIN = "crazydann.github.io"
+TEST_KEY = "operator + fixture & only"
+CODES = {"ready", "domain", "mismatch", "config", "blocked", "invalid", "network"}
+
+
+def check(browser, *, live=False, missing=False):
+    page = browser.new_page(
+        viewport={"width": 320, "height": 620}, has_touch=True, is_mobile=True,
+        service_workers="block", permissions=["clipboard-read", "clipboard-write"],
+    )
+    page.set_default_timeout(15000)
+    errors = []
+    requests = 0
+    expected_requests = 0
+    response = None
+
+    def guard(route):
+        nonlocal requests
+        req = route.request
+        dest = urlsplit(req.url)
+        if req.method == "GET" and dest[:2] == urlsplit(SITE)[:2]:
+            if not live and dest.path.endswith("/assets/firebase-config.js"):
+                key = "" if missing else TEST_KEY
+                return route.fulfill(content_type="text/javascript", body=(
+                    "export const firebaseConfig = { projectId:'demo-golf', messagingSenderId:'12345',"
+                    f"apiKey: '{key}' }}; export const emulator = false;"
+                ))
+            return route.continue_()
+        if (req.method == "GET" and dest[:3] == ("https", HOST, "/v1/projects")
+                and requests < expected_requests and "cookie" not in req.headers
+                and "authorization" not in req.headers and list(parse_qs(dest.query)) == ["key"]):
+            requests += 1
+            if live and LIVE:
+                return route.continue_()
+            if parse_qs(dest.query) != {"key": [TEST_KEY]}:
+                errors.append("Unexpected query encoding")
+            if response is None:
+                return route.abort()
+            status, body = response
+            return route.fulfill(status=status, json=body, headers={"Access-Control-Allow-Origin": "*"})
+        errors.append("Unexpected request")
+        return route.abort()
+
+    page.context.route("**/*", guard)
+    page.on("pageerror", lambda _: errors.append("Operator page script error"))
+    page.goto(SITE + "setup.html")
+    page.locator("#copy:enabled").wait_for()
+    button = page.get_by_role("button", name="로그인 도메인 확인")
+    result = page.locator("#auth-result")
+    assert result.get_attribute("data-status") == "idle" and not errors and not requests
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    if missing or (live and page.locator("#edit-config").is_visible()):
+        assert page.locator("#edit-config").is_visible() and button.is_disabled()
+        page.close()
+        return "config"
+    assert not page.locator("#edit-config").is_visible() and button.is_enabled()
+
+    def run():
+        nonlocal expected_requests
+        expected_requests += 1
+        button.tap()
+        page.locator("#check-auth:enabled").wait_for()
+        code = result.get_attribute("data-status")
+        assert code in CODES and result.inner_text().strip(), "No diagnostic result"
+        assert not errors and requests == expected_requests, "Unexpected diagnostic request"
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        return code
+
+    if live:
+        code = run()
+        page.close()
+        return code
+
+    rules = Path(__file__).with_name("firestore.rules").read_text()
+    page.tap("#copy")
+    page.locator("#status").filter(has_text="복사했습니다").wait_for()
+    assert page.evaluate("navigator.clipboard.readText()") == rules
+    page.evaluate("Object.defineProperty(navigator, 'clipboard', {value:null})")
+    page.tap("#copy")
+    page.locator("textarea:visible").wait_for()
+    assert page.input_value("textarea") == rules
+    assert not requests, "Clipboard use should not run the diagnostic"
+
+    for expected, response in [
+        ("ready", (200, {"projectId": "demo-golf", "authorizedDomains": [DOMAIN]})),
+        ("ready", (200, {"projectId": 12345, "authorizedDomains": [DOMAIN]})),
+        ("ready", (200, {"authorizedDomains": [DOMAIN]})),
+        ("domain", (200, {"authorizedDomains": ["fake-" + DOMAIN]})),
+        ("mismatch", (200, {"projectId": "other", "authorizedDomains": [DOMAIN]})),
+        ("config", (400, {"error": {"message": "CONFIGURATION_NOT_FOUND"}})),
+        ("invalid", (400, {"error": {"message": "API key not valid", "detail": "PRIVATE_TEST"}})),
+        ("blocked", (403, {"error": {"status": "PERMISSION_DENIED"}})),
+        ("blocked", (400, {"error": {"details": [{"reason": "API_KEY_HTTP_REFERRER_BLOCKED"}]}})),
+        ("network", (503, {"error": {"message": "PRIVATE_TEST"}})),
+        ("network", None),
+    ]:
+        assert run() == expected, f"Expected diagnostic {expected}"
+        assert TEST_KEY not in page.inner_text("body") and "PRIVATE_TEST" not in page.inner_text("body")
+    page.close()
+
+
+if __name__ == "__main__":
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=which("chromium"))
+        try:
+            check(browser, missing=True)
+            check(browser)
+            print("PASS operator guidance, rules clipboard and mobile login domain diagnostics")
+            if LIVE:
+                status = check(browser, live=True)
+                level = "notice" if status == "ready" else "warning"
+                print(f"::{level}::Firebase public Auth configuration status = {status}")
+        except Exception:
+            # Avoid including browser request URLs in CI logs.
+            print("::error::Operator page or read-only diagnostic test failed")
+            raise SystemExit(1) from None
+        finally:
+            browser.close()

@@ -1,0 +1,233 @@
+"""Check guest access on Pages and member-to-member play in isolated Firebase emulators."""
+
+import json
+from os import getenv
+import re
+from secrets import token_hex
+from shutil import which
+from time import monotonic
+import traceback
+from urllib.parse import urlsplit
+
+from playwright.sync_api import sync_playwright
+
+
+SITE = getenv("GOLFER_URL", "http://127.0.0.1:8000/").rstrip("/") + "/"
+EMULATOR = getenv("GOLFER_EMULATOR") == "1"
+DEMO = """
+export const firebaseConfig = { apiKey: 'demo-key', projectId: 'demo-golfer-maker', appId: '1:123:web:demo' }
+export const emulator = true
+"""
+DISABLED = """
+export const firebaseConfig = { apiKey: '', projectId: 'demo-golfer-maker' }
+export const emulator = false
+"""
+HOME = "#schedule [data-do=friends]"
+CLOSE = "dialog .dialog-head [data-do=close]"
+
+
+def phone(browser, errors, identity=None, *, large=False):
+    width, height = (320, 620) if large else (390, 844)
+    page = browser.new_page(
+        viewport={"width": width, "height": height}, has_touch=True, is_mobile=True,
+        timezone_id="Asia/Seoul", reduced_motion="reduce", service_workers="block",
+    )
+    page.set_default_timeout(20000)
+
+    def guard(route):
+        # Never authenticate or submit game data to the site's configured project.
+        dest = urlsplit(route.request.url)
+        if dest[:2] == urlsplit(SITE)[:2]:
+            if dest.path.endswith("/assets/firebase-config.js"):
+                return route.fulfill(content_type="text/javascript", body=DEMO if identity else DISABLED)
+            return route.continue_()
+        if identity and dest.scheme == "http" and dest.netloc in ("127.0.0.1:8080", "127.0.0.1:9099"):
+            return route.continue_()
+        errors.append(("Unexpected external destination", dest.hostname))
+        route.abort()
+
+    page.context.route("**/*", guard)
+    page.on("pageerror", lambda err: errors.append((width, str(err))))
+    page.on("response", lambda r: errors.append((width, r.status, urlsplit(r.url).path))
+            if r.status >= 400 and r.url.startswith(SITE) else None)
+    if large:
+        page.add_init_script("localStorage.setItem('golfer-maker-large-text', 'on')")
+    if identity:
+        page.add_init_script(f"localStorage.setItem('gm-demo-user', {json.dumps(identity)})")
+    page.goto(SITE)
+    page.evaluate("document.fonts.ready")
+    assert page.evaluate("localStorage.getItem(saveKey)") is None
+    assert page.evaluate("document.documentElement.classList.contains('large')") == large
+    return page
+
+
+def tap(page, action):
+    button = page.locator(f"dialog [data-do={action}]:visible")
+    button.tap()
+    assert page.evaluate("""() => {
+        const d = document.querySelector('dialog[open]')
+        return document.documentElement.scrollWidth <= innerWidth && (!d || d.scrollWidth <= d.clientWidth)
+    }"""), ("horizontal overflow", action, page.viewport_size)
+
+
+def create(page, name):
+    page.fill("#golfer-name", name)
+    page.tap("[data-do=begin]")
+    page.locator(HOME).wait_for()
+    game = page.evaluate("JSON.parse(localStorage.getItem(saveKey)).game")
+    assert game["player"]["name"] == name
+    return game
+
+
+def settings(page):
+    page.tap("[data-do=settings]")
+    tap(page, "member")
+
+
+def check_guest(browser):
+    errors = []
+    page = phone(browser, errors, large=True)
+    page.goto(SITE + "#firebase")
+    page.locator("#member-pending").wait_for()
+    assert page.locator("#web-key, [data-do=onlineConfig], [data-do=memberLogin]").count() == 0
+    page.tap(CLOSE)
+    before = create(page, "주말라운드")
+    settings(page)
+    page.locator("#member-pending").wait_for()
+    assert not page.locator("#web-key, [data-do=memberLogin]").count()
+    page.tap(CLOSE)
+    page.tap(HOME)
+    tap(page, "friendStart")
+    page.tap("[data-do=friendPlay][data-n='0']")
+    page.locator("#friend-tee[data-hole='2']").wait_for()
+    page.reload()
+    page.locator(HOME + " i.bang").wait_for()
+    page.tap(HOME)
+    tap(page, "friendRoom")
+    page.locator("#friend-tee[data-hole='2']").wait_for()
+    assert page.evaluate("state") == before
+    assert not errors, errors
+    page.close()
+    print("PASS no player key prompt, guest season and local friend match resume", flush=True)
+
+
+def register(page, nickname, duplicate=None):
+    settings(page)
+    tap(page, "memberLogin")
+    field = page.locator("#member-name")
+    field.wait_for()
+    submit = page.locator("[data-do=memberRegister]")
+    if duplicate:
+        field.fill(duplicate.swapcase())
+        page.locator("#member-error").wait_for()
+        page.locator("#member-suggestions button").first.wait_for()
+        assert submit.is_disabled(), "A taken nickname must be rejected even when its case differs"
+    field.fill(nickname)
+    tap(page, "memberRegister")
+    page.locator("#member-card").filter(has_text=nickname).wait_for()
+    profile = page.evaluate("MemberView.profile()")
+    assert re.fullmatch("[0-9]{8}", profile["number"])
+    assert profile["nickname"] == nickname
+    return profile["number"]
+
+
+def shot(page, hole, pick):
+    page.tap(f"#online-room[data-hole='{hole}'] [data-do=onlinePlay][data-n='{pick}']")
+    page.locator(f"#online-room[data-hole='{hole + 1}']").wait_for()
+
+
+def check_members(browser):
+    if urlsplit(SITE).hostname not in ("localhost", "127.0.0.1"):
+        raise ValueError("Member emulator tests must use a local checkout")
+    errors = []
+    suffix = token_hex(2)
+    host_id = "alice" + suffix
+    name, friend = "마스터A" + suffix, "마스터B" + suffix
+    host = phone(browser, errors, host_id)
+    golf = create(host, "해오름")
+    number = register(host, name)
+    guest = phone(browser, errors, "bob" + suffix, large=True)
+    create(guest, "한강주말골퍼")
+    assert register(guest, friend, duplicate=name) != number
+    print("PASS member registration, nickname conflict and distinct member numbers", flush=True)
+
+    # A request is not a friendship. The recipient must see the notification and opt in.
+    guest.tap(CLOSE)
+    tap(host, "social")
+    tap(host, "socialAdd")
+    host.fill("#social-term", friend)
+    tap(host, "socialFind")
+    tap(host, "socialRequest")
+    guest.locator(HOME + " i.bang").wait_for()
+    guest.tap(HOME)
+    guest.locator("dialog [data-do=social] i.bang").wait_for()
+    tap(guest, "social")
+    guest.locator("dialog [data-do=socialAccept] i.bang").wait_for()
+    tap(guest, "socialAccept")
+    for page, opponent in ((host, friend), (guest, name)):
+        page.locator(".social-row[data-do=socialPlayer]").filter(has_text=opponent).wait_for()
+    print("PASS friend search, incoming red dots and mutual acceptance", flush=True)
+
+    tap(host, "socialPlayer")
+    tap(host, "socialSend")
+    host.locator("#online-room").wait_for()
+    guest.locator("dialog [data-do=socialJoin] i.bang").wait_for()
+    tap(guest, "socialJoin")
+    guest.locator("dialog [data-do=onlineJoin]").wait_for()
+    assert host.locator("#online-room .online-seat").count() == 1
+    tap(guest, "onlineJoin")
+    host.locator("#online-room .online-seat[data-id='2']").wait_for()
+    for i in range(1, 4):
+        shot(host, i, i % 2)
+        guest.locator(f"#online-room .online-seat[data-id='1'][data-holes='{i}']").wait_for()
+        shot(guest, i, 1 - i % 2)
+        if i < 3:
+            host.locator(f"#online-room .online-seat[data-id='2'][data-holes='{i}']").wait_for()
+    scores = []
+    for page in (host, guest):
+        board = page.locator("#online-room .friend-standing")
+        board.nth(1).wait_for()
+        scores.append(board.evaluate_all("rows => rows.map(r => [r.dataset.id, r.dataset.total])"))
+    assert len(scores[0]) == 2 and scores[0] == scores[1]
+    print("PASS private invitation and live three-hole standings on two phones", flush=True)
+
+    # No season, anonymous account or local state is shared with this third browser.
+    # Evaluate each async read to completion. A polling predicate returning
+    # a Promise can be truthy even before the server has committed the shots.
+    deadline = monotonic() + 20
+    while not host.evaluate("""async () => {
+        const save = await MemberView.api().readSave()
+        if (!save) return false
+        const { rooms } = JSON.parse(save.data)
+        return rooms?.length === 1 && Object.values(rooms[0].players)
+            .filter(p => p.scores.length === 3).length === 2
+    }"""):
+        if monotonic() > deadline:
+            raise AssertionError("Completed round was not backed up")
+        host.wait_for_timeout(300)
+    restore = phone(browser, errors, host_id)
+    restore.tap("#creator [data-do=member]")
+    restore.tap("dialog [data-do=memberLogin]")
+    restore.locator(HOME).wait_for()
+    restored = restore.evaluate("JSON.parse(localStorage.getItem(saveKey)).game")
+    assert restored["player"] == golf["player"] and restored["stats"] == golf["stats"]
+    restore.wait_for_function("number => MemberView.profile()?.number === number", arg=number)
+    assert restore.evaluate("OnlineSync.rooms().length === 1")
+    assert not errors, errors
+    for page in (restore, guest, host):
+        page.close()
+    print("PASS recovery of the same member and golfer in a fresh browser", flush=True)
+
+
+if __name__ == "__main__":
+    with sync_playwright() as pw:
+        browser = (pw.webkit.launch() if getenv("GOLFER_BROWSER") == "webkit"
+                   else pw.chromium.launch(executable_path=which("chromium")))
+        try:
+            (check_members if EMULATOR else check_guest)(browser)
+        except Exception:
+            trace = traceback.format_exc()
+            print("::error::" + (trace[:640] + " " + trace[-480:]).replace("\n", " "))
+            raise
+        finally:
+            browser.close()

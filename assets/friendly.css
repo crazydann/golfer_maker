@@ -525,18 +525,3 @@
 }
 .online-seat + .online-seat { border-top: 1px solid var(--rule); }
 .online-history p { margin-bottom: 9px; }
-#web-key {
-  display: block;
-  border-radius: 12px;
-  color: var(--ink);
-  border: 1px solid var(--rule);
-  background: var(--pine);
-  font-size: 17px;
-  width: 100%;
-  min-width: 0;
-  padding: 12px;
-}
-#online-guide a { color: var(--green); text-decoration: underline; }
-#online-guide li { padding-block: 6px; }
-#copy-rules { margin-block: 9px; }
-#rules-message:not(:empty) { display: block; margin-bottom: 8px; }

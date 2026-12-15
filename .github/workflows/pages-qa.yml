@@ -44,7 +44,7 @@ jobs:
           trap 'kill "$server"' EXIT
           curl -fsS --retry 4 --retry-connrefused "$GOLFER_URL" -o /dev/null
           npx --yes firebase-tools@15.40.0 emulators:exec --project demo-golfer-maker --only auth,firestore \
-            'node tools/firestore-rules.mjs && python online_smoke.py'
+            'node tools/firestore-rules.mjs && python online_smoke.py && python member_smoke.py'
 
   release:
     runs-on: ubuntu-latest
@@ -107,6 +107,12 @@ jobs:
       - name: Play and share a match across two phones
         if: matrix.suite == 'mobile'
         run: python friendly_smoke.py
+      - name: Check guest entry, invitations, installation and personalized induction
+        if: matrix.suite == 'mobile'
+        run: |
+          python member_smoke.py
+          python install_smoke.py
+          python induction_smoke.py
       - name: Check published online match UI with simulated room data
         if: matrix.suite == 'mobile'
         run: python online_smoke.py
@@ -167,6 +173,13 @@ jobs:
         env:
           GOLFER_BROWSER: webkit
         run: python friendly_smoke.py
+      - name: Check guest entry, invitations, installation and personalized induction
+        env:
+          GOLFER_BROWSER: webkit
+        run: |
+          python member_smoke.py
+          python install_smoke.py
+          python induction_smoke.py
       - name: Check published online match UI with simulated room data on WebKit
         env:
           GOLFER_BROWSER: webkit

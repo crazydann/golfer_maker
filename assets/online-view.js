@@ -29,62 +29,6 @@ const OnlineView = (() => {
   function panel(title, body, id = '') {
     show(title, `<section id="friendly" data-match="${id}">${body}</section>`)
   }
-  function settings() {
-    history.replaceState(history.state, '', location.pathname + location.search)
-    const consoleLink = (path, text) =>
-      `<a target="_blank" rel="noopener noreferrer" href="https://console.firebase.google.com/project/golfer-maker-mvp/${path}">${text}</a>`
-    panel('온라인 대결 연결', `
-      <div class="friend-cover"><small>개발자용 · 이 브라우저만</small><h3>golfer-maker-mvp</h3></div>
-      <details id="online-guide"><summary>처음 한 번만 하는 Firebase 설정</summary>
-        <ol>
-          <li>${consoleLink('authentication/providers', '로그인 방법')}에서 ‘익명’을 켜고 저장하세요.</li>
-          <li>${consoleLink('firestore', 'Firestore')}에 기본 데이터베이스가 없으면 Standard · (default) · 프로덕션 모드로 만드세요. 한국에서는 서울을 권장해요. 생성 후 위치 변경은 어려워요.</li>
-          <li>아래 규칙을 복사해 ${consoleLink('firestore/rules', '보안 규칙')}에 붙여 넣고 게시하세요. 다른 앱의 규칙이 있으면 덮어쓰지 마세요.
-            <button class="secondary full" id="copy-rules" disabled>경기 보안 규칙 복사</button>
-            <small id="rules-message" role="status"></small>
-            <a href="./firestore.rules" target="_blank" rel="noopener">규칙 원문 보기</a>
-          </li>
-          <li>${consoleLink('settings/general', '프로젝트 설정')}의 내 앱에서 웹 앱의 apiKey 값만 따옴표 없이 아래에 입력하세요.</li>
-        </ol>
-      </details>
-      <small>이 브라우저에서만 온라인 대결을 켭니다. 다른 참가자에게 자동으로 적용되지 않아요.</small>
-      <label for="web-key">Firebase 웹 앱의 공개 API 키</label>
-      <input id="web-key" type="password" autocomplete="off" spellcheck="false" maxlength="48" placeholder="웹 앱 설정의 apiKey">
-      <small>이 브라우저에만 저장하고 Firebase 연결에 사용해요. 비밀번호나 서비스 계정 키는 입력하지 마세요.</small>
-      <p id="web-key-error" role="alert" hidden></p>
-      <button class="primary" data-do="onlineConfig">이 기기에 저장</button>
-      <button class="friend-exit" data-do="onlineClear">이 기기의 설정 지우기</button>`)
-    const guide = $('online-guide')
-    guide.addEventListener('toggle', async () => {
-      const copy = guide.querySelector('button')
-      try {
-        const response = await fetch('./firestore.rules', { cache: 'no-cache' })
-        const rules = await response.text()
-        if (!response.ok || !rules.startsWith("rules_version = '2';")) throw Error('rules')
-        copy.disabled = false
-        copy.onclick = async () => {
-          const note = guide.querySelector('#rules-message')
-          try {
-            await navigator.clipboard.writeText(rules)
-            note.textContent = '복사했어요. Firebase 보안 규칙 화면에 붙여 넣으세요.'
-          } catch { note.textContent = '원문을 열어 전체를 복사해 주세요.' }
-        }
-      } catch { copy.hidden = true }
-    }, { once: true })
-  }
-  function configure(clear) {
-    const input = $('web-key')
-    try {
-      const value = clear ? '' : input.value.trim()
-      if (!clear && !value) throw Error('key')
-      S.configure(value)
-      input.value = ''
-      location.reload()
-    } catch (err) {
-      $('web-key-error').textContent = err.message === 'key' ? '웹 앱 설정의 apiKey 값을 확인하세요.' : '브라우저 저장 공간을 확인하세요.'
-      $('web-key-error').hidden = false
-    }
-  }
   function saveInvite(id) {
     invitation = id
     try {
@@ -92,11 +36,6 @@ const OnlineView = (() => {
       else localStorage.removeItem(localKey)
     } catch {}
     if (!creating && state.phase === 'plan') schedule()
-  }
-  function welcome() {
-    return `<aside class="friend-welcome"><b>온라인 3홀 대결 초대</b>
-      <small>선수를 만들면 초대가 열려요. 설치한 앱에 선수가 있다면 앱의 ‘친구 대결 → 초대·결과 링크 입력’에 주소를 붙여 넣으세요.</small>
-    </aside>`
   }
   const disclosure = `<small>참가하면 익명 ID와 선수 이름·외형·레벨, 홀별 공략·점수를 Firebase에 저장해요. 초대 링크를 가진 사람은 경기 기록을 볼 수 있어요.</small>`
   function list() {
@@ -124,7 +63,7 @@ const OnlineView = (() => {
       </div>
       <p>링크를 한 번만 보내세요. 친구와 따로 쳐도 같은 순위표에 점수가 모여요.</p>
       <div id="online-list">${list()}</div>
-      ${!S.configured() ? '<p>이 기기의 연결 설정이 해제됐어요. 기존 경기는 볼 수 있어요.</p>' :
+      ${!S.configured() ? '<p>온라인 대결을 준비 중이에요. 기존 경기는 볼 수 있어요.</p>' :
       rooms().length >= B.limit ? '<p>지난 경기를 정리하면 새 경기를 시작할 수 있어요.</p>' :
       '<button class="primary" data-do="onlineCreate">새 경기 만들기 ' + icon('arrow', 19) + '</button>'}
       ${disclosure}
@@ -147,7 +86,10 @@ const OnlineView = (() => {
   }
   async function invite(id) {
     await S.setup
-    if (S.byToken(id)) return room(id)
+    if (S.byToken(id)) {
+      SocialView.joined(id)
+      return room(id)
+    }
     if (S.configured()) saveInvite(id)
     return run(async active => {
       const doc = await S.preview(id)
@@ -157,6 +99,7 @@ const OnlineView = (() => {
       const count = Object.keys(doc.players).length
       panel('온라인 대결 초대', `<div class="friend-cover" data-course="${Friendly.course(doc.course)[0].id}">
         <small>3홀 · 현재 ${count}명 / 4명</small><h3>${host.name}의 초대</h3></div>
+        ${InviteGate.guide('#match=' + id)}
         ${liveSeats(Object.values(doc.players))}
         ${count === 4 ? '<p>네 명이 모두 참가했어요.</p>' :
           `<div class="friend-player">${V.face(state.player)}<b>${playerName()} · Lv.${g.level(state)}</b></div>
@@ -171,6 +114,7 @@ const OnlineView = (() => {
     const golfer = structuredClone(state)
     return run(async active => {
       const entry = await S.enter(golfer, join)
+      if (id) SocialView.joined(id)
       if (id === invitation) saveInvite(null)
       if (active()) room(entry.token)
     }, id)
@@ -210,6 +154,7 @@ const OnlineView = (() => {
         `<div class="friend-cover" data-course="${Friendly.course(entry.course)[2].id}">
           <small>내 기록 · 3홀 완주</small><h3>${12 + total(entry.me)}타 · ${score(total(entry.me))}</h3></div>`}
       <div id="online-live" aria-live="polite">${live(entry)}</div>
+      ${n === 3 ? InviteGate.afterMatch() : ''}
       <div class="friend-tools">${back}<button data-do="onlineRemove">기록 정리</button></div>
     </div>`, id)
     S.watch(id)
@@ -230,6 +175,7 @@ const OnlineView = (() => {
     panel('온라인 대결 초대', `<div class="friend-cover"><small>3홀 · 최대 4명</small><h3>${B.seats(entry)[0].name}의 경기</h3></div>
       <p>초대 링크를 보낸 뒤 먼저 쳐도 돼요. 서로의 점수가 자동으로 모입니다.</p>
       <small>링크를 가진 사람은 누구나 기록을 보고 빈자리에 참가할 수 있어요. 함께 칠 친구에게만 보내세요.</small>
+      ${MemberView.profile() && entry.me.id === 1 ? '<button class="secondary full" data-do="inviteRoster">내 친구 중에서 초대하기</button>' : ''}
       ${navigator.share ? '<button class="primary" data-do="friendSend">초대 링크 보내기</button>' : ''}
       <div class="friend-copy">
         <input id="friend-url" readonly aria-label="온라인 초대 링크">
@@ -293,16 +239,17 @@ const OnlineView = (() => {
     popup.addEventListener('close', () => { if (!popup.open) S.leave() })
   }
   return {
-    link, pending, teaser, invite, welcome, settings, listen,
+    link, pending, teaser, invite, room, listen,
+    clearInvite: id => { if (id && id === invitation) saveInvite(null) },
     actions: {
       online, onlineCreate: () => enter(null),
       onlineJoin: course => enter({ token: $('friendly').dataset.match, course }),
-      onlineReject: () => { saveInvite(null); online() },
+      onlineReject: () => { SocialView.decline(invitation); saveInvite(null); online() },
       onlineInvite: () => invite(invitation),
       onlineRoom: (_, __, field) => room(field || $('friendly').dataset.match),
       onlinePlay: play, onlineShare: share, onlineRemove: remove, onlineDelete: forget,
       onlineFocus: () => V.toggleFocus(tee(current()), 'online'),
-      onlineConfig: () => configure(false), onlineClear: () => configure(true),
+      inviteRoster: () => SocialView.inviteToRoom(current().token),
     },
   }
 })()

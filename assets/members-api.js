@@ -1,0 +1,330 @@
+// Browser-side membership and friend data. Shared read access is restricted to
+// exact public cards. A golfer's private save is never returned in a lookup.
+import { service } from './firebase-transport.js'
+import { emulator } from './firebase-config.js'
+import {
+  GoogleAuthProvider, linkWithPopup, signInWithPopup, linkWithCredential,
+  signInWithCredential, signOut, doc, getDocFromServer, serverTimestamp,
+  runTransaction, collection, query, where, onSnapshot,
+} from './firebase-sdk.js'
+
+// Another tab can switch Firebase's persisted identity. Never send the
+// currently open season or social actions to that other account.
+let account = null
+
+export async function ready() {
+  const { auth } = service()
+  await auth.authStateReady()
+  account = auth.currentUser?.isAnonymous ? null : auth.currentUser?.uid ?? null
+  return account
+}
+
+// Call directly from the click handler, after ready() has initialized the SDK.
+export async function login() {
+  const { auth } = service()
+  account = await signInGoogle(auth)
+  return account
+}
+
+async function signInGoogle(auth) {
+  const user = auth.currentUser
+  if (user && !user.isAnonymous) return user.uid
+  let demo
+  if (emulator) {
+    // service() requires both a loopback origin and the isolated demo project.
+    const sub = localStorage.getItem('gm-demo-user') || crypto.randomUUID()
+    localStorage.setItem('gm-demo-user', sub)
+    demo = GoogleAuthProvider.credential(JSON.stringify({
+      sub, email: sub + '@example.test', email_verified: true,
+    }))
+  }
+  const provider = new GoogleAuthProvider()
+  provider.setCustomParameters({ prompt: 'select_account' })
+  const signIn = () => demo ? signInWithCredential(auth, demo) : signInWithPopup(auth, provider)
+  if (!user) return (await signIn()).user.uid
+  try {
+    // Upgrading a guest keeps the original UID and any seats already claimed.
+    const result = await (demo ? linkWithCredential(user, demo) : linkWithPopup(user, provider))
+    return result.user.uid
+  } catch (error) {
+    if (error.code !== 'auth/credential-already-in-use') throw error
+    // An existing member selected their account on a second device. Never
+    // migrate this device's guest data into that account without consent.
+    const credential = demo || GoogleAuthProvider.credentialFromError(error)
+    if (!credential) throw error
+    return (await signInWithCredential(auth, credential)).user.uid
+  }
+}
+
+export async function logout() {
+  const { auth } = service()
+  if (auth.currentUser && auth.currentUser.uid !== account) throw Error('identity')
+  await signOut(auth)
+  account = null
+}
+
+const validId = id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id)
+const validNumber = s => typeof s === 'string' && /^[0-9]{8}$/.test(s)
+const validRoom = s => typeof s === 'string' && /^[0-9a-f]{32}$/.test(s)
+const reserved = new Set(['admin', 'administrator', 'manager', '운영자', '관리자', '골퍼메이커', 'system', 'official', 'gm', '공식'])
+function validName(name) {
+  if (typeof name !== 'string' || !/^[가-힣a-zA-Z0-9]{2,8}$/.test(name)) return false
+  const key = name.toLowerCase()
+  return !reserved.has(key) && !/(시발|씨발|병신|개새끼|좆|씨팔|fuck)/.test(key)
+}
+
+function member() {
+  const { auth, db } = service()
+  const user = auth.currentUser
+  if (!user || user.isAnonymous) throw Error('login')
+  if (user.uid !== account) throw Error('identity')
+  return { db, uid: user.uid }
+}
+
+function profile(uid, value) {
+  if (!value) return null
+  const { nickname, key, number, changes, accepts } = value
+  if (!validName(nickname) || key !== nickname.toLowerCase() || !validNumber(number) ||
+      ![0, 1].includes(changes) || typeof accepts !== 'boolean') throw Error('invalid')
+  return { uid, nickname, key, number, changes, accepts }
+}
+
+export async function getProfile(uid) {
+  if (!validId(uid)) throw Error('invalid')
+  const { db } = member()
+  return profile(uid, (await getDocFromServer(doc(db, 'members', uid))).data())
+}
+
+async function lookup(index, key) {
+  const { db } = member()
+  const uid = (await getDocFromServer(doc(db, index, key))).data()?.uid
+  if (!uid) return null
+  const card = await getProfile(uid)
+  return card?.[index === 'numbers' ? 'number' : 'key'] === key ? card : null
+}
+
+export async function findNickname(name) {
+  if (!validName(name)) throw Error('nickname')
+  return lookup('nicknames', name.toLowerCase())
+}
+
+export async function findNumber(number) {
+  if (!validNumber(number)) throw Error('number')
+  return lookup('numbers', number)
+}
+
+export async function register(nickname) {
+  const { uid, db } = member()
+  if (!validName(nickname)) throw Error('nickname')
+  const key = nickname.toLowerCase()
+  const own = doc(db, 'members', uid)
+  const nameRef = doc(db, 'nicknames', key)
+  // All three documents commit together, even if another phone chooses the
+  // same nickname. A generated number collision retries without user input.
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const number = String(10000000 + crypto.getRandomValues(new Uint32Array(1))[0] % 90000000)
+    const numberRef = doc(db, 'numbers', number)
+    const result = await runTransaction(db, async tx => {
+      const existing = profile(uid, (await tx.get(own)).data())
+      if (existing) return existing
+      if ((await tx.get(nameRef)).exists()) throw Error('taken')
+      if ((await tx.get(numberRef)).exists()) return null
+      const card = { nickname, key, number, changes: 0, accepts: true }
+      tx.set(own, card)
+      tx.set(nameRef, { uid })
+      tx.set(numberRef, { uid })
+      return { uid, ...card }
+    })
+    if (result) return result
+  }
+  throw Error('retry')
+}
+
+async function editProfile(changes) {
+  const { uid, db } = member()
+  const own = doc(db, 'members', uid)
+  return runTransaction(db, async tx => {
+    const old = profile(uid, (await tx.get(own)).data())
+    if (!old) throw Error('register')
+    const next = { ...old, ...changes }
+    if (next.nickname !== old.nickname) {
+      if (old.changes) throw Error('changed')
+      next.changes = 1
+      if (old.key !== next.key) {
+        const nameRef = doc(db, 'nicknames', next.key)
+        if ((await tx.get(nameRef)).exists()) throw Error('taken')
+        tx.delete(doc(db, 'nicknames', old.key))
+        tx.set(nameRef, { uid })
+      }
+      tx.update(own, { ...changes, changes: 1 })
+    } else if (old.accepts !== next.accepts) tx.update(own, changes)
+    return next
+  })
+}
+
+export async function rename(nickname) {
+  if (!validName(nickname)) throw Error('nickname')
+  return editProfile({ nickname, key: nickname.toLowerCase() })
+}
+
+export async function setInvites(accepts) {
+  if (typeof accepts !== 'boolean') throw Error('invalid')
+  return editProfile({ accepts })
+}
+
+export async function readSave() {
+  const { uid, db } = member()
+  const save = (await getDocFromServer(doc(db, 'saves', uid))).data()
+  if (!save) return null
+  if (!Number.isSafeInteger(save.rev) || save.rev < 1 || typeof save.data !== 'string')
+    throw Error('invalid')
+  return { rev: save.rev, data: save.data, updatedAt: save.updatedAt.toMillis() }
+}
+
+export async function writeSave(data, expectedRev) {
+  const { uid, db } = member()
+  if (typeof data !== 'string' || !data.length || new TextEncoder().encode(data).byteLength > 700000)
+    throw Error('save-size')
+  if (!Number.isSafeInteger(expectedRev) || expectedRev < 0) throw Error('conflict')
+  const ref = doc(db, 'saves', uid)
+  return runTransaction(db, async tx => {
+    const before = (await tx.get(ref)).data()
+    if ((before?.rev ?? 0) !== expectedRev) throw Error('conflict')
+    const rev = expectedRev + 1
+    tx.set(ref, { data, rev, updatedAt: serverTimestamp() })
+    return rev
+  })
+}
+
+function pairFor(uid, other) {
+  if (!validId(other) || uid === other) throw Error('other')
+  return [uid, other].sort()
+}
+
+export async function relation(other, action) {
+  const { db, uid } = member()
+  const pair = pairFor(uid, other)
+  const ref = doc(db, 'relations', pair.join('~'))
+  return runTransaction(db, async tx => {
+    const old = (await tx.get(ref)).data()
+    if (old?.status === 'blocked' && old.from !== uid) throw Error('unavailable')
+    switch (action) {
+      case 'request': {
+        if (old) throw Error('requested')
+        const target = profile(other, (await tx.get(doc(db, 'members', other))).data())
+        if (!target?.accepts) throw Error('unavailable')
+        tx.set(ref, { pair, from: uid, status: 'pending' })
+        break
+      }
+      case 'accept':
+        if (old?.status !== 'pending' || old.from !== other) throw Error('request-ended')
+        tx.update(ref, { status: 'accepted' })
+        break
+      case 'delete':
+        if (old) tx.delete(ref)
+        break
+      case 'block':
+        tx.set(ref, { pair, from: uid, status: 'blocked' })
+        break
+      default:
+        throw Error('invalid')
+    }
+  })
+}
+
+export async function challenge(to, room) {
+  const { db, uid } = member()
+  if (!validRoom(room)) throw Error('invalid')
+  const pair = pairFor(uid, to)
+  const ref = doc(db, 'challenges', room + '~' + to)
+  return runTransaction(db, async tx => {
+    const relation = (await tx.get(doc(db, 'relations', pair.join('~')))).data()
+    if (relation?.status !== 'accepted') throw Error('not-friends')
+    const card = profile(to, (await tx.get(doc(db, 'members', to))).data())
+    if (!card?.accepts) throw Error('unavailable')
+    if ((await tx.get(ref)).exists()) throw Error('invited')
+    tx.set(ref, { from: uid, to, room, status: 'pending', createdAt: serverTimestamp() })
+  })
+}
+
+export async function respond(room, status) {
+  if (!validRoom(room) || !['accepted', 'declined'].includes(status)) throw Error('invalid')
+  const { db, uid } = member()
+  const ref = doc(db, 'challenges', room + '~' + uid)
+  return runTransaction(db, async tx => {
+    const old = (await tx.get(ref)).data()
+    if (old?.status === status) return
+    if (old?.status !== 'pending') throw Error('request-ended')
+    tx.update(ref, { status })
+  })
+}
+
+function relatedTo(r, uid) {
+  return Array.isArray(r.pair) && r.pair.length === 2 && r.pair.every(validId) &&
+    r.pair.includes(uid) && r.pair.includes(r.from) && ['pending', 'accepted', 'blocked'].includes(r.status)
+}
+
+export function watchSocial(onChange, onError) {
+  let current
+  try { current = member() }
+  catch (error) {
+    queueMicrotask(() => onError(error))
+    return () => {}
+  }
+  const { db, uid } = current
+  const updates = {}
+  let active = true
+  function observe(field, filters, valid) {
+    const source = query(collection(db, field), ...filters)
+    return onSnapshot(source, { includeMetadataChanges: true }, snap => {
+      // Don't show an unacknowledged friend acceptance as a completed action.
+      if (!active || snap.metadata.fromCache || snap.metadata.hasPendingWrites) return
+      if (account !== uid || service().auth.currentUser?.uid !== uid) return onError(Error('identity'))
+      updates[field] = snap.docs.map(d => d.data()).filter(valid)
+      if (updates.relations && updates.challenges) onChange({ ...updates })
+    }, error => { if (active) onError(error) })
+  }
+  const stopRelations = observe('relations',
+    [where('pair', 'array-contains', uid)], r => relatedTo(r, uid))
+  const stopInbox = observe('challenges',
+    [where('to', '==', uid), where('status', '==', 'pending')],
+    c => c.to === uid && validId(c.from) && validRoom(c.room) && c.status === 'pending')
+  return () => {
+    active = false
+    stopRelations()
+    stopInbox()
+  }
+}
+
+export function errorText(error) {
+  const messages = {
+    'auth/popup-blocked': '팝업이 차단됐어요. Safari나 Chrome에서 팝업을 허용한 뒤 다시 로그인해 주세요.',
+    'auth/popup-closed-by-user': '로그인 창을 닫았어요. 언제든 다시 시작할 수 있어요.',
+    'auth/cancelled-popup-request': '로그인 창이 이미 열려 있어요.',
+    'auth/operation-not-allowed': '아직 Google 로그인을 사용할 수 없어요.',
+    'auth/unauthorized-domain': '이 주소에서는 Google 로그인을 이용할 수 없어요.',
+    'auth/too-many-requests': '요청이 많아요. 잠시 후 다시 시도해 주세요.',
+    'auth/network-request-failed': '로그인 중 연결이 끊겼어요. 인터넷 연결을 확인해 주세요.',
+    'permission-denied': '현재 계정으로 진행할 수 없어요. 로그인과 초대 상태를 확인해 주세요.',
+    'resource-exhausted': '이용 요청이 많아요. 잠시 후 다시 시도해 주세요.',
+    identity: '다른 창에서 로그인 계정이 바뀌었어요. 게임을 다시 열어 주세요.',
+    login: '먼저 Google 계정으로 로그인해 주세요.',
+    register: '먼저 닉네임을 등록해 주세요.',
+    number: '회원번호 여덟 자리를 입력해 주세요.',
+    nickname: '한글, 영문, 숫자로 2~8자의 사용 가능한 닉네임을 입력해 주세요.',
+    taken: '이미 사용 중인 닉네임이에요. 다른 이름을 골라 주세요.',
+    changed: '닉네임 변경 기회를 이미 사용했어요.',
+    'save-size': '저장할 기록이 너무 커서 기기에만 보관하고 있어요.',
+    conflict: '다른 기기에서 골퍼 기록이 변경됐어요. 두 기록을 확인해 주세요.',
+    other: '나에게는 신청할 수 없어요.',
+    requested: '이미 신청한 상대예요. 친구 목록을 확인해 주세요.',
+    'request-ended': '이미 처리된 요청이에요. 목록을 다시 확인해 주세요.',
+    'not-friends': '서로 친구가 된 후 초대해 주세요.',
+    invited: '이 경기에 이미 초대한 친구예요.',
+    unavailable: '지금은 이 골퍼에게 요청을 보낼 수 없어요.',
+    invalid: '기록을 확인할 수 없어요. 다시 열어 주세요.',
+    setup: '온라인 서비스를 준비하고 있어요.',
+  }
+  return messages[error?.code] || messages[error?.message] ||
+    '요청을 완료하지 못했어요. 연결 상태를 확인하고 다시 시도해 주세요.'
+}

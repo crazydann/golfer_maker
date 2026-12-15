@@ -4,14 +4,21 @@
 // verified prefix at a time, even when several holes were played offline.
 const OnlineSync = (() => {
   const B = OnlineBook
-  const key = 'golfer-maker-online-1'
-  const configKey = 'golfer-maker-firebase-web'
+  const guestKey = 'golfer-maker-online-1'
+  let key = guestKey, account = null
+  try {
+    const uid = localStorage.getItem('gm-session')
+    if (uid && /^[A-Za-z0-9_-]{1,128}$/.test(uid)) {
+      account = uid
+      key += '-' + uid
+    }
+  } catch {}
   const byToken = token => book.find(e => e.token === token)
   const token = () => [...crypto.getRandomValues(new Uint8Array(16))]
     .map(n => n.toString(16).padStart(2, '0')).join('')
   const sends = new Map()
   const problems = new Map()
-  let book = [], saved, webKey, broken = false, configured = false
+  let book = [], saved, broken = false, configured = false
   let joining = null, reserving = false, recovery
   let connection, watching, stop, callback, lastRefresh = 0, watchVersion = 0
 
@@ -37,14 +44,33 @@ const OnlineSync = (() => {
 
   const setup = location.protocol === 'file:' ? Promise.resolve() :
     import('./firebase-config.js').then(({ firebaseConfig, emulator }) => {
-      try { webKey = localStorage.getItem(configKey) } catch {}
-      configured = !!(emulator || firebaseConfig.apiKey || webKey)
+      configured = !!(emulator || firebaseConfig.apiKey)
+      // v23 permitted local development overrides. Never use a player's key.
+      try { localStorage.removeItem('golfer-maker-firebase-web') } catch {}
     }).catch(() => {})
 
-  function configure(value) {
-    if (value && !/^AIza[\w-]{35}$/.test(value)) throw Error('key')
-    if (value) localStorage.setItem(configKey, value)
-    else localStorage.removeItem(configKey)
+  function useAccount(uid) {
+    if (reserving) throw Error('pending')
+    leave()
+    connection = null
+    lastRefresh = 0
+    if (uid === account) return
+    const guest = !account && uid && !broken && (book.length || joining) &&
+      book.every(e => e.uid === uid) && (!joining || joining.uid === uid)
+    const destination = uid ? guestKey + '-' + uid : guestKey
+    if (guest && !localStorage.getItem(destination)) {
+      localStorage.setItem(destination, saved)
+      localStorage.removeItem(guestKey)
+    }
+    account = uid
+    key = destination
+    problems.clear()
+    load()
+    callback?.()
+  }
+  function restore(rooms, uid) {
+    if (!uid || account !== uid || !B.valid(rooms) || rooms.some(e => e.uid !== uid)) throw Error('identity')
+    write(rooms, null)
   }
 
   function write(next, draft = joining) {
@@ -59,6 +85,7 @@ const OnlineSync = (() => {
       saved = json
       book = next
       joining = draft
+      if (account && !draft) MemberView.changed()
     } catch (error) {
       if (error.message === 'stale') throw error
       throw Error('storage')
@@ -71,7 +98,7 @@ const OnlineSync = (() => {
     if (!configured) throw Error('setup')
     if (!navigator.onLine) throw Error('offline')
     if (!connection) connection = import('./firebase-transport.js')
-      .then(module => module.connect(webKey))
+      .then(module => module.connect())
       .catch(error => { connection = null; throw error })
     return connection
   }
@@ -85,7 +112,7 @@ const OnlineSync = (() => {
       'not-found': '경기장을 찾을 수 없어요. 초대 주소를 확인해 주세요.',
       'resource-exhausted': '온라인 경기장 사용량이 많아요. 잠시 후 다시 시도해 주세요.',
       'auth/too-many-requests': '잠시 후 다시 시도해 주세요.',
-      setup: '이 기기에 온라인 대결이 아직 연결되지 않았어요. 기존 친구 대결은 계속 이용할 수 있어요.',
+      setup: '온라인 대결을 준비하고 있어요. 기존 친구 대결은 계속 이용할 수 있어요.',
       offline: '인터넷에 연결하면 기록을 다시 맞춰요.',
       invalid: '이 초대 주소의 경기를 찾을 수 없어요.',
       full: '네 명이 모두 참가한 경기예요.',
@@ -143,7 +170,9 @@ const OnlineSync = (() => {
     let entry
     reserving = true
     try {
+      const submittingKey = key
       await api.transact(id, current => {
+        if (key !== submittingKey) throw Error('identity')
         if (invitation) {
           if (!B.verify(current) || current.course !== course) throw Error('invalid')
           if (current.players[uid]) throw Error('identity')
@@ -279,7 +308,7 @@ const OnlineSync = (() => {
   }
 
   return {
-    setup, configure, listen, byToken, preview, enter, play, watch, leave, refresh, errorText,
+    setup, useAccount, restore, listen, byToken, preview, enter, play, watch, leave, refresh, errorText,
     rooms: () => book, problem: id => problems.get(id),
     configured: () => configured, enabled: () => configured || book.length > 0,
     remove: id => write(book.filter(e => e.token !== id)),

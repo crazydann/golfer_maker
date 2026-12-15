@@ -78,6 +78,7 @@ function save() {
     localStorage.setItem(saveKey, snapshot)
     savedSnapshot = snapshot
     $('save-status').textContent = ''
+    MemberView.changed()
   } catch {
     $('save-status').textContent =
       '자동 저장을 사용할 수 없어요. 새로고침하면 진행 상황을 잃습니다.'
@@ -519,6 +520,7 @@ function settings() {
   show(
     `${icon('settings')} 설정`,
     `<div class="preferences">
+    ${MemberView.link()}
     <button class="secondary full" data-do="sound" aria-pressed="${sound}">${icon(sound ? 'sound' : 'muted')}효과음 · ${sound ? '켜짐' : '꺼짐'}</button>
     ${
       sound
@@ -1078,6 +1080,10 @@ const actions = {
   ...InviteView.actions,
   ...FriendlyView.actions,
   ...OnlineView.actions,
+  ...MemberView.actions,
+  ...SocialView.actions,
+  ...InviteGate.actions,
+  ...Induction.actions,
   ...TrainingView.actions,
   yearOffer,
   newYear,
@@ -1371,6 +1377,8 @@ function playerDialog() {
       ${g.personalities[p.personality].name} <b>${g.personalities[p.personality].tip}</b></div>
     <div class="row">${icon(traits.body.icons[p.body])}${g.bodies[p.body].name}
       <b>주간 체력 회복 +${g.recovery(state)}</b></div>
+    ${Induction.report(state)}
+    ${MemberView.link()}
     ${GolfStory.link(state)}
     <button class="secondary full" data-do="growth">${icon('medal')}특기와 성장 보기</button>${back()}`,
   )
@@ -1390,6 +1398,14 @@ function choices(field, label) {
 }
 
 function openCreator(mode) {
+  Induction.reset()
+  const welcome = FriendlyView.welcome()
+  const invited = mode === 'new' && Boolean(welcome)
+  const start = `<div class="start-buttons">
+    ${hasSeason ? '<button class="secondary" data-do="abandon">취소</button>' : ''}
+    <button class="primary" data-do="begin">${mode === 'legacy' ? '등록하고 이어하기' : invited ? '이 선수로 초대 확인' : '이 선수로 시작'} ${icon('arrow', 23)}</button>
+  </div>`
+  const look = lookControl('golfer-look', '시즌이 바뀌어도 유지돼요')
   draftGoal = null
   creating = mode
   draft = g.normalizePlayer({
@@ -1416,13 +1432,14 @@ function openCreator(mode) {
       </section>
     </div>
     <section class="panel builder">
-      ${FriendlyView.welcome()}
+      ${welcome}
+      ${mode === 'new' ? MemberView.creator() : ''}
       <div class="section-top">
         <span class="draft-preview" aria-hidden="true"><img id="draft-portrait" alt=""></span>
         <h2>${mode === 'legacy' ? '선수 등록' : '나의 골퍼 만들기'}</h2>
         <button class="shuffle" data-do="roll">${icon('dice', 20)} 무작위</button>
       </div>
-      ${lookControl('golfer-look', '시즌이 바뀌어도 유지돼요')}
+      ${invited ? '' : look}
       <div class="basics">
         <label class="name-field">선수 이름
           <span>${icon('pencil', 21)}<input id="golfer-name" aria-label="선수 이름" autocomplete="off"
@@ -1439,6 +1456,7 @@ function openCreator(mode) {
         </div>
       </div>
       <div class="gender-line">성별 ${choices('gender', '성별')}</div>
+      ${invited ? start + look : ''}
       <details class="customize"><summary>성격과 체형 <span id="selected-traits"></span>${icon('down', 18)}</summary>
       <div class="spec">
         <div class="trait-header">성격 <span id="personality-tip"></span></div>
@@ -1449,12 +1467,9 @@ function openCreator(mode) {
         ${choices('body', '체형')}
       </div>
       </details>
-      ${mode !== 'legacy' ? `<button data-do="dreams" class="creator-dream">나의 골프 <span id="dream-label">관심사 고르기 (선택)</span>${icon('chevron', 18)}</button>` : ''}
-      ${mode === 'legacy' ? '<small>이전 기록과 능력치는 그대로 유지돼요. 성격 효과는 지금부터 적용돼요.</small>' : ''}
-      <div class="start-buttons">
-        ${hasSeason ? '<button class="secondary" data-do="abandon">취소</button>' : ''}
-        <button class="primary" data-do="begin">${mode === 'legacy' ? '등록하고 이어하기' : '이 선수로 시작'} ${icon('arrow', 23)}</button>
-      </div>
+      ${mode !== 'legacy' ? Induction.buttons() :
+        '<small>이전 기록과 능력치는 그대로 유지돼요. 성격 효과는 지금부터 적용돼요.</small>'}
+      ${invited ? '' : start}
     </section>`
   bindLook('golfer-look', draft, $('athlete'))
   $('golfer-name').addEventListener('input', (e) => {
@@ -1467,6 +1482,7 @@ function openCreator(mode) {
     draft.age = Number(e.target.value)
     drawPlayer()
   })
+  Induction.prefill(MemberView.profile()?.nickname)
   drawPlayer()
   scrollToStart()
 }
@@ -1479,7 +1495,7 @@ function drawPlayer() {
   $('age-bonus').title = creating === 'legacy' ? '' : ageEffect
   $('creator').querySelector('[data-do="younger"]').disabled = draft.age === 18
   $('creator').querySelector('[data-do="older"]').disabled = draft.age === 80
-  for (const button of $('creator').querySelectorAll('[data-field]')) {
+  for (const button of $('creator').querySelectorAll('[data-do=select]')) {
     const { field, n } = button.dataset
     const selected = field === 'gender' ? genders[n] === draft.gender : draft[field] === Number(n)
     button.setAttribute('aria-pressed', String(selected))
@@ -1557,6 +1573,7 @@ function startSeason() {
     const lesson = state.lesson
     state = g.create(draft)
     if (draftGoal) Journey.choose(state, draftGoal)
+    Induction.apply(state)
     if (lesson) state.lesson = lesson
   }
   creating = null
@@ -1569,3 +1586,4 @@ function startSeason() {
 if (hasSeason) renderCareer()
 else openCreator('new')
 FriendlyView.listen()
+MemberView.listen()

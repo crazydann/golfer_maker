@@ -1,4 +1,11 @@
-// Only the APIs used by the optional shared scoreboard.
+// The browser only needs user sign-in and document APIs. No admin credentials.
 export { initializeApp } from 'firebase/app'
-export { initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, signInAnonymously, connectAuthEmulator } from 'firebase/auth'
-export { getFirestore, connectFirestoreEmulator, doc, getDocFromServer, serverTimestamp, runTransaction, onSnapshot } from 'firebase/firestore'
+export {
+  initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserPopupRedirectResolver,
+  signInAnonymously, GoogleAuthProvider, signInWithPopup, linkWithPopup,
+  linkWithCredential, signInWithCredential, signOut, connectAuthEmulator,
+} from 'firebase/auth'
+export {
+  getFirestore, connectFirestoreEmulator, doc, getDocFromServer, serverTimestamp, runTransaction,
+  onSnapshot, collection, query, where,
+} from 'firebase/firestore'

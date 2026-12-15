@@ -1,0 +1,107 @@
+/* Keep the two optional paths on one row beside the creation controls. */
+.first-week {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  border-bottom: 1px solid var(--rule);
+  margin-top: -10px;
+}
+.first-week button {
+  position: relative;
+  color: var(--green);
+  font-size: .96rem;
+  min-height: 50px;
+}
+.first-week button + button::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  height: 1em;
+  width: 1px;
+  background: var(--rule);
+}
+.induction {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.induction-image {
+  display: grid;
+  align-content: end;
+  padding: 18px;
+  min-height: 132px;
+  border-radius: 16px;
+  background:
+    linear-gradient(0deg, #071f19fa 5%, #071f19a8 65%, #0e251b22),
+    url('daily/range.webp') center 46% / cover;
+  box-shadow: inset 0 0 0 1px #e4ebd633;
+}
+.induction-image small { color: var(--gold); font-weight: 610; }
+.induction-image h3 {
+  color: var(--ink);
+  margin-top: 6px;
+  text-wrap: balance;
+  outline: none;
+}
+.induction-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+.induction-options button {
+  min-height: 58px;
+  border: 1px solid var(--rule);
+  border-radius: 13px;
+  padding: 7px;
+  font-size: 1rem;
+  background: #f4f9f505;
+}
+.induction-options [aria-pressed="true"] {
+  color: var(--green);
+  background: var(--mint);
+  border-color: var(--green);
+}
+.induction > small,
+.first-week-note p {
+  font-size: .91rem;
+  color: var(--muted);
+}
+.induction-tools {
+  display: flex;
+  justify-content: space-between;
+  margin: -8px 0 -10px;
+}
+.induction-tools button { color: var(--green); font-size: .91rem; padding: 0 5px; }
+.induction-tools button:last-child { margin-left: auto; }
+.induction-week {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  padding-block: 10px;
+  border-block: 1px solid var(--rule);
+}
+.induction-week > div { display: grid; justify-items: center; gap: 5px; color: var(--muted); }
+.induction-week .lead { color: var(--gold); }
+.induction-week small { font-size: .85rem; }
+.induction-week b { font-size: min(.91rem, 4.5vw); }
+.first-week-note summary { color: var(--green); display: flex; align-items: center; gap: 8px; }
+.first-week-note summary .glyph:last-child { margin-left: auto; }
+.first-week-note[open] summary .glyph:last-child { transform: rotate(180deg); }
+@media (max-width: 355px), (max-height: 690px) {
+  .induction { gap: 10px; }
+  .induction p { line-height: 1.46; font-size: .95rem; }
+  .induction-image { padding: 14px; min-height: 108px; }
+  .induction-options { gap: 7px; }
+  .induction-options button { min-height: 51px; font-size: .93rem; }
+  .first-week button { font-size: .92rem; }
+}
+/* Keep the primary action in reach after adding the sign-in row. */
+@media (max-width: 900px) {
+  #creator .scouting {
+    padding-top: clamp(164px, min(32svh, 100svh - 672px), 345px);
+    padding-bottom: 12px;
+  }
+  #creator .scouting .identity { min-height: 54px; }
+  #creator .builder { gap: 10px; padding-top: 6px; }
+  #creator #member-intro { padding-bottom: 9px; gap: 0; }
+  .first-week button { min-height: 46px; }
+}

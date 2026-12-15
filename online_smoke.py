@@ -58,7 +58,7 @@ export async function connect() {
 """
 
 
-def mobile(browser, errors, *, large=False, settings=False):
+def mobile(browser, errors, *, large=False):
     width, height = (320, 620) if large else (390, 844)
     page = browser.new_page(
         viewport={"width": width, "height": height}, is_mobile=True, has_touch=True,
@@ -70,11 +70,6 @@ def mobile(browser, errors, *, large=False, settings=False):
         # Never issue sign-in, reads, or writes against the production project.
         dest = urlsplit(route.request.url)
         if dest[:2] == urlsplit(SITE)[:2]:
-            if settings:
-                if dest.path.endswith("/assets/firebase-transport.js"):
-                    errors.append("Settings must not start a Firebase session")
-                    return route.abort()
-                return route.continue_()
             if dest.path.endswith("/assets/firebase-config.js"):
                 return route.fulfill(content_type="text/javascript", body=CONFIG)
             if not EMULATOR and dest.path.endswith("/assets/firebase-transport.js"):
@@ -153,58 +148,9 @@ def shot(page, number, pick, focused=False):
     page.locator(f'{ROOM}[data-hole="{number + 1}"]').wait_for()
 
 
-def check_settings(browser):
-    errors = []
-    page = mobile(browser, errors, large=True, settings=True)
-    page.goto(SITE + "#firebase")
-    page.locator("#web-key").wait_for()
-    page.tap("#online-guide summary")
-    page.locator("#copy-rules:enabled").wait_for()
-    assert page.evaluate("popup.scrollWidth <= popup.clientWidth")
-    page.tap("#online-guide summary")
-    # Keep this regression usable after a public config is enabled.
-    enabled = "OnlineSync.setup.then(() => OnlineSync.enabled())"
-    initially_enabled = page.evaluate(enabled)
-    stored = "localStorage.getItem('golfer-maker-firebase-web')"
-    assert page.url == SITE and page.evaluate(stored) is None
-    for value in ("", "invalid"):
-        page.fill("#web-key", value)
-        tap(page, "onlineConfig")
-        page.locator("#web-key-error").wait_for()
-        assert page.evaluate(stored) is None
-
-    dummy = "AIza" + "0" * 35
-    page.fill("#web-key", dummy)
-    with page.expect_navigation(wait_until="load"):
-        page.tap("dialog [data-do=onlineConfig]")
-    assert page.evaluate(stored) == dummy and page.evaluate(enabled)
-    page.fill("#golfer-name", HOST)
-    page.tap("[data-do=begin]")
-    before = season(page)
-    page.tap(HOME)
-    page.locator("#online-link [data-do=online]").wait_for()
-    tap(page, "close")
-
-    page.goto(SITE + "#firebase")
-    page.locator("#web-key").wait_for()
-    assert page.input_value("#web-key") == ""
-    with page.expect_navigation(wait_until="load"):
-        page.tap("dialog [data-do=onlineClear]")
-    assert page.evaluate(stored) is None and page.evaluate(enabled) == initially_enabled
-    page.tap(HOME)
-    page.locator("#online-link").wait_for(state="attached")
-    assert page.locator("#online-link [data-do=online]").is_visible() == initially_enabled
-    assert season(page) == before
-    assert not errors, errors
-    page.close()
-    print("PASS device-only settings, validation, reload, menu visibility and save preservation")
-
-
 def check(browser):
     if EMULATOR and urlsplit(SITE).hostname not in ("localhost", "127.0.0.1"):
         raise ValueError("Run emulator checks only against a locally served checkout")
-    if not EMULATOR:
-        check_settings(browser)
     errors = []
     rooms = {}
     host = phone(browser, SITE, HOST, rooms, errors)

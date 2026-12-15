@@ -1,6 +1,4 @@
-// Public Firebase web-app identifiers. The owner can enable a restricted
-// browser key for everybody here. Empty keeps the online trial device-only.
-// Never put an admin credential, OAuth token or service-account JSON here.
+// Shared public Firebase web configuration. No private credentials.
 export const firebaseConfig = {
   apiKey: '',
   authDomain: 'golfer-maker-mvp.firebaseapp.com',

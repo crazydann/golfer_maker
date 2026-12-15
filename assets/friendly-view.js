@@ -71,9 +71,10 @@ const FriendlyView = (() => {
   }
 
   function pending() {
-    return OnlineView.pending() || book.some(remaining)
+    return SocialView.pending() || OnlineView.pending() || book.some(remaining)
   }
   function teaser() {
+    if (SocialView.pending()) return SocialView.teaser()
     if (OnlineView.pending()) return OnlineView.teaser()
     const open = book.find(remaining)
     if (open) return `${open.me.scores.length + 1}번 홀 이어하기`
@@ -110,6 +111,7 @@ const FriendlyView = (() => {
         <h3>친구와 한 라운드</h3>
         <div class="friend-player">${face(state.player)}<b>${playerName()} · Lv.${g.level(state)}</b></div>
       </div>
+      ${SocialView.link()}
       ${OnlineView.link()}
       ${rooms.length ? cardList(rooms[0]) :
         '<p>먼저 3홀을 치고 친구에게 링크를 보내세요. 같은 코스에서 합계 타수가 적은 선수가 이겨요.</p>'}
@@ -294,6 +296,7 @@ const FriendlyView = (() => {
       ${standings(players, me)}
       <button class="primary" data-do="friendShare">${solo ? '친구 초대하기' : host ? '순위표 공유하기' : '친구에게 결과 보내기'} ${icon('arrow', 21)}</button>
       <p class="friend-note">${instruction}</p>
+      ${InviteGate.afterMatch()}
       <button class="friend-paste-link" data-do="friendPaste">받은 링크 입력</button>
       </div>${controls()}`, room)
   }
@@ -356,6 +359,7 @@ const FriendlyView = (() => {
       <button class="primary" data-do="friendRead">스코어카드 확인 ${icon('arrow', 21)}</button>${lobbyButton}`)
   }
   function read() {
+    if (InviteGate.fromLink($('friend-input').value)) return
     const token = OnlineBook.token($('friend-input').value)
     if (token) return OnlineView.invite(token)
     const cards = FriendlyLink.parse($('friend-input').value)
@@ -383,6 +387,7 @@ const FriendlyView = (() => {
         <small>같은 코스 · 3홀 스트로크 플레이</small><h3>${host.name}의 라운드</h3>
       </div>
       ${joining ? '' : '<small>결과를 추가한 뒤의 순위표</small>'}
+      ${InviteGate.guide()}
       ${standings(previewPlayers, room?.me)}
       ${joining ? `<div class="friend-player">${face(state.player)}<b>${playerName()} · Lv.${g.level(state)}</b></div>
         <button class="primary" data-do="friendJoin">이 선수로 참가하기 ${icon('arrow', 21)}</button>
@@ -401,19 +406,17 @@ const FriendlyView = (() => {
   }
 
   function welcome() {
-    if (OnlineBook.token(location.hash)) return OnlineView.welcome()
-    const cards = FriendlyLink.parse(location.hash)
-    if (!cards) return ''
-    return `<aside class="friend-welcome">
-      <div class="friend-player">${face(cards[0])}<b>${cards[0].name}의 3홀 대결</b></div>
-      <small>선수를 만들면 대결이 열려요. 이미 앱에 선수가 있다면 받은 링크를 앱의 ‘친구 대결 → 링크 입력’에 붙여 넣으세요.</small>
-    </aside>`
+    return InviteGate.banner()
   }
   function receive() {
     if (popup.open) return
-    if (location.hash === '#firebase') return OnlineView.settings()
+    if (location.hash === '#firebase') {
+      history.replaceState(history.state, '', location.pathname + location.search)
+      return MemberView.open()
+    }
+    if (InviteGate.pendingFriend() && !creating && state.phase === 'plan') return InviteGate.receiveFriend()
     const match = location.hash.startsWith('#match=')
-    if (!match && !location.hash.startsWith('#friends=')) return
+    if (!match && !location.hash.startsWith('#friends=') && !InviteGate.pendingFriend()) return
     if (creating) {
       const builder = document.querySelector('#creator .builder')
       if (!builder) return

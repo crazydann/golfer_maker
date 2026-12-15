@@ -1,6 +1,155 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Social profiles and backups require a persistent identity. A guest
+    // upgraded in place may still carry the anonymous sign-in provider.
+    function signedIn() {
+      return request.auth != null
+        && (request.auth.token.firebase.sign_in_provider != 'anonymous'
+            || 'google.com' in request.auth.token.firebase.identities);
+    }
+
+    function self(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function profileAfter(uid) {
+      return getAfter(/databases/$(database)/documents/members/$(uid)).data;
+    }
+
+    function registered() {
+      return signedIn() && exists(/databases/$(database)/documents/members/$(request.auth.uid));
+    }
+
+    // Exact lookups only. A profile, nickname and number form a single
+    // registration. In particular, a failed transaction cannot squat a name.
+    match /members/{uid} {
+      function validProfile(p) {
+        return p.keys().hasOnly(['nickname', 'key', 'number', 'changes', 'accepts'])
+          && p.nickname is string && p.nickname.matches('^[가-힣A-Za-z0-9]{2,8}$')
+          && p.key == p.nickname.lower()
+          && !(p.key in ['admin', 'administrator', 'manager', '운영자', '관리자',
+                         '골퍼메이커', 'system', 'official', 'gm', '공식'])
+          && !p.key.matches('.*(시발|씨발|병신|개새끼|좆|씨팔|fuck).*')
+          && p.number is string && p.number.matches('^[0-9]{8}$')
+          && p.changes is int && p.accepts is bool
+          && getAfter(/databases/$(database)/documents/nicknames/$(p.key)).data.uid == uid
+          && getAfter(/databases/$(database)/documents/numbers/$(p.number)).data.uid == uid;
+      }
+
+      function validEdit(old, next) {
+        return old.number == next.number
+          && (old.nickname == next.nickname
+            ? next.changes == old.changes
+            : old.changes == 0 && next.changes == 1)
+          && (old.key == next.key ||
+            !existsAfter(/databases/$(database)/documents/nicknames/$(old.key)));
+      }
+
+      allow get: if signedIn();
+      allow create: if self(uid) && validProfile(request.resource.data)
+        && request.resource.data.changes == 0;
+      allow update: if self(uid) && validProfile(request.resource.data)
+        && validEdit(resource.data, request.resource.data);
+    }
+
+    function claimsIndex() {
+      return signedIn() && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == request.auth.uid;
+    }
+
+    match /nicknames/{key} {
+      allow get: if signedIn();
+      allow create: if claimsIndex() && profileAfter(request.auth.uid).key == key;
+      allow delete: if self(resource.data.uid) && profileAfter(request.auth.uid).key != key;
+    }
+
+    match /numbers/{number} {
+      allow get: if signedIn();
+      allow create: if claimsIndex() && profileAfter(request.auth.uid).number == number;
+    }
+
+    // Opaque save snapshots never become part of the social directory.
+    match /saves/{uid} {
+      function validSave(s, expected) {
+        return s.keys().hasOnly(['data', 'rev', 'updatedAt'])
+          && s.data is string && s.data.size() > 0 && s.data.size() <= 700000
+          && s.rev is int && s.rev == expected && s.updatedAt == request.time;
+      }
+      allow get: if self(uid);
+      allow create: if self(uid) && validSave(request.resource.data, 1);
+      allow update: if self(uid) && validSave(request.resource.data, resource.data.rev + 1);
+    }
+
+    // A single canonical pair prevents a second pending request or a
+    // reverse-direction request from bypassing someone's block.
+    match /relations/{id} {
+      function validPair(p) {
+        return p.keys().hasOnly(['pair', 'from', 'status'])
+          && p.pair is list && p.pair.size() == 2
+          && p.pair[0] is string && p.pair[1] is string
+          && p.pair[0] < p.pair[1] && id == p.pair[0] + '~' + p.pair[1]
+          && request.auth.uid in p.pair;
+      }
+      function newRelation(p, uid) {
+        let target = p.pair[0] == uid ? p.pair[1] : p.pair[0];
+        return p.from == uid && exists(/databases/$(database)/documents/members/$(target))
+          && (p.status == 'blocked'
+            || (p.status == 'pending' && profileAfter(target).accepts));
+      }
+      function respond(old, next, uid) {
+        return old.pair == next.pair && old.status != 'blocked'
+          && ((next.status == 'blocked' && next.from == uid)
+            || (old.status == 'pending' && old.from != uid
+              && next.status == 'accepted' && next.from == old.from));
+      }
+
+      allow get: if registered() && request.auth.uid in id.split('~');
+      allow list: if registered() && request.auth.uid in resource.data.pair;
+      allow create: if registered() && validPair(request.resource.data)
+        && newRelation(request.resource.data, request.auth.uid);
+      allow update: if registered() && validPair(request.resource.data)
+        && respond(resource.data, request.resource.data, request.auth.uid);
+      allow delete: if registered() && request.auth.uid in resource.data.pair
+        && (resource.data.status != 'blocked' || resource.data.from == request.auth.uid);
+    }
+
+    match /challenges/{id} {
+      function friends(a, b) {
+        let key = a < b ? a + '~' + b : b + '~' + a;
+        return getAfter(/databases/$(database)/documents/relations/$(key)).data.status == 'accepted';
+      }
+      function outgoing(c) {
+        return c.keys().hasOnly(['room', 'from', 'to', 'status', 'createdAt'])
+          && c.from == request.auth.uid && c.to is string && c.from != c.to
+          && c.room is string && c.room.matches('^[0-9a-f]{32}$')
+          && id == c.room + '~' + c.to
+          && c.status == 'pending' && c.createdAt == request.time
+          && profileAfter(c.to).accepts && friends(c.from, c.to)
+          && getAfter(/databases/$(database)/documents/golfRooms/$(c.room)).data.host == c.from;
+      }
+      function answer(old, next) {
+        return old.to == request.auth.uid && old.status == 'pending'
+          && next.diff(old).affectedKeys().hasOnly(['status'])
+          && (next.status == 'declined' || (next.status == 'accepted'
+            && request.auth.uid in getAfter(/databases/$(database)/documents/golfRooms/$(old.room)).data.players));
+      }
+
+      // Creating an invitation checks that the document is absent first.
+      // Only that room's host and its target need to know the result.
+      function canCheckMissing(uid) {
+        let parts = id.split('~');
+        return parts.size() == 2 && parts[0].matches('^[0-9a-f]{32}$')
+          && (parts[1] == uid || get(/databases/$(database)/documents/golfRooms/$(parts[0])).data.host == uid);
+      }
+      allow get: if registered() && (resource == null
+        ? canCheckMissing(request.auth.uid)
+        : request.auth.uid == resource.data.to || request.auth.uid == resource.data.from);
+      allow list: if registered() && resource.data.to == request.auth.uid;
+      allow create: if registered() && outgoing(request.resource.data);
+      allow update: if registered() && answer(resource.data, request.resource.data);
+    }
+
     match /golfRooms/{room} {
       // Anyone signed in with the original invitation may preview this room.
       // There is no permission to list rooms or access unrelated documents.

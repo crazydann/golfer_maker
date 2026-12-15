@@ -1,0 +1,348 @@
+'use strict'
+
+const MemberView = (() => {
+  const session = 'gm-session', revision = 'gm-season-sync'
+  let service, user, member, syncing, task, timeout, conflict, lastData, rev = 0
+  let note = '', connected = false, busy = false
+  const prefers = () => {
+    try { return localStorage.getItem(session) } catch { return null }
+  }
+  const message = error => service?.errorText(error) || '온라인 연결을 확인한 뒤 다시 시도해 주세요.'
+  const panel = body => show('내 멤버십', `<section id="membership">${body}</section>`)
+  const onScreen = () => popup.open && $('membership')
+  const showNote = text => {
+    note = text
+    if ($('sync-state')) $('sync-state').textContent = text
+  }
+  const label = () => member ? member.nickname + ' · 내 멤버십' : '회원 가입 · 내 골퍼 불러오기'
+  const link = () => `<button class="secondary full" data-do="member">${icon('golf', 20)}${label()}</button>`
+  const creator = () => `<div id="member-intro"><button data-do="member">${icon('golf', 19)}
+    <span>${member ? member.nickname + ' · 내 멤버십' : '로그인 · 기존 골퍼 불러오기'}</span>${icon('chevron', 16)}</button>
+    ${member ? '' : InviteGate.pendingFriend() ? '<small>골퍼를 먼저 만들고 로그인해도 돼요.</small>' : '<small>아래에서 가입 없이 바로 시작해도 돼요.</small>'}</div>`
+  function paint() {
+    if ($('member-intro')) $('member-intro').outerHTML = creator()
+    if (member && creating === 'new') Induction.prefill(member.nickname)
+    if (!creating && state.phase === 'plan') schedule()
+  }
+  function stage(text) {
+    panel(`<p role="status">${text}</p>`)
+  }
+  function problem(err) {
+    panel(`<p role="alert">${message(err)}</p>
+      <button class="secondary full" data-do="memberRetry">다시 연결</button>
+      <button class="member-sub" data-do="close">이 기기에서 계속하기</button>`)
+  }
+
+  const snapshot = () => CloudSeason.pack(localStorage.getItem(saveKey), OnlineSync.rooms(), member.uid)
+  function baseline(version, data) {
+    localStorage.setItem(revision, JSON.stringify({ uid: member.uid, rev: version }))
+    rev = version
+    lastData = data
+    conflict = null
+    connected = true
+    showNote(data ? '계정에 저장됨' : '골퍼를 만들면 계정에 저장돼요.')
+  }
+  function changed() {
+    if (!member || !connected || conflict) return
+    clearTimeout(timeout)
+    timeout = setTimeout(flush, 1200)
+  }
+  function flush() {
+    clearTimeout(timeout)
+    if (syncing) return syncing
+    if (!connected || conflict || !member) return
+    if (!navigator.onLine) return showNote('기기에 저장됨 · 인터넷 연결 후 동기화')
+    const owner = member.uid
+    syncing = (async () => {
+      try {
+        if (staleSeason()) throw Error('conflict')
+        const data = snapshot()
+        if (!data || lastData === data) return
+        showNote('계정에 저장하는 중…')
+        const next = await service.writeSave(data, rev)
+        if (owner !== member?.uid || prefers() !== owner) return
+        baseline(next, data)
+        if (snapshot() !== data) changed()
+      } catch (e) {
+        if (e.message === 'conflict') {
+          connected = false
+          conflict = true
+          if (!creating && !popup.open) toast('다른 기기에 기록이 있어요. 설정에서 내 멤버십을 확인하세요.')
+        }
+        showNote(message(e))
+      }
+    })().finally(() => { syncing = null })
+    return syncing
+  }
+  function loadCloud(cloud) {
+    if (staleSeason()) return location.reload()
+    const { game, graduates, rooms } = CloudSeason.parse(cloud.data, member.uid)
+    const previous = localStorage.getItem(saveKey)
+    // Keep the replaced snapshot until the next explicit replacement.
+    if (previous) localStorage.setItem('gm-previous-' + member.uid, JSON.stringify({ previous, rooms: OnlineSync.rooms() }))
+    OnlineSync.restore(rooms, member.uid)
+    const json = JSON.stringify({ game, graduates, sound })
+    localStorage.setItem(saveKey, json)
+    savedSnapshot = json
+    baseline(cloud.rev, cloud.data)
+    location.reload()
+  }
+  function choose(remote) {
+    connected = false
+    const info = player => player ? `${g.normalizePlayer(player.player).name} · ${player.week}주차 · Lv.${g.level(player)}` : '아직 없음'
+    const other = remote && CloudSeason.parse(remote.data, member.uid)
+    conflict = { remote, local: snapshot() }
+    panel(`<h3>어느 골퍼를 이어갈까요?</h3>
+      <p>선택한 기록으로 기기와 계정을 맞춥니다. 두 골퍼의 시즌과 온라인 대결 기록은 합쳐지지 않아요.</p>
+      <div class="member-choice"><small>이 기기</small><b>${info(state)}</b>
+      <button class="secondary full" data-do="memberKeep">이 기록을 계정에 저장</button></div>
+      ${other ? `<div class="member-choice"><small>계정에 저장된 기록</small><b>${info(other.game)}</b>
+      <button class="primary" data-do="memberRestore">이 기록으로 기기 교체</button></div>` : ''}
+      <button class="member-sub" data-do="close">나중에 결정 · 동기화 보류</button>`)
+  }
+  async function resolve(useCloud) {
+    if (busy || !conflict?.local) return
+    busy = true
+    try {
+      const { remote, local } = conflict
+      if (staleSeason() || snapshot() !== local) return choose(await service.readSave())
+      if (useCloud) return loadCloud(remote)
+      if (remote) localStorage.setItem('gm-previous-' + member.uid, remote.data)
+      const next = await service.writeSave(local, remote?.rev || 0)
+      baseline(next, local)
+      if (onScreen()) card()
+    } catch (e) { if (onScreen()) problem(e) }
+    finally { busy = false }
+  }
+
+  function signedOut() {
+    panel(`<div class="member-cover"><small>GOLFER MAKER</small><h3>어디서든 내 골퍼로</h3>
+      <p>선수와 훈련 기록을 이어가고 친구와 한 라운드 즐겨보세요.</p></div>
+      ${InviteGate.inApp() ? InviteGate.guide() :
+        '<button class="member-google" data-do="memberLogin">Google로 계속하기</button>'}
+      <small>가입하면 닉네임과 회원번호로 친구를 찾을 수 있어요. 선수·시즌·온라인 경기 기록은 내 계정에 저장돼요. 친구에게 Google 이메일을 보여주지 않아요.</small>
+      <button class="member-sub" data-do="close">가입 없이 계속하기</button>`)
+  }
+  function card() {
+    const p = member
+    if (!p) return
+    const player = state.player || (creating && draft)
+    panel(`<div id="member-card">
+        <small>GOLFER MAKER &nbsp; / &nbsp; MEMBER</small>
+        <div>${player ? `<img src="${portrait(player)}" alt="">` : ''}
+        <span><b>${p.nickname}</b><small>${hasSeason ? playerName() + ' · Lv.' + g.level(state) : '첫 시즌 준비 중'}</small></span></div>
+        <span>GM &nbsp; ${p.number.slice(0,4)} ${p.number.slice(4)}</span></div>
+      <p id="sync-state" role="status">${note}</p>
+      ${creating ? '<button class="primary" data-do="close">골퍼 만들기</button>' :
+        `<button class="primary" data-do="social" data-task="${SocialView.pending() ? 'friends' : 'none'}">내 친구 · 초대하기 ${icon('pair',21)}</button>`}
+      <button class="member-line" data-do="memberBackup">지금 저장하기 ${icon('chevron',18)}</button>
+      ${p.changes ? '' : '<button class="member-line" data-do="memberRename">닉네임 변경 <small>1회 가능</small></button>'}
+      <button class="member-line" data-do="memberToggle" aria-pressed="${p.accepts}">친구 신청과 대결 초대 <b>${p.accepts ? '받기' : '받지 않기'}</b></button>
+      <button class="member-sub" data-do="memberLogout">로그아웃</button>`)
+  }
+
+  async function reconcile(interactive) {
+    const cloud = await service.readSave()
+    if (cloud) CloudSeason.parse(cloud.data, member.uid)
+    if (staleSeason()) return location.reload()
+    const local = snapshot()
+    const base = JSON.parse(localStorage.getItem(revision) || 'null')
+    const action = CloudSeason.decision(local, cloud, base, member.uid)
+    if (action === 'restore') return loadCloud(cloud)
+    if (action === 'choose') {
+      connected = false
+      conflict = true
+      if (interactive && onScreen()) choose(cloud)
+      else {
+        showNote('두 기기의 기록을 확인해 주세요.')
+        if (!creating && !popup.open) toast('설정에서 이어갈 골퍼를 선택해 주세요.')
+      }
+      return
+    }
+    baseline(cloud?.rev ?? 0, cloud?.data ?? null)
+    if (action === 'upload') await flush()
+    if (interactive && onScreen()) {
+      if (!creating && InviteGate.pendingFriend()) InviteGate.receiveFriend()
+      else card()
+    }
+  }
+  async function activate(profile, interactive) {
+    member = profile
+    connected = false
+    localStorage.setItem(session, user)
+    OnlineSync.useAccount(user)
+    paint()
+    SocialView.start()
+    await reconcile(interactive)
+    OnlineSync.refresh(true)
+  }
+  async function fetchAccount() {
+    const profile = await service.getProfile(user)
+    if (!profile) {
+      if (onScreen()) editor(false)
+      return
+    }
+    await activate(profile, !!onScreen())
+  }
+  function initialize() {
+    if (task) return task
+    task = (async () => {
+      await OnlineSync.setup
+      if (!OnlineSync.configured()) {
+        if (onScreen()) panel(`<div id="member-pending"><h3>온라인 멤버십 준비 중</h3>
+          <p>지금은 기기에 저장하며 플레이할 수 있어요. 친구 대결에서 3홀을 치고 링크로 결과를 주고받으세요.</p></div>
+          <button class="primary" data-do="close">계속하기</button>`)
+        return
+      }
+      service = await import('./members-api.js')
+      user = await service.ready()
+      if (user) await fetchAccount()
+      else if (onScreen()) signedOut()
+    })().catch(e => {
+      if (onScreen()) problem(e)
+      else showNote(message(e))
+    }).finally(() => { task = null })
+    return task
+  }
+  function open() {
+    if (member && connected && !conflict) return card()
+    stage('회원 정보를 확인하고 있어요…')
+    return initialize()
+  }
+  async function login() {
+    if (busy || !service) return
+    busy = true
+    try {
+      const handshake = service.login()
+      stage('Google 로그인을 기다리고 있어요…')
+      user = await handshake
+      await fetchAccount()
+    } catch (err) { if (onScreen()) problem(err) }
+    finally { busy = false }
+  }
+
+  function editor(rename) {
+    panel(`<h3>${rename ? '새 닉네임 정하기' : '클럽에서 사용할 닉네임'}</h3>
+      <p>${rename ? '한 번만 바꿀 수 있어요. 선수 이름은 유지돼요.' : '친구에게 보이는 이름이에요. 선수 이름은 따로 정할 수 있어요.'}</p>
+      <label for="member-name">한글·영문·숫자 2~8자</label>
+      <input id="member-name" autocomplete="off" maxlength="8" autocapitalize="off" spellcheck="false">
+      <small id="member-error" role="alert" hidden></small>
+      <small id="member-check" role="status"></small>
+      <div id="member-suggestions"></div>
+      <button class="primary" data-do="memberRegister" disabled>${rename ? '이 이름으로 변경' : '가입하고 골퍼 연결하기'}</button>
+      ${rename ? '' : '<small>닉네임과 회원번호는 다른 회원이 검색할 수 있어요. 내 골퍼와 훈련 기록은 본인 계정에 저장됩니다.</small>'}`)
+    const input = $('member-name')
+    const submit = popup.querySelector('[data-do=memberRegister]')
+    const name = () => input.value.normalize().trim()
+    const error = (e, value) => {
+      if (!input.isConnected || value !== name()) return
+      $('member-error').textContent = message(e)
+      $('member-error').hidden = false
+      $('member-check').textContent = ''
+      submit.disabled = true
+      if (e.message === 'taken') {
+        const base = value.slice(0, 5)
+        for (const n of [72, 81, 99]) {
+          const option = document.createElement('button')
+          option.textContent = base + n
+          option.onclick = () => { input.value = option.textContent; check() }
+          $('member-suggestions').append(option)
+        }
+      }
+    }
+    let debounce
+    function check() {
+      clearTimeout(debounce)
+      const value = name()
+      $('member-error').hidden = true
+      $('member-check').textContent = ''
+      $('member-suggestions').replaceChildren()
+      submit.disabled = true
+      if (value.length < 2) return
+      $('member-check').textContent = '확인 중…'
+      debounce = setTimeout(async () => {
+        if (!input.isConnected) return
+        try {
+          const old = await service.findNickname(value)
+          if (old) throw Error('taken')
+          if (!input.isConnected || name() !== value) return
+          $('member-check').textContent = '사용할 수 있는 닉네임이에요.'
+          submit.disabled = false
+        } catch (e) { error(e, value) }
+      }, 350)
+    }
+    input.addEventListener('input', check)
+    if (!rename && hasSeason) { input.value = playerName().replaceAll(' ', ''); check() }
+    submit.onclick = async () => {
+      if (submit.disabled || busy) return
+      const value = name()
+      busy = input.disabled = submit.disabled = true
+      try {
+        if (rename) {
+          member = await service.rename(value)
+          paint()
+          if (onScreen()) card()
+        } else await activate(await service.register(value), true)
+      } catch (e) {
+        input.disabled = false
+        if (member && onScreen()) problem(e)
+        else error(e, value)
+      } finally { busy = false }
+    }
+  }
+
+  async function logout() {
+    if (busy) return
+    busy = true
+    try {
+      await flush()
+      if (conflict || (savedSnapshot && snapshot() !== lastData)) throw Error('conflict')
+      await service.logout()
+      connected = false
+      SocialView.stop()
+      localStorage.removeItem(session)
+      localStorage.removeItem(revision)
+      if (!staleSeason()) localStorage.removeItem(saveKey)
+      location.reload()
+    } catch (err) { problem(err) }
+    finally { busy = false }
+  }
+  function listen() {
+    if (prefers()) initialize()
+    window.addEventListener('storage', event => {
+      if (event.key === session) location.reload()
+    })
+    window.addEventListener('online', () => {
+      if (prefers() && !connected) initialize()
+      else flush()
+    })
+    document.addEventListener('visibilitychange', () => { if (document.hidden) flush() })
+  }
+  return {
+    profile: () => member, api: () => service,
+    creator, changed, open, link, listen,
+    actions: {
+      member: open, memberLogin: login, memberRetry: open,
+      memberRename: () => editor(true), memberRegister: () => {},
+      memberKeep: () => resolve(false), memberRestore: () => resolve(true),
+      memberToggle: async () => {
+        if (busy) return
+        busy = true
+        try {
+          member = await service.setInvites(!member.accepts)
+          if (onScreen()) card()
+        } catch (err) { if (onScreen()) problem(err) }
+        finally { busy = false }
+      },
+      memberBackup: async () => {
+        if (conflict || !connected) return open()
+        await flush()
+        if (onScreen()) card()
+      },
+      memberLogout: () => panel(`<h3>로그아웃할까요?</h3><p>내 골퍼를 계정에 저장한 뒤 이 기기의 시즌을 닫아요. 같은 Google 계정으로 다시 불러올 수 있어요.</p>
+        <button class="primary" data-do="confirmLogout">저장하고 로그아웃</button>
+        <button class="member-sub" data-do="member">돌아가기</button>`),
+      confirmLogout: logout,
+    },
+  }
+})()

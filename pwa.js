@@ -10,9 +10,10 @@
     installed = true
     installPrompt = null
     $('install').hidden = true
-    if (popup.open && popup.querySelector('[data-do="install"]')) popup.close()
+    InviteGate.markInstalled()
   }
   window.addEventListener('appinstalled', markInstalled)
+  standalone.addEventListener?.('change', event => { if (event.matches) markInstalled() })
   window.addEventListener('beforeinstallprompt', event => {
     event.preventDefault()
     installPrompt = event
@@ -23,7 +24,6 @@
     if (installPrompt) {
       const prompt = installPrompt
       installPrompt = null
-      popup.close()
       try {
         await prompt.prompt()
         if ((await prompt.userChoice).outcome === 'accepted') markInstalled()
@@ -32,18 +32,7 @@
         // The browser may have withdrawn the one-time prompt.
       }
     }
-    const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
-      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-    const android = /Android/.test(navigator.userAgent)
-    const steps = apple
-      ? ['Safari에서 이 페이지를 열고 공유 버튼을 누르세요.', '‘홈 화면에 추가’를 선택하세요. 보이지 않으면 ‘동작 편집’에서 추가하세요.', '‘웹 앱으로 열기’가 보이면 켜고 ‘추가’를 누르세요.']
-      : android
-        ? ['Chrome에서 이 페이지를 열고 오른쪽 위 ⋮ 메뉴를 누르세요.', '‘홈 화면에 추가’ 또는 ‘앱 설치’를 선택하세요.', '‘설치’ 또는 ‘추가’를 누르세요.']
-        : ['휴대폰에서 이 페이지를 열어 주세요.', 'iPhone은 Safari 공유 메뉴에서, Android는 Chrome ⋮ 메뉴에서 ‘홈 화면에 추가’를 누르세요.']
-    show('홈 화면에 추가', `
-      <ol class="install-steps">${steps.map(text => '<li>' + text + '</li>').join('')}</ol>
-      <p>첫 플레이는 홈 화면 아이콘으로 시작하세요. 기기에 따라 브라우저와 앱은 진행 상황을 따로 저장해요.</p>
-      <button class="secondary full" data-do="close">확인</button>`)
+    InviteGate.installHelp()
   }
 
   actions.update = () => {
@@ -67,7 +56,7 @@
     if (event.source !== navigator.serviceWorker.controller || event.data?.type !== 'golfer-maker:assets') return
     // Before this release the worker could confirm only the old set of
     // cached files. Wait for controllerchange before promising offline use.
-    if (!(event.data.version >= 23)) return
+    if (!(event.data.version >= 24)) return
     setOfflineStatus(event.data.ready ? '오프라인 플레이 준비 완료' : '인터넷에 연결하고 최신 버전을 불러와 주세요.')
   })
   navigator.serviceWorker.addEventListener('controllerchange', checkOffline)
@@ -115,6 +104,16 @@
       'assets/online-book.js',
       'assets/online-sync.js',
       'assets/online-view.js',
+      'assets/cloud-season.js',
+      'assets/member-view.js',
+      'assets/social-view.js',
+      'assets/invite-gate.js',
+      'assets/induction.js',
+      'assets/members-api.js',
+      'assets/member.css',
+      'assets/social.css',
+      'assets/invite-gate.css',
+      'assets/induction.css',
       'assets/firebase-config.js',
       'assets/firebase-transport.js',
       'assets/firebase-sdk.js',

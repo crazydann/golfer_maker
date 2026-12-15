@@ -82,14 +82,16 @@ def check(browser):
     def begin(minutes, restore=False):
         marked(start)
         tap(start)
-        job = training()["job"]
+        job = training()["rows"][index]["job"]
         assert job["index"] == index and job["restore"] == restore, job
         assert job["end"] - job["start"] == minutes * 60000 and not job["ready"], job
         assert not page.locator(start + ":enabled").count()
         marked(claim, False)
         assert page.locator(claim).is_disabled()
-        marked(home, False)
-        marked(growth, False)
+        marked(home)
+        marked(growth)
+        marked(select, False)
+        assert page.locator(pick + " i.bang").count() == 4
         return saved()
 
     def collect(level):
@@ -98,7 +100,7 @@ def check(browser):
         tap(claim)
         assert not page.locator(claim + ":enabled").count()
         status = training()
-        assert status["job"] is None
+        assert not status["jobs"]
         assert [r["active"] for r in status["rows"]] == [0, 0, level, 0, 0], status
         assert status["rows"][index]["level"] == level
         marked(start)
@@ -137,14 +139,18 @@ def check(browser):
     due = page.locator("#training .training-time").inner_text()
     assert "오늘 23:41" in due and "한국 시간" in due, due
     tap(back)
-    marked(detail, False)
+    marked(detail)
     assert saved() == waiting
     tap(close)
     tap("[data-do=todayTasks]")
-    assert not page.locator(tasks).count()
+    marked(tasks)
+    assert "시작 가능 4" in page.locator(tasks).inner_text()
     page.reload()
-    marked(home, False)
+    marked(home)
     tap(home)
+    marked(start)
+    assert page.locator(start).get_attribute("data-n") != str(index)
+    tap(select)
     resume("2026-12-30T23:40:59")
     assert page.locator(claim).is_disabled()
     assert saved() == waiting
@@ -165,7 +171,7 @@ def check(browser):
     waiting = begin(15)
     tap(close)
     tap("[data-do=todayTasks]")
-    assert not page.locator(tasks).count()
+    marked(tasks)
     resume("2026-12-30T23:56:00")
     marked(tasks)
     recommendation("training")
@@ -175,7 +181,7 @@ def check(browser):
     rhythm(1)
     tap(back)
     recommendation("near")
-    assert saved() == learned and training()["job"] is None
+    assert saved() == learned and not training()["jobs"]
     tap(close)
 
     # Seven Korean date changes but less than seven full days have passed.
@@ -233,25 +239,84 @@ def check(browser):
     tap(home)
     rhythm(5)
     assert "20%" in page.locator(".training-rhythm").inner_text()
-    assert training()["job"]["ready"] and training()["rows"][index]["level"] == 4
+    assert training()["rows"][index]["job"]["ready"] and training()["rows"][index]["level"] == 4
     tap(claim)
     assert training()["rows"][index]["level"] == 5
     assert not page.locator(start).count()
-    another = "#training [data-do=trainNext][data-task=trainStart]"
+    marked(select, False)
+    another = "#training [data-do=trainNext][data-task=skillPick]"
     marked(another)
     tap(another)
     marked(start)
     assert page.locator(start).get_attribute("data-n") != str(index)
-    assert training()["job"] is None
+    assert not training()["jobs"]
     tap(close)
     tap("#schedule [data-do=invite]")
     assert "버디 +7%p" in page.locator("#invite .odds-effect summary").inner_text()
     tap("#invite .odds-effect summary")
     benefit = page.locator("#invite .odds-effect").inner_text()
     assert "자세 Lv.5" in benefit and "+2%p" in benefit, benefit
+    tap(close)
+
+    # All remaining skills can run side by side. A fifth skill at its
+    # maximum should not keep the training dot on by itself.
+    def skill(n):
+        return f'{pick}[data-n="{n}"]'
+
+    tap(home)
+    for offset, n in enumerate([0, 1, 3, 4]):
+        resume(f"2027-01-10T08:00:0{offset}")
+        marked(skill(n))
+        tap(skill(n))
+        marked(start)
+        assert page.locator(start).get_attribute("data-n") == str(n)
+        tap(start)
+        marked(skill(n), False)
+        marked(claim, False)
+        assert page.locator(claim).get_attribute("data-n") == str(n)
+        assert page.locator(pick + " i.bang").count() == 3 - offset
+        marked(home, offset < 3)
+        marked(growth, offset < 3)
+    timers = saved()
+    tap(close)
+    tap("[data-do=todayTasks]")
+    assert not page.locator(tasks).count()
+    marked("#today-tasks [data-do=lesson]")
+    page.reload()
+    assert saved() == timers
+    marked(home, False)
+    tap(home)
+    tap(skill(4))
+    resume("2027-01-10T08:01:00")
+    marked(home)
+    marked(skill(0))
+    marked(skill(1), False)
+    marked(claim, False)  # Still viewing the later timer.
+    page.evaluate("sessionStorage.now = Date.now() + 1000")
+    page.locator(skill(1) + " i.bang").wait_for()
+    marked(skill(0))
+    marked(skill(3), False)
+    marked(claim, False)
+    assert training()["readyCount"] == 2 and saved() == timers
+    tap(close)
+    tap("[data-do=todayTasks]")
+    recommendation("training")
+    assert "2종목" in page.locator(tasks).inner_text()
+    resume("2027-01-10T08:01:02")
+    assert "3종목" in page.locator(tasks).inner_text()
+    tap(tasks)
+    tap(skill(1))
+    marked(claim)
+    tap(claim)
+    marked(start)
+    marked(skill(0))
+    marked(skill(3))
+    marked(skill(4), False)
+    assert training()["readyCount"] == 2 and training()["startCount"] == 1
+    assert [r["level"] for r in training()["rows"]] == [0, 1, 5, 0, 0]
     assert not errors, errors
     page.close()
-    print("PASS 320×620 · skill timers, red dots, manual claims, reload and recovery")
+    print("PASS 320×620 · parallel skill timers, independent red dots, manual claims, reload and recovery")
 
 
 if __name__ == "__main__":

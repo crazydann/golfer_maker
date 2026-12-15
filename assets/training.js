@@ -1,6 +1,6 @@
 'use strict'
 
-// A player's learned levels and a single pending session follow them across seasons.
+// A player's learned levels and one timer per skill follow them across seasons.
 // Reading the current form never collects the session or writes to an older save.
 const Training = (() => {
   const skills = [
@@ -51,36 +51,51 @@ const Training = (() => {
     return { level, active, lost, duration, nextDay }
   }
 
+  // v21 saves have a single job. Reading the old shape never changes a save
+  // or resets the start time, discount or end time of a running lesson.
+  function pending(log) {
+    return log?.jobs ?? (log?.job ? [log.job] : [])
+  }
+
   function read(s, now) {
     const today = day(now)
     const { discount } = rhythm(s, today)
-    const rows = skills.map((_, index) => form(s, index, today, discount))
-    const pending = s.journey?.training?.job
-    const job = pending ? { ...pending, ready: now >= pending.end } : null
-    const available =
-      s.phase === 'plan' && validTime(now) && (job ? job.ready : rows.some((row) => row.duration))
-    return { rows, job, available }
+    const playable = s.phase === 'plan' && validTime(now)
+    const jobs = pending(s.journey?.training)
+      .map(job => ({ ...job, ready: now >= job.end }))
+      .sort((a, b) => a.end - b.end || a.index - b.index)
+    const rows = skills.map((_, index) => {
+      const skill = form(s, index, today, discount)
+      const job = jobs.find(j => j.index === index) ?? null
+      return { ...skill, job, canStart: playable && !job && skill.duration > 0 }
+    })
+    const startCount = rows.filter(row => row.canStart).length
+    const readyCount = jobs.filter(job => job.ready).length
+    return { rows, jobs, startCount, readyCount, available: playable && startCount + readyCount > 0 }
   }
 
   function start(s, index, now) {
     if (!Number.isInteger(index) || !skills[index]) return false
-    const { rows, job, available } = read(s, now)
-    const { duration, lost } = rows[index]
-    if (!available || job || !duration || !validTime(now + duration)) return false
+    const { duration, lost, canStart } = read(s, now).rows[index]
+    if (!canStart || !validTime(now + duration)) return false
     const log = trainingLog(s)
-    log.job = { index, start: now, end: now + duration, restore: lost > 0 }
+    log.jobs = [...pending(log), { index, start: now, end: now + duration, restore: lost > 0 }]
+    delete log.job
     return true
   }
 
-  function claim(s, now) {
-    const { rows, job, available } = read(s, now)
-    if (!available || !job?.ready) return false
-    const { index, restore } = job
+  function claim(s, now, index) {
+    const { rows, jobs, available } = read(s, now)
+    // A claim without a skill can only refer to a single session.
+    if (index === undefined && jobs.length === 1) index = jobs[0].index
+    if (!available || !Number.isInteger(index) || !rows[index]?.job?.ready) return false
+    const { restore } = rows[index].job
     const level = rows[index].level + Number(!restore)
     const log = s.journey.training
     const today = day(now)
     log.skills[index] = { level, day: today }
     practiceDay(log, today)
+    log.jobs = pending(log).filter(job => job.index !== index)
     delete log.job
     return { index, level, restore }
   }
@@ -93,7 +108,7 @@ const Training = (() => {
     const log = trainingLog(s)
     practiceDay(log, today)
     const entry = log.skills[index]
-    if (!entry || log.job?.index === index || today < entry.day) return -1
+    if (!entry || pending(log).some(job => job.index === index) || today < entry.day) return -1
     entry.day = today
     return index
   }

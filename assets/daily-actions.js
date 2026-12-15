@@ -36,10 +36,10 @@ const DailyActions = (() => {
     const firstShot = !s.near && !s.checkin && s.week === 1
     // Offer recovery once on returning. After today's first practice, other
     // activities get the spotlight even when more skills could be refreshed.
-    const returning = !session.job && !s.journey?.training?.days?.includes(day) &&
-      session.rows.some((row) => row.lost)
+    const returning = !session.jobs.length && !s.journey?.training?.days?.includes(day) &&
+      session.rows.some((row) => row.lost && row.canStart)
     let primary = null
-    if (session.job?.ready || returning) primary = 'training'
+    if (session.readyCount || returning) primary = 'training'
     else if (repair) primary = 'repairSlot'
     else if (firstShot && near) primary = 'near'
     else if (step) primary = 'toSlot'
@@ -72,8 +72,8 @@ const DailyActions = (() => {
       schedule: step || repair || lesson || putt || session.available,
       growth: session.available,
       training: session.available,
-      trainStart: !session.job && session.available,
-      trainClaim: !!session.job?.ready,
+      trainStart: session.startCount > 0,
+      trainClaim: session.readyCount > 0,
       dayTab: step || repair || lesson,
       weekTab: putt || (repair && plan.training === k),
       step,
@@ -116,6 +116,15 @@ const DailyActions = (() => {
     const key = data.task || data.do
     const { d, k, repair, routes } = pending
     switch (key) {
+      case 'skillPick':
+      case 'trainStart':
+      case 'trainClaim': {
+        if (data.n == null) return routes[key] === true
+        const row = pending.session.rows[Number(data.n)]
+        if (key === 'trainStart') return !!row?.canStart
+        if (key === 'trainClaim') return !!row?.job?.ready
+        return !!(row?.canStart || row?.job?.ready)
+      }
       case 'lifeSlot':
       case 'repairSlot':
         return repair && d === Number(data.day) && k === Number(data.n)

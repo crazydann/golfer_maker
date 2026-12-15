@@ -88,6 +88,9 @@ def check(page, temp, ref):
     current.parent.mkdir()
     current.symlink_to(ROOT, target_is_directory=True)
     old, new = version(previous), version(current)
+    legacy_training = old == "21" and int(new) >= 22
+    if legacy_training:
+        page.clock.set_fixed_time("2026-12-15T00:00:00Z")
 
     errors = []
     page.set_default_timeout(30000)
@@ -107,6 +110,14 @@ def check(page, temp, ref):
             page.tap("[data-do=settings]")
             page.tap("dialog [data-do=sound]")
             page.tap("dialog [data-do=close]")
+            if legacy_training:
+                # Create the original single-timer save through the old UI.
+                page.tap("#schedule [data-do=training]")
+                page.tap('#training [data-do=skillPick][data-n="2"]')
+                page.tap("#training [data-do=trainStart]")
+                page.tap("dialog .dialog-head [data-do=close]")
+                legacy_job = page.evaluate("state.journey.training.job")
+                assert legacy_job["index"] == 2
             before = saved(page)
             if old == "12":
                 assert page.evaluate("localStorage.getItem('golfer-maker-sound') === null")
@@ -140,6 +151,34 @@ def check(page, temp, ref):
     for url in page.eval_on_selector_all("script[src], link[rel=stylesheet]", "els => els.map(e => e.src || e.href)"):
         assert url in cached, ("Missing offline asset", url)
     assert site + "assets/audio.js" in cached and page.evaluate("mixer === CourseAudio && !!mixer")
+    if legacy_training:
+        # Reading the old timer did not rewrite it. Starting a different
+        # skill offline must preserve both the old skill and its deadline.
+        page.clock.set_fixed_time("2026-12-15T00:00:30Z")
+        page.tap("#schedule [data-do=training]")
+        first = '#training [data-do=skillPick][data-n="2"]'
+        second = '#training [data-do=skillPick][data-n="4"]'
+        assert not page.locator(first + " .bang").count()
+        assert page.locator(second + " .bang").is_visible()
+        page.tap(second)
+        page.tap("#training [data-do=trainStart]")
+        log = json.loads(saved(page))["game"]["journey"]["training"]
+        assert "job" not in log and len(log["jobs"]) == 2 and legacy_job in log["jobs"], log
+        other = next(job for job in log["jobs"] if job["index"] == 4)
+        assert other["end"] == legacy_job["end"] + 30000
+
+        page.clock.set_fixed_time("2026-12-15T00:01:00Z")
+        page.reload()
+        ready(page, site, new)
+        page.tap("#schedule [data-do=training]")
+        assert page.locator(first + " .bang").is_visible()
+        assert not page.locator(second + " .bang").count()
+        page.tap(first)
+        page.tap("#training [data-do=trainClaim]")
+        log = json.loads(saved(page))["game"]["journey"]["training"]
+        assert log["skills"]["2"]["level"] == 1 and log["jobs"] == [other], log
+        page.tap("dialog .dialog-head [data-do=close]")
+        print("PASS migrated the v21 timer offline and claimed it without changing the second timer")
     if old == "15":
         # A player created before appearance selection gets one optional choice.
         page.tap("#profile [data-do=player]")

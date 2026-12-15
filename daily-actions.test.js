@@ -63,7 +63,7 @@ test('time opens the next check-in separately from daily and weekly rewards', ()
   s.lesson = { day, coached: true }
   s.journey = { invite: { holes: [{ day }] } }
   const training = require('./assets/training.js')
-  assert.ok(training.start(s, 1, noon - 1))
+  for (let i = 0; i < 5; i++) assert.ok(training.start(s, i, noon - 1))
   assert.deepEqual(read(s, noon - 1).items, [])
   assert.deepEqual(read(s, noon).items, ['toSlot'])
   assert.deepEqual(read(s, midnight - 1).items, ['training', 'toSlot'])
@@ -159,4 +159,33 @@ test('the gap after daily basics respects a chosen interest', () => {
   assert.equal(read(s, morning).primary, null)
   assert.ok(read(s, morning).items.includes('invite'))
   assert.equal(read(s, noon).primary, 'toSlot')
+})
+
+test('the last open skill keeps training visible, and each result can light up independently', () => {
+  const s = game.create()
+  const training = require('./assets/training.js')
+  const dot = (now, key, n) => active(s, read(s, now), { do: key, n: String(n) })
+  for (let i = 0; i < 5; i++) {
+    const now = morning + i * 1000
+    assert.ok(dot(now, 'skillPick', i))
+    assert.ok(dot(now, 'trainStart', i))
+    assert.ok(training.start(s, i, now))
+    assert.equal(dot(now, 'skillPick', i), false)
+    assert.equal(dot(now, 'trainClaim', i), false)
+    assert.equal(dot(now, 'trainStart', i), false)
+    const pending = read(s, now)
+    assert.equal(pending.items.filter(k => k === 'training').length, i === 4 ? 0 : 1)
+    for (const k of ['training', 'growth', 'trainStart']) assert.equal(pending.routes[k], i < 4)
+    for (const k of ['putt', 'lesson', 'invite', 'near', 'signature', 'toSlot']) assert.ok(pending.routes[k])
+  }
+  const end = morning + 60000
+  assert.ok(dot(end, 'trainClaim', 0))
+  assert.equal(dot(end, 'trainStart', 0), false)
+  assert.equal(dot(end, 'skillPick', 1), false)
+  assert.ok(dot(end + 1000, 'skillPick', 1))
+  assert.ok(training.claim(s, end + 1000, 1))
+  assert.ok(dot(end + 1000, 'trainClaim', 0))
+  assert.ok(dot(end + 1000, 'trainStart', 1))
+  assert.equal(dot(end + 1000, 'trainClaim', 1), false)
+  assert.equal(read(s, end + 1000).primary, 'training')
 })

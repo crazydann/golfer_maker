@@ -10,13 +10,15 @@ const TrainingView = (() => {
       .filter((value) => !value.startsWith('0'))
       .join(' ')
   }
+  function countdown(now, session) {
+    const job = session.jobs[session.readyCount]
+    return job ? skills[job.index].name + ' · ' + duration(job.end - now) + ' 남음' : ''
+  }
+
   function teaser(now, session = read(state, now)) {
-    const { rows, job, available } = session
-    if (job) {
-      const name = skills[job.index].name
-      if (job.ready) return name + ' · 완료 확인'
-      return name + ' · ' + duration(job.end - now) + ' 남음'
-    }
+    const { rows, jobs, available, readyCount, startCount } = session
+    if (readyCount) return readyCount === 1 ? skills[jobs[0].index].name + ' · 완료 확인' : `${readyCount}종목 완료 확인`
+    if (jobs.length) return startCount ? `진행 중 ${jobs.length} · 시작 가능 ${startCount}` : countdown(now, session)
     const restore = rows.findIndex((row) => row.lost)
     if (restore >= 0) return skills[restore].name + ' · 1분 복습'
     const { count, discount } = rhythm(state, day(now))
@@ -53,14 +55,13 @@ const TrainingView = (() => {
     </section>`
   }
 
-  function choices({ rows, job }, index) {
+  function choices({ rows }, index) {
     return skills.map(({ name }, i) => {
-      const { active, lost } = rows[i]
-      const training = job?.index === i
-      const label = training ? (job.ready ? '완료' : '진행 중') : (lost ? '↓ ' : '') + 'Lv.' + active
+      const { active, lost, job } = rows[i]
+      const label = job ? (job.ready ? '완료' : '진행 중') : (lost ? '↓ ' : '') + 'Lv.' + active
       return `<button data-do="skillPick" data-n="${i}" aria-pressed="${index === i}">
         ${icon(glyphs[i], 22)}${name}
-        <small class="${lost && !training ? 'faded' : ''}">${label}</small>
+        <small class="${job?.ready ? 'ready' : lost && !job ? 'faded' : ''}">${label}</small>
       </button>`
     }).join('')
   }
@@ -75,11 +76,10 @@ const TrainingView = (() => {
       <strong>${before === after ? '' : amount(before) + ' → '}${amount(after)}%p</strong></p>`
   }
 
-  function detail(index, { rows, job }, today, receipt) {
+  function detail(index, { rows }, today, receipt) {
     const { name, maintain } = skills[index]
-    const { level, lost, active, nextDay } = rows[index]
-    const progress = job?.index === index
-    const target = progress ? level + Number(!job.restore) : lost ? level : Math.min(5, level + 1)
+    const { level, lost, active, nextDay, job } = rows[index]
+    const target = job ? level + Number(!job.restore) : lost ? level : Math.min(5, level + 1)
     const segments = Array.from({ length: 5 }, (_, i) => {
       const part = i < active ? 'earned' : i < level ? 'recover' : i < target ? 'target' : ''
       return `<span class="${part}"></span>`
@@ -89,7 +89,7 @@ const TrainingView = (() => {
     const title = receipt
       ? `<h3>${icon('medal', 24)}${name} Lv.${level} ${receipt.restore ? '회복' : '달성'}</h3>`
       : `<h3>${name} <small>${levels}</small></h3>`
-    const warning = !progress && nextDay && nextDay - today <= 2
+    const warning = !job && nextDay && nextDay - today <= 2
       ? `<p class="training-hint">${g.life.dateInfo(nextDay).md}에 감각 −1단계 예정</p>` : ''
     const activities = maintain.split(' · ').map((activity) => `<span>${activity}</span>`).join(' · ')
     return `<div class="training-focus${receipt ? ' training-earned' : ''}" ${receipt ? 'role="status"' : ''}>
@@ -114,40 +114,43 @@ const TrainingView = (() => {
     return `${label} ${time} 완료 · 한국 시간`
   }
 
-  function action({ rows, job, available }, index, now) {
+  function action(session, index, now) {
+    const { rows, jobs, available } = session
+    const row = rows[index]
+    const job = row.job
     if (job) {
       const name = skills[job.index].name
       const level = rows[job.index].level + Number(!job.restore)
       if (!job.ready)
-        return `<button class="primary" data-do="trainClaim" disabled>
+        return `<button class="primary" data-do="trainClaim" data-n="${index}" disabled>
           ${name} ${job.restore ? '복습' : '훈련'} 중 <span>${clock(job.end - now)}</span></button>
           <small class="training-time">${finish(job.end, now)}</small>`
-      return `<button class="primary" data-do="trainClaim">
+      return `<button class="primary" data-do="trainClaim" data-n="${index}">
           ${name} Lv.${level} ${job.restore ? '회복' : '완료'} 확인</button>
         <small>확인하면 실전에 반영돼요.</small>`
     }
-    const row = rows[index]
     if (!row.duration) {
-      if (!available) return '<small>모든 종목에서 최고 레벨을 달성했어요.</small>'
-      const next = recommended(rows, day(now))
-      return `<button class="primary" data-do="trainNext" data-task="trainStart" data-n="${next}">
+      if (!available && !jobs.length) return '<small>모든 종목에서 최고 레벨을 달성했어요.</small>'
+      const next = recommended(session, day(now))
+      return `<button class="primary" data-do="trainNext" data-task="skillPick" data-n="${next}">
         다음 종목 · ${skills[next].name} 보기 ${icon('chevron', 19)}</button>`
     }
     const label = row.lost ? '감각 회복 · 1분 복습' : `Lv.${row.level + 1} 훈련 시작 · ${duration(row.duration)}`
     return `<button class="primary" data-do="trainStart" data-n="${index}" data-day="${day(now)}">
         ${label}
       </button>
-      <small>앱을 닫아도 훈련은 계속돼요.</small>`
+      <small>다른 종목도 동시에 훈련할 수 있어요.</small>`
   }
 
-  function recommended(rows, today) {
-    // Suggest a skill for the next playable hole, giving a lapsed skill priority.
-    const restore = rows.findIndex((row) => row.lost)
+  function recommended({ rows, jobs, readyCount, startCount }, today) {
+    // Follow the dot to a result or an open skill. A running timer is
+    // the default only when there is no action left.
+    if (readyCount || !startCount) return jobs[0]?.index ?? 0
+    const restore = rows.findIndex((row) => row.lost && row.canStart)
     if (restore >= 0) return restore
     const card = Invite.card(state, today)
     const key = (card.ready ? card.current : card.next).id + 1
-    if (rows[key].duration) return key
-    return Math.max(0, rows.findIndex((row) => row.duration))
+    return rows[key].canStart ? key : rows.findIndex((row) => row.canStart)
   }
 
   function open(selected, receipt) {
@@ -155,8 +158,8 @@ const TrainingView = (() => {
     const now = Date.now()
     const today = day(now)
     const session = read(state, now)
-    const index = selected ?? session.job?.index ?? recommended(session.rows, today)
-    const content = `<div class="training-plan" data-index="${index}" data-day="${today}">
+    const index = selected ?? recommended(session, today)
+    const content = `<div class="training-plan" data-index="${index}" data-day="${today}" data-ready="${session.readyCount}">
       ${week(today)}
       <div class="training-picks" role="group" aria-label="훈련 종목">${choices(session, index)}</div>
       ${detail(index, session, today, receipt)}
@@ -182,7 +185,7 @@ const TrainingView = (() => {
         <summary>훈련 효과와 감각 유지 ${icon('down', 17)}</summary>
         <p>개인 훈련이나 감각 유지 일정을 완료하면 연습한 날로 기록돼요. 니어핀, 퍼팅 연습, 샷 기록 저장, 원포인트 레슨도 포함해요. 하루 한 번, 한국 시간 기준이에요.</p>
         <p>최근 7일 중 3일 연습하면 버디 +1%p와 훈련 시간 10% 단축, 5일이면 버디 +2%p와 20% 단축을 받아요. 연속으로 하지 않아도 돼요.</p>
-        <p>레벨별 훈련은 1분, 15분, 1시간, 4시간, 8시간이에요. 2단계부터 시작할 때의 할인율로 시간이 정해져요. 한 번에 한 종목씩 훈련할 수 있어요.</p>
+        <p>레벨별 훈련은 1분, 15분, 1시간, 4시간, 8시간이에요. 2단계부터 시작할 때의 할인율로 시간이 정해져요. 서로 다른 종목은 동시에 진행할 수 있어요. 빨간 점이 있는 종목을 눌러 훈련을 시작하거나 완료를 확인하세요.</p>
         <p>종목별로 7일, 14일 쉬면 실전 감각만 한 단계씩 내려가요. 배운 레벨은 남아요. 1분 복습이나 관련 일정 한 번으로 감각을 회복할 수 있어요.</p>
         <p>정규 대회와 하루 한 홀의 확률에 반영돼요. 버디 최대 97%, 보기 최소 0%로 실제 효과는 홀과 공략마다 달라요.</p>
       </details>
@@ -197,10 +200,10 @@ const TrainingView = (() => {
     open(index)
   }
 
-  function claim() {
+  function claim(index) {
     const now = Date.now()
     const { rows } = read(state, now)
-    const result = Training.claim(state, now)
+    const result = Training.claim(state, now, index)
     if (!result) return open()
     save()
     playCue('confirm')
@@ -209,23 +212,30 @@ const TrainingView = (() => {
   }
 
   function update(now, session) {
-    const { job } = session
-    for (const row of document.querySelectorAll('.training-link small, .training-clock'))
+    for (const row of document.querySelectorAll('.training-link small'))
       row.textContent = teaser(now, session)
+    for (const clock of document.querySelectorAll('.training-clock'))
+      clock.textContent = countdown(now, session)
     const plan = popup.open && popup.querySelector('.training-plan')
     if (plan) {
-      const button = plan.querySelector('[data-do=trainClaim]')
-      if (Number(plan.dataset.day) !== day(now) || (button && job && button.disabled === job.ready))
-        open(Number(plan.dataset.index))
-      else if (job && button?.disabled)
-        button.querySelector('span').textContent = clock(job.end - now)
+      const index = Number(plan.dataset.index)
+      const job = session.rows[index].job
+      if (Number(plan.dataset.day) !== day(now) || Number(plan.dataset.ready) !== session.readyCount)
+        open(index)
+      else if (job && !job.ready) {
+        const timer = plan.querySelector('[data-do=trainClaim] span')
+        if (timer) timer.textContent = clock(job.end - now)
+      }
     }
-    return job && !job.ready ? (job.end - now) % 1000 || 1000 : Infinity
+    // An unclaimed result must not stop the other clocks.
+    const next = session.jobs[session.readyCount]
+    return next ? (next.end - now) % 1000 || 1000 : Infinity
   }
 
   return {
     link,
     teaser,
+    countdown,
     update,
     actions: {
       training: () => open(),

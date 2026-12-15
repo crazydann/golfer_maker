@@ -41,7 +41,7 @@ const Checkin = (() => {
     const options = {
       toSlot: ['calendar', '일정 확인', L.times[k] + ' · ' + name(id)],
       repairSlot: ['calendar', '일정 수정', L.times[k] + ' · 활동을 골라 주세요'],
-      training: ['activity', '개인 훈련', TrainingView.teaser(now)],
+      training: ['activity', '개인 훈련', TrainingView.teaser(now, session)],
       friends: ['trophy', '친구 대결', FriendlyView.teaser()],
       invite: ['pair', '하루 한 홀', InviteView.teaser(day)],
       near: ['pinFlag', '오늘의 니어핀', target.distance + ' m · 핀 3 m 안에 도전'],
@@ -58,13 +58,13 @@ const Checkin = (() => {
     }
     const rest = items.filter((key) => key !== primary)
     const next = [
-      session.job && !session.job.ready ? `개인 훈련 · <span class="training-clock">${TrainingView.teaser(now)}</span>` : '',
+      session.jobs.length > session.readyCount ? `다음 훈련 완료 · <span class="training-clock">${TrainingView.countdown(now, session)}</span>` : '',
       at > now ? '다음 일정 · ' + koreaTime(at, now) : '',
     ].filter(Boolean)
     show(
       '오늘 할 일',
       `<section id="today-tasks">
-        ${primary ? `<div class="task-first"><small>${primary === 'training' && session.job?.ready ? '완료 확인' : '지금 추천'}</small>${row(primary)}</div>` : ''}
+        ${primary ? `<div class="task-first"><small>${primary === 'training' && session.readyCount ? '완료 확인' : '지금 추천'}</small>${row(primary)}</div>` : ''}
         ${rest.length ? `<h3>원할 때 즐겨요</h3>${rest.map(row).join('')}` : ''}
         ${items.length ? '' : '<p>지금 할 수 있는 활동을 모두 마쳤어요.</p>'}
         ${next.length ? `<div class="task-later">${next.join('<br>')}</div>` : ''}
@@ -155,15 +155,15 @@ const Checkin = (() => {
       slot.cta = '일정 수정하기'
     }
     function training() {
-      const job = session.job
-      const index = job?.index ?? session.rows.findIndex((row) => row.lost)
+      const job = session.jobs[0]
+      const index = job?.index ?? session.rows.findIndex((row) => row.lost && row.canStart)
       const skill = Training.skills[index]
       const row = session.rows[index]
       return {
         action: 'training', glyph: 'activity', live: true,
-        title: skill.name + (job ? (job.restore ? ' 복습 완료' : ' 훈련 완료') : ' 감각 되찾기'),
+        title: session.readyCount > 1 ? `${session.readyCount}종목 훈련 완료` : skill.name + (job ? (job.restore ? ' 복습 완료' : ' 훈련 완료') : ' 감각 되찾기'),
         tag: job ? '개인 훈련<i></i>완료 확인' : '개인 훈련<i></i>1분 복습',
-        tip: job ? `확인하면 ${skill.name} Lv.${row.level + Number(!job.restore)} 효과가 적용돼요.`
+        tip: session.readyCount > 1 ? '종목별로 확인하면 실전에 반영돼요.' : job ? `확인하면 ${skill.name} Lv.${row.level + Number(!job.restore)} 효과가 적용돼요.`
           : `배운 Lv.${row.level}은 그대로예요. 1분이면 회복돼요.`,
         cta: job ? '훈련 결과 보기' : '복습하러 가기',
       }
@@ -198,7 +198,7 @@ const Checkin = (() => {
           : `<small>${t.summary}</small>`
       }
       </span></button>`
-    return `<section class="checkin club-home" aria-label="오늘의 활동" data-ready="${ready}" data-date="${target.day}" data-claim="${status.routes.trainClaim}">
+    return `<section class="checkin club-home" aria-label="오늘의 활동" data-ready="${ready}" data-date="${target.day}" data-claim="${session.readyCount}">
       <div class="club-hero">
         ${scenic ? `<div class="cover story-landscape"><img src="${lead.image}" alt=""></div>` : `<div class="cover"><img class="player" src="${portrait(state.player)}" alt="골프 선수 ${playerName()}"></div>`}
         <button class="today-link" data-do="todayTasks"><span>오늘 할 일</span> ${status.items.length ? `<b>${status.items.length}</b>` : icon('check', 17)}</button>
@@ -212,14 +212,14 @@ const Checkin = (() => {
       </div>
       <div class="club-details">
         ${profile(target.day)}
-        ${session.job && !session.job.ready ? TrainingView.link(now) : ''}
+        ${session.jobs.length && !session.readyCount ? TrainingView.link(now) : ''}
         <div class="club-choices">${others.map(item).join('')}</div>
         <div class="club-events">
           ${FriendlyView.link()}
           ${primary === 'invite' ? '' : InviteView.link(target.day, true)}
         </div>
         <div class="club-list">
-          ${primary === 'training' || session.job ? '' : TrainingView.link(now)}
+          ${primary === 'training' || session.jobs.length ? '' : TrainingView.link(now)}
           ${ShotBook.home(target.day)}
           ${Clubhouse.collectionLink()}
         </div>
@@ -248,7 +248,7 @@ const Checkin = (() => {
     const done = !current.routes.answer
     if (Routine.isToday()) return todayPanel(now, current, estimate, done)
     const tag = ready ? '지금 확인' : '다음 일정'
-    return `<section class="checkin" aria-label="현재 확인할 일정" data-ready="${ready}" data-date="${L.koreaDay(now)}" data-claim="${current.routes.trainClaim}">
+    return `<section class="checkin" aria-label="현재 확인할 일정" data-ready="${ready}" data-date="${L.koreaDay(now)}" data-claim="${current.session.readyCount}">
       <div class="checkin-art">
         <div class="checkin-main">
           <small>${tag} · ${title(d, k, now)}</small>
@@ -283,7 +283,7 @@ const Checkin = (() => {
       return
     }
     const session = Training.read(state, now)
-    if (el.dataset.ready !== String(now >= at) || el.dataset.claim !== String(!!session.job?.ready)) {
+    if (el.dataset.ready !== String(now >= at) || el.dataset.claim !== String(session.readyCount)) {
       const pending = status(now)
       el.outerHTML = panel(now, pending)
       el = document.querySelector('#schedule .checkin')

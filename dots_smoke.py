@@ -211,7 +211,23 @@ def check(browser):
     dot(schedule)
     dot(markers, False)
     follow("#schedule [data-do=training]")
-    follow("#training [data-do=trainStart]")
+    skill = '#training [data-do=skillPick]'
+    dot(skill, count=5)
+    for i in range(5):
+        target = f'{skill}[data-n="{i}"]'
+        follow(target)
+        follow("#training [data-do=trainStart]")
+        dot(target, False)
+        dot("#training [data-do=trainClaim]", False)
+        assert page.locator(skill + " .bang").count() == 4 - i
+        dot(schedule, i < 4)
+        dot("#schedule [data-do=training]", i < 4)
+        dot("#schedule [data-do=invite]")
+        dot(signature)
+        if i == 0:
+            tap(close)
+            pending("invite", "signature", "training")
+            follow("#today-tasks [data-do=training]")
     tap(close)
     dot(schedule, False)
 

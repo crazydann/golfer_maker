@@ -1,6 +1,7 @@
 """Verify the published PWA and all of its cached bytes against the checkout."""
 
 import hashlib
+from datetime import datetime, timedelta, timezone
 import os
 from pathlib import Path
 import re
@@ -80,16 +81,34 @@ def check(browser):
         page.tap('#invite [data-do=invitePlay][data-n="0"]')
         page.wait_for_selector("#invite-result")
         page.tap("dialog .dialog-head button[data-do=close]")
+        # Give both sessions the same deadline and leave one reward unclaimed.
+        start = datetime.now(timezone.utc)
+        page.clock.set_fixed_time(start)
         page.tap("#schedule [data-do=training]")
-        page.tap("#training [data-do=trainStart]")
-        job = page.evaluate("state.journey.training.job")
+        picks = "#training [data-do=skillPick]"
+        for index in (1, 3):
+            skill = f'{picks}[data-n="{index}"]'
+            assert page.locator(skill + " .bang").is_visible()
+            page.tap(skill)
+            page.tap("#training [data-do=trainStart]")
+            assert not page.locator(skill + " .bang").count()
+        assert page.locator(picks + " .bang").count() == 3
+        assert page.locator("#schedule [data-do=training] .bang").count() == 1
+        jobs = page.evaluate("state.journey.training.jobs")
+        assert sorted(job["index"] for job in jobs) == [1, 3]
         page.reload()
         assert page.evaluate("state.journey.invite.holes.length") == 1
-        assert page.evaluate("state.journey.training.job") == job
+        assert page.evaluate("state.journey.training.jobs") == jobs
         page.tap("#schedule [data-do=training]")
-        page.evaluate("() => { const end = state.journey.training.job.end; Date.now = () => end; Checkin.update() }")
+        page.clock.set_fixed_time(start + timedelta(minutes=1))
+        page.evaluate("Checkin.update()")
+        assert page.locator(picks + " .bang").count() == 5
+        page.tap(f'{picks}[data-n="3"]')
         page.tap("#training [data-do=trainClaim]")
-        assert page.evaluate("Training.read(state, Date.now()).rows.some(r => r.level === 1)")
+        status = page.evaluate("Training.read(state, Date.now())")
+        assert [row["level"] for row in status["rows"]] == [0, 0, 0, 1, 0]
+        assert status["readyCount"] == 1 and status["jobs"][0]["index"] == 1
+        assert page.locator(f'{picks}[data-n="1"] .bang').is_visible()
         page.tap("dialog .dialog-head button[data-do=close]")
         before = page.evaluate("localStorage.getItem(saveKey)")
         page.tap("#schedule [data-do=friends]")
@@ -106,7 +125,7 @@ def check(browser):
         assert page.evaluate("url => FriendlyLink.parse(url)[0].picks", invite) == [0, 1, 1]
         assert before == page.evaluate("localStorage.getItem(saveKey)")
         assert not errors, errors
-        print(f"PASS {SITE} v{VERSION} · {len(hashes)} cached SHA-256 matches · check-in, offline reload, daily shot, approach, putt, invitation, training and friend match")
+        print(f"PASS {SITE} v{VERSION} · {len(hashes)} cached SHA-256 matches · check-in, offline reload, daily shot, approach, putt, invitation, parallel training and friend match")
     finally:
         context.close()
 

@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>골든 나인</title>
+  <defs>
+    <linearGradient id="rim" x2=".55" y2="1">
+      <stop stop-color="#a55d06"/>
+      <stop offset=".12" stop-color="#fff7bd"/>
+      <stop offset=".17" stop-color="#ffc651"/>
+      <stop offset=".48" stop-color="#985005"/>
+      <stop offset=".74" stop-color="#ffc23a"/>
+      <stop offset=".87" stop-color="#fff1a4"/>
+      <stop offset="1" stop-color="#8e4709"/>
+    </linearGradient>
+    <linearGradient id="gold" x2=".25" y2="1">
+      <stop stop-color="#fcd15f"/>
+      <stop offset=".21" stop-color="#fff8d3"/>
+      <stop offset=".48" stop-color="#f8b72a"/>
+      <stop offset=".72" stop-color="#df8a0b"/>
+      <stop offset=".91" stop-color="#fed567"/>
+      <stop offset="1" stop-color="#fff4ad"/>
+    </linearGradient>
+    <radialGradient id="enamel" cx=".5" cy=".28" r=".78">
+      <stop stop-color="#207956"/>
+      <stop offset=".47" stop-color="#055643"/>
+      <stop offset=".90" stop-color="#01372c"/>
+      <stop offset="1" stop-color="#001c19"/>
+    </radialGradient>
+    <path id="nine" fill-rule="evenodd" d="
+      M91 187C115 176 135 156 145 129
+      C117 147 77 130 77 94
+      C77 64 100 43 130 43
+      C163 43 181 66 181 98
+      C181 148 141 184 96 198Z
+      M149 92C149 68 142 55 129 55
+      C115 55 108 68 108 91
+      C108 114 116 124 129 124
+      C141 124 149 116 149 92Z"/>
+    <g id="branch">
+      <path d="M114 212Q43 195 45 118" fill="none" stroke-width="2.2"/>
+      <path d="
+        M45 131Q30 114 49 87Q55 105 45 131Z
+        M50 158Q30 149 30 121Q45 132 50 158Z
+        M49 157Q43 134 62 117Q65 139 49 157Z
+        M62 181Q41 177 36 155Q53 160 62 181Z
+        M62 181Q50 162 68 143Q74 164 62 181Z
+        M81 199Q60 200 48 179Q66 180 81 199Z
+        M81 199Q63 185 77 163Q86 176 81 199Z
+        M111 211Q94 220 73 203Q94 202 111 211Z"/>
+    </g>
+    <path id="star" d="M0-13Q1-1 10 0Q1 1 0 13Q-1 1-10 0Q-1-1 0-13"/>
+  </defs>
+  <!-- Rounded rolled edge and beaded inner ring. -->
+  <circle cx="128" cy="128" r="127" fill="url(#rim)" stroke="#b67a15" stroke-width="2"/>
+  <circle cx="128" cy="128" r="123" stroke="#fff8b4" fill="none" stroke-width="2"/>
+  <circle cx="128" cy="128" r="119" fill="#974f00" stroke="#b97710" stroke-width="3"/>
+  <g stroke-linecap="round" stroke-dasharray=".1 6.408" fill="none">
+    <circle cx="128" cy="129" r="116" stroke="#542f03" stroke-width="5.8"/>
+    <circle cx="128" cy="128" r="116" stroke="#f9b628" stroke-width="5.4"/>
+    <circle cx="127.4" cy="127" r="116" stroke="#fff7cc" stroke-width="2.2"/>
+  </g>
+  <circle cx="128" cy="128" r="110" fill="url(#enamel)" stroke="url(#rim)" stroke-width="4"/>
+  <circle cx="128" cy="128" r="104" fill="none" stroke="#deb349" opacity=".65"/>
+  <g fill="#001c10" stroke="#573005" stroke-width="1.5" transform="translate(0 2)">
+    <use href="#branch"/>
+    <use href="#branch" transform="translate(256) scale(-1 1)"/>
+  </g>
+  <g fill="url(#gold)" stroke="#fadb7c" stroke-width=".8">
+    <use href="#branch"/>
+    <use href="#branch" transform="translate(256) scale(-1 1)"/>
+    <use href="#star" x="128" y="213"/>
+    <use href="#star" transform="translate(68 69) scale(.79)"/>
+    <use href="#star" transform="translate(188 69) scale(.79)"/>
+  </g>
+  <g stroke-linejoin="round">
+    <use href="#nine" y="4" stroke="#001e18" stroke-width="5"/>
+    <use href="#nine" y="2" stroke="#ad6905" stroke-width="4"/>
+    <use href="#nine" fill="url(#gold)" stroke="#fff1a1" stroke-width="2"/>
+  </g>
+</svg>

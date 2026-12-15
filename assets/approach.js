@@ -224,6 +224,7 @@ const Approach = (() => {
         if (!eligible) return
         if (staleSeason()) return location.reload()
         if (!S.record(state, id, shot.aim, day, Date.now())) return changed()
+        Training.practice(state, Date.now())
         save()
         render()
         const next = S.profile(state, id)

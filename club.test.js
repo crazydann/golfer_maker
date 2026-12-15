@@ -173,7 +173,22 @@ test('markers unlock from existing results, live birdies, holed practice and per
   assert.equal(C.worn(reload(s)), 4)
 })
 
-test('all six task orders unlock the final marker and pay a single explicit collection bonus', () => {
+test('the nine-hole marker stays unique through more completions and a new season', () => {
+  const s = g.create({ name: '도윤' })
+  s.journey = { invite: { completed: 0 } }
+  assert.equal(C.equip(s, 6), false)
+  s.journey.invite.completed++
+  assert.deepEqual(C.owned(s), [6])
+  assert.equal(C.equip(s, 6), true)
+  s.journey.invite.completed++
+  s.phase = 'end'
+  const next = J.nextYear(reload(s))
+  assert.deepEqual(C.owned(next), [6])
+  assert.equal(C.worn(next), 6)
+  assert.equal(C.equip(next, C.markers.length), false)
+})
+
+test('all six task orders unlock the maple marker and pay a single explicit collection bonus', () => {
   const tasks = {
     n: (s) => shot(s, 0),
     c: (s) => g.life.confirm(s, midnight),

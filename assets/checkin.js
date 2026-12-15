@@ -35,10 +35,12 @@ const Checkin = (() => {
   const status = (now) => DailyActions.read(state, now)
   function todayTasks() {
     const now = Date.now()
-    const { items, at, d, k, id } = status(now)
+    const { items, at, d, k, id, day } = status(now)
     const options = {
       toSlot: ['calendar', '일정 확인', L.times[k] + ' · ' + name(id)],
       repairSlot: ['calendar', '일정 수정', L.times[k] + ' · 활동을 골라 주세요'],
+      training: ['activity', '개인 훈련', TrainingView.teaser(now)],
+      invite: ['pair', '하루 한 홀', InviteView.teaser(day)],
       near: ['pinFlag', '오늘의 니어핀', '첫 샷 보상 · 최대 100 G'],
       lesson: ['book', '오늘의 한 수', '공략 고르기 · 최대 60 G'],
       coach: ['golf', '원포인트 레슨', '주 1회 · 능력치 +1'],
@@ -54,6 +56,7 @@ const Checkin = (() => {
     show(
       '오늘 할 일',
       `<div id="today-tasks">${rows.join('') || '<p>지금 할 수 있는 활동을 모두 마쳤어요.</p>'}</div>
+      ${state.journey?.training?.job?.end > now ? `<p class="life-hint">개인 훈련 · <span class="training-clock">${TrainingView.teaser(now)}</span></p>` : ''}
       ${at > now ? `<p class="life-hint">다음 일정은 ${koreaTime(at, now)}에 열려요.</p>` : ''}`,
     )
   }
@@ -146,7 +149,7 @@ const Checkin = (() => {
           : `<small>${t.summary}</small>`
       }
       </span></button>`
-    return `<section class="checkin club-home" aria-label="오늘의 활동" data-ready="${ready}" data-date="${target.day}">
+    return `<section class="checkin club-home" aria-label="오늘의 활동" data-ready="${ready}" data-date="${target.day}" data-claim="${status.routes.trainClaim}">
       <div class="club-hero">
         ${scenic ? `<div class="cover story-landscape"><img src="${lead.image}" alt=""></div>` : `<div class="cover"><img class="player" src="${portrait(state.player)}" alt="골프 선수 ${playerName()}"></div>`}
         ${GolfStory.pin()}
@@ -162,7 +165,10 @@ const Checkin = (() => {
       </div>
       <div class="club-details">
         ${profile(target.day)}
+        ${status.session.job ? TrainingView.link(now) : ''}
         <div class="club-choices">${others.map(item).join('')}</div>
+        ${InviteView.link(target.day)}
+        ${status.session.job ? '' : TrainingView.link(now)}
         ${ShotBook.home(target.day)}
         ${Clubhouse.collectionLink()}
         <div class="club-links">
@@ -189,7 +195,7 @@ const Checkin = (() => {
     const done = !current.routes.answer
     if (Routine.isToday()) return todayPanel(now, current, estimate, done)
     const tag = ready ? '지금 확인' : '다음 일정'
-    return `<section class="checkin" aria-label="현재 확인할 일정" data-ready="${ready}" data-date="${L.koreaDay(now)}">
+    return `<section class="checkin" aria-label="현재 확인할 일정" data-ready="${ready}" data-date="${L.koreaDay(now)}" data-claim="${current.routes.trainClaim}">
       <div class="checkin-art">
         <div class="checkin-main">
           <small>${tag} · ${title(d, k, now)}</small>
@@ -219,10 +225,12 @@ const Checkin = (() => {
       Routine.updateDates(now)
       if (popup.open && popup.querySelector('#check-info')) info()
       if (popup.open && popup.querySelector('.lesson-stamps')) lesson()
+      if (popup.open) InviteView.midnight()
       refreshTaskList()
       return
     }
-    if (el.dataset.ready !== String(now >= at)) {
+    const session = Training.read(state, now)
+    if (el.dataset.ready !== String(now >= at) || el.dataset.claim !== String(!!session.job?.ready)) {
       const pending = status(now)
       el.outerHTML = panel(now, pending)
       el = document.querySelector('#schedule .checkin')
@@ -243,7 +251,8 @@ const Checkin = (() => {
           ? remaining % 1000 || 1000
           : remaining % 60000 || 60000
         : Infinity
-    tick = setTimeout(update, Math.min(next, midnight - now) + 25)
+    const trainingTick = TrainingView.update(now, session)
+    tick = setTimeout(update, Math.min(next, trainingTick, midnight - now) + 25)
   }
   document.addEventListener('visibilitychange', update)
   window.addEventListener('pageshow', update)

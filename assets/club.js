@@ -10,6 +10,7 @@ const Club = (() => {
     ['나이스 퍼트', '퍼팅 연습에서 홀인하기'],
     ['챔피언', '대회에서 우승하기'],
     ['단풍 클럽', '입문 미션 3개 끝내기'],
+    ['골든 나인', '하루 한 홀에서 9홀 완주하기'],
   ]
   function tasks(s) {
     return [!!s.near, !!s.checkin, !!s.lesson]
@@ -22,6 +23,7 @@ const Club = (() => {
     if (s.puttHoled || Object.values(s.practice || {}).some((r) => r.holed)) list.push(3)
     if (s.results.some((r) => r.rank === 1)) list.push(4)
     if (tasks(s).every(Boolean)) list.push(5)
+    if (s.journey?.invite?.completed >= 1) list.push(6)
     return [...new Set([...list, ...(s.journey?.pins || [])])].sort((a, b) => a - b)
   }
   function worn(s) {

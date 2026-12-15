@@ -75,8 +75,23 @@ def check(browser):
         page.wait_for_selector("canvas.field-view[data-phase=address]")
         page.tap("#putt-hit")
         page.wait_for_selector("#putt-result:not([hidden])")
+        page.tap("dialog .dialog-head button[data-do=close]")
+        page.tap("#schedule [data-do=invite]")
+        page.tap('#invite [data-do=invitePlay][data-n="0"]')
+        page.wait_for_selector("#invite-result")
+        page.tap("dialog .dialog-head button[data-do=close]")
+        page.tap("#schedule [data-do=training]")
+        page.tap("#training [data-do=trainStart]")
+        job = page.evaluate("state.journey.training.job")
+        page.reload()
+        assert page.evaluate("state.journey.invite.holes.length") == 1
+        assert page.evaluate("state.journey.training.job") == job
+        page.tap("#schedule [data-do=training]")
+        page.evaluate("() => { const end = state.journey.training.job.end; Date.now = () => end; Checkin.update() }")
+        page.tap("#training [data-do=trainClaim]")
+        assert page.evaluate("Training.read(state, Date.now()).rows.some(r => r.level === 1)")
         assert not errors, errors
-        print(f"PASS {SITE} v{VERSION} · {len(hashes)} cached SHA-256 matches · check-in, offline reload, daily shot, approach and putt")
+        print(f"PASS {SITE} v{VERSION} · {len(hashes)} cached SHA-256 matches · check-in, offline reload, daily shot, approach, putt, invitation and training")
     finally:
         context.close()
 

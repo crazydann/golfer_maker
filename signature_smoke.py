@@ -64,7 +64,8 @@ def check_signature(browser):
     popup.locator(".shot-name button").tap()
     first = saved()
     assert first["signature"]["book"]["draw"]["nickname"] == name
-    assert {k: v for k, v in first.items() if k != "signature"} == initial
+    assert first["journey"] == {"training": {"skills": {}, "days": [first["signature"]["savedOn"]]}}
+    assert {k: v for k, v in first.items() if k not in ("signature", "journey")} == initial
 
     page.reload()
     assert not badge.count() and name in page.locator(".shot-link").inner_text()

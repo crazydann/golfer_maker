@@ -410,6 +410,7 @@ const ReturnShot = (() => {
         coached = coaching
         const shot = play(state, i, range.valueAsNumber, coached)
         if (!shot) return
+        if (coached) Training.practice(state, Date.now())
         coaching = false
         save()
         render()

@@ -1,0 +1,292 @@
+'use strict'
+
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const game = require('./engine.js')
+const journey = require('./assets/journey.js')
+const invite = require('./assets/invite.js')
+const training = require('./assets/training.js')
+
+const midnight = Date.parse('2026-12-16T00:00:00+09:00')
+const date = (n) => midnight + n * 86400000
+const day = game.life.koreaDay(midnight)
+const minute = 60000
+const durations = [1, 15, 60, 240, 480].map((minutes) => minutes * minute)
+
+// Build a save using the same starts, elapsed time and claims as a player.
+function learn(s, levels) {
+  let now = midnight
+  for (const [i, target] of levels.entries()) {
+    for (let level = 0; level < target; level++) {
+      const discount = level ? training.rhythm(s, training.day(now)).discount : 0
+      const duration = (durations[level] * (100 - discount)) / 100
+      assert.equal(training.read(s, now).rows[i].duration, duration)
+      assert.ok(training.start(s, i, now))
+      now += duration
+      assert.deepEqual(training.claim(s, now), { index: i, level: level + 1, restore: false })
+    }
+  }
+  return now
+}
+
+test('old saves have the same odds and stay untouched until a valid start', () => {
+  const s = game.create()
+  const before = structuredClone(s)
+  const { rows, job, available } = training.read(s, midnight)
+  assert.equal(rows.length, 5)
+  assert.ok(rows.every((r) => r.level === 0 && r.active === 0 && r.duration === minute))
+  assert.equal(job, null)
+  assert.ok(available)
+  assert.deepEqual(game.holeOdds(s, 1, false, 50, day), [28, 62, 10])
+  assert.deepEqual(game.holeOdds(s, 1, true, 50, day), [52, 16, 32])
+  assert.equal(training.maintain(s, 'walk', midnight), -1)
+  assert.equal(training.claim(s, midnight), false)
+  for (const index of [-1, 5, 0.5, '1', true, null, NaN])
+    assert.equal(training.start(s, index, midnight), false)
+  for (const now of [-1, NaN, Infinity, null, 0.5])
+    assert.equal(training.start(s, 0, now), false)
+  assert.deepEqual(s, before)
+})
+
+test('one job survives a reload and requires a single explicit claim, even days later', () => {
+  const s = game.create()
+  journey.choose(s, 'record')
+  const before = structuredClone(s)
+  assert.ok(training.start(s, 2, midnight))
+  const saved = JSON.parse(JSON.stringify(s))
+  const end = midnight + minute
+  assert.equal(training.read(saved, end - 1).available, false)
+  assert.equal(training.claim(saved, end - 1), false)
+  assert.equal(training.claim(saved, NaN), false)
+  assert.equal(training.start(saved, 3, end - 1), false)
+  assert.equal(training.start(saved, 2, end), false)
+  const ready = training.read(saved, end)
+  assert.ok(ready.available && ready.job.ready)
+  assert.equal(ready.rows[2].level, 0)
+  assert.equal(training.read(saved, date(30)).rows[2].active, 0)
+  assert.deepEqual(saved, s)
+  assert.deepEqual(training.claim(saved, date(30)), { index: 2, level: 1, restore: false })
+  assert.equal(training.claim(saved, date(30)), false)
+  assert.equal(training.read(saved, date(30)).rows[2].active, 1)
+  const { training: log, ...rest } = saved.journey
+  assert.ok(log)
+  assert.deepEqual({ ...saved, journey: rest }, before)
+  assert.ok(training.start(saved, 2, date(30)))
+  assert.equal(training.read(saved, date(30)).job.end, date(30) + 15 * minute)
+})
+
+test('only planning allows training and the same golfer carries the timer into a new season', () => {
+  const s = game.create({ name: '정민', age: 54 })
+  const now = learn(s, [1])
+  assert.ok(training.start(s, 0, now))
+  const end = now + durations[1]
+  for (const phase of ['summary', 'round', 'choice', 'podium', 'end']) {
+    assert.equal(training.start({ ...game.create(), phase }, 0, now), false)
+    assert.equal(training.claim({ ...s, phase }, end), false)
+  }
+  const next = journey.nextYear({ ...s, phase: 'end' })
+  assert.equal(training.read(next, end).job.end, end)
+  assert.equal(training.claim(next, end).level, 2)
+  assert.equal(training.read(s, end).rows[0].level, 1)
+  assert.equal(training.read(game.create(next.player), end).rows[0].level, 0)
+})
+
+test('form slips at Korean midnight after one and two weeks, and a short refresher works at cap', () => {
+  const s = game.create()
+  const now = learn(s, [5, 1])
+  const before = structuredClone(s)
+  assert.equal(training.day(date(7) - 1), day + 6)
+  assert.equal(training.read(s, now).rows[0].duration, 0)
+  assert.equal(training.start(s, 0, now), false)
+  for (const [time, active, next] of [
+    [date(7) - 1, 5, day + 7],
+    [date(7), 4, day + 14],
+    [date(14) - 1, 4, day + 14],
+    [date(14), 3, null],
+    [date(365), 3, null],
+  ]) {
+    const row = training.read(s, time).rows[0]
+    assert.deepEqual([row.level, row.active, row.lost, row.nextDay], [5, active, 5 - active, next])
+  }
+  assert.equal(training.read(s, date(365)).rows[1].active, 0)
+  assert.deepEqual(s, before)
+  assert.ok(training.start(s, 0, date(365)))
+  assert.equal(training.maintain(s, 'balance', date(365)), -1)
+  assert.equal(training.rhythm(s, day + 365).count, 1)
+  assert.equal(training.read(s, date(365)).rows[0].active, 3)
+  assert.equal(training.claim(s, date(365) + minute - 1), false)
+  assert.deepEqual(training.claim(s, date(365) + minute), { index: 0, level: 5, restore: true })
+  assert.equal(training.read(s, date(365) + minute).rows[0].active, 5)
+})
+
+test('each practice maintains only its related skill and restores its next full upgrade', () => {
+  const s = game.create()
+  learn(s, [2, 2, 2, 2, 2])
+  const activities = [['balance'], ['strength', 3], ['video', 1], ['screen', 0, 2], ['journal']]
+  for (const [index, list] of activities.entries()) {
+    for (const action of list) {
+      const copy = structuredClone(s)
+      assert.equal(training.maintain(copy, action, date(14)), index)
+      const { rows } = training.read(copy, date(14))
+      assert.deepEqual(rows.map((r) => r.active), activities.map((_, i) => i === index ? 2 : 0))
+      assert.equal(rows[index].duration, durations[2])
+    }
+  }
+  assert.equal(training.maintain(s, 4, date(14)), -1)
+  assert.equal(training.maintain(s, 'walk', date(14)), -1)
+})
+
+test('a scheduled exercise refreshes form on confirmation only, never on preview or failure', () => {
+  const s = game.create()
+  learn(s, [2, 0, 2])
+  assert.ok(game.life.set(s, 0, { slots: ['balance', 'video', 'family'] }))
+  const active = () => training.read(s, date(14)).rows.map((row) => row.active)
+  game.preview(s)
+  assert.deepEqual(active(), [0, 0, 0, 0, 0])
+  assert.equal(training.rhythm(s, day + 14).count, 0)
+  assert.equal(game.life.confirm(s, date(14)).id, 'balance')
+  assert.deepEqual(active(), [2, 0, 0, 0, 0])
+  assert.equal(game.life.confirm(s, date(14)), false)
+  s.money = 0
+  assert.equal(game.life.confirm(s, s.checkin.readyAt), false)
+  assert.deepEqual(active(), [2, 0, 0, 0, 0])
+  s.money = 100
+  assert.equal(game.life.confirm(s, s.checkin.readyAt).id, 'video')
+  assert.deepEqual(active(), [2, 0, 2, 0, 0])
+  assert.equal(training.rhythm(s, day + 14).count, 1)
+})
+
+test('the normal schedule alone earns consistency without unlocking any skills', () => {
+  const s = game.create()
+  for (let d = 0; d < 5; d++) {
+    assert.ok(game.life.set(s, d, { slots: ['balance', 'video', 'family'] }))
+    for (const hour of [6, 12, 18]) assert.ok(game.life.confirm(s, date(d) + hour * 3600000))
+    const bonus = d === 4 ? 2 : d >= 2 ? 1 : 0
+    assert.deepEqual(training.rhythm(s, day + d), { count: d + 1, bonus, discount: bonus * 10 })
+    assert.ok(training.read(s, date(d)).rows.every((row) => !row.level))
+  }
+})
+
+test('consistency counts distinct Korean practice days in a rolling week with room for breaks', () => {
+  const s = game.create()
+  assert.ok(training.start(s, 0, midnight))
+  assert.equal(training.rhythm(s, day).count, 0)
+  assert.ok(training.claim(s, midnight + minute))
+  training.maintain(s, 'journal', date(1) - 1)
+  assert.equal(training.rhythm(s, day).count, 1)
+  for (const i of [1, 3, 5, 6]) {
+    training.maintain(s, 'video', date(i))
+    training.maintain(s, 'strength', date(i))
+  }
+  assert.deepEqual(training.rhythm(s, day + 6), { count: 5, bonus: 2, discount: 20 })
+  assert.deepEqual(training.rhythm(s, day + 7), { count: 4, bonus: 1, discount: 10 })
+  assert.deepEqual(training.rhythm(s, day + 9), { count: 3, bonus: 1, discount: 10 })
+  assert.deepEqual(training.rhythm(s, day + 10), { count: 2, bonus: 0, discount: 0 })
+  assert.deepEqual(training.rhythm(s, day + 13), { count: 0, bonus: 0, discount: 0 })
+  for (const id of [0, 1, 2]) {
+    assert.equal(training.bonus(s, id, false, day + 6).birdie, 2)
+    assert.equal(training.bonus(s, id, true, day + 6).birdie, 3)
+    assert.equal(training.bonus(s, id, true, day + 7).birdie, 1)
+  }
+  const fresh = invite.card(game.create(), day + 6)
+  assert.equal(invite.card(s, day + 6).odds[0][0], fresh.odds[0][0] + 2)
+})
+
+test('discounts lock at start and never shorten the first lesson or a refresher', () => {
+  const s = game.create()
+  learn(s, [1, 1])
+  training.maintain(s, 'journal', date(2))
+  training.maintain(s, 'journal', date(3))
+  assert.equal(training.read(s, date(3)).rows[1].duration, 13.5 * minute)
+  training.maintain(s, 'journal', date(4))
+  training.maintain(s, 'journal', date(5))
+  assert.equal(training.read(s, date(5)).rows[3].duration, minute)
+  assert.equal(training.read(s, date(5)).rows[1].duration, 12 * minute)
+  const start = date(7) - minute
+  assert.ok(training.start(s, 1, start))
+  const end = start + 12 * minute
+  assert.equal(training.read(s, date(7)).job.end, end)
+  assert.equal(training.claim(s, end - 1), false)
+  assert.equal(training.claim(s, end).level, 2)
+  assert.equal(training.read(s, end).rows[1].duration, 48 * minute)
+  assert.ok(training.start(s, 0, date(8)))
+  assert.equal(training.read(s, date(8)).job.end, date(8) + minute)
+  assert.equal(training.claim(s, date(8) + minute).restore, true)
+  assert.equal(training.rhythm(s, day + 8).count, 6)
+})
+
+test('the right hole, strategy and date determine both tournament and invitation bonuses', () => {
+  const s = game.create()
+  learn(s, [2, 1, 2, 3, 1])
+  const fresh = game.create()
+  for (const id of [0, 1, 2]) {
+    for (const bold of [false, true]) {
+      const extra = id + 1 + (bold ? 2 : 0)
+      assert.deepEqual(training.bonus(s, id, bold, day), { birdie: extra, bogey: 1 })
+      const [b, p, v] = game.holeOdds(fresh, id, bold, 50, day)
+      assert.deepEqual(game.holeOdds(s, id, bold, 50, day), [b + extra, p + 1 - extra, v - 1])
+    }
+  }
+  const { current, odds } = invite.card(s, day)
+  for (const [pick, difficulty] of current.difficulty.entries()) {
+    assert.deepEqual(odds[pick], game.holeOdds(s, current.id, pick, difficulty, day))
+    const roll = (odds[pick][0] - 0.5) / 100
+    assert.equal(invite.play(structuredClone(s), day, pick, date(0) + 7200000, () => roll).score, -1)
+  }
+  assert.deepEqual(invite.card(s, day + 14).odds, invite.card(fresh, day + 14).odds)
+})
+
+test('a saved tournament keeps the form from tee time across a Korean midnight', () => {
+  const s = game.create()
+  learn(s, [0, 0, 1])
+  s.week = 4
+  s.phase = 'summary'
+  game.proceed(s, date(7) - 1)
+  const round = JSON.parse(JSON.stringify(s))
+  assert.equal(round.roundDay, day + 6)
+  const [birdie] = game.odds(round, false)
+  assert.equal(game.holeOdds(round, game.holeId(round), false, 50, day + 7)[0], birdie - 1)
+  game.play(round, false, () => (birdie - 0.5) / 100)
+  assert.deepEqual(round.round, [-1])
+  game.play(round, true, () => 0)
+  game.play(round, true, () => 0)
+  game.proceed(round, date(7))
+  assert.equal(round.phase, 'plan')
+  assert.equal(round.roundDay, undefined)
+})
+
+test('max training with mastery and personality cannot overflow any outcome probability', () => {
+  const s = game.create({ personality: 0 })
+  const now = learn(s, [5, 5, 5, 5, 5])
+  assert.equal(training.read(s, now).available, false)
+  assert.ok(training.read(s, date(7)).available)
+  for (const personality of [0, 1, 2]) {
+    s.player.personality = personality
+    for (const value of [0, 50, 85, 100]) {
+      s.stats.fill(value)
+      s.energy = value
+      for (const bold of [false, true]) {
+        const odds = game.holeOdds(s, 1, bold, 50, training.day(now))
+        assert.ok(odds.every((n) => Number.isInteger(n) && n >= 0))
+        assert.equal(odds.reduce((a, b) => a + b), 100)
+      }
+    }
+  }
+})
+
+test('daily practice on its own counts once and cannot create levels or restore form', () => {
+  const s = game.create()
+  assert.equal(training.practice(s, -1), false)
+  assert.equal(training.practice({ ...s, phase: 'round' }, midnight), false)
+  assert.equal(training.practice(s, midnight), true)
+  learn(s, [2])
+  for (let i = 1; i < 17; i++) {
+    assert.ok(training.practice(s, date(i)))
+    assert.equal(training.practice(s, date(i + 1) - 1), false)
+  }
+  assert.equal(s.journey.training.days.length, 7)
+  assert.equal(training.rhythm(s, day + 16).count, 7)
+  const { active, level } = training.read(s, date(16)).rows[0]
+  assert.equal(active, 0)
+  assert.equal(level, 2)
+})

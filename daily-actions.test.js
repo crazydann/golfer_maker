@@ -13,7 +13,7 @@ test('count each playable opportunity once across menus, with no side effects', 
   const s = game.create()
   const original = structuredClone(s)
   const pending = read(s, morning)
-  assert.deepEqual(pending.items, ['toSlot', 'near', 'lesson', 'signature', 'putt'])
+  assert.deepEqual(pending.items, ['toSlot', 'near', 'invite', 'training', 'lesson', 'signature', 'putt'])
   const paths = [
     'home',
     'todayTasks',
@@ -25,6 +25,11 @@ test('count each playable opportunity once across menus, with no side effects', 
     'records',
     'markers',
     'shotBook',
+    'invite',
+    'invitePlay',
+    'training',
+    'trainStart',
+    'growth',
   ]
   for (const key of paths) assert.equal(active(s, pending, { do: key }), true, key)
   assert.equal(active(s, pending, { do: 'shop' }), false)
@@ -56,10 +61,13 @@ test('time opens the next check-in separately from daily and weekly rewards', ()
   s.signature = { savedOn: day }
   s.near = { day }
   s.lesson = { day, coached: true }
+  s.journey = { invite: { holes: [{ day }] } }
+  const training = require('./assets/training.js')
+  assert.ok(training.start(s, 1, noon - 1))
   assert.deepEqual(read(s, noon - 1).items, [])
   assert.deepEqual(read(s, noon).items, ['toSlot'])
-  assert.deepEqual(read(s, midnight - 1).items, ['toSlot'])
-  assert.deepEqual(read(s, midnight).items, ['toSlot', 'near', 'lesson', 'signature'])
+  assert.deepEqual(read(s, midnight - 1).items, ['training', 'toSlot'])
+  assert.deepEqual(read(s, midnight).items, ['training', 'toSlot', 'near', 'invite', 'lesson', 'signature'])
   const record = read({ ...s, journey: { focus: 'record' } }, midnight)
   assert.equal(record.routes.journey, true)
   assert.equal(record.routes.markers, false)

@@ -1,7 +1,7 @@
 'use strict'
 const Clubhouse = (() => {
   const marker = (id, size = 48) =>
-    `<img class="ball-marker" width="${size}" height="${size}" src="assets/markers/${id}.webp" alt="">`
+    `<img class="ball-marker" width="${size}" height="${size}" src="assets/markers/${id}.${id === 6 ? 'svg' : 'webp'}" alt="">`
   const count = (s) => Club.tasks(s).filter(Boolean).length
   const metres = (d) => d.toFixed(1) + ' m'
   const signed = (error) => (error < 0 ? '−' : error > 0 ? '+' : '') + metres(Math.abs(error))
@@ -26,7 +26,7 @@ const Clubhouse = (() => {
       <small>${done ? Club.markers[worn][0] + ' 사용 중' : '세 가지를 마치면 100 G와 단풍 마커'}</small></span>
       ${
         done
-          ? `<strong>${Club.owned(state).length} / 6</strong>`
+          ? `<strong>${Club.owned(state).length} / ${Club.markers.length}</strong>`
           : `<span class="mission-progress" aria-hidden="true">${Club.tasks(state)
               .map((v) => `<i class="${v ? 'filled' : ''}"></i>`)
               .join('')}</span>`
@@ -39,7 +39,7 @@ const Clubhouse = (() => {
     const { routes, repair, d, k } = DailyActions.read(state, Date.now())
     const paths = ['near', repair ? 'repairSlot' : 'toSlot', 'lesson']
     show(
-      '나의 볼 마커 · ' + owned.length + ' / 6',
+      `나의 볼 마커 · ${owned.length} / ${Club.markers.length}`,
       `
       ${
         !state.introPaid
@@ -299,6 +299,7 @@ const Clubhouse = (() => {
       fired = true
       cancelAnimationFrame(frame)
       if (!trip) {
+        Training.practice(state, Date.now())
         Journey.remember(state, target, receipt)
         Club.collect(state)
       }

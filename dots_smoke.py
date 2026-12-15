@@ -91,7 +91,7 @@ def check(browser):
         dot(route)
     dot("#nav [data-do=shop]", False)
     initial = saved()
-    pending("near", "toSlot", "lesson", "putt", "signature")
+    pending("near", "invite", "training", "toSlot", "lesson", "putt", "signature")
     tap(close)
     follow(markers)
     for action in ("near", "toSlot", "lesson"):
@@ -112,7 +112,7 @@ def check(browser):
     tap(close)
     dot(lesson)
     follow(home)
-    pending("near", "toSlot", "coach", "putt", "signature")
+    pending("near", "invite", "training", "toSlot", "coach", "putt", "signature")
     tap(close)
     follow(lesson)
     follow("dialog [data-do=coach]")
@@ -149,8 +149,12 @@ def check(browser):
     follow(step)
     dot(step, False)
     assert page.locator(step).is_disabled()
-    dot(schedule, False)
+    dot(schedule)
     dot(markers, False)
+    follow("#schedule [data-do=training]")
+    follow("#training [data-do=trainStart]")
+    tap(close)
+    dot(schedule, False)
 
     # A field shot only counts after the player explicitly saves it.
     dot(signature)
@@ -167,6 +171,14 @@ def check(browser):
     follow("#shot-register")
     dot("#shot-retry", False)
     tap(close)
+    # The invitation is the only remaining activity, including in Records.
+    dot(records)
+    pending("invite")
+    follow("#today-tasks [data-do=invite]")
+    dot("dialog [data-do=invitePlay]", count=2)
+    tap('dialog [data-do=invitePlay][data-n="0"]')
+    tap(close)
+    dot("#schedule [data-do=invite]", False)
     finished = saved()
     page.reload()
     for route in (home, schedule, putt, records, tasks, step, near, lesson, signature):
@@ -181,17 +193,17 @@ def check(browser):
     tap(close)
     dot(step)
     dot(schedule)
-    pending("toSlot")
+    pending("toSlot", "training")
     tap("#today-tasks [data-do=toSlot]")
     dot(step)
     dot(lesson, False)
-    dot(records, False)
+    dot(records)  # Training can also be collected via Records → Growth.
     resume("2026-12-16T00:00")
     dot(lesson)
     dot(records)
     dot(putt, False)
     follow(home)
-    for route in (step, near, lesson, signature):
+    for route in (step, near, lesson, signature, "#schedule [data-do=invite]"):
         dot(route)
     assert saved() == finished
     assert not errors, errors

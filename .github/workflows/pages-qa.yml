@@ -68,6 +68,12 @@ jobs:
       - name: Follow red dots from menus to available activities
         if: matrix.suite == 'mobile'
         run: python dots_smoke.py
+      - name: Play the daily invitation over nine days
+        if: matrix.suite == 'mobile'
+        run: python invite_smoke.py
+      - name: Check timed training and recovery
+        if: matrix.suite == 'mobile'
+        run: python training_smoke.py
       - name: Save and replay favorite shots
         if: matrix.suite == 'mobile'
         run: python favorites_smoke.py
@@ -114,6 +120,14 @@ jobs:
         env:
           GOLFER_BROWSER: webkit
         run: python dots_smoke.py
+      - name: Play the daily invitation on WebKit
+        env:
+          GOLFER_BROWSER: webkit
+        run: python invite_smoke.py
+      - name: Check timed training and recovery on WebKit
+        env:
+          GOLFER_BROWSER: webkit
+        run: python training_smoke.py
       - name: Verify Korean dates on WebKit
         env:
           GOLFER_BROWSER: webkit

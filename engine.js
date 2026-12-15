@@ -180,7 +180,8 @@ const Golf = (() => {
   }
 
   const makeLife = typeof module === 'undefined' ? createLife : require('./assets/life.js')
-  const life = makeLife({ activities, cost, gain, clamp, events, isMatch })
+  const training = typeof module === 'undefined' ? Training : require('./assets/training.js')
+  const life = makeLife({ activities, cost, gain, clamp, events, isMatch, training })
   const makeSignature =
     typeof module === 'undefined' ? createSignature : require('./assets/signature.js')
   const signature = makeSignature(life)
@@ -265,13 +266,17 @@ const Golf = (() => {
     life.nextWeek(s)
     s.plan = recommend(s)
   }
-  function proceed(s) {
+  function proceed(s, now = Date.now()) {
     if (s.phase === 'summary') {
       if (events[s.week]) s.phase = 'choice'
-      else if (isMatch(s)) s.phase = 'round'
-      else advance(s)
+      else if (isMatch(s)) {
+        // Keep the displayed odds valid even when resuming a round after midnight.
+        s.roundDay = life.koreaDay(now)
+        s.phase = 'round'
+      } else advance(s)
     } else if (s.phase === 'podium') {
       s.round = []
+      delete s.roundDay
       advance(s)
     }
   }
@@ -289,9 +294,13 @@ const Golf = (() => {
   const holeId = (s, n = s.round.length) => (tour[tourIndex(s)].focus + n) % 3
   function odds(s, aggressive) {
     if (aggressive === 2) return signature.odds(s, holeId(s), odds(s, false), odds(s, true))
-    const technique = s.stats[holeId(s)]
+    return holeOdds(s, holeId(s), aggressive, 50 + tourIndex(s) * 9, s.roundDay)
+  }
+  // Use the same golfer, conditioning, and personality rules on invitational holes.
+  function holeOdds(s, id, aggressive, difficulty, day = life.koreaDay(Date.now())) {
+    const technique = s.stats[id]
     const skill = technique * 0.7 + s.stats[3] * 0.15 + s.energy * 0.15
-    const edge = Math.round(skill - (50 + tourIndex(s) * 9)) + life.edge(s)
+    const edge = Math.round(skill - difficulty) + life.edge(s)
     let birdie = Math.min(85, Math.max(3, (aggressive ? 49 : 25) + edge))
     // Keep room for all three mastery ranks and the aggressive personality bonus.
     const maxBogey = 100 - birdie - 6 - (aggressive ? 5 : 0)
@@ -300,6 +309,9 @@ const Golf = (() => {
     bogey -= mastery(s.stats[3])
     if (aggressive && s.player?.personality === 0) birdie += 5
     if (!aggressive && s.player?.personality === 1) bogey = Math.max(0, bogey - 5)
+    const form = training.bonus(s, id, aggressive, day)
+    bogey = Math.max(0, bogey - form.bogey)
+    birdie = Math.min(97, 100 - bogey, birdie + form.birdie)
     return [birdie, 100 - birdie - bogey, bogey]
   }
   function play(s, aggressive, random = Math.random) {
@@ -367,6 +379,7 @@ const Golf = (() => {
     proceed,
     choose,
     holeId,
+    holeOdds,
     odds,
     play,
     ending,

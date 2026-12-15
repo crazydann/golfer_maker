@@ -132,7 +132,8 @@ def check(browser, reduced=False):
         popup.locator(".shot-book").wait_for()
         after = saved()
         assert after["signature"]["book"]["draw"]["best"] == miss
-        assert {k: v for k, v in after.items() if k != "signature"} == before
+        assert after["journey"] == {"training": {"skills": {}, "days": [after["signature"]["savedOn"]]}}
+        assert {k: v for k, v in after.items() if k not in ("signature", "journey")} == before
         page.reload()
         assert saved() == after
 

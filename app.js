@@ -408,10 +408,11 @@ function records() {
   )
   show(
     `${icon('records')} 기록실`,
-    `${GolfStory.link(state)}
+    `${InviteView.link(g.life.koreaDay(Date.now()))}
+    ${GolfStory.link(state)}
     <button class="secondary full" data-do="growth">${icon('medal')}내 특기와 성장 보기 ${icon('chevron', 18)}</button>
     <button class="secondary full" data-do="shotBook">${icon('wind')}나의 샷 노트 ${icon('chevron', 18)}</button>
-    <button class="secondary full" data-do="markers">${Clubhouse.playerPin()}볼 마커 컬렉션 · ${Club.owned(state).length}/6 ${icon('chevron', 18)}</button>
+    <button class="secondary full" data-do="markers">${Clubhouse.playerPin()}볼 마커 컬렉션 · ${Club.owned(state).length}/${Club.markers.length} ${icon('chevron', 18)}</button>
     ${graduates.length ? `<button class="secondary full" data-do="album">${icon('trophy')}완주 선수 보관함 · ${graduates.length}명</button>` : ''}
     <p>훈련 ${rows.length}주 · 대회 ${state.results.length}회 · 누적 상금 ${money(state.results.reduce((n, r) => n + r.prize, 0))}</p>` +
       (state.results.length ? results() : '') +
@@ -474,6 +475,7 @@ function growth() {
     `${icon('medal')} 특기와 성장`,
     `
     <div class="growth-heading"><div>Lv. ${g.level(state)} · ${playerName()}<b>생활과 훈련으로 +${total}점</b></div><span>특기 ${awards} / 12</span></div>
+    ${TrainingView.link(Date.now())}
     <button class="secondary full" data-do="studio">${icon('play', 18)} ${Journey.improved(state) ? '첫날과 스윙 비교' : '훈련 후 스윙 미리 보기'}</button>
     <p>능력치가 55, 70, 85에 도달할 때마다 특기가 한 단계씩 오릅니다. 대회 확률에 바로 반영돼요.</p>
     ${state.stats
@@ -551,6 +553,7 @@ function round() {
     <div class="row">${last != null ? '직전 홀 ' + ['버디!', '파', '보기'][last + 1] : '1라운드'}<b>합계 ${score(state.round.reduce((a, b) => a + b, 0))}</b></div>
     <div class="leaders">클럽하우스 선두 ${g.rivals[0]} ${score(field[0])} · 3위 기준 ${score(field[2])}</div>
     <p>${hole.desc}</p>
+    ${TrainingView.applied(id, state.roundDay)}
     ${state.life ? `<div class="life-note">집중 ${state.life.focus} · 피로 ${state.life.fatigue} · 경기력 ${signed(g.life.edge(state))}</div>` : ''}
     ${[id, 3].map((i) => (g.mastery(state.stats[i]) ? `<div class="trait-bonus">${icon('medal', 21)}${g.specialties[i]} · ${specialtyEffect(i, g.mastery(state.stats[i]))} 적용</div>` : '')).join('')}
     ${state.player?.personality < 2 ? `<div class="trait-bonus">${icon(traits.personality.icons[state.player.personality], 20)} ${g.personalities[state.player.personality].name} · ${g.personalities[state.player.personality].tip} 적용</div>` : ''}
@@ -595,6 +598,7 @@ function playSwing(id, result, aggressive = true, stroke, highlight) {
   const review = result == null || Boolean(memory)
   const player = g.normalizePlayer(memory ? memory.player : creating ? draft : state.player)
   if (typeof Swing === 'undefined' || !window.Path2D) {
+    if (highlight?.restore && !review) return highlight.restore()
     if (!review) return renderCareer()
     return toast('스윙 화면을 불러오지 못했어요. 앱을 다시 열어 주세요.')
   }
@@ -617,7 +621,7 @@ function playSwing(id, result, aggressive = true, stroke, highlight) {
       ? `<img class="swing-portrait" src="${portrait(player)}" alt=""><span>${player.name} · ${shapeName} Lv. ${memory.level}<small>${g.tour[g.tourIndex(memory)].name} · ${memory.index + 1}H</small></span>`
       : review
         ? `<img class="swing-portrait" src="${portrait(player)}" alt=""><span>${player.name} · ${shapeName || '연습'} 스윙<small>${player.age}세 · ${g.personalities[player.personality].name} · ${g.bodies[player.body].name}</small></span>`
-        : `HOLE ${state.round.length} · ${hole.name}${shapeName ? ' · ' + shapeName : ''}`
+        : `HOLE ${highlight?.number ?? state.round.length} · ${hole.name}${shapeName ? ' · ' + shapeName : ''}`
   const courses = memory?.near
     ? `<span class="highlight-hole">${memory.trip ? Journey.courses[id].name : hole.name} · ${memory.near.distance} m</span>`
     : memory
@@ -978,6 +982,8 @@ function newYear() {
 }
 const actions = {
   ...GolfStory.actions,
+  ...InviteView.actions,
+  ...TrainingView.actions,
   yearOffer,
   newYear,
   ...ShotBook.actions,
@@ -1038,7 +1044,8 @@ const actions = {
         const unlocked = holed && !Club.owned(state).includes(3)
         const reward = g.awardPractice(state, holed)
         if (unlocked && !reward) state.puttHoled = true
-        if (reward || unlocked) {
+        const practised = Training.practice(state, Date.now())
+        if (reward || unlocked || practised) {
           save()
           render()
         }
@@ -1182,6 +1189,8 @@ function guideDialog() {
     `
     <p>12주 동안 나만의 골퍼를 키우세요. 마지막 대회에서 3위 안에 들면 프로 투어에 진출해요.</p>
     <p>빨간 점을 따라가면 지금 할 수 있는 활동이 나와요. 홈의 ‘오늘 할 일’에서 한 번에 볼 수 있어요.</p>
+    <p>‘개인 훈련’에서 종목을 하나 골라 시작하세요. 끝나면 직접 확인해야 레벨이 올라요. 최근 7일 중 3일, 5일 연습하면 버디 확률이 오르고 다음 훈련 시간이 줄어요.</p>
+    <p>‘하루 한 홀’에서 가상 동반자 서진과 9홀을 돌아보세요. 비긴 홀의 깃발은 다음 홀로 넘어가요. 며칠 쉬어도 쳤던 기록은 그대로예요.</p>
     <p>니어핀 한 번, 일정 확인 한 번, 오늘의 한 수 한 문제를 마치면 단풍 마커와 100 G를 받아요.</p>
     <p>‘오늘의 한 수’를 푼 뒤 원포인트 레슨을 받아 보세요. 게임 속 한 주에 한 번, 고른 장면에서 직접 치면 파워·정확도·퍼팅 중 하나가 1 올라요. 다음 일정의 시간과 체력은 그대로예요.</p>
     <p>‘일정’을 열고 ‘하루 일정’에서 요일과 시간을 눌러 수면과 아침·낮·저녁을 고르세요. ‘하루 예상’을 누르면 어떤 활동이 성장에 도움을 주는지 볼 수 있어요.</p>

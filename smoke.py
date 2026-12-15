@@ -320,6 +320,8 @@ def check_season(browser, width, height):
     registration = registered.pop("journey")
     assert registration["first"]["stats"] == [45, 50, 42, 38]
     assert registration["first"]["player"] == profile
+    # Earlier activity can leave practice dates on the unregistered golfer.
+    assert {k: v for k, v in registration.items() if k != "first"} == legacy.pop("journey", {})
     assert registered == legacy and not page.evaluate("sound")
     assert not errors, errors
     page.close()

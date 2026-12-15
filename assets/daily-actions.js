@@ -6,6 +6,8 @@ const DailyActions = (() => {
   const game = typeof module === 'undefined' ? Golf : require('../engine.js')
   const club = typeof module === 'undefined' ? Club : require('./club.js')
   const shots = typeof module === 'undefined' ? ReturnShot : require('./return-shot.js')
+  const event = typeof module === 'undefined' ? Invite : require('./invite.js')
+  const training = typeof module === 'undefined' ? Training : require('./training.js')
   const L = game.life
 
   function read(s, now) {
@@ -20,16 +22,21 @@ const DailyActions = (() => {
     const ready = now >= at
     const step = ready && !!p.stats
     const repair = !p.stats && (ready || L.planDay(s, d, now) === day)
+    const invite = event.available(s, day)
     const near = !(s.near?.day >= day)
     const answer = !(s.lesson?.day >= day)
     const coach = s.lesson?.day === day && shots.canCoach(s)
     const lesson = answer || coach
     const signature = !(s.signature?.savedOn >= day)
     const putt = !s.practice?.[s.week]
+    const session = training.read(s, now)
     const items = [
+      session.job?.ready && 'training',
       step && 'toSlot',
       repair && 'repairSlot',
       near && 'near',
+      invite && 'invite',
+      !session.job && session.available && 'training',
       answer && 'lesson',
       coach && 'coach',
       signature && 'signature',
@@ -42,12 +49,18 @@ const DailyActions = (() => {
     const routes = {
       home: items.length > 0,
       todayTasks: items.length > 0,
-      schedule: step || repair || lesson || putt,
+      schedule: step || repair || lesson || putt || session.available,
+      growth: session.available,
+      training: session.available,
+      trainStart: !session.job && session.available,
+      trainClaim: !!session.job?.ready,
       dayTab: step || repair || lesson,
       weekTab: putt || (repair && plan.training === k),
       step,
       toSlot: step,
       near,
+      invite,
+      invitePlay: invite,
       answer,
       coach,
       lesson,
@@ -57,9 +70,9 @@ const DailyActions = (() => {
       practice: putt,
       markers,
       journey,
-      records: signature || markers || journey,
+      records: signature || markers || journey || invite || session.available,
     }
-    return { day, d, k, id, at, p, ready, repair, items, routes }
+    return { day, d, k, id, at, p, ready, repair, session, items, routes }
   }
 
   // Try the candidate in the same simulation used when confirming a slot.
@@ -110,7 +123,7 @@ const DailyActions = (() => {
     }
     if (dot) return
     const target =
-      button.querySelector('nav button > span, .club-row b, .shot-link b, .club-mission b') ||
+      button.querySelector('nav button > span, .club-row b, .shot-link b, .club-mission b, .invite-link b, .training-link b') ||
       button
     target.insertAdjacentHTML('beforeend', '<i class="bang" aria-hidden="true"></i>')
     button.setAttribute('aria-describedby', 'task-hint')

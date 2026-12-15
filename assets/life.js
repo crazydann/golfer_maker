@@ -1,6 +1,6 @@
 // A day is resolved in order, first the sleep leading into it and then three waking slots.
 // All numbers below are simulation rules. No sensor data or calendar permissions are needed.
-function createLife({ activities, cost, gain, clamp, events, isMatch }) {
+function createLife({ activities, cost, gain, clamp, events, isMatch, training }) {
   const names = ['월', '화', '수', '목', '금', '토', '일']
   const times = ['아침', '낮', '저녁']
   const options = [
@@ -456,7 +456,7 @@ function createLife({ activities, cost, gain, clamp, events, isMatch }) {
   // One opportunity per real-world time window. A missed window never consumes an activity.
   const hour = 3600000
   const dayMs = 24 * hour
-  const koreaDay = (now) => Math.floor((now + 9 * hour) / dayMs)
+  const koreaDay = training.day
   // Day numbers use the same Korean midnight as the daily rewards. UTC
   // accessors keep a travelling player's calendar independent of device zone.
   function dateInfo(day) {
@@ -524,6 +524,8 @@ function createLife({ activities, cost, gain, clamp, events, isMatch }) {
       gains: s.stats.map((v, i) => v - stats[i]),
       notes: row.notes.slice(seen),
     }
+    const practice = training.maintain(s, result.id, now)
+    if (practice >= 0) result.notes.push(training.skills[practice].name + ' · 실전 감각 유지')
     // Keep calendar metadata outside the deterministic training simulation.
     const index = dayIndex(s.week, d)
     if (k === 0 && index > 0 && previous?.result?.k === 2 && !s.completedOn) {

@@ -118,9 +118,9 @@ test('solo and partner keep distinct bests, one visit and no rewards or scheduli
     assert.equal(card.age, player.age)
   }
   for (const duo of [true, false]) assert.equal(journey.next(s, duo), -1)
-  const { journey: record, ...unchanged } = s
-  assert.equal(Object.keys(record.cards).length, 3)
-  assert.deepEqual(unchanged, before)
+  const { cards, ...unchanged } = s.journey
+  assert.equal(Object.keys(cards).length, 3)
+  assert.deepEqual({ ...s, journey: unchanged }, before)
 })
 
 test('the studio labels forecasts, ignores putting-only growth and holds both conditions constant', () => {

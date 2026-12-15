@@ -9,18 +9,18 @@
 ## 기존 게임에 이메일 가입 열기
 
 1. [로그인 방법](https://console.firebase.google.com/project/golfer-maker-mvp/authentication/providers)에서 **이메일/비밀번호**를 켜고 저장합니다. 익명과 Google은 유지합니다. 비밀번호 없는 이메일 링크 로그인은 켤 필요가 없습니다.
-2. [운영자 설정 안내](https://crazydann.github.io/golfer_maker/setup.html#rules)에서 **보안 규칙 복사**를 누르고 [Firestore 규칙](https://console.firebase.google.com/project/golfer-maker-mvp/firestore/rules)에 최신 규칙을 게시합니다. 기존 Google 전용 규칙은 이메일 인증을 마친 사용자도 차단합니다. 다른 서비스의 규칙이 있다면 아래 계정 공유 절차에 따라 먼저 합치세요.
+2. 아래 [통합 보안 규칙 게시](#통합-보안-규칙-게시) 절차를 따릅니다. 기존 Google 전용 규칙은 이메일 인증을 마친 사용자도 차단합니다.
 3. 실제 수신 가능한 테스트 주소로 가입해 인증 전에는 회원번호가 발급되지 않는지, 메일의 링크를 연 뒤 게임으로 돌아와 인증을 확인하면 가입되는지 점검합니다. 다른 브라우저에서 같은 이메일로 로그인해 기록을 복원하고 비밀번호 재설정도 확인하세요. 메일이 오지 않으면 스팸함과 [인증·재설정 메일 발송 한도](https://firebase.google.com/docs/auth/limits)를 확인합니다.
 
 ## 두 서비스에서 한 계정 사용하기
 
-골퍼 메이커와 바로얼라인이 계정을 함께 쓰려면 기존 `golfer-maker-mvp`의 Firebase Authentication을 한 곳에서 사용합니다. 바로얼라인은 여기에 별도 웹 앱으로 등록합니다. 현재 다른 서비스는 연결하지 않았습니다. 비어 있는 별도 프로젝트를 삭제하거나 그곳에서 먼저 회원을 발급할 필요는 없습니다.
+골퍼 메이커와 바로얼라인은 `golfer-maker-mvp`의 Firebase Authentication을 공유하도록 설계했습니다. 각 앱은 별도로 가입합니다. 비어 있는 별도 프로젝트를 삭제하거나 그곳에서 먼저 회원을 발급할 필요는 없습니다.
 
 | 구분 | 운영 방법 |
 |---|---|
 | 공통 계정 | 두 앱에서 같은 로그인 방법과 계정을 사용해 동일한 Firebase UID를 유지합니다. 이메일 주소가 같더라도 앱에서 서로 다른 UID를 자동 병합하지 않습니다. |
 | 서비스 가입 | 바로얼라인과 같은 계정으로 로그인한 뒤에도 골퍼 메이커 가입은 선택입니다. 닉네임을 등록해야 게임 회원번호를 발급하고 선수 기록을 연결합니다. 각 서비스의 가입 여부와 동의, 공개 정보는 따로 관리합니다. |
-| 데이터와 접근 권한 | 골퍼 회원 자료는 `services/golfer-maker/` 아래에 둡니다. 기존 초대 링크를 위해 `golfRooms` 경로는 유지합니다. 두 번째 서비스는 자체 경로와 소유자 규칙을 사용합니다. 현재 게임 규칙은 다른 경로의 접근을 허용하지 않습니다. |
+| 데이터와 접근 권한 | 골퍼 회원 자료는 `services/golfer-maker/`, 바로얼라인 자료는 `services/baro-align/` 아래에 둡니다. 기존 초대 링크를 위해 `golfRooms` 경로는 유지합니다. 게임 친구도 다른 사람의 운동 기록이나 바로얼라인 가입 여부를 조회할 수 없습니다. |
 | 로그인 상태 | 한 서비스에 로그인해도 다른 서비스에 자동 로그인되지 않습니다. 각 서비스에서 따로 로그인하며 로그아웃도 해당 앱에만 적용됩니다. 웹 앱마다 고유한 SDK 앱 이름과 저장 키를 사용합니다. 게임의 이름은 `golfer-maker`입니다. 로그인 토큰을 링크에 넣지 않습니다. |
 | 운영 범위 | Auth 설정, 할당량, 프로젝트 관리자 권한을 공유합니다. 개별 서비스 탈퇴 시 공통 Auth 계정을 삭제하면 다른 서비스의 로그인도 중단됩니다. 전체 계정 삭제와 서비스 탈퇴를 구분하세요. |
 
@@ -28,19 +28,28 @@
 
 1. [프로젝트 설정](https://console.firebase.google.com/project/golfer-maker-mvp/settings/general)에서 새 웹 앱을 추가합니다. 같은 프로젝트의 새 앱 설정과 고유한 앱 이름을 사용하고 실제 배포 도메인을 승인합니다. 웹 앱 ID와 API 키는 서비스 간 접근을 막는 수단이 아닙니다. 같은 사용자가 두 서비스에 가입했다면 두 클라이언트에서 모두 본인 권한을 행사할 수 있습니다.
 2. 기기 저장소를 격리하려면 서비스마다 서로 다른 호스트 이름을 사용하세요. 같은 도메인의 경로만 다르면 브라우저 저장 공간을 공유합니다. 각 앱의 서비스 워커 범위를 한정하고 전체 저장소를 지우지 않습니다.
-3. 두 서비스의 Firestore 규칙을 한 파일에서 관리합니다. 각 서비스의 가입 여부와 문서 소유자를 검사하고 모든 로그인 사용자를 허용하는 포괄 규칙을 두지 않습니다. 규칙은 같은 데이터베이스에 게시할 때 전체가 교체됩니다. 두 웹 앱과 미가입 계정, 상대 회원, 게스트로 에뮬레이터 검사를 마친 뒤 합친 규칙을 게시합니다.
+3. 아래 절차로 두 앱의 규칙을 함께 게시합니다. 모든 로그인 사용자를 허용하는 포괄 규칙을 두지 않습니다.
 4. 개인용 기기 기록은 사용자가 연결을 선택하면 해당 서비스에만 저장합니다. 연결 직전에 기기 기록과 기존 서버 기록을 비교합니다. 별도 프로젝트에서 이미 발급한 UID가 있다면 본인 확인과 이전 계획이 필요합니다.
 
 서비스 운영 주체, 민감정보 접근 인력, 결제 또는 장애 범위를 분리해야 한다면 별도 프로젝트를 검토합니다. 이때 각 프로젝트의 Firebase Auth에서 Google 로그인을 켜도 공통 UID는 보장되지 않습니다. 별도 인증 연동이나 신뢰할 수 있는 서버가 필요할 수 있습니다.
 
 **이전 배포본을 시험한 경우** 버전 24는 공통 웹 키가 비어 있는 상태로 배포됐습니다. 직접 키를 입력해 루트 `members`에 회원을 만든 경우 규칙 교체 전에 기존 문서를 백업하세요. 회원, 검색 색인, 저장본, 친구 관계와 대결 초대의 문서 ID를 보존해 게임 경로로 옮기고, 각 이름과 번호에 맞는 사용 여부 문서를 생성한 다음 건수와 복원을 확인해야 합니다. 기기의 게스트 저장본과 `golfRooms`는 이동할 필요가 없습니다.
 
+### 통합 보안 규칙 게시
+
+**Firestore에 게시하면 해당 데이터베이스의 규칙 전체가 교체됩니다.** GitHub Pages에 코드를 배포해도 Firestore 규칙은 바뀌지 않습니다.
+
+1. [Firestore 규칙](https://console.firebase.google.com/project/golfer-maker-mvp/firestore/rules)에서 `golfer-maker-mvp`의 `(default)`를 확인하고 운영 중인 규칙 전체를 백업합니다.
+2. [firestore.rules](firestore.rules)를 두 앱의 공통 원본으로 관리합니다. [운영자 설정 안내](https://crazydann.github.io/golfer_maker/setup.html#rules)에서 **보안 규칙 복사**를 누른 뒤 게시할 버전의 원본과 대조합니다. `services/golfer-maker`, `golfRooms`, `services/baro-align`이 모두 있어야 합니다. 백업에만 있는 다른 서비스 규칙이나 수정 사항이 있다면 먼저 원본에 합칩니다.
+3. [에뮬레이터 검사](#개발과-검증)로 두 서비스의 가입과 접근 권한, 게스트 경기가 유지되는지 확인합니다. 검증한 통합본 전체를 콘솔에서 게시합니다. 한 앱의 규칙만 붙여 넣으면 다른 앱의 접근이 끊길 수 있습니다.
+4. 두 앱에서 각각 본인 가입과 저장·복원을 확인합니다. 문제가 생기면 백업한 규칙과 새 규칙의 차이를 확인하고 두 서비스의 권한을 모두 보존한 상태로 수정해 다시 검사합니다.
+
 ## 프로젝트 연결
 
 1. [요금제](https://console.firebase.google.com/project/golfer-maker-mvp/usage)를 확인합니다. 게스트 플레이와 Google·이메일 로그인에는 Identity Platform 업그레이드가 필요하지 않습니다. Spark 무료 할당량을 넘으면 온라인 기능이 일시 중단될 수 있습니다. 유료 요금제에서는 사용량에 따라 비용이 달라집니다.
 2. [로그인 방법](https://console.firebase.google.com/project/golfer-maker-mvp/authentication/providers)에서 **익명**, **Google**, **이메일/비밀번호**를 사용 설정하고 지원 이메일을 지정합니다. [Authentication 설정](https://console.firebase.google.com/project/golfer-maker-mvp/authentication/settings)의 승인된 도메인에서 `crazydann.github.io`를 허용합니다. GitHub Pages의 하위 경로는 넣지 않습니다.
 3. [Firestore](https://console.firebase.google.com/project/golfer-maker-mvp/firestore)에서 `(default)`가 없는 경우에만 Standard · 프로덕션 모드로 생성합니다. 한국 사용자 중심이면 서울(`asia-northeast3`)을 권장합니다. 설치 후 위치 변경은 어렵습니다.
-4. [운영자 설정 안내](https://crazydann.github.io/golfer_maker/setup.html)에서 **보안 규칙 복사**를 누릅니다. 아직 다른 서비스가 연결되지 않았다면 [Firestore 규칙](https://console.firebase.google.com/project/golfer-maker-mvp/firestore/rules)에서 [firestore.rules](firestore.rules) 전체를 게시합니다. 기존 다른 서비스의 규칙을 덮어쓰지 마세요. 전체 허용 규칙이 남아 있으면 보호가 적용되지 않습니다. GitHub Pages의 자동 배포는 Firebase 규칙에 적용되지 않습니다.
+4. [통합 보안 규칙 게시](#통합-보안-규칙-게시) 절차에 따라 두 앱의 권한을 설정합니다.
 5. [공통 웹 설정](assets/firebase-config.js)은 등록했습니다. 키를 교체하는 경우에만 [프로젝트 설정 → 내 앱](https://console.firebase.google.com/project/golfer-maker-mvp/settings/general)에서 발급한 웹 앱 설정을 반영해 `main`에 저장합니다. 웹 키는 저장소와 브라우저에서 볼 수 있습니다. [공식 안내](https://firebase.google.com/docs/projects/api-keys)에 따라 웹 앱용 키의 API 및 웹사이트 제한을 검토합니다. 게임 주소는 `https://crazydann.github.io/*`입니다. 비밀번호나 서비스 계정 개인 키를 입력하면 안 됩니다.
 6. 배포 후 일반 브라우저 두 곳에서 서로 다른 계정으로 가입하고, 친구 신청과 수락, 대결 초대, 나중에 수락과 결과 집계를 확인합니다. 한 회원은 다른 브라우저에서 같은 계정으로 다시 로그인해 선수와 경기를 확인하세요. 로그인은 Safari 또는 Chrome 등 외부 브라우저에서 진행합니다.
 
@@ -59,7 +68,16 @@
 
 ## 데이터와 범위
 
-아래 Firestore 경로는 `golfRooms`를 제외하고 모두 `services/golfer-maker/` 아래에 있습니다.
+바로얼라인의 문서는 두 종류입니다. Google 또는 인증을 마친 이메일 계정의 본인만 개별 문서에 접근합니다. 가입 문서와 운동 기록 모두 목록 조회를 허용하지 않습니다.
+
+| 저장 위치 | 보관 내용 및 권한 |
+|---|---|
+| `services/baro-align/members/{uid}` | 본인의 가입 여부를 조회하고 `version: 1`과 서버 가입 시각 `joinedAt`을 한 번 기록할 수 있습니다. 클라이언트에서 수정하거나 삭제할 수 없습니다. |
+| `services/baro-align/workouts/{uid}` | 가입 문서 저장이 끝난 후 별도 요청으로 본인만 조회·저장·삭제할 수 있습니다. `version: 1`, 서버 저장 시각 `updatedAt`, 운동 건수 `count`(1~20,000), 기록 배열의 JSON 문자열 `payload`(UTF-8 최대 800,000바이트), 순번 `revision`을 저장합니다. 순번은 1부터 시작해 매번 1씩 증가하며 삭제 후 다시 만들 때는 1입니다. |
+
+규칙은 문자열 크기와 배열의 바깥 형식을 검사합니다. 복원할 때 앱에서 JSON을 해석해 각 운동의 유효성과 실제 건수를 확인합니다. 운동 기록만 삭제해도 바로얼라인 가입 문서와 골퍼 메이커 데이터는 유지됩니다.
+
+아래 표는 골퍼 메이커용입니다. Firestore 경로는 `golfRooms`를 제외하고 모두 `services/golfer-maker/` 아래에 있습니다.
 
 | 저장 위치 | 보관 내용 및 권한 |
 |---|---|

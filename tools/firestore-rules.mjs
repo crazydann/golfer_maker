@@ -392,3 +392,90 @@ await commit(a, 200, remove(rel))
 await commit(a, 200, relation(a, 'blocked'))
 await commit(a, 200, remove(rel))
 console.log('PASS block ownership, unblock and refusal')
+
+// The two services share a Firebase UID, never a registration or a directory.
+const baro = '/services/baro-align'
+const baroMember = user => baro + '/members/' + user.uid
+const workouts = user => baro + '/workouts/' + user.uid
+const enroll = user => put(baroMember(user), { version: 1 }, 'joinedAt')
+const exercise = { date: '2026-12-15', min: 10, dur: 598, holes: [{ id: 'bridge' }] }
+const history = { version: 1, revision: 1, count: 1, payload: JSON.stringify([exercise]) }
+const upload = (user, edits = {}) => put(workouts(user), { ...history, ...edits }, 'updatedAt')
+const baroOnly = await google()
+for (const user of [host, unrelated, pending]) {
+  await request(user, baroMember(user), 403)
+  await request(user, workouts(user), 403)
+  await commit(user, 403, enroll(user))
+  await commit(user, 403, upload(user))
+}
+for (const user of [baroOnly, verified]) {
+  await request(user, baroMember(user), 404)
+  await request(user, workouts(user), 403)
+  await commit(user, 403, upload(user))
+  await commit(user, 403, enroll(user), upload(user))
+  await commit(user, 403, put(baroMember(user), { version: 1 }))
+  await commit(user, 403, put(baroMember(user), { version: 2 }, 'joinedAt'))
+  await commit(user, 403, put(baroMember(user), { version: 1, nickname: p.nickname }, 'joinedAt'))
+  await commit(a, 403, enroll(user))
+  await commit(user, 200, enroll(user))
+  const joined = (await request(user, baroMember(user), 200)).fields
+  assert.equal(joined.version.integerValue, '1')
+  assert.ok(joined.joinedAt.timestampValue)
+  await commit(user, 403, enroll(user))
+  await commit(user, 403, remove(baroMember(user)))
+  await request(user, workouts(user), 404)
+  await commit(user, 200, upload(user))
+  const saved = (await request(user, workouts(user), 200)).fields
+  assert.equal(saved.payload.stringValue, history.payload)
+  assert.ok(saved.updatedAt.timestampValue)
+  for (const collection of ['members', 'workouts']) {
+    await request(user, baro + '/' + collection, 403)
+    await request(user, baro + ':runQuery', 403, fieldQuery(collection, 'version', 'EQUAL', 1))
+  }
+}
+// The unverified token still has the same UID as the email member.
+for (const viewer of [null, pending, baroOnly, a]) {
+  await request(viewer, baroMember(verified), 403)
+  await request(viewer, workouts(verified), 403)
+  await commit(viewer, 403, upload(verified, { revision: 2 }))
+  await commit(viewer, 403, remove(workouts(verified)))
+}
+await request(await authenticate('signInWithPassword', credentials), workouts(verified), 200)
+await request(await refresh(fourth), workouts(verified), 200)
+await request(verified, workouts(baroOnly), 403)
+await request(verified, save(verified), 200)
+await request(baroOnly, save(baroOnly), 403)
+await request(baroOnly, member(a), 403)
+await request(a, workouts(a), 403)
+await commit(a, 403, upload(a))
+await commit(baroOnly, 403, put(baro + '/saves/' + baroOnly.uid, history, 'updatedAt'))
+await commit(a, 403, put(gameRoot + '/workouts/' + a.uid, history, 'updatedAt'))
+console.log('PASS Baro enrollment, verified identities, service isolation, private reads and denied lists')
+
+await commit(verified, 403, upload(verified))
+await commit(verified, 403, upload(verified, { revision: 3 }))
+await commit(verified, 403, put(workouts(verified), { ...history, revision: 2 }))
+for (const bad of [
+  { version: 2 }, { revision: '2' }, { count: 0 }, { count: 20001 }, { count: '1' },
+  { payload: '' }, { payload: [] }, { payload: '[]' }, { payload: '{}' }, { profile: {} },
+]) await commit(verified, 403, upload(verified, { revision: 2, ...bad }))
+for (const key of ['version', 'revision', 'count', 'payload']) {
+  const missing = upload(verified, { revision: 2 })
+  delete missing.update.fields[key]
+  await commit(verified, 403, missing)
+}
+const large = JSON.stringify([{ ...exercise, note: '가'.repeat(260000) }])
+const atLimit = large.replace('가', '가' + 'a'.repeat(800000 - Buffer.byteLength(large)))
+assert.equal(Buffer.byteLength(atLimit), 800000)
+await commit(verified, 403, upload(verified, { revision: 2, payload: atLimit.replace('가', '가a') }))
+await commit(verified, 200, upload(verified, { revision: 2, payload: atLimit }))
+const many = JSON.stringify(Array.from({ length: 20000 }, (_, t) => ({ t: t + 1 })))
+await commit(verified, 200, upload(verified, { revision: 3, count: 20000, payload: many }))
+assert.equal((await request(verified, workouts(verified), 200)).fields.revision.integerValue, '3')
+await commit(verified, 200, remove(workouts(verified)))
+await request(verified, workouts(verified), 404)
+await request(verified, baroMember(verified), 200)
+await commit(verified, 403, upload(verified, { revision: 2 }))
+await commit(verified, 200, upload(verified))
+await request(verified, save(verified), 200)
+console.log('PASS Baro workout schema, UTF-8 limit, revision ordering, deletion and restart')

@@ -22,6 +22,37 @@ service cloud.firestore {
       return signedIn() && request.auth.uid == uid;
     }
 
+    // Baro shares the sign-in provider, not the golfer directory or membership.
+    match /services/baro-align/members/{uid} {
+      allow get: if self(uid);
+      allow create: if self(uid)
+        && request.resource.data.keys().hasOnly(['version', 'joinedAt'])
+        && request.resource.data.version is int && request.resource.data.version == 1
+        && request.resource.data.joinedAt == request.time;
+    }
+
+    match /services/baro-align/workouts/{uid} {
+      function joinedOwner() {
+        return self(uid) && exists(/databases/$(database)/documents/services/baro-align/members/$(uid));
+      }
+
+      function validHistory(s, expected) {
+        // Rules can check the JSON envelope. The app parses and validates the
+        // entries and checks the count before restoring any local history.
+        return s.keys().hasOnly(['version', 'revision', 'count', 'payload', 'updatedAt'])
+          && s.version is int && s.version == 1
+          && s.revision is int && s.revision == expected
+          && s.count is int && s.count >= 1 && s.count <= 20000
+          && s.payload is string && s.payload.toUtf8().size() <= 800000
+          && s.payload.matches('^\\[\\{.*\\}\\]$')
+          && s.updatedAt == request.time;
+      }
+
+      allow get, delete: if joinedOwner();
+      allow create: if joinedOwner() && validHistory(request.resource.data, 1);
+      allow update: if joinedOwner() && validHistory(request.resource.data, resource.data.revision + 1);
+    }
+
     function profileAfter(uid) {
       return getAfter(/databases/$(database)/documents/services/golfer-maker/members/$(uid)).data;
     }

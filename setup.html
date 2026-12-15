@@ -48,13 +48,13 @@
   <small>GOLFER MAKER · 운영자 전용 안내</small>
   <h1>온라인 멤버십 열기</h1>
   <p>프로젝트 소유자가 한 번만 설정합니다. 친구들은 게임 링크만 받으면 됩니다. 이 페이지에서는 로그인 정보나 키를 입력받지 않습니다.</p>
-  <p>현재 연결 대상은 <code>golfer-maker-mvp</code>입니다. 나중에 계정을 함께 쓸 서비스는 이 프로젝트에 웹 앱으로 추가하세요. 앱마다 로그인과 서비스 가입을 따로 진행합니다.</p>
+  <p>골퍼 메이커와 바로얼라인은 <code>golfer-maker-mvp</code>의 계정을 공유합니다. 앱마다 로그인과 서비스 가입을 따로 진행합니다.</p>
   <p id="configured"></p>
   <section id="email">
     <small>기존 게임 업데이트 · 이메일 가입</small>
     <h2>이메일 가입을 열려면</h2>
     <p>① <a target="_blank" rel="noreferrer" href="https://console.firebase.google.com/project/golfer-maker-mvp/authentication/providers">Firebase 로그인 방법</a>에서 <b>이메일/비밀번호</b>를 선택해 첫 번째 스위치를 켜고 저장하세요. 이메일 링크는 꺼 둡니다. Google과 익명 로그인은 유지하세요.</p>
-    <p>② 아래에서 <a href="#rules">새 보안 규칙을 복사</a>해 게시하세요. 이전 Google 전용 규칙에서는 메일 인증을 마쳐도 가입할 수 없습니다.</p>
+    <p>② 아래 <a href="#rules">통합 보안 규칙 게시 절차</a>를 따르세요. 이전 Google 전용 규칙에서는 메일 인증을 마쳐도 가입할 수 없습니다.</p>
     <p>③ 게임을 다른 브라우저에서 열고 <b>이메일로 계속하기 → 이메일로 가입하기</b>를 선택하세요. 메일의 인증 링크를 누른 뒤 게임으로 돌아와 <b>인증 완료 · 계속하기</b>를 누르세요.</p>
   </section>
   <section>
@@ -66,9 +66,10 @@
     <p>버튼을 누르면 Firebase의 공개 설정에서 게임 주소만 확인합니다. 각 로그인 방법과 Firestore 보안 규칙은 별도로 확인하세요.</p>
   </section>
   <section id="rules">
-    <h2>2. 게임 기록 보호하기</h2>
-    <p>골퍼 메이커만 연결된 프로젝트에서 사용하세요. 이미 다른 서비스의 규칙이 있다면 <a href="https://github.com/crazydann/golfer_maker/blob/main/FIREBASE.md" target="_blank" rel="noreferrer">계정 공유 안내</a>에 따라 먼저 합쳐야 합니다.</p>
-    <p>규칙을 복사하고 Firestore <b>규칙</b> 탭에서 기존 게임 규칙 전체를 교체한 뒤 <b>게시</b>를 누르세요. 회원 데이터는 그대로 유지됩니다.</p>
+    <h2>2. 두 앱의 기록 보호하기</h2>
+    <p>아래 버튼은 골퍼 메이커와 바로얼라인의 <b>통합 보안 규칙</b>을 복사합니다. 게임 회원과 경기, 바로얼라인 가입과 운동 기록의 권한은 서로 분리됩니다.</p>
+    <p><b>게시하면 데이터베이스 규칙 전체가 교체됩니다.</b> 먼저 Firestore 규칙 탭의 기존 내용을 백업하고 복사본과 비교하세요. 운영 중인 규칙이 빠졌다면 <a href="https://github.com/crazydann/golfer_maker/blob/main/FIREBASE.md" target="_blank" rel="noreferrer">계정 공유 안내</a>에 따라 합치고 검사하세요.</p>
+    <p>두 앱의 규칙과 기존 접근 권한을 확인한 뒤 통합본 전체를 <b>게시</b>하세요. GitHub Pages 배포만으로는 Firestore에 적용되지 않습니다.</p>
     <button id="copy" disabled>보안 규칙 복사</button>
     <p id="status" role="status"></p>
     <textarea hidden readonly rows="5" aria-label="보안 규칙 전체"></textarea>
@@ -151,12 +152,16 @@
       if (!response.ok || !rules.startsWith("rules_version = '2';") ||
           !rules.includes('email_verified') || !rules.includes("'password'") ||
           !rules.includes('match /services/golfer-maker/members/') ||
-          !rules.includes('match /services/golfer-maker/takenNames/')) throw Error()
+          !rules.includes('match /services/golfer-maker/takenNames/') ||
+          !rules.includes('match /services/golfer-maker/saves/') ||
+          !rules.includes('match /golfRooms/') ||
+          !rules.includes('match /services/baro-align/members/') ||
+          !rules.includes('match /services/baro-align/workouts/')) throw Error()
       button.disabled = false
       button.onclick = async () => {
         try {
           await navigator.clipboard.writeText(rules)
-          status.textContent = '복사했습니다. 보안 규칙에 붙여 넣고 게시하세요.'
+          status.textContent = '통합 규칙을 복사했습니다. 기존 규칙과 비교하고 빠진 내용이 없는지 확인하세요.'
         } catch {
           const area = document.querySelector('textarea')
           area.value = rules
@@ -165,7 +170,7 @@
           status.textContent = '아래 내용을 전체 선택해 직접 복사하세요.'
         }
       }
-    } catch { status.textContent = '규칙 확인하기에서 원본을 열어 주세요.' }
+    } catch { status.textContent = '통합 규칙을 확인할 수 없습니다. 게시를 보류하고 규칙 확인하기에서 원본을 확인하세요.' }
   </script>
 </body>
 </html>

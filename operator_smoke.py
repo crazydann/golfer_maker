@@ -17,7 +17,7 @@ TEST_KEY = "operator + fixture & only"
 CODES = {"ready", "domain", "mismatch", "config", "blocked", "invalid", "network"}
 
 
-def check(browser, *, live=False, missing=False):
+def check(browser, *, live=False, missing=False, stale=False):
     page = browser.new_page(
         viewport={"width": 320, "height": 620}, has_touch=True, is_mobile=True,
         service_workers="block", permissions=["clipboard-read", "clipboard-write"],
@@ -33,6 +33,11 @@ def check(browser, *, live=False, missing=False):
         req = route.request
         dest = urlsplit(req.url)
         if req.method == "GET" and dest[:2] == urlsplit(SITE)[:2]:
+            if stale and dest.path.endswith("/firestore.rules"):
+                rules = Path(__file__).with_name("firestore.rules").read_text()
+                return route.fulfill(content_type="text/plain", body=rules.replace(
+                    "match /services/baro-align/workouts/", "match /services/old/workouts/"
+                ))
             if not live and dest.path.endswith("/assets/firebase-config.js"):
                 key = "" if missing else TEST_KEY
                 return route.fulfill(content_type="text/javascript", body=(
@@ -58,7 +63,13 @@ def check(browser, *, live=False, missing=False):
     page.context.route("**/*", guard)
     page.on("pageerror", lambda _: errors.append("Operator page script error"))
     page.goto(SITE + "setup.html")
+    if stale:
+        page.locator("#status").filter(has_text="게시를 보류").wait_for()
+        assert page.locator("#copy").is_disabled() and not errors and not requests
+        page.close()
+        return
     page.locator("#copy:enabled").wait_for()
+    page.locator("#rules").filter(has_text="바로얼라인").wait_for()
     page.locator("#email").filter(has_text="이메일/비밀번호").wait_for()
     button = page.get_by_role("button", name="로그인 도메인 확인")
     result = page.locator("#auth-result")
@@ -95,6 +106,8 @@ def check(browser, *, live=False, missing=False):
     page.locator("textarea:visible").wait_for()
     assert page.input_value("textarea") == rules
     assert not requests, "Clipboard use should not run the diagnostic"
+    page.evaluate("document.documentElement.style.fontSize = '22px'")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
     for expected, response in [
         ("ready", (200, {"projectId": "demo-golf", "authorizedDomains": [DOMAIN]})),
@@ -118,6 +131,7 @@ if __name__ == "__main__":
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=which("chromium"))
         try:
+            check(browser, stale=True)
             check(browser, missing=True)
             check(browser)
             print("PASS operator guidance, rules clipboard and mobile login domain diagnostics")

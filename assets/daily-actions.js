@@ -30,18 +30,36 @@ const DailyActions = (() => {
     const signature = !(s.signature?.savedOn >= day)
     const putt = !s.practice?.[s.week]
     const session = training.read(s, now)
+    // Only recommend a real action. Leave the gap between check-ins open
+    // for a player's chosen interest once the daily basics are complete.
+    const firstShot = !s.near && !s.checkin && s.week === 1
+    // Offer recovery once on returning. After today's first practice, other
+    // activities get the spotlight even when more skills could be refreshed.
+    const returning = !session.job && !s.journey?.training?.days?.includes(day) &&
+      session.rows.some((row) => row.lost)
+    let primary = null
+    if (session.job?.ready || returning) primary = 'training'
+    else if (repair) primary = 'repairSlot'
+    else if (firstShot && near) primary = 'near'
+    else if (step) primary = 'toSlot'
+    else if (near) primary = 'near'
+    else if (answer) primary = 'lesson'
+    else if (!s.journey?.focus) {
+      if (invite) primary = 'invite'
+      else if (coach) primary = 'coach'
+    }
     const items = [
-      session.job?.ready && 'training',
       step && 'toSlot',
       repair && 'repairSlot',
       near && 'near',
       invite && 'invite',
-      !session.job && session.available && 'training',
+      session.available && 'training',
       answer && 'lesson',
       coach && 'coach',
       signature && 'signature',
       putt && 'putt',
-    ].filter(Boolean)
+    ].filter((key) => key && key !== primary)
+    if (primary) items.unshift(primary)
     const completed = club.tasks(s)
     const markers =
       !s.introPaid && [near, step || repair, answer].some((open, i) => open && !completed[i])
@@ -72,7 +90,7 @@ const DailyActions = (() => {
       journey,
       records: signature || markers || journey || invite || session.available,
     }
-    return { day, d, k, id, at, p, ready, repair, session, items, routes }
+    return { day, d, k, id, at, p, ready, repair, session, primary, items, routes }
   }
 
   // Try the candidate in the same simulation used when confirming a slot.
@@ -123,7 +141,7 @@ const DailyActions = (() => {
     }
     if (dot) return
     const target =
-      button.querySelector('nav button > span, .club-row b, .shot-link b, .club-mission b, .invite-link b, .training-link b') ||
+      button.querySelector('nav button > span, .club-row b, .shot-link b, .club-mission b, .invite-link b, .training-link b, .growth-link, .record-menu b, .story-link b') ||
       button
     target.insertAdjacentHTML('beforeend', '<i class="bang" aria-hidden="true"></i>')
     button.setAttribute('aria-describedby', 'task-hint')

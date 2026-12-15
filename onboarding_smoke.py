@@ -102,8 +102,9 @@ def check_onboarding(browser):
     click("close")
     badge("lesson")  # The weekly coaching shot remains available after the quiz.
 
-    # Free time can surface a personal activity without unlocking a future check-in.
-    assert page.locator(".club-main").get_attribute("data-do") == "journey"
+    # Before a goal is pinned, suggest the open daily invitation in free time.
+    assert page.locator(".club-main").get_attribute("data-do") == "invite"
+    assert page.locator(".story-pin").get_attribute("data-do") == "journey"
     assert page.locator(".story-wait").is_disabled()
     assert "12:00" in page.locator(".story-wait").inner_text()
     assert page.locator(".story-wait .confirm-slot").inner_text()

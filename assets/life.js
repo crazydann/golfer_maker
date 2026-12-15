@@ -489,9 +489,13 @@ function createLife({ activities, cost, gain, clamp, events, isMatch, training }
     const current = today(s)
     if (d < current) return completedOn(s, s.week, d)
     const day = koreaDay(now)
-    const previous =
-      current > 0 ? completedOn(s, s.week, current - 1) : completedOn(s, s.week - 1, 6)
-    const start = previous === day ? day + 1 : day
+    // A delayed evening can be confirmed before 6 AM, so the next morning
+    // can still open on the same date. The gate survives a season rollover.
+    const last = s.checkin
+    const start =
+      last?.result?.k === 2 && Number.isSafeInteger(last.readyAt)
+        ? Math.max(day, koreaDay(last.readyAt))
+        : day
     return start + d - current
   }
   function nextOpening(now) {

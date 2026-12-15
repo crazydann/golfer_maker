@@ -7,11 +7,11 @@
   font-size: 1.06rem;
 }
 .putt-line output:first-of-type {
-  min-width: 5em;
+  min-width: 5.7em;
   text-align: center;
 }
 .putt-line output:last-child {
-  min-width: 4em;
+  min-width: 3.75em;
   text-align: left;
   font-family: DM, sans-serif;
 }
@@ -21,7 +21,12 @@
   margin: 0 min(5vw, 20px) 0 8px;
 }
 .putt-line button {
-  width: 44px;
+  flex: 0 0 44px;
+}
+.putting .field-heading {
+  position: relative;
+  inset: auto;
+  margin: var(--field-top) var(--trim) 0;
 }
 .putting .field-eyebrow span:empty,
 .putting .field-eyebrow span:empty + i {
@@ -42,25 +47,27 @@
   transform: rotate(180deg);
 }
 #putt-guide {
-  position: absolute;
-  top: calc(var(--field-top) + 105px);
-  right: var(--trim);
-  width: min(85%, 310px);
-  padding: 18px;
-  border-radius: 18px;
+  position: relative;
+  margin: 10px var(--trim) 0 auto;
+  width: min(calc(100% - 2 * var(--trim)), 330px);
+  padding: 12px 16px;
+  border-radius: 16px;
   background: #0d1d16ed;
   backdrop-filter: blur(16px);
   z-index: 2;
   box-shadow: 0 12px 36px #07140c40;
 }
 #putt-guide p {
-  margin: 7px 0 10px;
+  margin: 4px 0;
+  font-size: 0.92rem;
+  line-height: 1.3;
 }
 #putt-guide b {
   font-weight: 570;
   color: #f9dba8;
 }
 #putt-guide small {
+  display: block;
   color: #dde5db;
   font-size: 0.88rem;
 }
@@ -79,10 +86,61 @@
   gap: 3px;
   font-size: 0.94rem;
 }
-@media (max-width: 350px) {
+@media (max-height: 700px) {
+  #putt-guide {
+    margin-top: 6px;
+    padding: 9px 12px;
+  }
+}
+@media (max-height: 560px) and (orientation: portrait) {
+  .putting:has(.putt-tip[aria-expanded='true']) .field-eyebrow {
+    display: none;
+  }
+  .putt-tip[aria-expanded='true'] {
+    top: calc(var(--field-top) + 38px);
+  }
+  #putt-guide {
+    margin-top: 16px;
+    padding-block: 5px;
+  }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .putt-tip {
+    top: calc(var(--field-top) - 6px);
+    right: calc(var(--trim) + 42px);
+  }
+  #putt-back {
+    right: calc(48% + 8px);
+  }
+  #putt-guide {
+    position: absolute;
+    top: calc(var(--field-top) + 44px);
+    right: 8px;
+    width: min(330px, calc(48% - 16px));
+    max-height: calc(100% - var(--field-top) - 190px - var(--field-bottom));
+    overflow: auto;
+    padding: 6px 8px;
+    margin: 0;
+  }
+  .putt-controls {
+    --trim: 8px;
+    --aim-text: min(0.95rem, 2.8vw);
+  }
+}
+@media (max-width: 355px), (max-width: 705px) and (max-height: 540px) and (orientation: landscape) {
+  .putt-line {
+    font-size: var(--aim-text, 0.95rem);
+  }
+  .putt-line i {
+    margin: 0 6px;
+  }
+  #putt-guide p {
+    font-size: 0.88rem;
+  }
+}
+@media (max-width: 355px) {
   #putt-back {
     font-size: 0.84rem;
-    right: calc(var(--trim) + 32px);
   }
   .putting:has(#putt-back) .field-eyebrow {
     gap: 5px;

@@ -1,0 +1,769 @@
+/* Club identity and navigation */
+:root {
+  --pine: #0b1b18;
+  --paper: #112622;
+  --mint: #1a3931;
+  --green: #a0e2c6;
+  --lime: #eed8a8;
+  --gold: #f0d296;
+  --ink: #f8f7f0;
+  --muted: #bfd0c9;
+  --rule: #dbebde2c;
+}
+h1 {
+  gap: 9px;
+  font-weight: 580;
+  font-size: 15px;
+  letter-spacing: 0.13em;
+}
+h1 svg {
+  color: var(--gold);
+}
+.tools .balance {
+  color: #f8e5bd;
+}
+.topbar {
+  border-color: var(--rule);
+}
+nav button[aria-current] {
+  position: relative;
+}
+nav button[aria-current]::before {
+  position: absolute;
+  content: '';
+  bottom: -10px;
+  width: 24px;
+  height: 2px;
+  background: var(--gold);
+  border-radius: 4px;
+}
+:where(#training, .club-home, .builder, .dream-list, .preferences) .primary {
+  background: #f8f6eb;
+}
+.bang {
+  height: 7px;
+  width: 7px;
+  background-color: #ff5958;
+}
+.club-home {
+  --inset: 30px;
+  --lead-space: clamp(315px, 44svh, 420px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  column-gap: 5%;
+}
+.club-hero {
+  position: relative;
+  isolation: isolate;
+  padding: var(--lead-space) var(--inset) 0;
+}
+.club-hero .cover {
+  height: calc(var(--lead-space) + 174px);
+  mask-image: none;
+}
+.club-hero .cover:not(.story-landscape) img,
+.showcase .cover img {
+  filter: saturate(0.77);
+}
+.club-hero .cover:not(.story-landscape)::after,
+.showcase .cover::after {
+  background:
+    linear-gradient(0deg, var(--pine) 0%, #0b1b18d9 14%, #091a1700 51%),
+    linear-gradient(48deg, #071512ee 8%, #08191677 39%, transparent 64%);
+}
+.club-hero .today-link {
+  position: absolute;
+  inset: 24px auto auto var(--inset);
+  color: var(--ink);
+  backdrop-filter: blur(14px);
+  border-radius: 28px;
+  font-size: 0.9rem;
+  font-weight: 560;
+  padding: 0 13px;
+  border: 1px solid #f9f1cf52;
+  background: #0a241fe8;
+  gap: 7px;
+  box-shadow: 0 3px 12px #0a18121c;
+}
+.today-link .bang {
+  position: static;
+  order: -1;
+}
+.today-link b {
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+.club-hero .lead-tag {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.93rem;
+  font-weight: 590;
+  color: #fae1ae;
+  text-shadow: 0 1px 5px #081510;
+}
+.lead-tag i {
+  height: 12px;
+  width: 1px;
+  background: currentColor;
+  opacity: 0.65;
+  margin-inline: 3px;
+}
+.club-hero h2 {
+  margin: 7px 0;
+  font-size: clamp(2.1rem, 3.7vw, 3rem);
+  font-weight: 620;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+.club-hero p {
+  color: var(--ink);
+  font-size: 1.04rem;
+  text-wrap: pretty;
+}
+.club-hero :is(p, h2) {
+  text-shadow: 0 2px 9px #041711bf;
+}
+.club-main {
+  margin-top: 20px;
+  font-size: 1.1rem;
+  font-weight: 670;
+  position: relative;
+  min-height: 56px;
+  border-radius: 16px;
+  color: #112a20;
+  padding: 12px 40px;
+  gap: 8px;
+  background: linear-gradient(112deg, #fcf3d8, #e8c88e);
+  box-shadow: inset 0 1px #fffdf2a6, 0 5px 16px #0002;
+}
+.club-main .glyph {
+  position: absolute;
+  right: 20px;
+}
+.club-details {
+  min-width: 0;
+}
+/* Group progress with the golfer, away from the actionable schedule. */
+#profile {
+  padding: 4px 0 10px;
+}
+#profile .identity {
+  min-height: 52px;
+  gap: 0 8px;
+}
+#profile .person {
+  gap: 8px;
+}
+#profile .person span {
+  font-size: 0.88rem;
+  color: var(--gold);
+}
+#profile .person .glyph {
+  color: var(--muted);
+}
+#profile time {
+  font-size: 0.87rem;
+  color: var(--muted);
+}
+#profile time i {
+  display: inline-block;
+  background: currentColor;
+  width: 3px;
+  height: 3px;
+  border-radius: 3px;
+  vertical-align: middle;
+  margin: 0 5px;
+}
+#profile .ratings {
+  padding: 6px 0 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px clamp(12px, 3.6vw, 23px);
+}
+#profile .rating {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 7px 3px;
+  text-align: left;
+}
+#profile .rating > span {
+  font-size: 0.88rem;
+  font-weight: 490;
+}
+.rating i {
+  grid-column: 1/-1;
+  height: 4px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--green) var(--value), #bcefd320 var(--value));
+}
+#profile .next-trait {
+  grid-column: 1/-1;
+  flex-direction: row;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  line-height: 1.25;
+}
+#profile .next-trait span {
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+#profile .next-trait .growth-link {
+  color: var(--green);
+  display: flex;
+  margin-left: auto;
+  align-items: center;
+  gap: 3px;
+  font-weight: 570;
+}
+.growth-link .bang {
+  order: -1;
+  margin-right: 3px;
+}
+.club-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding-block: 14px;
+  border-top: 1px solid var(--rule);
+  margin-top: 5px;
+  row-gap: 10px;
+}
+.club-row {
+  justify-content: flex-start;
+  text-align: left;
+  gap: 11px;
+  line-height: 1.28;
+}
+.club-row:nth-child(even) {
+  padding-left: 16px;
+  border-left: 1px solid var(--rule);
+}
+.club-row:nth-child(3) {
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--rule);
+  padding-top: 10px;
+}
+.club-row .glyph {
+  stroke-width: 1.5;
+  color: var(--green);
+}
+.club-row span {
+  display: grid;
+  gap: 4px;
+}
+.club-row:disabled {
+  opacity: 0.88;
+}
+.club-row b,
+.club-list b,
+.invite-link b,
+.record-menu b {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+}
+.club-row small,
+.club-list small,
+.record-menu small {
+  font-size: 0.86rem;
+  color: var(--muted);
+  font-weight: 460;
+}
+/* The course and hole change as the invitation progresses. */
+.invite-link[data-hole='0'] { --course: url(holes/0.webp); }
+.invite-link[data-hole='1'] { --course: url(holes/1.webp); }
+.invite-link[data-hole='2'] { --course: url(holes/2.webp); }
+.invite-link {
+  padding: 16px 18px;
+  width: 100%;
+  text-align: left;
+  justify-content: space-between;
+  border-radius: 17px;
+  border: 1px solid #f6db9e58;
+  background:
+    linear-gradient(99deg, #112e23f5, #112e23c7 35%, #25332035 78%),
+    var(--course) center 53% / cover;
+}
+.invite-link b {
+  font-size: 1.13rem;
+  color: #fff7dd;
+}
+.invite-link small {
+  color: #f8ebc9;
+  font-weight: 485;
+  font-size: 0.86rem;
+}
+.invite-count {
+  padding: 7px 9px 7px 12px;
+  border-radius: 24px;
+  background: #091d18cc;
+  color: #fff2d1;
+  font-size: 0.86rem;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.club-list {
+  padding: 6px 0;
+}
+.club-list > button,
+.record-menu > button {
+  width: 100%;
+  min-height: 62px;
+  padding: 10px 0;
+  margin: 0;
+  display: flex;
+  text-align: left;
+  gap: 12px;
+  background: none;
+  border: none;
+  border-radius: 0;
+  color: var(--ink);
+}
+.club-list > button + button,
+.record-menu > button + button {
+  border-top: 1px solid var(--rule);
+}
+.club-list button > :first-child,
+.record-menu button > :first-child {
+  width: 28px;
+  height: 28px;
+  color: var(--green);
+  flex: none;
+}
+.club-list button > .glyph:last-child,
+.record-menu button > .glyph:last-child {
+  color: var(--muted);
+}
+.club-list button > span:first-of-type,
+.record-menu button > span {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  line-height: 1.4;
+  gap: 2px 10px;
+}
+.club-mission strong {
+  color: var(--gold);
+  font-size: 0.9rem;
+}
+.club-mission .mission-progress {
+  display: flex;
+  gap: 5px;
+}
+.mission-progress i {
+  width: 8px;
+  height: 8px;
+  border: 1px solid #ffffff80;
+  border-radius: 50%;
+}
+.mission-progress .filled {
+  background: var(--green);
+  border-color: var(--green);
+}
+.club-links {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-block: 1px solid var(--rule);
+  padding: 15px 0;
+}
+.club-links button {
+  position: relative;
+  inset: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+  font-size: 0.86rem;
+  color: var(--muted);
+  font-weight: 540;
+  text-align: center;
+  gap: 7px;
+}
+.club-links button > .glyph:first-child {
+  display: block;
+  color: var(--ink);
+  width: 20px;
+  height: 20px;
+}
+.club-links .story-pin .glyph:last-of-type {
+  display: none;
+}
+#speech {
+  color: var(--green);
+  width: 100%;
+  padding-block: 14px;
+  justify-content: space-between;
+  font-weight: 480;
+}
+/* Nested views return to the menu that opened them. Keep the exit at right. */
+.dialog-head button[data-do='menuBack'] {
+  margin-left: -12px;
+  color: var(--green);
+}
+.dialog-head button[data-do='menuBack'] + h2 {
+  flex: 1;
+}
+.dialog-head button[data-do='menuBack'] + h2 > .glyph {
+  display: none;
+}
+.guide-goal,
+.season-overview,
+.task-first {
+  border-radius: 16px;
+  border: 1px solid #f6db9e48;
+  padding: 16px;
+  background:
+    linear-gradient(97deg, #0c211ee8 10%, #0c211ec9 49%, #0c211e55),
+    linear-gradient(transparent 44%, #0c211ec9),
+    url(daily/range.webp) center 54% / cover;
+}
+.guide-goal > small,
+.season-overview > small,
+#today-tasks .task-first > small {
+  margin: 0;
+  color: #ffe2a7;
+  font-size: 0.86rem;
+  font-weight: 580;
+}
+.guide-goal h3 {
+  color: var(--ink);
+  margin-block: 4px;
+}
+.guide-goal p {
+  font-size: 0.95rem;
+}
+.game-guide summary {
+  display: flex;
+  gap: 9px;
+  min-height: 56px;
+  align-items: center;
+  font-weight: 580;
+  list-style: none;
+  color: var(--ink);
+}
+.game-guide summary::-webkit-details-marker {
+  display: none;
+}
+.game-guide .glyph {
+  color: var(--green);
+}
+.game-guide .glyph:last-child {
+  margin-left: auto;
+}
+.game-guide details[open] .glyph:last-child {
+  transform: rotate(180deg);
+}
+.game-guide p {
+  margin-bottom: 14px;
+  color: var(--muted);
+}
+.season-overview h3 {
+  color: var(--ink);
+  font-size: 1.5rem;
+  margin: 2px 0 14px;
+}
+.season-overview h3 span {
+  font-size: 1rem;
+  white-space: nowrap;
+  color: #ffe2a7;
+}
+.season-overview > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 15px;
+  font-size: 0.88rem;
+}
+.season-overview div span {
+  white-space: nowrap;
+}
+.record-heading {
+  border-top: 1px solid var(--rule);
+  padding-top: 18px;
+  margin-top: 6px;
+  font-size: 1.1rem;
+}
+.task-first {
+  padding: 0;
+  position: relative;
+  background-position: center 64%;
+}
+#today-tasks .task-first > small {
+  position: absolute;
+  top: 12px;
+  left: 15px;
+  pointer-events: none;
+}
+#today-tasks .task-first button {
+  padding: 37px 12px 14px 15px;
+  border-radius: inherit;
+  font-size: 1.12rem;
+  text-shadow: 0 1px 4px #0c211e;
+}
+#today-tasks .task-first button small {
+  color: var(--ink);
+  font-size: 0.89rem;
+}
+#today-tasks h3 {
+  font-size: 0.93rem;
+  margin: 5px 0 2px;
+  font-weight: 570;
+}
+#today-tasks .task-first + h3 {
+  margin-top: 20px;
+}
+#today-tasks .task-later {
+  margin-top: 10px;
+  background: var(--mint);
+  color: var(--muted);
+  padding: 12px;
+  border-radius: 12px;
+  line-height: 1.6;
+  font-size: 0.91rem;
+  font-variant-numeric: tabular-nums;
+}
+/* The draft remains visible while choosing a build on a small screen. */
+.draft-preview {
+  display: none;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 1px solid #ebd3a1aa;
+}
+#draft-portrait {
+  width: 100%;
+  height: 100%;
+  transform: scale(2.2);
+  transform-origin: 59% 7%;
+}
+@media (max-width: 900px) {
+  .club-home {
+    --inset: var(--panel);
+    --available: calc(100svh - env(safe-area-inset-top) - var(--nav));
+    --lead-space: clamp(170px, min(77vw, var(--available) - 405px), 385px);
+    display: block;
+  }
+  .club-hero .today-link {
+    top: calc(var(--head) + 4px);
+  }
+  .club-hero .cover {
+    height: calc(var(--lead-space) + 151px);
+  }
+  .cover::before {
+    background: #86e8ca;
+  }
+  .club-hero .cover:not(.story-landscape)::after,
+  .showcase .cover::after {
+    background:
+      linear-gradient(180deg, #061916f7 0%, #081e19c4 7%, transparent 23%),
+      linear-gradient(0deg, var(--pine), #0b1b18de 14%, transparent 50%),
+      linear-gradient(39deg, #041713f5 13%, #0a211e6b 38%, transparent 62%);
+  }
+  .club-details {
+    padding: 5px var(--inset) 0;
+  }
+  nav {
+    background: #0a1a17f7;
+    backdrop-filter: blur(18px);
+  }
+  nav button[aria-current]::before {
+    bottom: auto;
+    top: -1px;
+    width: 34px;
+  }
+  .club-main {
+    margin-top: 16px;
+  }
+  .club-hero h2 {
+    font-size: clamp(1.82rem, 8.8vw, 2.45rem);
+  }
+  .club-hero p {
+    font-size: 1rem;
+  }
+  .club-row {
+    gap: 8px;
+  }
+  .club-list .mission-progress {
+    display: none;
+  }
+  .club-list button > span:first-of-type,
+  .record-menu button > span {
+    display: grid;
+  }
+}
+@media (max-width: 900px) and (min-height: 500px) {
+  .builder .section-top {
+    position: sticky;
+    z-index: 2;
+    top: env(safe-area-inset-top);
+    padding: 6px 0;
+    margin-top: -6px;
+    background: var(--pine);
+    gap: 8px;
+    box-shadow: 0 -8px 0 var(--pine), 0 5px 7px #0b1b1880;
+  }
+  .builder .section-top h2 {
+    margin-right: auto;
+    font-size: 1.14rem;
+  }
+  .builder .shuffle {
+    flex: none;
+  }
+  .draft-preview {
+    display: block;
+  }
+  html:has(.creating) {
+    scroll-padding-top: 68px;
+  }
+}
+@media (max-width: 420px) {
+  h1 {
+    font-size: 14px;
+    gap: 6px;
+    letter-spacing: 0.1em;
+  }
+  h1 svg {
+    width: 28px;
+    height: 28px;
+  }
+  #profile .rating {
+    grid-template-columns: 1fr;
+    justify-items: start;
+  }
+  #profile .rating i {
+    width: 100%;
+  }
+  .club-choices .club-row {
+    font-size: 0.97rem;
+  }
+  .club-row:nth-child(even) {
+    padding-left: 11px;
+  }
+  .large .club-links {
+    grid-template-columns: 1fr 1fr;
+    padding: 6px 0;
+  }
+  .large .club-links button {
+    flex-direction: row;
+  }
+}
+@media (max-width: 355px), (max-width: 460px) and (max-height: 705px) {
+  h1 {
+    font-size: 12px;
+    letter-spacing: 0.08em;
+  }
+  .club-hero .today-link {
+    gap: 5px;
+    padding: 0 10px;
+    font-size: 0.82rem;
+  }
+  .club-hero .cover {
+    height: calc(var(--lead-space) + 125px);
+  }
+  .club-main {
+    min-height: 51px;
+    margin-top: 12px;
+  }
+  .club-hero h2 {
+    margin: 5px 0;
+    font-size: 1.72rem;
+  }
+  .club-choices {
+    padding-block: 10px;
+  }
+  .club-choices .club-row {
+    font-size: 0.9rem;
+    padding-right: 2px;
+  }
+  .club-row > .glyph {
+    width: 19px;
+  }
+  .large .club-row > .glyph {
+    display: none;
+  }
+  .large .builder .section-top h2 {
+    font-size: 1.03rem;
+  }
+  .builder .shuffle {
+    font-size: 0.86rem;
+  }
+  .invite-link {
+    padding: 11px;
+  }
+  .invite-count {
+    font-size: 0.8rem;
+    padding-inline: 7px;
+  }
+}
+@media (max-width: 355px) {
+  .topbar {
+    gap: 4px;
+  }
+  h1 {
+    gap: 4px;
+  }
+  h1 svg {
+    width: 24px;
+  }
+  .tools .balance {
+    font-size: min(0.95rem, 4.8vw);
+  }
+}
+/* A rotated phone has room beside the golfer instead of below the image. */
+@media (orientation: landscape) and (max-height: 540px) and (max-width: 900px) {
+  .club-hero {
+    --lead-space: calc(var(--head) + 7px);
+    display: grid;
+    align-items: end;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 18px;
+  }
+  .club-hero .cover {
+    height: 100%;
+  }
+  .club-hero .cover:not(.story-landscape) img {
+    width: 74%;
+    left: 26%;
+  }
+  .club-hero .cover:not(.story-landscape)::after {
+    background:
+      linear-gradient(#071914 0%, transparent 35%, transparent 53%, var(--pine)),
+      linear-gradient(90deg, var(--pine) 26%, #0b1b18b5 47%, transparent 73%);
+  }
+  .club-hero :is(.lead-tag, h2, p) {
+    grid-column: 1 / -1;
+    max-width: 61%;
+  }
+  .club-hero h2 {
+    font-size: 1.5rem;
+    margin: 5px 0;
+  }
+  .club-hero :is(p, .lead-tag) {
+    font-size: 0.9rem;
+  }
+  .club-hero .today-link {
+    position: static;
+    grid-column: 2;
+    grid-row: 4;
+    margin-bottom: 2px;
+  }
+  .club-main {
+    grid-column: 1;
+    grid-row: 4;
+    font-size: 1rem;
+    min-height: 48px;
+    margin-top: 12px;
+  }
+  .story-wait {
+    grid-column: 1 / -1;
+  }
+}

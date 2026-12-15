@@ -1,0 +1,94 @@
+.invite-tactic {
+  color: var(--green);
+  font-size: 0.82em;
+  font-weight: 550;
+  padding-right: 0.54em;
+  margin-right: 0.54em;
+  border-right: 1px solid var(--rule);
+}
+.invite-lines button[data-n='1'] .invite-tactic {
+  color: var(--gold);
+}
+#invite .odds-effect {
+  margin: -9px 0 5px;
+  border-top: none;
+}
+.odds-effect {
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.odds-effect summary,
+#invite .odds-effect summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+  min-height: 44px;
+  padding-block: 6px;
+  font-size: 1em;
+  font-weight: 530;
+  color: var(--ink);
+  list-style: none;
+}
+.odds-effect summary::-webkit-details-marker {
+  display: none;
+}
+.odds-effect[open] summary .glyph {
+  transform: rotate(180deg);
+}
+.odds-effect summary strong {
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  justify-content: flex-end;
+  color: var(--green);
+  font-weight: 560;
+}
+.odds-effect summary span {
+  white-space: nowrap;
+}
+.odds-effect table {
+  width: 100%;
+  text-align: right;
+  border-collapse: collapse;
+}
+.odds-effect caption {
+  text-align: left;
+}
+.odds-effect td,
+.odds-effect th {
+  padding: 5px 0;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--rule);
+  font-weight: 480;
+}
+.odds-effect tr th:first-child {
+  text-align: left;
+}
+.odds-effect td b {
+  color: var(--green);
+}
+.odds-sources {
+  margin-block: 10px;
+}
+.odds-sources div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0 8px;
+  flex-wrap: wrap;
+  margin-block: 4px;
+}
+.odds-sources span span {
+  margin-left: 7px;
+  color: var(--gold);
+}
+.odds-sources b {
+  color: var(--ink);
+  font-weight: 520;
+}
+@media (max-width: 365px) {
+  .odds-effect {
+    font-size: 0.83rem;
+  }
+}

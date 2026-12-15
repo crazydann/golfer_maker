@@ -340,3 +340,21 @@
     flex-direction: column;
   }
 }
+
+/* A field uses the entire screen. Keep Back on the leading edge, clear of the
+   shot notebook, caddie and other controls beside Close. */
+#popup:has(.field) .dialog-head:has([data-do='menuBack']) {
+  left: calc(var(--field-inset) - 10px);
+  pointer-events: none;
+}
+#popup:has(.field) .dialog-head button {
+  pointer-events: auto;
+}
+#popup:has([data-do='menuBack']) .field-eyebrow {
+  padding-left: 40px;
+}
+@media (max-width: 420px), (max-height: 540px) and (orientation: landscape) {
+  #popup:has([data-do='menuBack']) .field-eyebrow > :is(span, i) {
+    display: none;
+  }
+}

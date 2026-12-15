@@ -35,38 +35,28 @@
   right: -10px;
   top: 0;
 }
-.training-applied,
-.training-earned {
-  font-size: 0.88rem;
-  color: var(--green);
-  display: flex;
-  gap: 7px;
-  align-items: center;
-}
-#invite .training-applied {
-  margin: -3px 0 12px;
-}
 dialog:has(#training) {
   width: min(470px, 96vw);
   max-height: 96dvh;
 }
 dialog:has(#training) .dialog-head {
   min-height: 54px;
-  padding-block: 6px;
+  padding-block: 5px;
   border: 0;
 }
 .content:has(#training) {
-  padding: 0 18px 12px;
+  padding: 0 18px 10px;
 }
-#training {
+#training,
+.training-plan {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 15px;
+  gap: 16px;
 }
 .training-rhythm {
-  background: radial-gradient(ellipse at 5% 0%, #2c5547, #1d4036 55%, #18332c);
+  background: linear-gradient(120deg, #214338, #19352c);
   padding: 15px 17px;
-  border: 1px solid #8ae5b630;
+  border: 1px solid #b4e1c526;
   border-radius: 17px;
 }
 .training-rhythm > div,
@@ -84,25 +74,25 @@ dialog:has(#training) .dialog-head {
   color: var(--green);
 }
 .training-rhythm small {
-  font-size: 0.82rem;
+  font-size: 0.86rem;
   color: var(--gold);
 }
 .training-days {
-  margin: 15px 0 11px;
+  margin: 14px 0;
 }
 .training-days span {
   display: grid;
-  gap: 4px;
+  gap: 5px;
   justify-items: center;
   color: var(--muted);
-  font-size: 0.81rem;
+  font-size: 0.84rem;
 }
 .training-days i {
   display: grid;
   place-items: center;
-  width: 29px;
-  height: 29px;
-  border: 1px solid #b9e1c472;
+  width: 28px;
+  height: 28px;
+  border: 1px solid #b9e1c46b;
   border-radius: 50%;
 }
 .training-days span:last-child {
@@ -118,41 +108,54 @@ dialog:has(#training) .dialog-head {
 }
 #training .training-rhythm p {
   color: #e0f4e7;
-  font-size: 0.88rem;
+  font-size: 0.9rem;
+  line-height: 1.4;
 }
 .training-picks {
   display: grid;
-  gap: 5px;
   grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
 }
 .training-picks button {
   display: grid;
-  gap: 4px;
+  gap: 5px;
   justify-items: center;
-  padding: 11px 0;
-  border-radius: 12px;
-  border: 1px solid var(--rule);
+  padding: 10px 0;
+  border-radius: 13px;
+  border: 1px solid transparent;
   font-size: 0.94rem;
   white-space: nowrap;
   line-height: 1.22;
 }
+.training-picks .glyph {
+  color: var(--muted);
+  stroke-width: 1.5;
+}
 .training-picks button[aria-pressed=true] {
-  border-color: var(--green);
-  background: #95edce1a;
+  border-color: #abf5dcaa;
+  background: #95edce18;
+}
+.training-picks [aria-pressed=true] .glyph {
   color: var(--green);
 }
 .training-picks small {
-  font-size: 0.82rem;
+  font-size: 0.84rem;
   font-weight: 510;
   color: var(--muted);
 }
 .training-picks .faded {
   color: var(--gold);
 }
+.training-focus {
+  padding: 0 5px;
+}
 .training-focus h3 {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 1.26rem;
+  gap: 4px 11px;
+  color: var(--ink);
 }
 .training-focus h3 small {
   color: var(--green);
@@ -162,7 +165,7 @@ dialog:has(#training) .dialog-head {
 .training-meter {
   display: flex;
   gap: 5px;
-  margin: 10px 0 14px;
+  margin: 11px 0 13px;
 }
 .training-meter span {
   flex: 1;
@@ -179,19 +182,47 @@ dialog:has(#training) .dialog-head {
 .training-meter .target {
   border: 1px solid var(--green);
 }
-#training .training-focus p {
+#training .training-effect {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  line-height: 1.3;
+  margin: 5px 0;
   font-size: 0.96rem;
-  color: var(--green);
-  margin: 4px 0;
 }
-#training .training-focus .training-hint {
+.training-effect strong {
+  color: var(--green);
+}
+.training-effect strong,
+.training-focus > small span {
+  white-space: nowrap;
+}
+#training .training-hint {
   color: var(--gold);
   font-size: 0.89rem;
 }
 .training-focus > small,
 .training-action > small {
+  display: block;
   color: var(--muted);
-  font-size: 0.86rem;
+  font-size: 0.88rem;
+  line-height: 1.36;
+  text-wrap: balance;
+}
+.training-earned {
+  border-radius: 16px;
+  padding: 15px 17px;
+  background: linear-gradient(115deg, #f5d28f14, #f5d28f05);
+  border: 1px solid #f5d28f44;
+}
+.training-earned h3 {
+  color: var(--gold);
+  align-items: center;
+  gap: 8px;
+}
+.training-earned .earned {
+  background-color: var(--gold);
 }
 .training-action {
   display: grid;
@@ -199,14 +230,18 @@ dialog:has(#training) .dialog-head {
   text-align: center;
 }
 .training-action .primary {
-  font-size: 1.07rem;
-  padding: 10px 18px;
+  font-size: 1.05rem;
+  padding: 10px 14px;
   min-height: 54px;
 }
 .training-action .primary:disabled {
   background: var(--mint);
-  color: var(--green);
+  color: var(--ink);
   opacity: 1;
+}
+.training-action .primary:disabled span {
+  font-family: DM, sans-serif;
+  color: var(--green);
 }
 .training-action .primary > .bang {
   position: static;
@@ -231,27 +266,39 @@ dialog:has(#training) .dialog-head {
 }
 @media (max-width: 370px), (max-height: 700px) {
   .content:has(#training) {
-    padding-inline: 12px;
+    padding: 0 12px 4px;
   }
-  #training {
-    gap: 11px;
+  #training,
+  .training-plan {
+    gap: 10px;
   }
-  .training-rhythm {
-    padding: 10px;
+  #training summary {
+    min-height: 44px;
+  }
+  .training-rhythm,
+  .training-earned {
+    padding: 8px 10px;
   }
   .training-days {
-    margin: 9px 0 6px;
+    margin: 8px 0 6px;
+  }
+  .training-meter {
+    margin: 8px 0 9px;
   }
   .training-days i {
     width: 24px;
     height: 24px;
   }
   .training-picks button {
-    font-size: 0.83rem;
+    font-size: 0.84rem;
     padding: 7px 0;
   }
   .training-picks {
-    gap: 3px;
+    gap: 2px;
+  }
+  .training-picks small,
+  #training .training-rhythm p {
+    font-size: 0.82rem;
   }
   .training-action .primary {
     font-size: 1rem;

@@ -86,9 +86,53 @@ def check(browser):
     page.tap("[data-do=schedule]")
     label(daily, "1월11일", "월요일")
     assert saved() == pending
+
+    # Confirm a delayed evening at 1 AM. Both the record and the next
+    # editable morning belong to the 12th, even after closing the app.
+    page.tap("[data-do=step]")
+    resume("2027-01-12T01:00")
+    page.tap("[data-do=step]")
+    assert page.locator("[data-do=step]").is_disabled()
+    page.reload()
+    page.tap("[data-do=schedule]")
+    first = '.day-strip [data-n="0"]'
+    second = '.day-strip [data-n="1"]'
+
+    def visit_both(editable):
+        assert page.locator(today).count() == 1
+        assert page.locator(today).get_attribute("data-n") == "1"
+        assert page.locator(second).get_attribute("aria-pressed") == "true"
+        before = saved()
+        for n, item in enumerate([first, second]):
+            name = page.locator(item).get_attribute("aria-label")
+            assert "1월 12일" in name and f"{n + 1}일차" in name, name
+            page.tap(item)
+            assert page.locator(item).get_attribute("aria-pressed") == "true"
+            label(daily, "1월12일", "화요일")
+            label("#schedule > .routine-scene > div > span", f"{n + 1}일차")
+            assert bool(page.locator(".timeline [data-do=lifeSlot]").count()) == (n == 1 and editable)
+        assert saved() == before
+
+    visit_both(True)
+    for hour in ("06", "12", "18"):
+        resume(f"2027-01-12T{hour}:00")
+        page.tap("[data-do=step]")
+    visit_both(False)
+    page.tap("#nav [data-do=records]")
+    page.tap("dialog .days-log summary")
+    entries = page.locator("dialog .days-log > div > b").all_inner_texts()
+    assert len(entries) == 2
+    for n, entry in enumerate(entries):
+        assert "1월 12일" in entry and f"{n + 1}일차" in entry, entry
+    page.reload()
+    page.tap("[data-do=schedule]")
+    visit_both(False)
+    resume("2027-01-13T00:00")
+    assert page.locator(today).get_attribute("data-n") == "2"
+    label(daily, "1월13일", "수요일")
     assert not errors, errors
     page.close()
-    print("PASS 320×620 · Korean midnight, year change, future selection and pending schedule after reload")
+    print("PASS 320×620 · Korean midnight, year change, catch-up dates, records and reload")
 
 
 if __name__ == "__main__":

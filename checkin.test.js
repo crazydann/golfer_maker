@@ -325,3 +325,60 @@ test('week rollover retains each completion date and leaves daily rewards on rea
   assert.ok(g.answerLesson(s, day + 1, 0, Date.parse('2026-12-20T15:00:00Z')))
   assert.equal(L.completedOn(s, 1, 6), day)
 })
+
+test('late evening and next morning can share a Korean date without skipping or replaying a slot', () => {
+  const s = golfer()
+  confirm(s)
+  confirm(s)
+  const late = Date.parse('2026-12-15T01:00+09:00')
+  const next = Date.parse('2026-12-15T06:00+09:00')
+  const day = L.koreaDay(late)
+  assert.equal(confirm(s, late).k, 2)
+  assert.equal(s.checkin.readyAt, next)
+  blocked(s, next - 1)
+  for (const now of [late, next]) {
+    assert.equal(L.planDay(s, 0, now), day)
+    assert.equal(L.planDay(s, 1, now), day)
+    assert.equal(L.planDay(s, 2, now), day + 1)
+  }
+
+  // A pre-calendar save has only the latest receipt. Its date must survive
+  // the first confirmation on the new activity day.
+  delete s.completedOn
+  const saved = reload(s)
+  assert.equal(L.planDay(saved, 0, next), day)
+  assert.equal(L.planDay(saved, 1, next), day)
+  assert.deepEqual(saved, s)
+  assert.equal(confirm(saved).k, 0)
+  assert.equal(L.planDay(saved, 1, next), day)
+  assert.equal(confirm(saved).k, 1)
+  const evening = saved.checkin.readyAt
+  assert.equal(L.planDay(saved, 1, evening), day)
+  assert.equal(confirm(saved).k, 2)
+  assert.equal(L.completedOn(saved, 1, 0), day)
+  assert.equal(L.completedOn(saved, 1, 1), day)
+  assert.equal(L.planDay(saved, 2, evening), day + 1)
+})
+
+test('a continuing golfer dates the new season from the carried check-in time', () => {
+  const journey = require('./assets/journey.js')
+  for (const late of [false, true]) {
+    const s = golfer()
+    s.week = 12
+    for (let i = 0; i < 20; i++) confirm(s)
+    const last = s.checkin.readyAt + (late ? 7 * 3600000 : 0)
+    confirm(s, last)
+    g.proceed(s, last)
+    for (let i = 0; i < 3; i++) g.play(s, false, () => 0.5)
+    g.proceed(s, last)
+    const next = reload(journey.nextYear(s))
+    const due = s.checkin.readyAt
+    assert.equal(next.checkin.readyAt, due)
+    assert.equal(L.planDay(next, 0, last), L.koreaDay(last) + Number(!late))
+    assert.equal(L.planDay(next, 0, due), L.koreaDay(due))
+    assert.equal(L.planDay(next, 0, due + 3 * 86400000), L.koreaDay(due) + 3)
+    assert.equal(L.completedOn(next, 1, 0), undefined)
+    blocked(next, due - 1)
+    assert.equal(confirm(next).d, 0)
+  }
+})

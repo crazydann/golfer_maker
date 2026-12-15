@@ -166,6 +166,9 @@ const Putting = (() => {
       .filter(Boolean)
       .join(' · ')
     const { lo, hi } = PuttModel.ruler(distance)
+    // A short approach can need a 10 cm adjustment. Weekly greens are
+    // calibrated to half metres, while the slider always allows fine tuning.
+    const step = follow ? 0.1 : 0.5
     const heading = follow
       ? stroke === 1
         ? '버디 퍼트'
@@ -182,8 +185,8 @@ const Putting = (() => {
       <button class="field-utility putt-tip" aria-expanded="false" aria-controls="putt-guide">캐디 ${icon('down', 17)}</button>
       <div hidden id="putt-guide">
         <b>${lineText(-drift)} · ${metres(distance + grade)}</b>
-        <p>그린을 좌우로 밀어 조준하세요. 눈금으로 보낼 거리를 정해요.</p>
-        <small>${follow ? '필드 연습 · 체력과 주간 보상은 그대로예요.' : options.previous ? '이번 주 보상을 받았어요. 자유롭게 연습하세요.' : '이번 주 첫 퍼트 · 홀인 200 G, 도전 100 G'}</small>
+        <p>좌우로 밀어 조준 · 거리 버튼 ±${metres(step)}</p>
+        <small>${follow ? '체력 소모와 주간 보상 없음' : options.previous ? '이번 주 보상 완료 · 자유 연습' : '주 1회 · 홀인 200 G / 도전 100 G'}</small>
       </div>
       <div class="field-bottom putt-controls">
         <div class="putt-line">
@@ -193,7 +196,7 @@ const Putting = (() => {
           <i></i>
           <output for="putt-power"></output>
         </div>
-        ${Field.ruler('putt-power', '보낼 거리', lo, hi, 0.1, 'data-step="-0.5"', 'data-step="0.5"')}
+        ${Field.ruler('putt-power', '보낼 거리', lo, hi, 0.1, `data-step="-${step}"`, `data-step="${step}"`)}
         <button class="field-button" id="putt-hit" ${follow ? '' : 'data-task="putt"'} disabled>퍼팅하기</button>
       </div>
       <div class="field-bottom field-result" id="putt-result" hidden role="status"></div>`,
@@ -203,6 +206,10 @@ const Putting = (() => {
     const guide = get('#putt-guide')
     const tip = get('.putt-tip')
     const powerInput = get('#putt-power')
+    const shorter = get(`[data-step="-${step}"]`)
+    const longer = get(`[data-step="${step}"]`)
+    shorter.setAttribute('aria-label', `보낼 거리 ${metres(step)} 줄이기`)
+    longer.setAttribute('aria-label', `보낼 거리 ${metres(step)} 늘리기`)
     const controls = get('.putt-controls')
     const hit = get('#putt-hit')
     const art = scene(view, green, () => {
@@ -226,17 +233,16 @@ const Putting = (() => {
       get('[for=putt-power]').textContent = metres(power)
       get('[data-aim="-1"]').disabled = aim <= -2
       get('[data-aim="1"]').disabled = aim >= 2
-      get('[data-step="-0.5"]').disabled = power <= lo
-      get('[data-step="0.5"]').disabled = power >= hi
+      shorter.disabled = power <= lo
+      longer.disabled = power >= hi
       Field.dial(powerInput, power, metres(power))
       art.aim(aim)
     }
     root
       .querySelectorAll('[data-aim]')
       .forEach((b) => (b.onclick = () => adjust(aim + Number(b.dataset.aim) / 2, power)))
-    root
-      .querySelectorAll('[data-step]')
-      .forEach((b) => (b.onclick = () => adjust(aim, power + Number(b.dataset.step))))
+    shorter.onclick = () => adjust(aim, power - step)
+    longer.onclick = () => adjust(aim, power + step)
     powerInput.oninput = () => adjust(aim, powerInput.valueAsNumber)
     view.drag((x) => {
       guideState(false)

@@ -13,7 +13,7 @@ test('count each playable opportunity once across menus, with no side effects', 
   const s = game.create()
   const original = structuredClone(s)
   const pending = read(s, morning)
-  assert.deepEqual(pending.items, ['toSlot', 'near', 'invite', 'training', 'lesson', 'signature', 'putt'])
+  assert.deepEqual(pending.items, ['near', 'toSlot', 'invite', 'training', 'lesson', 'signature', 'putt'])
   const paths = [
     'home',
     'todayTasks',
@@ -127,4 +127,36 @@ test('midnight marks a missing morning workout before the 6 AM check-in', () => 
   assert.equal(active(s, read(s, midnight), repair), false)
   assert.equal(read(s, s.checkin.readyAt - 1).routes.step, false)
   assert.equal(read(s, s.checkin.readyAt).routes.step, true)
+})
+
+test('show one recovery opportunity on return, then other activities after practising', () => {
+  const s = game.create()
+  const training = require('./assets/training.js')
+  s.journey = { training: { skills: { 0: { day: day - 14, level: 3 }, 1: { day: day - 9, level: 1 } } } }
+  assert.equal(read(s, morning).primary, 'training')
+  assert.ok(training.start(s, 0, morning))
+  assert.equal(read(s, morning).primary, 'near')
+  const ready = morning + 60000
+  const pending = read(s, ready)
+  assert.equal(pending.primary, 'training')
+  assert.equal(pending.items[0], 'training')
+  assert.equal(pending.items.filter((key) => key === 'training').length, 1)
+  assert.ok(training.claim(s, ready))
+  assert.equal(read(s, ready).primary, 'near')
+  assert.equal(read(s, ready).session.rows[1].lost, 1)
+  assert.ok(read(s, ready).items.includes('training'))
+  assert.equal(read(s, midnight).primary, 'training')
+})
+
+test('the gap after daily basics respects a chosen interest', () => {
+  const s = game.create()
+  s.near = { day }
+  s.lesson = { day }
+  assert.equal(read(s, morning).primary, 'toSlot')
+  s.checkin = { readyAt: noon, confirmedAt: morning }
+  assert.equal(read(s, morning).primary, 'invite')
+  s.journey = { focus: 'trip' }
+  assert.equal(read(s, morning).primary, null)
+  assert.ok(read(s, morning).items.includes('invite'))
+  assert.equal(read(s, noon).primary, 'toSlot')
 })

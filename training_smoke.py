@@ -65,6 +65,16 @@ def check(browser):
     pick = "#training [data-do=skillPick]"
     start = "#training [data-do=trainStart]"
     claim = "#training [data-do=trainClaim]"
+    back = "dialog .dialog-head [data-do=menuBack]"
+    lead = "#schedule .club-main"
+    first = "#today-tasks .task-first button"
+
+    def recommendation(action):
+        marked(lead)
+        assert page.locator(lead).get_attribute("data-do") == action
+        marked(first)
+        assert page.locator(first).get_attribute("data-do") == action
+
     # Select a non-default skill so that reverting to the first row would fail.
     index = 2
     select = f'{pick}[data-n="{index}"]'
@@ -100,6 +110,21 @@ def check(browser):
 
     tap("[data-do=begin]")
     initial = saved()
+    tap("[data-do=todayTasks]")
+    recommendation("near")
+    tap(close)
+    # Backtracking through two menus restores focus and does not alter the save.
+    tap("#nav [data-do=records]")
+    assert not page.locator(back).count()
+    tap(".record-menu [data-do=growth]")
+    tap(detail)
+    tap(back)
+    assert page.locator(detail).evaluate("b => document.activeElement === b")
+    tap(back)
+    assert page.locator(".record-menu [data-do=growth]").evaluate("b => document.activeElement === b")
+    assert not page.locator(back).count()
+    tap(close)
+    assert saved() == initial
     marked(home)
     marked(growth)
     tap(growth)
@@ -109,6 +134,11 @@ def check(browser):
     tap(select)
     assert saved() == initial
     waiting = begin(1)
+    due = page.locator("#training .training-time").inner_text()
+    assert "오늘 23:41" in due and "한국 시간" in due, due
+    tap(back)
+    marked(detail, False)
+    assert saved() == waiting
     tap(close)
     tap("[data-do=todayTasks]")
     assert not page.locator(tasks).count()
@@ -120,12 +150,17 @@ def check(browser):
     assert saved() == waiting
 
     # The visible timer must update the open dialog without reopening the app.
+    tap("#training summary")
     page.evaluate("sessionStorage.now = Date.now() + 1000")
     page.locator(claim + ":enabled").wait_for()
+    assert page.locator("#training details[open]").count() == 1
+    tap("#training summary")
     marked(home)
     marked(growth)
     assert saved() == waiting and training()["rows"][index]["level"] == 0
     collect(1)
+    earned = page.locator("#training .training-earned").inner_text()
+    assert "자세 Lv.1 달성" in earned and "+1%p" in earned, earned
     rhythm(1)
     waiting = begin(15)
     tap(close)
@@ -133,10 +168,14 @@ def check(browser):
     assert not page.locator(tasks).count()
     resume("2026-12-30T23:56:00")
     marked(tasks)
+    recommendation("training")
     tap(tasks)
     assert saved() == waiting and training()["rows"][index]["level"] == 1
     learned = collect(2)
     rhythm(1)
+    tap(back)
+    recommendation("near")
+    assert saved() == learned and training()["job"] is None
     tap(close)
 
     # Seven Korean date changes but less than seven full days have passed.
@@ -147,12 +186,17 @@ def check(browser):
     assert saved() == learned
     skill = training()["rows"][index]
     assert (skill["level"], skill["active"], skill["lost"]) == (2, 1, 1), skill
-    tap(home)
-    tap(select)
+    tap("[data-do=todayTasks]")
+    recommendation("training")
+    tap(close)
+    tap(lead)
+    faded = page.locator("#training .training-focus").inner_text()
+    assert "실전 Lv.1" in faded and "배운 Lv.2" in faded, faded
     waiting = begin(1, restore=True)
     resume("2027-01-06T00:01:00")
     assert saved() == waiting and training()["rows"][index]["active"] == 1
     restored = collect(2)
+    assert "자세 Lv.2 회복" in page.locator("#training .training-earned").inner_text()
     page.reload()
     marked(home)
     assert saved() == restored and training()["rows"][index]["duration"] == 3600000
@@ -193,9 +237,17 @@ def check(browser):
     tap(claim)
     assert training()["rows"][index]["level"] == 5
     assert not page.locator(start).count()
+    another = "#training [data-do=trainNext][data-task=trainStart]"
+    marked(another)
+    tap(another)
+    marked(start)
+    assert page.locator(start).get_attribute("data-n") != str(index)
+    assert training()["job"] is None
     tap(close)
     tap("#schedule [data-do=invite]")
-    benefit = page.locator("#invite .training-applied").inner_text()
+    assert "버디 +7%p" in page.locator("#invite .odds-effect summary").inner_text()
+    tap("#invite .odds-effect summary")
+    benefit = page.locator("#invite .odds-effect").inner_text()
     assert "자세 Lv.5" in benefit and "+2%p" in benefit, benefit
     assert not errors, errors
     page.close()

@@ -24,7 +24,7 @@ const score = (n) => (n === 0 ? 'E' : (n > 0 ? '+' : '') + n)
 const signed = (n) => (n > 0 ? '+' : '') + n
 const next = (label) =>
   `<button class="primary" data-do="proceed">${label} ${icon('arrow')}</button>`
-const back = (action = 'close') =>
+const back = (action = menuTrail.length ? 'menuBack' : 'close') =>
   `<button class="secondary full" data-do="${action}">돌아가기</button>`
 const soundKey = 'golfer-maker-sound'
 const soundLevels = [0.32, 0.65, 1]
@@ -138,7 +138,7 @@ function toast(msg) {
   $('toast').classList.add('show')
   timer = setTimeout(() => $('toast').classList.remove('show'), 1800)
 }
-function speech() {
+function speech(primary = DailyActions.read(state, Date.now()).primary) {
   const i = g.tour[g.tourIndex(state)].focus
   const why = ['비거리가 관건이에요.', '페어웨이가 좁아요.', '퍼트가 까다로워요.'][i]
   const condition = state.life?.late
@@ -151,7 +151,7 @@ function speech() {
           ? '쉬면서 집중을 되찾고 싶어요.'
           : ''
   const tip =
-    !state.introPaid && state.phase === 'plan'
+    !state.introPaid && primary !== 'training' && primary !== 'repairSlot' && state.phase === 'plan'
       ? !state.near
         ? '니어핀부터 쳐 볼까요?'
         : !state.checkin
@@ -214,6 +214,15 @@ function ratings(stats) {
     .map((n, i) => `<span><span>${g.activities[i].stat}</span> <b>${n}</b></span>`)
     .join('')
 }
+function nextSpecialty() {
+  const skills = state.stats.map((v, i) => ({
+    name: g.specialties[i],
+    stat: g.activities[i].stat,
+    left: [55, 70, 85][g.mastery(v)] - v,
+  }))
+  const next = skills.filter((skill) => skill.left > 0).sort((a, b) => a.left - b.left)[0]
+  return next ? `‘${next.name}’까지 ${next.stat} ${next.left}점` : '특기 12단계 모두 달성'
+}
 function profile(day) {
   const date = g.life.dateInfo(day)
   const worn = Club.worn(state)
@@ -226,7 +235,15 @@ function profile(day) {
       </button>
       <span><time datetime="${date.iso}">${date.md} <i></i> ${date.weekday}요일</time></span>
     </div>
-    <button class="ratings" data-do="growth">${ratings(state.stats)}<span class="sr-only">특기와 성장 보기</span></button>
+    <button class="ratings" data-do="growth">
+      ${state.stats.map((n, i) => `<span class="rating">
+        <span>${g.activities[i].stat}</span><b>${n}</b>
+        <i aria-hidden="true" style="--value:${n}%"></i>
+      </span>`).join('')}
+      <span class="next-trait"><span>${nextSpecialty()}</span>
+        <span class="growth-link">성장 보기 ${icon('chevron', 15)}</span>
+      </span>
+    </button>
   </section>`
 }
 
@@ -332,14 +349,56 @@ function render() {
   renderHeader()
   schedule()
 }
+// Only rebuild read-only parent menus. Never replay a gameplay action on Back.
+const menuTrail = []
+const parentMenus = [
+  ['#today-tasks', 'todayTasks'],
+  ['.record-menu', 'records'],
+  ['.growth-heading', 'growth'],
+  ['.bio', 'player'],
+  ['.preferences', 'settings'],
+  ['.pin-grid', 'markers'],
+]
+const childMenus = new Set([
+  'growth', 'training', 'invite', 'near', 'lesson', 'coach', 'signature', 'putt',
+  'journey', 'shotBook', 'markers', 'album', 'records', 'player', 'guide', 'tour',
+])
+function rememberMenu(button, action) {
+  if (!popup.open || !popup.contains(button) || !childMenus.has(action) ||
+      creating || state.phase !== 'plan') return
+  const parent = parentMenus.find(([selector]) => popup.querySelector(selector))
+  if (!parent || (action === 'player' && !state.player)) return
+  const prior = menuTrail.findIndex((entry) => entry.menu === action)
+  if (prior >= 0) {
+    menuTrail.length = prior
+    return
+  }
+  menuTrail.push({ menu: parent[1], title: $('title').textContent.trim(), action, top: popup.scrollTop })
+}
+function menuBack() {
+  const prior = menuTrail.pop()
+  if (!prior || state.phase !== 'plan') return popup.close()
+  actions[prior.menu]()
+  const button = popup.querySelector(`button[data-do="${prior.action}"]`)
+  button?.focus({ preventScroll: true })
+  popup.scrollTop = prior.top
+}
 let canClose = true
 popup.addEventListener('close', () => {
-  if (!popup.open) SwingStudio.stop()
+  if (!popup.open) {
+    menuTrail.length = 0
+    SwingStudio.stop()
+  }
 })
 function show(title, content, dismissible = true) {
   SwingStudio.stop()
   canClose = dismissible
-  popup.innerHTML = `<div class="dialog-head"><h2 id="title">${title}</h2>
+  if (!popup.open) menuTrail.length = 0
+  const parent = dismissible && menuTrail.at(-1)
+  const previous = parent
+    ? `<button data-do="menuBack" aria-label="${parent.title} 화면으로 돌아가기">${icon('left', 23)}</button>`
+    : ''
+  popup.innerHTML = `<div class="dialog-head">${previous}<h2 id="title">${title}</h2>
     ${dismissible ? '<button data-do="close" aria-label="닫기">×</button>' : ''}</div>
     <div class="content">${content}</div>`
   if (!creating && state.phase === 'plan') DailyActions.paint(popup)
@@ -406,15 +465,29 @@ function records() {
     }<br>
     체력 ${w.before} → ${w.energy}${w.event ? ' · ' + w.event : ''}</small>${Routine.details(w.days, i + 1)}</div>`,
   )
+  const day = g.life.koreaDay(Date.now())
+  const shot = g.signature.profile(state)
+  const tiles = [
+    ['growth', icon('trend', 24), '특기와 성장', nextSpecialty()],
+    ['shotBook', icon('wind', 24), '나의 샷 노트', shot ? shot.title + ' Lv.' + shot.level : '첫 주특기 기록하기'],
+    ['markers', Clubhouse.playerPin(), '볼 마커 컬렉션', Club.owned(state).length + ' / ' + Club.markers.length + '개 수집'],
+  ]
+  if (graduates.length) tiles.push(['album', icon('trophy', 24), '완주 선수 보관함', graduates.length + '시즌'])
+  const menu = tiles.map(([action, graphic, title, detail]) =>
+    `<button data-do="${action}">${graphic}<span><b>${title}</b><small>${detail}</small></span>${icon('chevron', 18)}</button>`
+  ).join('')
   show(
     `${icon('records')} 기록실`,
-    `${InviteView.link(g.life.koreaDay(Date.now()))}
+    `<div class="season-overview">
+      <small>시즌 ${Journey.season(state)} · ${state.week}주차</small>
+      <h3>${playerName()} <span>Lv.${g.level(state)}</span></h3>
+      <div><span>훈련 <b>${rows.length}주</b></span><span>대회 <b>${state.results.length}회</b></span>
+        <span>상금 <b>${money(state.results.reduce((n, r) => n + r.prize, 0))}</b></span></div>
+    </div>
+    <div class="record-menu">${menu}</div>
+    ${InviteView.link(day)}
     ${GolfStory.link(state)}
-    <button class="secondary full" data-do="growth">${icon('medal')}내 특기와 성장 보기 ${icon('chevron', 18)}</button>
-    <button class="secondary full" data-do="shotBook">${icon('wind')}나의 샷 노트 ${icon('chevron', 18)}</button>
-    <button class="secondary full" data-do="markers">${Clubhouse.playerPin()}볼 마커 컬렉션 · ${Club.owned(state).length}/${Club.markers.length} ${icon('chevron', 18)}</button>
-    ${graduates.length ? `<button class="secondary full" data-do="album">${icon('trophy')}완주 선수 보관함 · ${graduates.length}명</button>` : ''}
-    <p>훈련 ${rows.length}주 · 대회 ${state.results.length}회 · 누적 상금 ${money(state.results.reduce((n, r) => n + r.prize, 0))}</p>` +
+    <h3 class="record-heading">시즌 기록</h3>` +
       (state.results.length ? results() : '') +
       (current.length
         ? `<h3>${state.week}주차 · 진행 중</h3>${Routine.details(current)}`
@@ -553,7 +626,7 @@ function round() {
     <div class="row">${last != null ? '직전 홀 ' + ['버디!', '파', '보기'][last + 1] : '1라운드'}<b>합계 ${score(state.round.reduce((a, b) => a + b, 0))}</b></div>
     <div class="leaders">클럽하우스 선두 ${g.rivals[0]} ${score(field[0])} · 3위 기준 ${score(field[2])}</div>
     <p>${hole.desc}</p>
-    ${TrainingView.applied(id, state.roundDay)}
+    ${OddsView.applied(id, state.roundDay)}
     ${state.life ? `<div class="life-note">집중 ${state.life.focus} · 피로 ${state.life.fatigue} · 경기력 ${signed(g.life.edge(state))}</div>` : ''}
     ${[id, 3].map((i) => (g.mastery(state.stats[i]) ? `<div class="trait-bonus">${icon('medal', 21)}${g.specialties[i]} · ${specialtyEffect(i, g.mastery(state.stats[i]))} 적용</div>` : '')).join('')}
     ${state.player?.personality < 2 ? `<div class="trait-bonus">${icon(traits.personality.icons[state.player.personality], 20)} ${g.personalities[state.player.personality].name} · ${g.personalities[state.player.personality].tip} 적용</div>` : ''}
@@ -1018,6 +1091,7 @@ const actions = {
   records,
   edit,
   close: () => popup.close(),
+  menuBack,
   growth,
   album,
   conclude: end,
@@ -1165,6 +1239,7 @@ document.addEventListener('click', (e) => {
   if (!b || b.disabled) return
   if (staleSeason()) return location.reload()
   const { do: action, n, day, field } = b.dataset
+  rememberMenu(b, action)
   actions[action](Number(n), Number(day), field)
 })
 
@@ -1184,26 +1259,42 @@ const traits = {
 }
 
 function guideDialog() {
+  const topic = (glyph, title, content) =>
+    `<details><summary>${icon(glyph, 21)}${title}${icon('down', 17)}</summary>${content}</details>`
   show(
     `${icon('records')} 게임 안내`,
-    `
-    <p>12주 동안 나만의 골퍼를 키우세요. 마지막 대회에서 3위 안에 들면 프로 투어에 진출해요.</p>
-    <p>빨간 점을 따라가면 지금 할 수 있는 활동이 나와요. 홈의 ‘오늘 할 일’에서 한 번에 볼 수 있어요.</p>
-    <p>‘개인 훈련’에서 종목을 하나 골라 시작하세요. 끝나면 직접 확인해야 레벨이 올라요. 최근 7일 중 3일, 5일 연습하면 버디 확률이 오르고 다음 훈련 시간이 줄어요.</p>
-    <p>‘하루 한 홀’에서 가상 동반자 서진과 9홀을 돌아보세요. 비긴 홀의 깃발은 다음 홀로 넘어가요. 며칠 쉬어도 쳤던 기록은 그대로예요.</p>
-    <p>니어핀 한 번, 일정 확인 한 번, 오늘의 한 수 한 문제를 마치면 단풍 마커와 100 G를 받아요.</p>
-    <p>‘오늘의 한 수’를 푼 뒤 원포인트 레슨을 받아 보세요. 게임 속 한 주에 한 번, 고른 장면에서 직접 치면 파워·정확도·퍼팅 중 하나가 1 올라요. 다음 일정의 시간과 체력은 그대로예요.</p>
-    <p>‘일정’을 열고 ‘하루 일정’에서 요일과 시간을 눌러 수면과 아침·낮·저녁을 고르세요. ‘하루 예상’을 누르면 어떤 활동이 성장에 도움을 주는지 볼 수 있어요.</p>
-    <p>한 주의 첫 5일은 하루 한 번 훈련하거나 쉬어요. 생활 관리에서 나이별 회복 규칙과 주간 목표를 보고, 남은 날을 자동으로 채울 수 있어요.</p>
-    <p>첫 활동은 바로 확인할 수 있어요. 다음 활동은 한국 시간 오전 6시, 낮 12시, 오후 6시에 차례로 열려요. 직접 확인할 때만 진행돼요.</p>
-    <p>‘주간 훈련’에서 남은 주를 미리 계획하세요. 한 주의 훈련 방향을 고르고 요일별로 바꿔 보세요. 능력치가 55, 70, 85에 도달하면 특기가 올라 대회에 유리해져요.</p>
-    <p>홈에서 ‘필드 연습’이나 주특기 이름을 눌러 보세요. 클럽과 구질을 고르고 그린을 좌우로 밀어 조준해요. 핀 15 m 안에서는 퍼팅을 이어가고, 3 m 안에 붙이면 하루 한 번 기록할 수 있어요. 샷 노트에서 이름을 짓고 주특기를 바꿀 수 있어요. 관련 훈련까지 마치면 샷 레벨이 올라요. 대회마다 세 홀 중 한 곳에서 쓸 수 있어요.</p>
-    <p>홈의 ‘스윙 보기’에서 파워가 오르면 백스윙이 커지고, 정확도가 오르면 공이 덜 휘어요. 지구력이 높으면 피니시가 더 안정적이에요. 훈련으로 이 수치가 달라지면 ‘백스윙 톱’이나 ‘피니시’에서 멈추고 ‘기본 보기’와 ‘현재 보기’를 번갈아 눌러 보세요.</p>
-    <p>퍼팅 연습장에서 경사와 거리를 읽어 보세요. 매주 첫 퍼트에 100 G, 홀인하면 200 G를 받아요.</p>
-    <p>처음 고른 외모는 시즌이 바뀌어도 그대로예요. 시작 능력치는 실제 나이와 체형에 따라 달라져요. 모든 선수의 능력치 합은 175예요.</p>
-    ${g.ages.map((a) => `<div class="row">${a.name}<b>${a.tip}</b></div>`).join('')}
-    <p>성격에 따라 스윙 준비 동작과 퍼팅 템포가 달라져요. 대회 전략이나 주간 체력 회복에도 영향을 줘요. 시즌이 시작되면 선택한 특성이 유지돼요.</p>
-    ${back()}`,
+    `<div class="guide-goal">
+      <small>시즌 목표 · 12주</small>
+      <h3>프로 투어에 도전하세요</h3>
+      <p>마지막 대회에서 3위 안에 들면 진출해요.</p>
+    </div>
+    <section class="game-guide">
+      ${topic('pinFlag', '무엇부터 해 볼까요?', `
+        <p>홈의 큰 버튼이 지금 추천하는 활동이에요. ‘오늘 할 일’을 열면 다른 활동도 고를 수 있어요. 작은 빨간 점을 따라가 보세요.</p>
+        <p>니어핀 한 번, 일정 확인 한 번, 오늘의 한 수 한 문제를 마치면 단풍 마커와 100 G를 받아요. 순서는 자유예요.</p>
+        <p>‘나의 골프’에서 좋아하는 활동을 고르면 일정 사이에 먼저 추천해요.</p>`)}
+      ${topic('calendar', '하루 일정과 확인 시간', `
+        <p>‘일정 → 하루 일정’에서 날짜와 시간을 눌러 수면과 아침·낮·저녁 활동을 고르세요. ‘하루 예상’에서 능력치와 체력 변화를 볼 수 있어요.</p>
+        <p>첫 활동은 바로 시작해요. 다음 활동은 한국 시간 오전 6시, 낮 12시, 오후 6시에 열려요. 직접 확인한 활동만 진행돼요.</p>
+        <p>‘주간 훈련’에서 한 주의 첫 5일 동안 훈련할 날과 쉴 날을 미리 정하세요. ‘생활 관리’에서 나이별 회복 규칙과 주간 목표를 보고 남은 날을 자동으로 채울 수 있어요.</p>`)}
+      ${topic('activity', '훈련과 감각 회복', `
+        <p>‘개인 훈련’에서 한 종목을 고르세요. 앱을 닫아도 훈련은 계속돼요. 끝나면 결과를 직접 확인해야 실전에 반영돼요.</p>
+        <p>최근 7일 중 3일, 5일 연습하면 버디 확률이 오르고 다음 훈련 시간이 줄어요. 대회에서 ‘훈련 효과’를 펼쳐 공략별 차이를 보세요.</p>
+        <p>한 종목을 7일, 14일 쉬면 실전 감각이 한 단계씩 떨어져요. 배운 레벨은 유지돼요. 1분 복습이나 관련 일정 한 번으로 회복할 수 있어요.</p>
+        <p>능력치가 55, 70, 85에 도달하면 특기가 올라요. 홈에서 ‘성장 보기’를 눌러 다음 목표를 확인하세요.</p>`)}
+      ${topic('pair', '하루 한 홀과 원포인트 레슨', `
+        <p>‘하루 한 홀’에서 가상 동반자 서진과 9홀을 돌아보세요. 비긴 홀의 깃발은 다음 홀로 넘어가요. 며칠 쉬어도 기록은 그대로예요.</p>
+        <p>‘오늘의 한 수’를 푼 뒤 원포인트 레슨을 받아 보세요. 게임 속 한 주에 한 번, 고른 장면에서 직접 치면 파워·정확도·퍼팅 중 하나가 1 올라요. 다음 일정의 시간과 체력은 그대로예요.</p>`)}
+      ${topic('wind', '필드 연습과 내 주특기', `
+        <p>홈에서 ‘필드 연습’이나 주특기 이름을 누르세요. 클럽과 구질을 고르고 그린을 좌우로 밀어 조준해요.</p>
+        <p>핀 15 m 이내에서 퍼팅을 이어갈 수 있어요. 거리 버튼으로 10 cm씩 조절하세요. 별도의 ‘퍼팅 연습’에서는 50 cm씩 조절하고 매주 첫 퍼트에 100 G, 홀인하면 200 G를 받아요.</p>
+        <p>핀 3 m 이내에 붙이면 하루 한 번 기록할 수 있어요. ‘기록실 → 나의 샷 노트’에서 샷에 이름을 짓고 주특기를 바꿔 보세요. 관련 훈련까지 마치면 샷 레벨이 올라요. 대회마다 세 홀 중 한 곳에서 쓸 수 있어요.</p>`)}
+      ${topic('golf', '선수 만들기와 스윙 변화', `
+        <p>처음 고른 외모는 시즌이 바뀌어도 그대로예요. 실제 나이와 체형에 따라 시작 능력치가 달라져요. 모든 선수의 능력치 합은 175예요.</p>
+        ${g.ages.map((a) => `<div class="row">${a.name}<b>${a.tip}</b></div>`).join('')}
+        <p>성격에 따라 스윙 준비 동작과 퍼팅 템포가 달라져요. 대회 전략이나 주간 체력 회복에도 영향을 줘요. 시즌이 시작되면 선택한 특성이 유지돼요.</p>
+        <p>파워가 오르면 백스윙이 커지고, 정확도가 오르면 공이 덜 휘어요. 지구력이 높으면 피니시가 더 안정적이에요. 능력치가 달라지면 홈의 ‘스윙 보기’에서 멈춘 뒤 ‘기본 보기’와 ‘현재 보기’를 비교하세요.</p>`)}
+    </section>${back()}`,
   )
 }
 
@@ -1229,6 +1320,7 @@ function bindLook(id, player, image) {
     slider.parentElement.style.setProperty('--fill', (look * 100) / slider.max + '%')
     labels.forEach((button, i) => button.setAttribute('aria-pressed', String(i === look)))
     image.src = portrait(player)
+    if (id === 'golfer-look') $('draft-portrait').src = portrait(player)
   }
   slider.oninput = () => select(slider.valueAsNumber)
   labels.forEach((button, i) => (button.onclick = () => select(i)))
@@ -1299,6 +1391,7 @@ function openCreator(mode) {
     </div>
     <section class="panel builder">
       <div class="section-top">
+        <span class="draft-preview" aria-hidden="true"><img id="draft-portrait" alt=""></span>
         <h2>${mode === 'legacy' ? '선수 등록' : '나의 골퍼 만들기'}</h2>
         <button class="shuffle" data-do="roll">${icon('dice', 20)} 무작위</button>
       </div>
@@ -1365,7 +1458,10 @@ function drawPlayer() {
     button.setAttribute('aria-pressed', String(selected))
   }
   const src = portrait(draft)
-  if ($('athlete').getAttribute('src') !== src) $('athlete').src = src
+  if ($('athlete').getAttribute('src') !== src) {
+    $('athlete').src = src
+    $('draft-portrait').src = src
+  }
   $('preview-name').textContent = draft.name.trim() || '새 선수'
   $('preview-age').textContent = draft.age + '세'
   $('selected-traits').textContent =

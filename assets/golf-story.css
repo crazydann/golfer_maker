@@ -11,41 +11,6 @@
   font-weight: 550;
   font-size: 0.94rem;
 }
-:is(.story-pin, .today-link) {
-  position: absolute;
-  left: var(--panel);
-  top: calc(var(--head) + 7px);
-  background: #0a221cd4;
-  border: 1px solid #fffffd44;
-  color: var(--ink);
-  backdrop-filter: blur(14px);
-  border-radius: 28px;
-  padding: 0 11px 0 14px;
-  gap: 6px;
-  font-size: 0.9rem;
-  font-weight: 560;
-}
-.story-pin .glyph:first-child {
-  color: var(--green);
-}
-.club-hero .today-link {
-  left: auto;
-  right: var(--panel);
-  padding: 0 12px;
-}
-.today-link .bang {
-  position: static;
-  order: -1;
-}
-.today-link b {
-  color: var(--green);
-}
-@media (max-width: 365px) {
-  .club-hero .today-link {
-    padding: 0 8px;
-    gap: 4px;
-  }
-}
 .story-wait:disabled {
   width: 100%;
   opacity: 1;
@@ -398,12 +363,6 @@ dialog:has(.dream-list, .story-hub, .trip) .dialog-head {
 .story-year .glyph {
   color: var(--green);
 }
-@media (min-width: 901px) {
-  :is(.story-pin, .today-link) {
-    top: 23px;
-    left: 27px;
-  }
-}
 @media (max-width: 365px), (max-height: 715px) {
   .content:has(.dream-list, .story-hub, .trip) {
     padding: 10px 13px 14px;
@@ -415,14 +374,9 @@ dialog:has(.dream-list, .story-hub, .trip) .dialog-head {
   .dream-list h3 {
     font-size: 1.2rem;
   }
-  :is(.story-pin, .today-link) {
-    top: var(--head);
-    font-size: 0.85rem;
-  }
   .story-cover {
     min-height: 128px;
   }
-  .story-pin .glyph:first-child,
   .other-dreams .glyph {
     display: none;
   }

@@ -3,6 +3,17 @@
 const Routine = (() => {
   const L = Golf.life
   const currentDay = () => L.today(state)
+  const weekDates = (now) => L.names.map((_, i) => L.planDay(state, i, now))
+  // A late check-in may share its date with the next activity day. Keep
+  // the pending (or latest completed) one current and allow either by index.
+  const currentIndex = (now, dates = weekDates(now)) => dates.lastIndexOf(L.koreaDay(now))
+  const repeated = (dates, day) => day != null && dates.indexOf(day) !== dates.lastIndexOf(day)
+  function dateLabel(dates, i) {
+    const day = dates[i]
+    const order = i + 1 + '일차'
+    if (day == null) return order
+    return L.dateInfo(day).label + (repeated(dates, day) ? ' · ' + order : '')
+  }
   function dateFor(d, now) {
     const day = L.planDay(state, d, now)
     return day == null ? null : L.dateInfo(day)
@@ -116,9 +127,9 @@ const Routine = (() => {
   }
   function daily(now) {
     const today = currentDay()
-    const dates = L.names.map((_, i) => L.planDay(state, i, now))
+    const dates = weekDates(now)
     const actual = L.koreaDay(now)
-    const current = dates.indexOf(actual)
+    const current = currentIndex(now, dates)
     const initial = current < 0 ? today : current
     const d = selected ?? initial
     const locked = d < today
@@ -150,7 +161,7 @@ const Routine = (() => {
           : dates[d] === actual + 1
             ? '내일'
             : '계획',
-      badges.some(Boolean) ? '' : state.week + ' / 12주',
+      repeated(dates, dates[d]) ? d + 1 + '일차' : badges.some(Boolean) ? '' : state.week + ' / 12주',
       ...badges,
     ]
       .filter(Boolean)
@@ -164,7 +175,8 @@ const Routine = (() => {
       ${dates
         .map((day, i) => {
           const stamp = day == null ? null : L.dateInfo(day)
-          return `<button data-do="selectDay" data-n="${i}" data-weekday-name="${stamp?.weekday || ''}" aria-label="${stamp?.label || i + 1 + '일차'}${i === current ? ' 오늘' : ''}${i < today ? ' 완료' : ''}" aria-pressed="${d === i}" ${i === current ? 'aria-current="date"' : ''}>${stamp ? `<small>${stamp.weekday}</small>${stamp.number}` : `${i + 1}<small>일차</small>`}${i < today ? icon('check', 14) : ''}</button>`
+          const label = dateLabel(dates, i) + (i === current ? ' 오늘' : '') + (i < today ? ' 완료' : '')
+          return `<button data-do="selectDay" data-n="${i}" data-weekday-name="${stamp?.weekday || ''}" aria-label="${label}" aria-pressed="${d === i}" ${i === current ? 'aria-current="date"' : ''}>${stamp ? `<small>${stamp.weekday}</small>${stamp.number}` : `${i + 1}<small>일차</small>`}${i < today ? icon('check', 14) : ''}</button>`
         })
         .join('')}</div>
       <div class="timeline">
@@ -217,19 +229,17 @@ const Routine = (() => {
       )
       .join('')}</div>`
   }
-  function recordedDate(week, d) {
-    const day =
-      week === state.week && d === currentDay() && state.life?.partial && state.checkin
-        ? L.koreaDay(state.checkin.confirmedAt)
-        : L.completedOn(state, week, d)
-    return day == null ? d + 1 + '일차' : L.dateInfo(day).label
-  }
   function details(rows, week = state.week) {
     if (!rows?.length) return ''
+    const dates = rows.map((_, d) =>
+      week === state.week && d === currentDay() && state.life?.partial && state.checkin
+        ? L.koreaDay(state.checkin.confirmedAt)
+        : L.completedOn(state, week, d),
+    )
     return `<details class="days-log"><summary>하루 기록 · ${rows.length}일</summary>
     ${rows
       .map(
-        (r, d) => `<div><b>${recordedDate(week, d)} · 수면 ${r.sleep}시간</b> ${gains(r)}
+        (r, d) => `<div><b>${dateLabel(dates, d)} · 수면 ${r.sleep}시간</b> ${gains(r)}
     <p>${r.slots.map(activityName).join(' → ')}</p>
     <small>체력 ${r.energy} · 집중 ${r.focus} · 피로 ${r.fatigue}</small>
     ${r.notes.map((t) => `<small>${t}</small>`).join('')}</div>`,
@@ -346,7 +356,7 @@ const Routine = (() => {
   function switchView(nextView, d = null) {
     view = nextView
     const now = Date.now()
-    selected = d != null && L.planDay(state, d, now) === L.koreaDay(now) ? null : d
+    selected = d != null && d === currentIndex(now) ? null : d
     schedule(now)
   }
   const actions = {

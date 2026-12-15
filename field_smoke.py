@@ -58,8 +58,41 @@ def check(browser, reduced=False):
         expected = ["address", "rest"] if reduced else ["address", *motion, "rest"]
         assert phases == expected, phases
 
+    def check_guide(step):
+        tap(".putt-tip")
+        guide = popup.locator("#putt-guide:visible")
+        assert f"±{step} m" in guide.inner_text()
+        assert guide.evaluate("""guide => {
+            const read = document.querySelector('.putting .field-read').getBoundingClientRect()
+            const canvas = document.querySelector('.putting canvas').getBoundingClientRect()
+            const cup = canvas.top + canvas.height * (canvas.height <= 700 ? 0.412 : 0.44)
+            const box = guide.getBoundingClientRect()
+            return read.bottom <= box.top && box.bottom + 8 < cup
+        }"""), "Caddie must leave the slope and cup visible"
+        assert popup.locator(".putt-controls button").evaluate_all("""buttons =>
+            buttons.every(b => b.offsetWidth >= 44 && b.offsetHeight >= 44)
+        """), "Small putting targets"
+        power = popup.locator("#putt-power")
+        start = float(power.input_value())
+        for change, label in ((step, "늘리기"), (-step, "줄이기")):
+            selector = f'[data-step="{change}"]'
+            assert popup.locator(selector).get_attribute("aria-label") == f"보낼 거리 {step} m {label}"
+            tap(selector)
+            expected = round(start + step, 2) if change > 0 else start
+            assert float(power.input_value()) == expected
+
     tap("[data-do=begin]")
     before = saved()
+    if reduced:
+        tap("[data-do=putt]")
+        check_guide(0.5)
+        page.set_viewport_size({"width": height, "height": width})
+        # The expanded caddie panel used to block both arrows in landscape.
+        tap('[data-aim="-1"]')
+        tap('[data-aim="1"]')
+        page.set_viewport_size({"width": width, "height": height})
+        tap(".dialog-head [data-do=close]")
+        assert saved() == before
     tap("[data-do=signature]")
     if reduced:
         tap("#shot-bag")
@@ -114,11 +147,13 @@ def check(browser, reduced=False):
         assert popup.locator("#shot-register .bang").is_visible()
         tap("#shot-putt")
         assert float(power.input_value()) == miss
-        tap(".putt-tip")
+        check_guide(0.1)
         green = page.evaluate("d => PuttModel.green(state.week, d)", miss)
         pace = f"{miss + green['grade']:.1f}"
         assert pace + " m" in popup.locator("#putt-guide:visible").inner_text()
-        power.fill(pace)
+        for _ in range(round(abs(green["grade"]) * 10)):
+            tap('[data-step="-0.1"]' if green["grade"] < 0 else '[data-step="0.1"]')
+        assert float(power.input_value()) == float(pace)
         steps = int(-2 * green["drift"])
         for _ in range(abs(steps)):
             tap('[data-aim="-1"]' if steps < 0 else '[data-aim="1"]')

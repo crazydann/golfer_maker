@@ -91,7 +91,25 @@ def check(browser):
         dot(route)
     dot("#nav [data-do=shop]", False)
     initial = saved()
+    page.set_viewport_size({"width": 568, "height": 320})
+    assert page.evaluate("""() => ['.club-main', '.today-link'].every(selector => {
+        const rect = document.querySelector(selector).getBoundingClientRect()
+        return rect.top >= 0 && rect.bottom <= document.querySelector('nav').getBoundingClientRect().top
+    })""")
+    page.set_viewport_size({"width": 320, "height": 620})
     pending("near", "invite", "training", "toSlot", "lesson", "putt", "signature")
+    # A nested full-screen field keeps both Back and the right-hand tools usable.
+    for action, utility in (("near", ".near-guide summary"), ("signature", "#shot-notes")):
+        follow(f"#today-tasks [data-do={action}]")
+        back = "dialog .dialog-head [data-do=menuBack]"
+        page.locator(utility).wait_for()
+        assert page.locator(back).bounding_box()["x"] < 25
+        assert page.locator(utility).evaluate("""el => {
+            const box = el.getBoundingClientRect()
+            return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+        }"""), utility
+        tap(back)
+        assert saved() == initial
     tap(close)
     follow(markers)
     for action in ("near", "toSlot", "lesson"):

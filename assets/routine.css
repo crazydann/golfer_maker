@@ -627,13 +627,6 @@
   align-items: center;
   gap: 7px;
 }
-.club-details #profile .ratings {
-  padding-bottom: 0;
-}
-.club-details .club-choices {
-  padding-block: clamp(17px, 2.4vh, 29px);
-}
-
 .content:has(.coach-review) .hole {
   min-height: 0;
   height: clamp(96px, 16dvh, 142px);

@@ -34,19 +34,6 @@ const TrainingView = (() => {
     </button>`
   }
 
-  // Keep the same KST date as the card or the start of the tournament.
-  function applied(id, today = day(Date.now())) {
-    if (!state.journey?.training) return ''
-    const { bonus } = rhythm(state, today)
-    const effects = [id + 1, 0, 4].flatMap((i) => {
-      const row = Training.form(state, i, today)
-      return row.active ? [skills[i].name + ' Lv.' + row.active] : []
-    })
-    if (bonus) effects.push('연습 보너스 · 버디 +' + bonus + '%p')
-    if (!effects.length) return ''
-    return `<div class="training-applied">${icon('activity', 18)}<span>${effects.join(' · ')} 반영</span></div>`
-  }
-
   function week(today) {
     const { count, bonus, discount } = rhythm(state, today)
     const days = state.journey?.training?.days || []
@@ -54,98 +41,150 @@ const TrainingView = (() => {
       const date = today - 6 + i
       const done = days.includes(date)
       const { label, weekday } = g.life.dateInfo(date)
-      return `<span class="${done ? 'practised' : ''}" aria-label="${label} ${done ? '연습 완료' : '연습 전'}">
+      return `<span class="${done ? 'practised' : ''}" role="img" aria-label="${label} ${done ? '연습 완료' : '연습 전'}">
         <i>${done ? icon('check', 17) : ''}</i>${i === 6 ? '오늘' : weekday}</span>`
     }).join('')
-    const target = count < 3 ? 3 : 5
-    const benefit = bonus
-      ? `버디 +${bonus}%p · 훈련 시간 −${discount}%`
-      : '3일 달성 시 버디 +1%p · 시간 −10%'
+    // Days also roll out of this window, so a fixed "N more days" would be misleading.
+    const target = count < 3 ? '3일 목표' : count < 5 ? '5일 목표' : '최대 혜택'
     return `<section class="training-rhythm">
-      <div><b>최근 7일 중 <strong>${count}일</strong></b>
-        <small>${count >= 5 ? '최대 혜택 적용 중' : (target - count) + '일 더 연습'}</small></div>
+      <div><b>최근 7일 중 <strong>${count}일</strong> 연습</b><small>${target}</small></div>
       <div class="training-days">${stamps}</div>
-      <p>${benefit}</p>
+      <p>${bonus ? `버디 +${bonus}%p · 훈련 시간 −${discount}%` : '3일 달성 시 버디 +1%p · 시간 −10%'}</p>
     </section>`
   }
 
   function choices({ rows, job }, index) {
     return skills.map(({ name }, i) => {
-      const row = rows[i]
+      const { active, lost } = rows[i]
+      const training = job?.index === i
+      const label = training ? (job.ready ? '완료' : '진행 중') : (lost ? '↓ ' : '') + 'Lv.' + active
       return `<button data-do="skillPick" data-n="${i}" aria-pressed="${index === i}">
         ${icon(glyphs[i], 22)}${name}
-        <small class="${row.lost ? 'faded' : ''}">${job?.index === i ? (job.ready ? '완료' : '진행 중') : (row.lost ? '↓ Lv.' : 'Lv.') + row.active}</small>
+        <small class="${lost && !training ? 'faded' : ''}">${label}</small>
       </button>`
     }).join('')
   }
 
-  function detail(index, row, today) {
-    const { name, effect, maintain } = skills[index]
-    const { level, lost, active, nextDay } = row
-    const next = lost ? level : Math.min(5, level + 1)
-    const levels = `Lv.${active}${active !== next ? ' → ' + next : ' · 최고'}`
-    const hint = lost ? `배운 Lv.${level}은 그대로예요. 1분이면 감각을 되찾아요.`
-      : nextDay && nextDay - today <= 2 ? `${g.life.dateInfo(nextDay).md}에 감각 −1단계 예정` : ''
-    const segments = Array.from({ length: 5 }, (_, i) =>
-      `<span class="${i < active ? 'earned' : i < level ? 'recover' : i === active ? 'target' : ''}"></span>`).join('')
-    return `<div class="training-focus">
-      <h3>${name} <small>${levels}</small></h3>
+  // This is the maximum effect of this skill alone. The course card applies
+  // the probability caps together with the player's other bonuses.
+  function benefit(index, before, after) {
+    const label = index === 4 ? '모든 홀 보기' : index === 0
+      ? '과감한 공략 버디' : `파${g.holes[index - 1].par} 버디`
+    const amount = (n) => n ? (index === 4 ? '−' : '+') + n : '0'
+    return `<p class="training-effect">${label} 최대
+      <strong>${before === after ? '' : amount(before) + ' → '}${amount(after)}%p</strong></p>`
+  }
+
+  function detail(index, { rows, job }, today, receipt) {
+    const { name, maintain } = skills[index]
+    const { level, lost, active, nextDay } = rows[index]
+    const progress = job?.index === index
+    const target = progress ? level + Number(!job.restore) : lost ? level : Math.min(5, level + 1)
+    const segments = Array.from({ length: 5 }, (_, i) => {
+      const part = i < active ? 'earned' : i < level ? 'recover' : i < target ? 'target' : ''
+      return `<span class="${part}"></span>`
+    }).join('')
+    const levels = lost ? `실전 Lv.${active} · 배운 Lv.${level}`
+      : active === 5 ? 'Lv.5 · 최고' : `Lv.${active} → Lv.${target}`
+    const title = receipt
+      ? `<h3>${icon('medal', 24)}${name} Lv.${level} ${receipt.restore ? '회복' : '달성'}</h3>`
+      : `<h3>${name} <small>${levels}</small></h3>`
+    const warning = !progress && nextDay && nextDay - today <= 2
+      ? `<p class="training-hint">${g.life.dateInfo(nextDay).md}에 감각 −1단계 예정</p>` : ''
+    const activities = maintain.split(' · ').map((activity) => `<span>${activity}</span>`).join(' · ')
+    return `<div class="training-focus${receipt ? ' training-earned' : ''}" ${receipt ? 'role="status"' : ''}>
+      ${title}
       <div class="training-meter" aria-hidden="true">${segments}</div>
-      <b>${drills[index]}</b>
-      <p>한 단계마다 ${effect}</p>
-      ${hint ? `<p class="training-hint">${hint}</p>` : ''}
-      <small>감각 유지 · ${maintain}</small>
+      ${receipt ? '' : `<b>${drills[index]}</b>`}
+      ${receipt ? benefit(index, receipt.before, level) : benefit(index, active, target)}
+      ${warning}
+      <small>감각 유지 · ${activities}</small>
     </div>`
   }
 
-  function action(session, index, now) {
-    const { rows, job } = session
+  const pad = (n) => String(n).padStart(2, '0')
+  function clock(ms) {
+    const seconds = Math.ceil(ms / 1000)
+    return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(pad).join(':')
+  }
+  function finish(end, now) {
+    const date = day(end) - day(now)
+    const label = date === 0 ? '오늘' : date === 1 ? '내일' : g.life.dateInfo(day(end)).md
+    const time = new Date(end + 9 * 3600000).toISOString().slice(11, 19)
+    return `${label} ${time} 완료 · 한국 시간`
+  }
+
+  function action({ rows, job, available }, index, now) {
     if (job) {
       const name = skills[job.index].name
       const level = rows[job.index].level + Number(!job.restore)
-      const label = job.ready ? `${name} Lv.${level} ${job.restore ? '회복' : '완료'} 확인`
-        : `${name} · ${duration(job.end - now)} 남음`
-      return `<button class="primary" data-do="trainClaim" ${job.ready ? '' : 'disabled'}>${label}</button>
-        <small>${job.ready ? '확인하면 실전에 반영되고 다음 훈련이 열려요.' : '앱을 닫아도 훈련은 계속돼요.'}</small>`
+      if (!job.ready)
+        return `<button class="primary" data-do="trainClaim" disabled>
+          ${name} ${job.restore ? '복습' : '훈련'} 중 <span>${clock(job.end - now)}</span></button>
+          <small class="training-time">${finish(job.end, now)}</small>`
+      return `<button class="primary" data-do="trainClaim">
+          ${name} Lv.${level} ${job.restore ? '회복' : '완료'} 확인</button>
+        <small>확인하면 실전에 반영돼요.</small>`
     }
     const row = rows[index]
-    if (!row.duration) return '<small>이 종목의 최고 레벨을 달성했어요.</small>'
+    if (!row.duration) {
+      if (!available) return '<small>모든 종목에서 최고 레벨을 달성했어요.</small>'
+      const next = recommended(rows, day(now))
+      return `<button class="primary" data-do="trainNext" data-task="trainStart" data-n="${next}">
+        다음 종목 · ${skills[next].name} 보기 ${icon('chevron', 19)}</button>`
+    }
+    const label = row.lost ? '감각 회복 · 1분 복습' : `Lv.${row.level + 1} 훈련 시작 · ${duration(row.duration)}`
     return `<button class="primary" data-do="trainStart" data-n="${index}" data-day="${day(now)}">
-        ${row.lost ? '복습' : '훈련'} 시작 · ${duration(row.duration)}
+        ${label}
       </button>
-      <small>한 번에 한 종목씩, 끝나면 직접 확인해 주세요.</small>`
+      <small>앱을 닫아도 훈련은 계속돼요.</small>`
   }
 
   function recommended(rows, today) {
     // Suggest a skill for the next playable hole, giving a lapsed skill priority.
-    const card = Invite.card(state, today)
-    const key = (card.ready ? card.current : card.next).id + 1
     const restore = rows.findIndex((row) => row.lost)
     if (restore >= 0) return restore
+    const card = Invite.card(state, today)
+    const key = (card.ready ? card.current : card.next).id + 1
     if (rows[key].duration) return key
     return Math.max(0, rows.findIndex((row) => row.duration))
   }
 
-  function open(selected, message = '') {
+  function open(selected, receipt) {
     if (state.phase !== 'plan') return
     const now = Date.now()
     const today = day(now)
     const session = read(state, now)
-    const { rows, job } = session
-    const index = selected ?? job?.index ?? recommended(rows, today)
-    show('개인 훈련', `<section id="training" data-index="${index}" data-day="${today}">
+    const index = selected ?? session.job?.index ?? recommended(session.rows, today)
+    const content = `<div class="training-plan" data-index="${index}" data-day="${today}">
       ${week(today)}
       <div class="training-picks" role="group" aria-label="훈련 종목">${choices(session, index)}</div>
-      ${message ? `<div role="status" class="training-earned">${icon('check', 18)}${message}</div>` : ''}
-      ${detail(index, rows[index], today)}
+      ${detail(index, session, today, receipt)}
       <div class="training-action">${action(session, index, now)}</div>
+    </div>`
+    const plan = popup.open && popup.querySelector('.training-plan')
+    if (plan) {
+      // An automatic unlock should not dismiss the rules or take the keyboard
+      // away from someone reading them. Only replace the changing part.
+      const rules = plan.nextElementSibling
+      const top = rules.getBoundingClientRect().top
+      const focus = plan.contains(document.activeElement)
+      plan.outerHTML = content
+      DailyActions.paint(popup)
+      if (focus)
+        popup.querySelector(`[data-do=skillPick][data-n="${index}"]`).focus({ preventScroll: true })
+      if (rules.open && popup.scrollTop > 0)
+        popup.scrollTop += rules.getBoundingClientRect().top - top
+      return
+    }
+    show('개인 훈련', `<section id="training">${content}
       <details>
         <summary>훈련 효과와 감각 유지 ${icon('down', 17)}</summary>
         <p>개인 훈련이나 감각 유지 일정을 완료하면 연습한 날로 기록돼요. 니어핀, 퍼팅 연습, 샷 기록 저장, 원포인트 레슨도 포함해요. 하루 한 번, 한국 시간 기준이에요.</p>
         <p>최근 7일 중 3일 연습하면 버디 +1%p와 훈련 시간 10% 단축, 5일이면 버디 +2%p와 20% 단축을 받아요. 연속으로 하지 않아도 돼요.</p>
-        <p>레벨별 훈련은 1분, 15분, 1시간, 4시간, 8시간이에요. 2단계부터 시작할 때의 할인율로 시간이 정해져요.</p>
-        <p>종목별로 7일, 14일 쉬면 실전 감각만 한 단계씩 내려가요. 배운 레벨은 남아요. 1분 복습이나 관련 일정 한 번으로 회복할 수 있어요. 진행 중인 훈련은 직접 완료해 주세요.</p>
-        <p>정규 대회와 하루 한 홀의 확률에 반영돼요. 하루 한 홀의 두 번째 공략이 과감한 선택이에요. 버디는 최대 97%, 보기는 최소 0%예요.</p>
+        <p>레벨별 훈련은 1분, 15분, 1시간, 4시간, 8시간이에요. 2단계부터 시작할 때의 할인율로 시간이 정해져요. 한 번에 한 종목씩 훈련할 수 있어요.</p>
+        <p>종목별로 7일, 14일 쉬면 실전 감각만 한 단계씩 내려가요. 배운 레벨은 남아요. 1분 복습이나 관련 일정 한 번으로 감각을 회복할 수 있어요.</p>
+        <p>정규 대회와 하루 한 홀의 확률에 반영돼요. 버디 최대 97%, 보기 최소 0%로 실제 효과는 홀과 공략마다 달라요.</p>
       </details>
     </section>`)
   }
@@ -159,38 +198,39 @@ const TrainingView = (() => {
   }
 
   function claim() {
-    const result = Training.claim(state, Date.now())
+    const now = Date.now()
+    const { rows } = read(state, now)
+    const result = Training.claim(state, now)
     if (!result) return open()
     save()
     playCue('confirm')
     render()
-    const { index, level, restore } = result
-    open(index, skills[index].name + ' Lv.' + level + (restore ? ' 회복' : ' 달성'))
+    open(result.index, { restore: result.restore, before: rows[result.index].active })
   }
 
   function update(now, session) {
     const { job } = session
     for (const row of document.querySelectorAll('.training-link small, .training-clock'))
       row.textContent = teaser(now, session)
-    const panel = popup.open && popup.querySelector('#training')
-    if (panel) {
-      const button = panel.querySelector('[data-do=trainClaim]')
-      if (Number(panel.dataset.day) !== day(now) || (button && job && button.disabled === job.ready))
-        open(Number(panel.dataset.index))
+    const plan = popup.open && popup.querySelector('.training-plan')
+    if (plan) {
+      const button = plan.querySelector('[data-do=trainClaim]')
+      if (Number(plan.dataset.day) !== day(now) || (button && job && button.disabled === job.ready))
+        open(Number(plan.dataset.index))
       else if (job && button?.disabled)
-        button.textContent = skills[job.index].name + ' · ' + duration(job.end - now) + ' 남음'
+        button.querySelector('span').textContent = clock(job.end - now)
     }
     return job && !job.ready ? (job.end - now) % 1000 || 1000 : Infinity
   }
 
   return {
-    applied, link, teaser, update,
+    link,
+    teaser,
+    update,
     actions: {
       training: () => open(),
-      skillPick: (i) => {
-        open(i)
-        popup.querySelector(`[data-do=skillPick][data-n="${i}"]`).focus({ preventScroll: true })
-      },
+      skillPick: (i) => open(i),
+      trainNext: (i) => open(i),
       trainStart: start,
       trainClaim: claim,
     },

@@ -79,6 +79,10 @@ def check(browser):
     page.tap("details.customize > summary")
     page.tap('[data-field=body][data-n="2"]')
     portrait("#athlete", 1, 2)
+    portrait("#draft-portrait", 1, 2)
+    page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+    card = page.locator(".draft-preview").bounding_box()
+    assert card and 0 <= card["y"] < 90, card
     assert slider.input_value() == "1" and age.input_value() == "54"
     page.tap("[data-do=begin]")
     player = saved()

@@ -35,29 +35,39 @@ const Checkin = (() => {
   const status = (now) => DailyActions.read(state, now)
   function todayTasks() {
     const now = Date.now()
-    const { items, at, d, k, id, day } = status(now)
+    const { items, at, d, k, id, day, session, primary } = status(now)
+    const bonus = ((state.lesson?.visits || 0) + 1) % 7 === 0
+    const target = Club.target(state, now)
     const options = {
       toSlot: ['calendar', '일정 확인', L.times[k] + ' · ' + name(id)],
       repairSlot: ['calendar', '일정 수정', L.times[k] + ' · 활동을 골라 주세요'],
       training: ['activity', '개인 훈련', TrainingView.teaser(now)],
       invite: ['pair', '하루 한 홀', InviteView.teaser(day)],
-      near: ['pinFlag', '오늘의 니어핀', '첫 샷 보상 · 최대 100 G'],
-      lesson: ['book', '오늘의 한 수', '공략 고르기 · 최대 60 G'],
+      near: ['pinFlag', '오늘의 니어핀', target.distance + ' m · 핀 3 m 안에 도전'],
+      lesson: ['book', '오늘의 한 수', bonus ? '일곱 번째 도장 · 최대 260 G' : '공략 고르기 · 최대 60 G'],
       coach: ['golf', '원포인트 레슨', '주 1회 · 능력치 +1'],
       signature: ['wind', '오늘의 샷 기록', '필드 연습에서 핀 3 m 이내'],
       putt: ['putt', '퍼팅 연습', '주 1회 · 최대 200 G'],
     }
-    const rows = items.map((key) => {
+    const row = (key) => {
       const [glyph, title, tip] = options[key]
       const slot = key === 'repairSlot' ? ` data-day="${d}" data-n="${k}"` : ''
       return `<button data-do="${key}"${slot}>${icon(glyph, 23)}
         <span><b>${title}</b><small>${tip}</small></span>${icon('chevron', 18)}</button>`
-    })
+    }
+    const rest = items.filter((key) => key !== primary)
+    const next = [
+      session.job && !session.job.ready ? `개인 훈련 · <span class="training-clock">${TrainingView.teaser(now)}</span>` : '',
+      at > now ? '다음 일정 · ' + koreaTime(at, now) : '',
+    ].filter(Boolean)
     show(
       '오늘 할 일',
-      `<div id="today-tasks">${rows.join('') || '<p>지금 할 수 있는 활동을 모두 마쳤어요.</p>'}</div>
-      ${state.journey?.training?.job?.end > now ? `<p class="life-hint">개인 훈련 · <span class="training-clock">${TrainingView.teaser(now)}</span></p>` : ''}
-      ${at > now ? `<p class="life-hint">다음 일정은 ${koreaTime(at, now)}에 열려요.</p>` : ''}`,
+      `<section id="today-tasks">
+        ${primary ? `<div class="task-first"><small>${primary === 'training' && session.job?.ready ? '완료 확인' : '지금 추천'}</small>${row(primary)}</div>` : ''}
+        ${rest.length ? `<h3>원할 때 즐겨요</h3>${rest.map(row).join('')}` : ''}
+        ${items.length ? '' : '<p>지금 할 수 있는 활동을 모두 마쳤어요.</p>'}
+        ${next.length ? `<div class="task-later">${next.join('<br>')}</div>` : ''}
+      </section>`,
     )
   }
   function toSlot() {
@@ -107,12 +117,12 @@ const Checkin = (() => {
       glyph: 'book',
       title: RangeLessons[target.day % RangeLessons.length].title,
       tag: '오늘의 한 수',
-      tip: '공략을 고르고 최대 60 G를 받으세요.',
+      tip: '상황에 맞는 공략을 골라 보세요.',
       summary: done
         ? status.routes.coach
           ? '레슨 받기'
           : '완료 · +' + state.lesson.prize + ' G'
-        : '최대 60 G',
+        : '오늘의 문제',
       cta: '풀어보기',
     }
     const energy = p.stats && p.energy !== state.energy ? `체력 ${state.energy} → ${p.energy}` : ''
@@ -134,17 +144,55 @@ const Checkin = (() => {
       summary: !p.stats ? '선택 필요' : estimate || '확인하기',
       cta: !ready ? countdown(at - now) : p.stats ? '확인하기' : '선택 필요',
     }
-    const free = !ready && played && done
-    const lead = free ? GolfStory.home() : newPlayer ? near : ready ? slot : !played ? near : lesson
-    const scenic = free && ['team', 'trip'].includes(lead.field)
-    const others = [slot, near, lesson].filter((t) => t !== lead && !(free && t === slot))
+    const { primary, session, repair } = status
+    if (repair) {
+      slot.action = 'repairSlot'
+      slot.live = true
+      slot.title = '일정 조정이 필요해요'
+      slot.tip = p.tired != null ? '체력이 부족해요. 가벼운 활동을 골라 주세요.'
+        : p.short != null ? '잔액이 부족해요. 무료 활동을 골라 주세요.' : '비어 있는 훈련을 골라 주세요.'
+      slot.cta = '일정 수정하기'
+    }
+    function training() {
+      const job = session.job
+      const index = job?.index ?? session.rows.findIndex((row) => row.lost)
+      const skill = Training.skills[index]
+      const row = session.rows[index]
+      return {
+        action: 'training', glyph: 'activity', live: true,
+        title: skill.name + (job ? (job.restore ? ' 복습 완료' : ' 훈련 완료') : ' 감각 되찾기'),
+        tag: job ? '개인 훈련<i></i>완료 확인' : '개인 훈련<i></i>1분 복습',
+        tip: job ? `확인하면 ${skill.name} Lv.${row.level + Number(!job.restore)} 효과가 적용돼요.`
+          : `배운 Lv.${row.level}은 그대로예요. 1분이면 회복돼요.`,
+        cta: job ? '훈련 결과 보기' : '복습하러 가기',
+      }
+    }
+    function invitation() {
+      const { current, tally } = Invite.card(state, target.day)
+      return {
+        action: 'invite', glyph: 'flag', live: true,
+        title: '하루 한 홀', tag: `${current.number} / 9 홀<i></i>${current.name} · 파${current.par}`,
+        tip: `깃발 ${tally.carry + 1}개를 두고 서진과 겨뤄 보세요.`, cta: '공략 보러 가기',
+      }
+    }
+    const coach = {
+      action: 'coach', glyph: 'golf', live: true, title: '원포인트 레슨', tag: '이번 주 레슨',
+      tip: '기억에 남는 한 타를 다시 치면 능력치가 1 올라요.', cta: '레슨 받기',
+    }
+    const recommended = { near, lesson, coach, toSlot: slot, repairSlot: slot }
+    if (primary === 'training') recommended.training = training()
+    if (primary === 'invite') recommended.invite = invitation()
+    const lead = recommended[primary] || GolfStory.home()
+    const scenic = ['team', 'trip'].includes(lead.field)
+    const waiting = !ready && !repair && lead !== near && lead !== lesson
+    const others = [slot, near, lesson].filter((t) => t !== lead && !(waiting && t === slot))
     const attrs = (t) =>
       `data-do="${t.action}"${t.field ? ` data-field="${t.field}"` : ''}${t === slot ? ` data-day="${d}" data-n="${k}" ${t.live ? '' : 'disabled'}` : ''}`
     const item = (t) => `<button class="club-row" ${attrs(t)}>
       ${icon(t.glyph, 23)}
       <span><b>${t.label}</b>
       ${
-        t === slot && !ready
+        t === slot && !ready && !repair
           ? `<small class="next-check">${koreaTime(at, now)}<span class="confirm-slot">${t.cta}</span></small>`
           : `<small>${t.summary}</small>`
       }
@@ -152,31 +200,32 @@ const Checkin = (() => {
     return `<section class="checkin club-home" aria-label="오늘의 활동" data-ready="${ready}" data-date="${target.day}" data-claim="${status.routes.trainClaim}">
       <div class="club-hero">
         ${scenic ? `<div class="cover story-landscape"><img src="${lead.image}" alt=""></div>` : `<div class="cover"><img class="player" src="${portrait(state.player)}" alt="골프 선수 ${playerName()}"></div>`}
-        ${GolfStory.pin()}
         <button class="today-link" data-do="todayTasks"><span>오늘 할 일</span> ${status.items.length ? `<b>${status.items.length}</b>` : icon('check', 17)}</button>
-        <small>${icon(lead.glyph, 20)}${lead.tag}</small>
+        <small class="lead-tag">${icon(lead.glyph, 18)}${lead.tag}</small>
         <h2>${lead.title}</h2>
         <p>${lead.tip}</p>
-        <button class="club-main primary ${lead === slot ? 'confirm-slot' : ''}" ${attrs(lead)}>
-          ${lead.cta}${lead.live || free ? icon('arrow', 28) : ''}
+        <button class="club-main primary ${lead === slot && !repair ? 'confirm-slot' : ''}" ${attrs(lead)}>
+          ${lead.cta}${icon('arrow', 23)}
         </button>
-        ${free ? `<button class="story-wait" ${attrs(slot)}>${icon('calendar', 17)} ${slot.label} · ${koreaTime(at, now)} <small class="confirm-slot">${slot.cta}</small></button>` : ''}
-        ${p.stats ? '' : Routine.warning(p)}
+        ${waiting ? `<button class="story-wait" ${attrs(slot)}>${icon('calendar', 17)} ${slot.label} · ${koreaTime(at, now)} <small class="confirm-slot">${slot.cta}</small></button>` : ''}
       </div>
       <div class="club-details">
         ${profile(target.day)}
-        ${status.session.job ? TrainingView.link(now) : ''}
+        ${session.job && !session.job.ready ? TrainingView.link(now) : ''}
         <div class="club-choices">${others.map(item).join('')}</div>
-        ${InviteView.link(target.day)}
-        ${status.session.job ? '' : TrainingView.link(now)}
-        ${ShotBook.home(target.day)}
-        ${Clubhouse.collectionLink()}
+        ${primary === 'invite' ? '' : InviteView.link(target.day)}
+        <div class="club-list">
+          ${primary === 'training' || session.job ? '' : TrainingView.link(now)}
+          ${ShotBook.home(target.day)}
+          ${Clubhouse.collectionLink()}
+        </div>
         <div class="club-links">
+          ${GolfStory.pin()}
           ${swingButton}
           <button data-do="tour">${icon('trophy', 19)}대회 일정</button>
           <button data-do="checkInfo">${icon('info', 19)}${state.checkin ? '확인 내역' : '진행 방법'}</button>
         </div>
-        <button id="speech" data-do="talk">${speech()}</button>
+        <button id="speech" data-do="talk">${speech(primary)}</button>
       </div>
     </section>`
   }
@@ -239,7 +288,8 @@ const Checkin = (() => {
     }
     const remaining = at - now
     if (remaining > 0) {
-      el.querySelector('.confirm-slot').textContent = countdown(remaining)
+      const timer = el.querySelector('.confirm-slot')
+      if (timer) timer.textContent = countdown(remaining)
       const fraction = 1 - remaining / (at - state.checkin.confirmedAt)
       const progress = el.querySelector('.checkin-track i')
       if (progress) progress.style.width = 100 * Math.max(0, Math.min(1, fraction)) + '%'

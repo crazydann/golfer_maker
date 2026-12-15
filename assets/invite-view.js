@@ -12,15 +12,15 @@ const InviteView = (() => {
   function link(day) {
     if (state.phase !== 'plan') return ''
     const { ready, current, next, tally } = Invite.card(state, day)
+    const course = ready ? current : next
     const tip = ready
       ? current.number === 1
-        ? '서진의 9홀 초대'
+        ? '서진과 9홀 초청전'
         : `${current.number}번 홀 · 깃발 ${tally.carry + 1}개`
       : `내일 · ${next.name} 파${next.par}`
-    return `<button data-do="invite" class="invite-link">
-      ${Clubhouse.marker(6, 40)}
+    return `<button data-do="invite" class="invite-link" data-hole="${course.id}">
       <span><b>하루 한 홀</b><small>${tip}</small></span>
-      ${icon('chevron', 18)}
+      <span class="invite-count">${ready ? current.number + ' / 9' : icon('check', 17) + ' 오늘 완료'}${icon('chevron', 16)}</span>
     </button>`
   }
 
@@ -53,12 +53,12 @@ const InviteView = (() => {
         <div><b>서진은 ${resultName(current.rival)}로 마쳤어요</b><span>${skill(current)} ${state.stats[current.id]}</span></div>
         <p>${current.text}</p>
       </div>
-      ${TrainingView.applied(current.id, day)}
+      ${OddsView.applied(current.id, day, true)}
       <div class="invite-lines">
         ${current.choices.map((label, i) => {
           const [birdie, par, bogey] = odds[i]
           return `<button data-do="invitePlay" data-day="${day}" data-n="${i}">
-            <b>${label}</b>
+            <b><span class="invite-tactic">${i ? '과감' : '안전'}</span>${label}</b>
             <small>버디 ${birdie}% · 파 ${par}% · 보기 ${bogey}%</small>
           </button>`
         }).join('')}

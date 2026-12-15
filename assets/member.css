@@ -61,6 +61,20 @@
 #membership #member-error { color: #ffb2a4; }
 #membership #member-check, .member-line b { color: var(--green); }
 #membership .primary:disabled { opacity: .55; }
+#membership .primary[aria-busy=true] { opacity: 1; }
+#membership .primary[aria-busy=true]::before {
+  content: '';
+  width: 1em;
+  height: 1em;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: issue-member-number .85s linear infinite;
+}
+@keyframes issue-member-number { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  #membership .primary[aria-busy=true]::before { display: none; }
+}
 @media (max-width: 370px) {
   #member-card img { width: 54px; height: 54px; }
   #member-card b { font-size: 1.15rem; }

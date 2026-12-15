@@ -69,7 +69,7 @@ const validId = id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id
 const validNumber = s => typeof s === 'string' && /^[0-9]{8}$/.test(s)
 const validRoom = s => typeof s === 'string' && /^[0-9a-f]{32}$/.test(s)
 const reserved = new Set(['admin', 'administrator', 'manager', '운영자', '관리자', '골퍼메이커', 'system', 'official', 'gm', '공식'])
-function validName(name) {
+export function validName(name) {
   if (typeof name !== 'string' || !/^[가-힣a-zA-Z0-9]{2,8}$/.test(name)) return false
   const key = name.toLowerCase()
   return !reserved.has(key) && !/(시발|씨발|병신|개새끼|좆|씨팔|fuck)/.test(key)
@@ -138,17 +138,20 @@ export async function register(nickname) {
     const number = String(10000000 + crypto.getRandomValues(new Uint32Array(1))[0] % 90000000)
     const numberMarker = golfDoc(db, 'takenNumbers', number)
     const result = await runTransaction(db, async tx => {
-      const existing = profile(uid, (await tx.get(own)).data())
-      if (existing) return existing
-      if ((await tx.get(nameMarker)).exists()) throw Error('taken')
-      if ((await tx.get(numberMarker)).exists()) return null
+      const [ownDoc, nameDoc, numberDoc] = await Promise.all([
+        tx.get(own), tx.get(nameMarker), tx.get(numberMarker),
+      ])
+      // A second tab may have enrolled first. Its save must be reconciled.
+      if (ownDoc.exists()) return { profile: profile(uid, ownDoc.data()), created: false }
+      if (nameDoc.exists()) throw Error('taken')
+      if (numberDoc.exists()) return null
       const card = { nickname, key, number, changes: 0, accepts: true }
       tx.set(own, card)
       tx.set(golfDoc(db, 'nicknames', key), { uid })
       tx.set(golfDoc(db, 'numbers', number), { uid })
       tx.set(nameMarker, { taken: true })
       tx.set(numberMarker, { taken: true })
-      return { uid, ...card }
+      return { profile: { uid, ...card }, created: true }
     })
     if (result) return result
   }
@@ -205,8 +208,8 @@ export async function writeSave(data, expectedRev) {
   if (!Number.isSafeInteger(expectedRev) || expectedRev < 0) throw Error('conflict')
   const ref = golfDoc(db, 'saves', uid)
   return runTransaction(db, async tx => {
-    const before = (await tx.get(ref)).data()
-    if ((before?.rev ?? 0) !== expectedRev) throw Error('conflict')
+    const before = await tx.get(ref)
+    if (expectedRev === 0 ? before.exists() : before.data()?.rev !== expectedRev) throw Error('conflict')
     const rev = expectedRev + 1
     tx.set(ref, { data, rev, updatedAt: serverTimestamp() })
     return rev

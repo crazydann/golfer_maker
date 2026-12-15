@@ -22,11 +22,31 @@ DISABLED = """
 export const firebaseConfig = { apiKey: '', projectId: 'demo-golfer-maker' }
 export const emulator = false
 """
+# Only the browser UI is under test here. Keep the three network responses
+# independent so a slow name hint or backup cannot hide a regression.
+STAGED_MEMBER = """
+export {validName, errorText} from './members-api.js?validators'
+export const ready = async () => null, login = async () => 'demo', getProfile = async () => null
+export const watchSocial = () => () => {}
+export const nicknameAvailable = () => new Promise(() => {})
+export async function register(nickname) {
+    if (nickname === '중복이름') throw Error('taken')
+    await new Promise(resolve => {window.confirmMember = resolve})
+    return {created:true, profile:{uid:'demo', nickname, number:'12345678', changes:0, accepts:true}}
+}
+export async function writeSave(data, rev) {
+    if (rev !== 0 || !JSON.parse(data).game) throw Error('invalid')
+    if (!window.failBackup) await new Promise((_, reject) => {
+        window.failBackup = () => reject({code:'unavailable'})
+    })
+    return 1
+}
+"""
 HOME = "#schedule [data-do=friends]"
 CLOSE = "dialog .dialog-head [data-do=close]"
 
 
-def phone(browser, errors, identity=None, *, large=False, site_config=False):
+def phone(browser, errors, identity=None, *, large=False, site_config=False, staged=False):
     width, height = (320, 620) if large else (390, 844)
     page = browser.new_page(
         viewport={"width": width, "height": height}, has_touch=True, is_mobile=True,
@@ -39,7 +59,9 @@ def phone(browser, errors, identity=None, *, large=False, site_config=False):
         dest = urlsplit(route.request.url)
         if dest[:2] == urlsplit(SITE)[:2]:
             if not site_config and dest.path.endswith("/assets/firebase-config.js"):
-                return route.fulfill(content_type="text/javascript", body=DEMO if identity else DISABLED)
+                return route.fulfill(content_type="text/javascript", body=DEMO if identity or staged else DISABLED)
+            if staged and dest.path.endswith("/assets/members-api.js") and not dest.query:
+                return route.fulfill(content_type="text/javascript", body=STAGED_MEMBER)
             return route.continue_()
         if identity and dest.scheme == "http" and dest.netloc in ("127.0.0.1:8080", "127.0.0.1:9099"):
             return route.continue_()
@@ -154,6 +176,39 @@ def check_site_login(browser):
     assert not errors, errors
     page.close()
     print("PASS shared web configuration, Google button and unchanged guest save (no sign-in)", flush=True)
+
+
+def check_registration_steps(browser):
+    errors = []
+    page = phone(browser, errors, large=True, staged=True)
+    before = create(page, "해오름")
+    settings(page)
+    tap(page, "memberLogin")
+    field = page.locator("#member-name")
+    submit = page.locator("[data-do=memberRegister]")
+    field.fill("관리자")
+    assert submit.is_disabled()
+    field.fill("중복이름")
+    assert submit.is_enabled()
+    tap(page, "memberRegister")
+    page.locator("#member-suggestions button").first.wait_for()
+    assert submit.is_disabled()
+    field.fill("바다골퍼")
+    field.press("Enter")
+    assert submit.is_disabled() and submit.get_attribute("aria-busy") == "true"
+    assert not page.locator("#member-card").count()
+    page.evaluate("confirmMember()")
+    page.locator("#member-card").filter(has_text="바다골퍼").wait_for()
+    status = page.locator("#sync-state")
+    assert "저장하는 중" in status.inner_text()
+    page.evaluate("failBackup()")
+    status.filter(has_text="다시 시도").wait_for()
+    assert page.evaluate("JSON.parse(localStorage.getItem(saveKey)).game") == before
+    tap(page, "memberBackup")
+    status.filter(has_text="계정에 저장됨").wait_for()
+    assert not errors, errors
+    page.close()
+    print("PASS registration without waiting for hint, card after confirmation, backup failure and retry", flush=True)
 
 
 def companion_login(page):
@@ -319,6 +374,7 @@ if __name__ == "__main__":
             else:
                 check_guest(browser)
                 check_site_login(browser)
+                check_registration_steps(browser)
         except Exception:
             trace = traceback.format_exc()
             print("::error::" + (trace[:640] + " " + trace[-480:]).replace("\n", " "))

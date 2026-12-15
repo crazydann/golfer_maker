@@ -3,7 +3,7 @@
 const MemberView = (() => {
   const session = 'gm-session', revision = 'gm-season-sync'
   let service, user, member, syncing, task, timeout, conflict, lastData, rev = 0
-  let note = '', connected = false, busy = false
+  let note = '', connected = false, busy = false, enrolling = false
   const prefers = () => {
     try { return localStorage.getItem(session) } catch { return null }
   }
@@ -77,7 +77,10 @@ const MemberView = (() => {
         const next = await service.writeSave(data, rev)
         if (owner !== member?.uid || prefers() !== owner) return
         baseline(next, data)
-        if (snapshot() !== data) changed()
+        if (snapshot() !== data) {
+          showNote('기기에 저장됨 · 다음 변경사항 동기화 중…')
+          changed()
+        }
       } catch (e) {
         if (e.message === 'conflict') {
           connected = false
@@ -168,8 +171,10 @@ const MemberView = (() => {
       <button class="member-sub" data-do="member">${enabled ? '돌아가기' : '공유하지 않기'}</button>`)
   }
 
-  async function reconcile(interactive) {
-    const cloud = await service.readSave()
+  async function reconcile(interactive, created) {
+    // The first upload already checks for a pre-existing save transactionally.
+    // A returning account must still read the server before choosing a golfer.
+    const cloud = created ? null : await service.readSave()
     if (cloud) CloudSeason.parse(cloud.data, member.uid)
     if (staleSeason()) return location.reload()
     const local = snapshot()
@@ -187,13 +192,16 @@ const MemberView = (() => {
       return
     }
     baseline(cloud?.rev ?? 0, cloud?.data ?? null)
-    if (action === 'upload') await flush()
+    if (action === 'upload') {
+      const upload = flush()
+      if (!created) await upload
+    }
     if (interactive && onScreen()) {
       if (!creating && InviteGate.pendingFriend()) InviteGate.receiveFriend()
       else card()
     }
   }
-  async function activate(profile, interactive) {
+  async function activate(profile, interactive, created = false) {
     member = profile
     connected = false
     localStorage.setItem(session, user)
@@ -201,7 +209,7 @@ const MemberView = (() => {
     usage.record('service_opened')
     paint()
     SocialView.start()
-    await reconcile(interactive)
+    await reconcile(interactive, created)
     OnlineSync.refresh(true)
   }
   async function fetchAccount() {
@@ -234,6 +242,7 @@ const MemberView = (() => {
   }
   function open() {
     if (member && connected && !conflict) return card()
+    if (enrolling) return stage('회원번호를 발급하고 있어요…')
     stage('회원 정보를 확인하고 있어요…')
     return initialize()
   }
@@ -268,7 +277,7 @@ const MemberView = (() => {
     panel(`<h3>${rename ? '새 닉네임 정하기' : '골퍼 메이커 가입'}</h3>
       <p>${rename ? '한 번만 바꿀 수 있어요. 선수 이름은 유지돼요.' : '친구에게 보여줄 닉네임을 정해 주세요. 선수 이름과 달라도 돼요.'}</p>
       <label for="member-name">한글·영문·숫자 2~8자</label>
-      <input id="member-name" autocomplete="off" maxlength="8" autocapitalize="off" spellcheck="false">
+      <input id="member-name" autocomplete="off" maxlength="8" autocapitalize="off" spellcheck="false" enterkeyhint="done">
       <small id="member-error" role="alert" hidden></small>
       <small id="member-check" role="status"></small>
       <div id="member-suggestions"></div>
@@ -279,12 +288,14 @@ const MemberView = (() => {
     const input = $('member-name')
     const submit = popup.querySelector('[data-do=memberRegister]')
     const name = () => input.value.normalize().trim()
+    const label = submit.textContent
+    let debounce, checkVersion = 0
     const error = (e, value) => {
       if (!input.isConnected || value !== name()) return
       $('member-error').textContent = message(e)
       $('member-error').hidden = false
       $('member-check').textContent = ''
-      submit.disabled = true
+      submit.disabled = e.message === 'taken' || !service.validName(value)
       if (e.message === 'taken') {
         const base = value.slice(0, 5)
         for (const n of [72, 81, 99]) {
@@ -295,18 +306,22 @@ const MemberView = (() => {
         }
       }
     }
-    let debounce
     function check() {
       clearTimeout(debounce)
+      const version = ++checkVersion
       const value = name()
       $('member-error').hidden = true
       $('member-check').textContent = ''
       $('member-suggestions').replaceChildren()
       submit.disabled = true
       if (value.length < 2) return
-      $('member-check').textContent = '확인 중…'
+      if (!service.validName(value)) return error(Error('nickname'), value)
+      // The live hint is optional. Registration itself checks availability
+      // atomically, even if the player presses the button right away.
+      submit.disabled = rename
+      $('member-check').textContent = '닉네임 확인 중…'
       debounce = setTimeout(async () => {
-        if (!input.isConnected) return
+        if (!input.isConnected || version !== checkVersion) return
         try {
           if (rename && value === member.nickname) {
             if (input.isConnected && name() === value) $('member-check').textContent = '현재 닉네임이에요.'
@@ -314,29 +329,47 @@ const MemberView = (() => {
           }
           const sameKey = rename && value.toLowerCase() === member.key
           if (!sameKey && !await service.nicknameAvailable(value)) throw Error('taken')
-          if (!input.isConnected || name() !== value) return
+          if (version !== checkVersion || !input.isConnected || name() !== value) return
           $('member-check').textContent = '사용할 수 있는 닉네임이에요.'
           submit.disabled = false
-        } catch (e) { error(e, value) }
+        } catch (e) { if (version === checkVersion) error(e, value) }
       }, 350)
     }
     input.addEventListener('input', check)
+    input.addEventListener('keydown', e => {
+      if (!rename && e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) submit.click()
+    })
     if (!rename && hasSeason) { input.value = playerName().replaceAll(' ', ''); check() }
     submit.onclick = async () => {
       if (submit.disabled || busy) return
       const value = name()
+      clearTimeout(debounce)
+      checkVersion++
       busy = input.disabled = submit.disabled = true
+      enrolling = !rename
+      submit.setAttribute('aria-busy', 'true')
+      submit.textContent = rename ? '닉네임 변경 중…' : '회원번호 발급 중…'
+      $('member-check').textContent = rename ? '' : '닉네임과 회원번호를 확인하고 있어요.'
+      $('member-error').hidden = true
+      const options = popup.querySelectorAll('#membership .member-sub')
+      options.forEach(button => { button.disabled = true })
       try {
         if (rename) {
           member = await service.rename(value)
           paint()
           if (onScreen()) card()
-        } else await activate(await service.register(value), true)
+        } else {
+          const { profile, created } = await service.register(value)
+          await activate(profile, true, created)
+        }
       } catch (e) {
         input.disabled = false
-        if (member && onScreen()) problem(e)
+        submit.removeAttribute('aria-busy')
+        submit.textContent = label
+        options.forEach(button => { button.disabled = false })
+        if ((member || !input.isConnected) && onScreen()) problem(e)
         else error(e, value)
-      } finally { busy = false }
+      } finally { busy = enrolling = false }
     }
   }
 

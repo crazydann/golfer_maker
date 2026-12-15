@@ -2,8 +2,18 @@
 
 from os import getenv
 from shutil import which
+from traceback import extract_tb
 
 from playwright.sync_api import sync_playwright
+
+
+def open_game(page):
+    # A cold Pages load and later navigations can include a service worker update.
+    # Keep interaction checks at five seconds after the document has loaded.
+    page.set_default_timeout(5000)
+    page.set_default_navigation_timeout(30000)
+    response = page.goto(getenv("GOLFER_URL", "http://127.0.0.1:8000/"))
+    assert response and response.ok, "Game document failed to load"
 
 
 def confirm_week(page):
@@ -42,8 +52,7 @@ def check_season(browser, width, height):
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("requestfailed", lambda request: errors.append(request.url))
     page.on("response", lambda response: errors.append((response.status, response.url)) if response.status >= 400 else None)
-    page.set_default_timeout(5000)
-    page.goto(getenv("GOLFER_URL", "http://127.0.0.1:8000/"))
+    open_game(page)
     page.evaluate("document.fonts.ready")
     assert page.title() == "골퍼 메이커"
 
@@ -332,8 +341,7 @@ def check_practice(browser):
     page = browser.new_page(viewport={"width": 390, "height": 844})
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
-    page.set_default_timeout(5000)
-    page.goto(getenv("GOLFER_URL", "http://127.0.0.1:8000/"))
+    open_game(page)
     page.click('[data-do="begin"]')
     result = page.locator("#putt-result")
 
@@ -408,7 +416,18 @@ def check_practice(browser):
 if __name__ == "__main__":
     with sync_playwright() as playwright:
         chromium = playwright.chromium.launch(executable_path=which("chromium"))
-        check_practice(chromium)
-        for size in [(1366, 768), (390, 844), (320, 620)]:
-            check_season(chromium, *size)
-        chromium.close()
+        stage = "weekly practice"
+        try:
+            check_practice(chromium)
+            for size in [(1366, 768), (390, 844), (320, 620)]:
+                stage = f"season {size[0]}x{size[1]}"
+                check_season(chromium, *size)
+        except Exception as error:
+            if getenv("GITHUB_ACTIONS"):
+                # CI annotations remain accessible even when log downloads are restricted.
+                frames = [f for f in extract_tb(error.__traceback__) if f.filename == __file__]
+                line = frames[-1].lineno if frames else 1
+                print(f"::error file=smoke.py,line={line}::{stage} failed with {type(error).__name__} at line {line}")
+            raise
+        finally:
+            chromium.close()

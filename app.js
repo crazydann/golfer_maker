@@ -407,6 +407,7 @@ popup.addEventListener('close', () => {
   }
 })
 function show(title, content, dismissible = true) {
+  OnlineSync.leave()
   SwingStudio.stop()
   canClose = dismissible
   if (!popup.open) menuTrail.length = 0
@@ -1076,6 +1077,7 @@ const actions = {
   ...GolfStory.actions,
   ...InviteView.actions,
   ...FriendlyView.actions,
+  ...OnlineView.actions,
   ...TrainingView.actions,
   yearOffer,
   newYear,

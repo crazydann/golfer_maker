@@ -1,0 +1,287 @@
+'use strict'
+
+// A shot is saved locally before animation. Sending it later appends one
+// verified prefix at a time, even when several holes were played offline.
+const OnlineSync = (() => {
+  const B = OnlineBook
+  const key = 'golfer-maker-online-1'
+  const configKey = 'golfer-maker-firebase-web'
+  const byToken = token => book.find(e => e.token === token)
+  const token = () => [...crypto.getRandomValues(new Uint8Array(16))]
+    .map(n => n.toString(16).padStart(2, '0')).join('')
+  const sends = new Map()
+  const problems = new Map()
+  let book = [], saved, webKey, broken = false, configured = false
+  let joining = null, reserving = false, recovery
+  let connection, watching, stop, callback, lastRefresh = 0, watchVersion = 0
+
+  function load() {
+    try {
+      saved = localStorage.getItem(key)
+      const data = saved === null ? [] : JSON.parse(saved)
+      // While reserving a seat, the golfer and the book are one atomic
+      // storage write. Only confirmed seats are available for play.
+      const rooms = Array.isArray(data) ? data : data.rooms
+      const draft = Array.isArray(data) ? null : data.joining
+      if (!B.valid(rooms) || (draft && !B.valid([...rooms, draft]))) throw Error('storage')
+      book = rooms
+      joining = draft
+      broken = false
+    } catch {
+      book = []
+      joining = null
+      broken = true
+    }
+  }
+  load()
+
+  const setup = location.protocol === 'file:' ? Promise.resolve() :
+    import('./firebase-config.js').then(({ firebaseConfig, emulator }) => {
+      try { webKey = localStorage.getItem(configKey) } catch {}
+      configured = !!(emulator || firebaseConfig.apiKey || webKey)
+    }).catch(() => {})
+
+  function configure(value) {
+    if (value && !/^AIza[\w-]{35}$/.test(value)) throw Error('key')
+    if (value) localStorage.setItem(configKey, value)
+    else localStorage.removeItem(configKey)
+  }
+
+  function write(next, draft = joining) {
+    if (broken || !next || !B.valid(next)) throw Error('storage')
+    try {
+      if (saved !== localStorage.getItem(key)) {
+        load()
+        throw Error('stale')
+      }
+      const json = JSON.stringify(draft ? { rooms: next, joining: draft } : next)
+      localStorage.setItem(key, json)
+      saved = json
+      book = next
+      joining = draft
+    } catch (error) {
+      if (error.message === 'stale') throw error
+      throw Error('storage')
+    }
+  }
+  const put = entry => write(B.put(book, entry, Date.now()))
+
+  async function client() {
+    await setup
+    if (!configured) throw Error('setup')
+    if (!navigator.onLine) throw Error('offline')
+    if (!connection) connection = import('./firebase-transport.js')
+      .then(module => module.connect(webKey))
+      .catch(error => { connection = null; throw error })
+    return connection
+  }
+  function errorText(error) {
+    const messages = {
+      'auth/operation-not-allowed': '익명 로그인이 꺼져 있어요. 운영자가 Firebase에서 사용 설정해야 해요.',
+      'auth/configuration-not-found': 'Firebase 로그인을 먼저 설정해 주세요.',
+      'auth/invalid-api-key': 'Firebase 웹 앱 설정을 확인해 주세요.',
+      'permission-denied': '경기에 접근할 수 없어요. 운영자에게 경기방 권한 확인을 요청하세요.',
+      'failed-precondition': '온라인 경기장 설정을 확인해 주세요.',
+      'not-found': '경기장을 찾을 수 없어요. 초대 주소를 확인해 주세요.',
+      'resource-exhausted': '온라인 경기장 사용량이 많아요. 잠시 후 다시 시도해 주세요.',
+      'auth/too-many-requests': '잠시 후 다시 시도해 주세요.',
+      setup: '이 기기에 온라인 대결이 아직 연결되지 않았어요. 기존 친구 대결은 계속 이용할 수 있어요.',
+      offline: '인터넷에 연결하면 기록을 다시 맞춰요.',
+      invalid: '이 초대 주소의 경기를 찾을 수 없어요.',
+      full: '네 명이 모두 참가한 경기예요.',
+      storage: '이 브라우저의 저장 공간을 확인해 주세요. 육성 기록은 그대로예요.',
+      stale: '다른 창에서 경기를 진행했어요. 다시 열어 주세요.',
+      identity: '참가할 때 사용한 기기와 브라우저에서 열어 주세요.',
+      conflict: '기록이 일치하지 않아 전송을 멈췄어요. 원래 경기를 진행한 기기에서 확인해 주세요.',
+      limit: '경기 보관함이 가득 찼어요. 완료한 경기를 정리해 주세요.',
+    }
+    return messages[error.code] || messages[error.message] || '경기장에 연결하지 못했어요. 인터넷 연결과 경기장 설정을 확인해 주세요.'
+  }
+
+  function confirm(entry) {
+    write(B.put(book, entry, Date.now()), null)
+    callback?.(entry.token)
+    return entry
+  }
+  // The server may have accepted a golfer just as the app closed. Recover
+  // only if the account, course and original card match the saved draft.
+  async function recover(api) {
+    if (recovery) return recovery
+    const draft = joining
+    if (!draft || reserving || api.uid !== draft.uid) return
+    recovery = api.read(draft.token).then(doc => {
+      if (joining !== draft) return byToken(draft.token)
+      if (!doc?.players?.[api.uid]) {
+        write(book, null)
+        return
+      }
+      const entry = B.sync(draft, doc)
+      if (!entry) throw Error('conflict')
+      return confirm(entry)
+    }).finally(() => { recovery = null })
+    return recovery
+  }
+  async function preview(key) {
+    const api = await client()
+    if (joining?.token === key) await recover(api)
+    if (byToken(key)) return
+    const room = await api.read(key)
+    if (!B.verify(room)) throw Error('invalid')
+    if (room.players[api.uid]) throw Error('identity')
+    return room
+  }
+  async function enter(state, invitation) {
+    const api = await client()
+    const restored = await recover(api)
+    if (!invitation && restored?.me.id === 1) return restored
+    const id = invitation?.token ?? token()
+    if (byToken(id)) return byToken(id)
+    if (book.length >= B.limit) throw Error('limit')
+    const now = Date.now()
+    const course = invitation?.course ?? (crypto.getRandomValues(new Uint32Array(1))[0] || 1)
+    const uid = api.uid
+    let entry
+    reserving = true
+    try {
+      await api.transact(id, current => {
+        if (invitation) {
+          if (!B.verify(current) || current.course !== course) throw Error('invalid')
+          if (current.players[uid]) throw Error('identity')
+          if (Object.keys(current.players).length >= 4) throw Error('full')
+        } else if (current) throw Error('conflict')
+        entry = B.begin(book, state, id, uid, course, now, current)
+        if (!entry) throw Error('conflict')
+        // A concurrent join may change the seat number on transaction retry.
+        write(book, entry)
+        return current ? { ...current, players: entry.players }
+          : { version: 1, host: uid, course, players: entry.players }
+      })
+      return confirm(entry)
+    } finally { reserving = false }
+  }
+
+  function receive(id, doc) {
+    const local = byToken(id)
+    if (!local) return
+    const entry = B.sync(local, doc)
+    // A listener may deliver an earlier snapshot while a transaction
+    // acknowledgement is already local. Never rewind a seat.
+    if (!entry) {
+      if (!B.verify(doc)) throw Error('invalid')
+      return
+    }
+    const changed = JSON.stringify(local.players) !== JSON.stringify(entry.players)
+    if (changed) put(entry)
+    // An opponent's update cannot acknowledge a failed local upload.
+    const resolved = !B.dirty(entry) && problems.delete(id)
+    if (resolved || changed) callback?.(id)
+  }
+  function failed(id, error) {
+    problems.set(id, errorText(error))
+    callback?.(id)
+  }
+  async function push(id) {
+    const api = await client()
+    while (byToken(id) && B.dirty(byToken(id))) {
+      const local = byToken(id)
+      if (api.uid !== local.uid) throw Error('identity')
+      const updated = await api.transact(id, doc => {
+        const entry = B.sync(local, doc)
+        if (!entry) throw Error('conflict')
+        if (!B.dirty(entry)) return doc
+        const card = B.project(entry.me)
+        const through = doc.players[api.uid].scores.length + 1
+        card.scores = card.scores.slice(0, through)
+        card.picks = card.picks.slice(0, through)
+        if (card.focus >= through) card.focus = -1
+        return { ...doc, players: { ...doc.players, [api.uid]: card } }
+      })
+      receive(id, updated)
+    }
+  }
+  function flush(id) {
+    if (sends.has(id)) return sends.get(id)
+    if (!navigator.onLine || !byToken(id) || !B.dirty(byToken(id))) return
+    const task = push(id).catch(e => failed(id, e)).finally(() => sends.delete(id))
+    sends.set(id, task)
+    return task
+  }
+  function play(id, index, pick, focus) {
+    const entry = B.play(byToken(id), index, pick, focus)
+    if (!entry) throw Error('stale')
+    put(entry)
+    flush(id)
+    return entry
+  }
+
+  function pause() {
+    watchVersion++
+    stop?.()
+    stop = null
+  }
+  function leave() {
+    pause()
+    watching = null
+  }
+  async function watch(id) {
+    pause()
+    const version = watchVersion
+    watching = id
+    if (!navigator.onLine || document.hidden) return
+    try {
+      const api = await client()
+      if (version !== watchVersion || !byToken(id)) return
+      if (api.uid !== byToken(id).uid) throw Error('identity')
+      stop = api.watch(id, doc => {
+        if (version !== watchVersion) return
+        try { receive(id, doc) } catch (e) { failed(id, e) }
+      }, e => { if (version === watchVersion) failed(id, e) })
+      flush(id)
+    } catch (e) { if (version === watchVersion) failed(id, e) }
+  }
+  async function refresh(force = false) {
+    if ((!book.length && !joining) || !navigator.onLine || document.hidden || !configured) return
+    if (!force && Date.now() - lastRefresh < 60000) return
+    lastRefresh = Date.now()
+    if (joining && !reserving) {
+      // Keep the draft on network failure. Opening the invitation or
+      // creating a new game also retries recovery before taking a seat.
+      try { await recover(await client()) } catch {}
+    }
+    for (const entry of book) {
+      const id = entry.token
+      if (id === watching) continue
+      if (B.full(entry) && Object.values(entry.players).every(p => p.scores.length === 3)) continue
+      try {
+        const api = await client()
+        if (api.uid !== entry.uid) throw Error('identity')
+        if (B.dirty(entry)) await flush(id)
+        else receive(id, await api.read(id))
+      } catch (e) { failed(id, e) }
+    }
+  }
+  function listen(fn) {
+    callback = fn
+    setup.then(() => refresh())
+    function resume() {
+      if (document.hidden) return pause()
+      if (watching) watch(watching)
+      refresh(true)
+    }
+    document.addEventListener('visibilitychange', resume)
+    window.addEventListener('online', resume)
+    window.addEventListener('offline', () => callback?.(watching))
+    window.addEventListener('storage', event => {
+      if (event.key !== key && event.key != null) return
+      load()
+      callback?.(watching)
+    })
+  }
+
+  return {
+    setup, configure, listen, byToken, preview, enter, play, watch, leave, refresh, errorText,
+    rooms: () => book, problem: id => problems.get(id),
+    configured: () => configured, enabled: () => configured || book.length > 0,
+    remove: id => write(book.filter(e => e.token !== id)),
+  }
+})()

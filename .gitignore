@@ -1,0 +1,5 @@
+# Local Firebase CLI and emulator state
+/.firebase/
+/firebase-debug*.log
+/firestore-debug*.log
+/ui-debug*.log

@@ -1,0 +1,2 @@
+# Preserve esbuild output, including spaces inside SDK template strings.
+assets/firebase-sdk.js linguist-generated=true whitespace=-blank-at-eol

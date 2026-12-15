@@ -1,0 +1,66 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /golfRooms/{room} {
+      // Anyone signed in with the original invitation may preview this room.
+      // There is no permission to list rooms or access unrelated documents.
+      function invited() {
+        return request.auth != null && room.matches('^[0-9a-f]{32}$');
+      }
+
+      function emptySeat(p, number) {
+        return p is map
+          && p.keys().hasOnly(['id', 'name', 'gender', 'look', 'body', 'level', 'scores', 'picks', 'focus'])
+          && p.id is int && p.id == number
+          && p.name is string && p.name.matches('^[가-힣ㄱ-ㅎㅏ-ㅣa-zA-Z0-9 ]{1,6}$')
+          && !p.name.matches('^ .*|.* $')
+          && p.gender in ['female', 'male']
+          && p.look is int && p.look >= 0 && p.look <= 3
+          && p.body is int && p.body >= 0 && p.body <= 2
+          && p.level is int && p.level >= 1 && p.level <= 12
+          && p.scores == [] && p.picks == [] && p.focus is int && p.focus == -1;
+      }
+
+      function newRoom(data, uid) {
+        return data.keys().hasOnly(['version', 'createdAt', 'course', 'host', 'players'])
+          && data.version is int && data.version == 1 && data.createdAt == request.time
+          && data.course is int && data.course > 0 && data.course <= 4294967295
+          && data.host == uid
+          && data.players is map && data.players.keys().hasOnly([uid])
+          && emptySeat(data.players[uid], 1);
+      }
+
+      // An existing player may append exactly one hole and use focus once.
+      // These checks protect prior scores. A friendly game trusts the shot result.
+      function nextHole(old, next) {
+        let n = old.scores.size();
+        return n < 3 && next is map
+          && next.diff(old).affectedKeys().hasOnly(['scores', 'picks', 'focus'])
+          && next.scores is list && next.picks is list
+          && next.scores.size() == n + 1 && next.picks.size() == n + 1
+          && next.scores[n] is int && next.scores[n] in [-1, 0, 1]
+          && next.picks[n] is int && next.picks[n] in [0, 1]
+          && next.scores == old.scores.concat([next.scores[n]])
+          && next.picks == old.picks.concat([next.picks[n]])
+          && next.focus is int
+          && (next.focus == old.focus || (old.focus == -1 && next.focus == n));
+      }
+
+      function joinOrPlay(before, after, uid) {
+        let old = before.players;
+        let players = after.players;
+        return before.version == 1
+          && after.diff(before).affectedKeys().hasOnly(['players'])
+          && players is map && players.size() <= 4 && uid in players
+          && players.diff(old).affectedKeys().hasOnly([uid])
+          && (uid in old
+            ? nextHole(old[uid], players[uid])
+            : emptySeat(players[uid], players.size()));
+      }
+
+      allow get: if invited();
+      allow create: if invited() && newRoom(request.resource.data, request.auth.uid);
+      allow update: if invited() && joinOrPlay(resource.data, request.resource.data, request.auth.uid);
+    }
+  }
+}

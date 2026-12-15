@@ -73,6 +73,7 @@
 }
 #friendly,
 #friend-tee,
+.friend-context,
 #friend-board {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -456,6 +457,7 @@
   .club-events .invite-link small { font-size: 0.8rem; }
   #friendly,
   #friend-tee,
+  .friend-context,
   #friend-board { gap: 9px; }
   .friend-cover { padding: 12px 14px; }
   .friend-cover :is(.friend-player, .friend-group) { margin-top: 10px; }
@@ -472,3 +474,69 @@
   .friend-team { padding: 11px; }
   .friend-team div:last-child { font-size: 0.82rem; }
 }
+
+/* The invitation can be accepted before either player tees off. */
+#online-room, #online-live, #online-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+#online-list:empty { display: none; }
+.online-gate, .online-share {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  border-radius: 15px;
+  padding: 10px 14px;
+  border: 1px solid #b0efd151;
+  color: var(--green);
+  background: var(--mint);
+  min-height: 46px;
+}
+.online-gate { text-align: left; }
+.online-gate span { flex: 1; }
+.online-gate small { display: block; margin-top: 3px; }
+.online-share { justify-content: center; }
+.online-status, .online-seat {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.online-status { justify-content: space-between; }
+.online-status button {
+  color: var(--green);
+  flex: none;
+  padding: 10px;
+}
+.online-seats {
+  border-radius: 15px;
+  border: 1px solid var(--rule);
+  padding: 2px 12px;
+}
+.online-seat { min-height: 48px; }
+.online-seat .friend-face { width: 31px; height: 31px; }
+.online-seat small { margin-left: auto; white-space: nowrap; }
+.online-seat b { font-size: 0.94rem; overflow-wrap: anywhere; }
+.online-seat strong {
+  min-width: 2em;
+  text-align: right;
+  color: var(--gold);
+}
+.online-seat + .online-seat { border-top: 1px solid var(--rule); }
+.online-history p { margin-bottom: 9px; }
+#web-key {
+  display: block;
+  border-radius: 12px;
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  background: var(--pine);
+  font-size: 17px;
+  width: 100%;
+  min-width: 0;
+  padding: 12px;
+}
+#online-guide a { color: var(--green); text-decoration: underline; }
+#online-guide li { padding-block: 6px; }
+#copy-rules { margin-block: 9px; }
+#rules-message:not(:empty) { display: block; margin-bottom: 8px; }

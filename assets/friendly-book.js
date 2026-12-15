@@ -126,6 +126,6 @@ const FriendlyBook = (() => {
     return me ? update(book, { ...room, me }, now) : null
   }
 
-  return { limit, create, join, review, merge, play, roster, players, valid }
+  return { limit, create, join, review, merge, play, roster, players, valid, validLocal }
 })()
 if (typeof module !== 'undefined') module.exports = FriendlyBook

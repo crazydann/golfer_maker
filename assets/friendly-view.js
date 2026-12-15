@@ -71,9 +71,10 @@ const FriendlyView = (() => {
   }
 
   function pending() {
-    return book.some(remaining)
+    return OnlineView.pending() || book.some(remaining)
   }
   function teaser() {
+    if (OnlineView.pending()) return OnlineView.teaser()
     const open = book.find(remaining)
     if (open) return `${open.me.scores.length + 1}번 홀 이어하기`
     if (!book.length) return '3홀 · 2~4명'
@@ -109,6 +110,7 @@ const FriendlyView = (() => {
         <h3>친구와 한 라운드</h3>
         <div class="friend-player">${face(state.player)}<b>${playerName()} · Lv.${g.level(state)}</b></div>
       </div>
+      ${OnlineView.link()}
       ${rooms.length ? cardList(rooms[0]) :
         '<p>먼저 3홀을 치고 친구에게 링크를 보내세요. 같은 코스에서 합계 타수가 적은 선수가 이겨요.</p>'}
       ${full ? '<p>경기 보관함이 가득 찼어요. 지난 경기를 열어 삭제하면 새로 시작할 수 있어요.</p>'
@@ -120,8 +122,8 @@ const FriendlyView = (() => {
         <ol>
           <li>참가할 때의 능력치와 컨디션, 훈련 효과로 3홀을 쳐요. 체력과 일정은 소모하지 않아요.</li>
           <li>한 번만 쓸 수 있는 ‘집중’을 켜면 그 홀에서 버디 확률이 최대 10%p 오르고 보기 확률이 최대 5%p 내려가요.</li>
-          <li>친구는 초대 링크에서 경기를 마친 뒤 결과 링크를 돌려보내요. 받은 링크를 열어 순위표에 추가하세요.</li>
-          <li>점수는 자동으로 전송되지 않아요. 단체 채팅방에는 최신 순위표를 다시 공유해 주세요. 동점이면 공동 순위예요.</li>
+          <li>일반 대결은 친구가 경기를 마친 뒤 결과 링크를 돌려보내요. 받은 링크를 열어 순위표에 추가하세요.</li>
+          <li>일반 대결에서는 단체 채팅방에 최신 순위표를 다시 공유해 주세요. 동점이면 공동 순위예요.</li>
         </ol>
         <p>이 기기에 최대 ${B.limit}경기를 보관해요. 친구끼리 즐기는 친선 경기로 공식 순위나 상금은 없어요.</p>
       </details>`)
@@ -153,23 +155,23 @@ const FriendlyView = (() => {
     if (room && commit(book.filter((r) => r.id !== room.id))) lobby()
   }
 
-  function lines(room, focused) {
+  function lines(room, focused, mode = 'friend') {
     const index = room.me.scores.length
     const hole = F.course(room.id)[index]
     const chances = F.odds(room.me, index, focused)
     return hole.choices.map((title, i) => {
       const [birdie, par, bogey] = chances[i]
-      return `<button data-do="friendPlay" data-task="friends" data-n="${i}" data-day="${index}">
+      return `<button data-do="${mode}Play" data-task="friends" data-n="${i}" data-day="${index}">
         <b><span>${i ? '과감' : '안전'}</span>${title}</b>
         <small>버디 ${birdie}% · 파 ${par}% · 보기 ${bogey}%</small></button>`
     }).join('')
   }
   function tee(room) {
-    const { me, others } = room
+    panel('친구 대결', teeBody(room, B.roster(room)) + controls(), room)
+  }
+  function teeStatus({ me, others }, players) {
     const i = me.scores.length
-    const hole = F.course(room.id)[i]
     const rival = F.rank(others)[0]?.seat
-    const players = B.roster(room)
     // At the last tee the other scores are final. Give a concrete target
     // for this field without assuming that all four golfers have joined.
     let target = ''
@@ -182,34 +184,41 @@ const FriendlyView = (() => {
       else target = '선두의 최종 기록 ' + score(total(rival))
     }
     const previous = i ? `${i}번 홀 ${result(me.scores[i - 1])}` : '티오프'
-    panel('친구 대결', `
-      <div id="friend-tee" data-hole="${i + 1}">
+    return `<div class="friend-state" role="status">
+          ${face(me)}<span><b>${nameFor(me, players)} <strong>${score(total(me))}</strong></b><small>${previous}</small></span>
+          ${rival ? `<span>${face(rival)}<span><b>${nameFor(rival, players)}</b><small>이 홀 ${result(rival.scores[i])}</small></span></span>` : ''}
+        </div>
+        ${target ? `<div class="friend-target">${icon('flag', 17)} ${target}</div>` : ''}`
+  }
+  function teeBody(room, players, mode = 'friend') {
+    const { me } = room
+    const i = me.scores.length
+    const hole = F.course(room.id)[i]
+    return `<div id="friend-tee" data-hole="${i + 1}">
         <div class="friend-cover" data-course="${hole.id}">
           <small>${i + 1} / 3 홀 · 파${hole.par}</small><h3>${hole.name}</h3>
           <div>${g.activities[hole.id].stat} ${me.stats[hole.id]}</div>
         </div>
-        <div class="friend-state" role="status">
-          ${face(me)}<span><b>${nameFor(me, players)} <strong>${score(total(me))}</strong></b><small>${previous}</small></span>
-          ${rival ? `<span>${face(rival)}<span><b>${nameFor(rival, players)}</b><small>이 홀 ${result(rival.scores[i])}</small></span></span>` : ''}
-        </div>
-        ${target ? `<div class="friend-target">${icon('flag', 17)} ${target}</div>` : ''}
+        <div class="friend-context">${teeStatus(room, players)}</div>
         <p>${hole.text}</p>
-        ${me.focus < 0 ? `<button class="friend-focus" data-do="friendFocus" aria-pressed="false">
+        ${me.focus < 0 ? `<button class="friend-focus" data-do="${mode}Focus" aria-pressed="false">
           ${icon('target', 21)} <b>집중</b><small>경기당 한 번</small><i></i></button>`
           : `<small class="friend-used">${icon('check', 17)} ${me.focus + 1}번 홀에서 집중 사용</small>`}
-        <div class="friend-lines" aria-live="polite">${lines(room, false)}</div>
+        <div class="friend-lines" aria-live="polite">${lines(room, false, mode)}</div>
         <small class="friend-note">공략을 누르면 바로 쳐요. 홀마다 저장됩니다.</small>
-      </div>${controls()}`, room)
+      </div>`
   }
   function focus() {
-    const room = here()
+    toggleFocus(here(), 'friend')
+  }
+  function toggleFocus(room, mode) {
     const button = popup.querySelector('.friend-focus')
     if (!button || !room || room.me.focus >= 0) return
     const active = button.getAttribute('aria-pressed') === 'false'
     button.setAttribute('aria-pressed', active)
     button.querySelector('small').textContent = active ? '이 홀에 사용' : '경기당 한 번'
     const choices = popup.querySelector('.friend-lines')
-    choices.innerHTML = lines(room, active)
+    choices.innerHTML = lines(room, active, mode)
     DailyActions.paint(choices)
   }
   function play(pick, index) {
@@ -217,9 +226,10 @@ const FriendlyView = (() => {
     if (!room || room.me.scores.length !== index) return
     const focused = !!popup.querySelector('.friend-focus[aria-pressed="true"]')
     if (!commit(B.play(book, room.id, index, pick, focused, Date.now()))) return
-    const me = book[0].me
-    const hole = F.course(room.id)[index]
-    const restore = () => openRoom(room.id)
+    animate(book[0].me, room.id, index, pick, () => openRoom(room.id))
+  }
+  function animate(me, course, index, pick, restore) {
+    const hole = F.course(course)[index]
     const value = me.scores[index]
     if (autoSwing && !reducedMotion.matches)
       playSwing(hole.id, value, Boolean(pick), undefined, { friend: me, number: index + 1, restore })
@@ -241,11 +251,11 @@ const FriendlyView = (() => {
     }
   }
 
-  function standings(players, me) {
+  function standings(players, me, course = players[0].id) {
     const ranking = F.rank(players)
     const best = F.bestBall(players)
     const line = ranking.map(({seat, place, total}) =>
-      `<div class="friend-standing" data-id="${seat.id}" data-total="${total}" data-place="${place}">
+      `<div class="friend-standing" data-holes="3" data-id="${seat.id}" data-total="${total}" data-place="${place}">
         <span>${players.length === 1 ? '–' : place}</span>${face(seat)}
         <span><b>${nameFor(seat, players)}${seat.id === me?.id ? ' <em>나</em>' : ''}</b>
         <small>Lv.${seat.level} · ${12 + total}타</small></span>
@@ -262,7 +272,7 @@ const FriendlyView = (() => {
       </div>` : ''}
       <details class="friend-details">
         <summary>홀별 스코어카드 ${icon('down', 17)}</summary>
-        <div class="friend-scores"><span>✦ 집중</span>${F.course(players[0].id).map(h => `<span>${h.number}H<small>파${h.par}</small></span>`).join('')}</div>
+        <div class="friend-scores"><span>✦ 집중</span>${F.course(course).map(h => `<span>${h.number}H<small>파${h.par}</small></span>`).join('')}</div>
         ${players.map(detail).join('')}
       </details>`
   }
@@ -346,6 +356,8 @@ const FriendlyView = (() => {
       <button class="primary" data-do="friendRead">스코어카드 확인 ${icon('arrow', 21)}</button>${lobbyButton}`)
   }
   function read() {
+    const token = OnlineBook.token($('friend-input').value)
+    if (token) return OnlineView.invite(token)
     const cards = FriendlyLink.parse($('friend-input').value)
     if (cards) return preview(cards)
     $('friend-error').textContent = '링크를 읽지 못했어요. 주소 끝까지 복사했는지 확인하세요.'
@@ -389,6 +401,7 @@ const FriendlyView = (() => {
   }
 
   function welcome() {
+    if (OnlineBook.token(location.hash)) return OnlineView.welcome()
     const cards = FriendlyLink.parse(location.hash)
     if (!cards) return ''
     return `<aside class="friend-welcome">
@@ -397,7 +410,10 @@ const FriendlyView = (() => {
     </aside>`
   }
   function receive() {
-    if (!location.hash.startsWith('#friends=') || popup.open) return
+    if (popup.open) return
+    if (location.hash === '#firebase') return OnlineView.settings()
+    const match = location.hash.startsWith('#match=')
+    if (!match && !location.hash.startsWith('#friends=')) return
     if (creating) {
       const builder = document.querySelector('#creator .builder')
       if (!builder) return
@@ -406,14 +422,17 @@ const FriendlyView = (() => {
       return
     }
     if (state.phase !== 'plan') return
-    const cards = FriendlyLink.parse(location.hash)
+    const cards = match ? OnlineBook.token(location.hash) : FriendlyLink.parse(location.hash)
     // Leave the fragment intact until a golfer is ready, including across
     // a reload during creation, a tournament or a pending season rollover.
     history.replaceState(history.state, '', location.pathname + location.search)
+    if (match && cards) return OnlineView.invite(cards)
     if (cards) preview(cards)
     else problem('올바른 대결 링크가 아니에요. 친구에게 링크를 다시 받아 주세요.')
   }
   function listen() {
+    OnlineView.listen()
+    if (creating && location.hash === '#firebase') receive()
     window.addEventListener('hashchange', receive)
     popup.addEventListener('close', receive)
     window.addEventListener('storage', (event) => {
@@ -426,6 +445,7 @@ const FriendlyView = (() => {
   }
   return {
     link, pending, teaser, welcome, receive, listen,
+    face, nameFor, teeBody, teeStatus, toggleFocus, standings, animate,
     actions: {
       friends: lobby, friendStart: create, friendRoom: openRoom, friendPlay: play, friendFocus: focus,
       friendPaste: paste, friendRead: read, friendJoin: () => accept(true), friendMerge: () => accept(false),

@@ -13,6 +13,39 @@ env:
   GOLFER_URL: https://crazydann.github.io/golfer_maker/
   PLAYWRIGHT_VERSION: '1.55.0'
 jobs:
+  firebase:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    # Use the real SDK and rules against a demo project with local data only.
+    env:
+      GOLFER_URL: http://127.0.0.1:8029/
+      GOLFER_EMULATOR: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Prepare browser
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pw"
+          "$RUNNER_TEMP/pw/bin/pip" install "playwright==$PLAYWRIGHT_VERSION"
+          echo "$RUNNER_TEMP/pw/bin" >> "$GITHUB_PATH"
+          ln -s "$(command -v google-chrome)" "$RUNNER_TEMP/pw/bin/chromium"
+      - name: Test Firestore permissions and live play with anonymous users
+        run: |
+          python -m http.server 8029 --bind 127.0.0.1 > "$RUNNER_TEMP/game.log" 2>&1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl -fsS --retry 4 --retry-connrefused "$GOLFER_URL" -o /dev/null
+          npx --yes firebase-tools@15.40.0 emulators:exec --project demo-golfer-maker --only auth,firestore \
+            'node tools/firestore-rules.mjs && python online_smoke.py'
+
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -74,6 +107,9 @@ jobs:
       - name: Play and share a match across two phones
         if: matrix.suite == 'mobile'
         run: python friendly_smoke.py
+      - name: Check published online match UI with simulated room data
+        if: matrix.suite == 'mobile'
+        run: python online_smoke.py
       - name: Check timed training and recovery
         if: matrix.suite == 'mobile'
         run: python training_smoke.py
@@ -131,6 +167,10 @@ jobs:
         env:
           GOLFER_BROWSER: webkit
         run: python friendly_smoke.py
+      - name: Check published online match UI with simulated room data on WebKit
+        env:
+          GOLFER_BROWSER: webkit
+        run: python online_smoke.py
       - name: Check timed training and recovery on WebKit
         env:
           GOLFER_BROWSER: webkit

@@ -1,0 +1,163 @@
+'use strict'
+
+// The public roster is the last confirmed snapshot. Only the local golfer
+// keeps swing details, frozen odds and any shots still awaiting publication.
+const OnlineBook = (() => {
+  const rules = typeof module === 'undefined' ? Friendly : require('./friendly.js')
+  const link = typeof module === 'undefined' ? FriendlyLink : require('./friendly-link.js')
+  const local = typeof module === 'undefined' ? FriendlyBook : require('./friendly-book.js')
+  const limit = 12
+  const published = 'https://crazydann.github.io/golfer_maker/'
+  const validToken = (s) => typeof s === 'string' && /^[0-9a-f]{32}$/.test(s)
+  const validUid = (s) => typeof s === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(s) &&
+    s !== 'prototype' && !Object.hasOwn(Object.prototype, s) && !/^__.*__$/.test(s)
+  const validCourse = (n) => Number.isInteger(n) && n >= 1 && n <= 0xffffffff
+  const validTime = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 8640000000000000
+  const map = (o) => !!o && typeof o === 'object' && !Array.isArray(o) &&
+    (Object.getPrototypeOf(o) === Object.prototype || Object.getPrototypeOf(o) === null)
+  const identity = ['id', 'name', 'gender', 'look', 'body', 'level']
+  const fields = [...identity, 'scores', 'picks', 'focus']
+
+  function token(text) {
+    if (typeof text !== 'string' || text.length > 512) return null
+    const value = text.trim()
+    if (validToken(value)) return value
+    const [base, key, extra] = value.split('#match=')
+    if (extra !== undefined || !validToken(key)) return null
+    if (!base || base === published || base === published + 'index.html') return key
+    const here = globalThis.location
+    return here && ['http:', 'https:'].includes(here.protocol) &&
+      base === here.origin + here.pathname ? key : null
+  }
+
+  function project(me) {
+    if (!link.validSeat(me, true) || me.id > rules.size) return null
+    const { id, name, gender, look, body, level, scores, picks, focus } = me
+    return { id, name, gender, look, body, level, scores: [...scores], picks: [...picks], focus }
+  }
+
+  function rosterValid(players) {
+    if (!map(players)) return false
+    const keys = Object.keys(players)
+    if (!keys.length || keys.length > rules.size) return false
+    const ids = new Set()
+    for (const uid of keys) {
+      const seat = players[uid]
+      if (!validUid(uid) || !map(seat) || Object.keys(seat).length !== fields.length ||
+          !fields.every(key => Object.hasOwn(seat, key)) || !link.validSeat(seat, true) ||
+          seat.id > keys.length || ids.has(seat.id)) return false
+      ids.add(seat.id)
+    }
+    return true
+  }
+
+  function verify(doc) {
+    return map(doc) && doc.version === 1 && validCourse(doc.course) && validUid(doc.host) &&
+      Object.keys(doc).every(key => ['version', 'course', 'host', 'createdAt', 'players'].includes(key)) &&
+      rosterValid(doc.players) && doc.players[doc.host]?.id === 1
+  }
+
+  // A later card may extend an earlier one, but cannot change a choice,
+  // move the single focus boost or substitute another golfer.
+  function prefix(before, after) {
+    return !!after && identity.every(key => before[key] === after[key]) &&
+      before.scores.length <= after.scores.length &&
+      before.focus === (after.focus < before.scores.length ? after.focus : -1) &&
+      before.scores.every((n, i) => n === after.scores[i] && before.picks[i] === after.picks[i])
+  }
+  const advances = (before, after) => Object.keys(before).every(uid => prefix(before[uid], after[uid]))
+  const snapshot = players => Object.fromEntries(Object.entries(players).map(([uid, p]) => [uid, project(p)]))
+
+  function validEntry(entry) {
+    if (!map(entry)) return false
+    const { token, uid, course, me, players, updated } = entry
+    return validToken(token) && validUid(uid) && validCourse(course) && validTime(updated) &&
+      rosterValid(players) && Object.hasOwn(players, uid) && local.validLocal(me, course) &&
+      prefix(players[uid], me)
+  }
+
+  function valid(book) {
+    if (!Array.isArray(book) || book.length > limit) return false
+    const seen = new Set()
+    for (const entry of book) {
+      if (!validEntry(entry) || seen.has(entry.token)) return false
+      seen.add(entry.token)
+    }
+    return true
+  }
+
+  function begin(book, state, token, uid, course, now, doc = null) {
+    if (!valid(book) || book.length >= limit || book.some(e => e.token === token) ||
+        !validToken(token) || !validUid(uid) || !validCourse(course) || !validTime(now)) return null
+    if (doc !== null && (!verify(doc) || doc.course !== course || Object.hasOwn(doc.players, uid))) return null
+    const players = doc ? snapshot(doc.players) : {}
+    const id = Object.keys(players).length + 1
+    if (id > rules.size) return null
+    const me = rules.start(state, course, id, now)
+    if (!local.validLocal(me, course)) return null
+    players[uid] = project(me)
+    return { token, uid, course, me, players, updated: now }
+  }
+
+  function play(entry, index, pick, focus = false) {
+    if (!validEntry(entry) || entry.me.scores.length !== index) return null
+    const me = rules.play(entry.course, entry.me, pick, focus)
+    return me ? { ...entry, me } : null
+  }
+
+  function sync(entry, doc) {
+    if (!validEntry(entry) || !verify(doc) || doc.course !== entry.course ||
+        !advances(entry.players, doc.players)) return null
+    const cloud = doc.players[entry.uid]
+    let me = entry.me
+    if (!prefix(cloud, me)) {
+      if (!prefix(me, cloud)) return null
+      // Recover newer shots from another tab using the original draw and
+      // chances. Scores from the server never replace private local stats.
+      for (let i = me.scores.length; i < cloud.scores.length; i++) {
+        me = rules.play(entry.course, me, cloud.picks[i], cloud.focus === i)
+        if (!me || me.scores[i] !== cloud.scores[i]) return null
+      }
+    }
+    return { ...entry, me, players: snapshot(doc.players) }
+  }
+
+  function put(book, entry, now) {
+    if (!valid(book) || !validEntry(entry) || !validTime(now)) return null
+    const old = book.find(e => e.token === entry.token)
+    if (!old && book.length >= limit) return null
+    if (old && (old.uid !== entry.uid || old.course !== entry.course ||
+        !prefix(old.me, entry.me) || !advances(old.players, entry.players) ||
+        ['age', 'personality', 'energy', 'stats', 'life', 'chances'].some(key =>
+          JSON.stringify(old.me[key]) !== JSON.stringify(entry.me[key])))) return null
+    return [{ ...entry, updated: now }, ...book.filter(e => e.token !== entry.token)]
+  }
+
+  const dirty = entry => entry.players[entry.uid].scores.length < entry.me.scores.length
+  const pending = entry => entry.me.scores.length < 3
+  const full = entry => Object.keys(entry.players).length === rules.size
+  const seats = entry => Object.entries(entry.players)
+    .map(([uid, p]) => project(uid === entry.uid ? entry.me : p)).sort((a, b) => a.id - b.id)
+
+  // Count only results both players can see, independently of anyone still playing.
+  function opponents(book, uid) {
+    if (!validUid(uid) || !valid(book)) return []
+    const rows = new Map()
+    const total = p => p.scores.reduce((sum, n) => sum + n, 0)
+    for (const entry of book) {
+      if (entry.uid !== uid || entry.players[uid].scores.length !== 3) continue
+      const mine = total(entry.players[uid])
+      for (const [other, p] of Object.entries(entry.players)) {
+        if (other === uid || p.scores.length !== 3) continue
+        const row = rows.get(other) ?? { uid: other, name: p.name, wins: 0, ties: 0, losses: 0 }
+        const diff = mine - total(p)
+        row[diff < 0 ? 'wins' : diff > 0 ? 'losses' : 'ties']++
+        rows.set(other, row)
+      }
+    }
+    return [...rows.values()]
+  }
+
+  return { limit, token, project, verify, valid, begin, play, sync, put, dirty, pending, full, seats, opponents }
+})()
+if (typeof module !== 'undefined') module.exports = OnlineBook

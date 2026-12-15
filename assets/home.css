@@ -571,10 +571,6 @@ nav button[aria-current]::before {
   .club-details {
     padding: 5px var(--inset) 0;
   }
-  nav {
-    background: #0a1a17f7;
-    backdrop-filter: blur(18px);
-  }
   nav button[aria-current]::before {
     bottom: auto;
     top: -1px;

@@ -73,34 +73,36 @@
     <script src="pwa.js" defer></script>
   </head>
   <body>
-    <header>
-      <div class="wrap topbar">
-        <h1 aria-label="골퍼 메이커">
-          <svg viewBox="0 0 36 36" width="32" height="32" fill="none" aria-hidden="true">
-            <circle cx="18" cy="18" r="16.8" stroke="currentColor" />
-            <path d="M16 23V6.7c4.4-1.2 7.5 3.5 12 2.4-2 3-5.3 5.3-10.3 5.3V23zM5 22c4.6-3.5 9-3.8 15-3 4.4.7 7.6-1.4 10.5-4-3.3 4.8-7.6 6.3-12.2 5.4C13 19.4 9 20.5 5 22Z" fill="currentColor" />
-            <path d="M8 24c7 5 16 1.5 21-3.5-4.5 7-14.4 10.5-21 3.5" fill="currentColor" />
-            <circle cx="10" cy="14" r="2.1" fill="currentColor" />
-          </svg>
-          GOLFER MAKER
-        </h1>
-        <nav aria-label="게임 메뉴" id="nav"></nav>
-        <div class="tools" id="tools"></div>
-      </div>
-    </header>
-    <main>
-      <section id="creator" class="wrap stage" aria-label="선수 만들기" hidden></section>
-      <div id="career" class="wrap stage" hidden>
-        <section id="schedule" class="panel" aria-label="골퍼 육성"></section>
-      </div>
-      <footer>
-        <button id="install" class="secondary" data-do="install" hidden>
-          <img src="assets/app/icon-192.png" alt="" width="28" height="28" />홈 화면에 추가
-        </button>
-        <button id="update" class="secondary" data-do="update" hidden>새 버전으로 업데이트</button>
-        <p id="save-status" role="status"></p>
-      </footer>
-    </main>
+    <div id="game-scroll">
+      <header>
+        <div class="wrap topbar">
+          <h1 aria-label="골퍼 메이커">
+            <svg viewBox="0 0 36 36" width="32" height="32" fill="none" aria-hidden="true">
+              <circle cx="18" cy="18" r="16.8" stroke="currentColor" />
+              <path d="M16 23V6.7c4.4-1.2 7.5 3.5 12 2.4-2 3-5.3 5.3-10.3 5.3V23zM5 22c4.6-3.5 9-3.8 15-3 4.4.7 7.6-1.4 10.5-4-3.3 4.8-7.6 6.3-12.2 5.4C13 19.4 9 20.5 5 22Z" fill="currentColor" />
+              <path d="M8 24c7 5 16 1.5 21-3.5-4.5 7-14.4 10.5-21 3.5" fill="currentColor" />
+              <circle cx="10" cy="14" r="2.1" fill="currentColor" />
+            </svg>
+            GOLFER MAKER
+          </h1>
+          <nav aria-label="게임 메뉴" id="nav"></nav>
+          <div class="tools" id="tools"></div>
+        </div>
+      </header>
+      <main>
+        <section id="creator" class="wrap stage" aria-label="선수 만들기" hidden></section>
+        <div id="career" class="wrap stage" hidden>
+          <section id="schedule" class="panel" aria-label="골퍼 육성"></section>
+        </div>
+        <footer>
+          <button id="install" class="secondary" data-do="install" hidden>
+            <img src="assets/app/icon-192.png" alt="" width="28" height="28" />홈 화면에 추가
+          </button>
+          <button id="update" class="secondary" data-do="update" hidden>새 버전으로 업데이트</button>
+          <p id="save-status" role="status"></p>
+        </footer>
+      </main>
+    </div>
     <dialog aria-labelledby="title" id="popup"></dialog>
     <span hidden id="task-hint">지금 할 수 있는 활동이 있어요</span>
     <div id="toast" role="status"></div>

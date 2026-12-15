@@ -1772,8 +1772,29 @@ dialog::backdrop {
     --head: 68px;
     --panel: clamp(16px, 5.9vw, 32px);
   }
-  html:not(:has(.creating)) {
-    scroll-padding-bottom: var(--nav);
+  /* The document stays still while the club and calendar scroll above the menu.
+     Let the creator scroll normally, including when the name keyboard opens. */
+  html:has(body:not(.creating)) {
+    overflow: hidden;
+    overscroll-behavior-y: none;
+  }
+  body:not(.creating) {
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) var(--nav);
+    grid-template-columns: minmax(0, 1fr);
+    padding-bottom: 0;
+  }
+  body:not(.creating) #game-scroll {
+    position: relative;
+    overflow-y: auto;
+    overscroll-behavior-y: none;
+  }
+  /* During play the install action remains available in Settings. */
+  body:not(.creating) footer #install {
+    display: none;
   }
   .wrap {
     width: min(100%, 540px);
@@ -1788,15 +1809,13 @@ dialog::backdrop {
     margin-right: -7px;
   }
   nav {
-    position: fixed;
-    inset: auto 0 0;
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 0;
     z-index: 5;
     height: var(--nav);
     padding: 0 max(7px, (100vw - 540px) / 2) calc(env(safe-area-inset-bottom) + 5px);
-    background: #0c1714;
+    background: var(--pine);
     border-top: 1px solid var(--rule);
   }
   nav button {
@@ -1811,13 +1830,13 @@ dialog::backdrop {
     padding-top: env(safe-area-inset-top);
     padding-bottom: env(safe-area-inset-bottom);
   }
-  body:not(.creating) {
-    padding-bottom: var(--nav);
-  }
   body:not(.planning) header {
     position: absolute;
-    inset: env(safe-area-inset-top) 0 auto;
+    inset: 0 0 auto;
     text-shadow: 0 1px 8px #13231b;
+  }
+  body.creating header {
+    top: env(safe-area-inset-top);
   }
   .stage {
     display: block;

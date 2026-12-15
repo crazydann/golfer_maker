@@ -74,7 +74,7 @@ const Checkin = (() => {
     popup.close()
     // Show the effects before asking the player to confirm.
     Routine.actions.dayTab()
-    window.scrollTo(0, 0)
+    scrollToStart()
   }
   function refreshTaskList() {
     if (!popup.open) return

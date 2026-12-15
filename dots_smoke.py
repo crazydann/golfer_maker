@@ -86,12 +86,53 @@ def check(browser):
         for route in routes("today-tasks", *names):
             dot(route)
 
+    def check_dock():
+        # A fixed overlay could appear aligned while covering the final controls.
+        # Only the content area may scroll, even with a shorter browser viewport.
+        page.wait_for_function("""() => {
+            const content = document.getElementById('game-scroll')
+            const menu = document.getElementById('nav')
+            const bar = menu.getBoundingClientRect()
+            return Math.abs(bar.bottom - innerHeight) <= 1 &&
+                Math.abs(content.getBoundingClientRect().bottom - bar.top) <= 1 &&
+                scrollY === 0 && document.documentElement.scrollHeight <= innerHeight + 1 &&
+                Array.from(menu.children).every(button => {
+                    const r = button.getBoundingClientRect()
+                    return button.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2))
+                })
+        }""")
+
     tap("[data-do=begin]")
     for route in (home, schedule, step, near, lesson, signature, putt, records, markers):
         dot(route)
     dot("#nav [data-do=shop]", False)
     initial = saved()
+    check_dock()
+    assert not page.locator("#install").is_visible()
+    tap("#tools [data-do=settings]")
+    assert page.locator("dialog [data-do=install]").is_visible()
+    tap(close)
+    content = page.locator("#game-scroll")
+    for target in (180, 10000):
+        content.evaluate("(el, target) => el.scrollTop = target", target)
+        assert content.evaluate("el => el.scrollTop > 0")
+        check_dock()
+    assert page.evaluate("""() => document.getElementById('speech').getBoundingClientRect().bottom
+        <= document.getElementById('nav').getBoundingClientRect().top + 1""")
+    page.set_viewport_size({"width": 320, "height": 560})
+    check_dock()
+    tap(records)
+    tap(close)
+    check_dock()
+    tap(schedule)
+    assert content.evaluate("el => el.scrollTop === 0")
+    content.evaluate("el => el.scrollTop = el.scrollHeight")
+    check_dock()
+    tap(home)
+    assert content.evaluate("el => el.scrollTop === 0")
+    assert saved() == initial
     page.set_viewport_size({"width": 568, "height": 320})
+    check_dock()
     assert page.evaluate("""() => ['.club-main', '.today-link'].every(selector => {
         const rect = document.querySelector(selector).getBoundingClientRect()
         return rect.top >= 0 && rect.bottom <= document.querySelector('nav').getBoundingClientRect().top

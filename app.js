@@ -181,6 +181,22 @@ function speech(primary = DailyActions.read(state, Date.now()).primary) {
   ]
   return lines[line % lines.length] + icon('down', 16)
 }
+// Keep a single set of accessible controls. On phones the menu occupies its own
+// row outside the scrolling content, including when the browser bars resize.
+const mobileLayout = matchMedia('(max-width: 900px)')
+function placeMenu() {
+  const nav = $('nav')
+  if (mobileLayout.matches) $('game-scroll').after(nav)
+  else $('tools').before(nav)
+}
+mobileLayout.addEventListener('change', placeMenu)
+placeMenu()
+
+function scrollToStart(smooth = false) {
+  const view = mobileLayout.matches && !creating ? $('game-scroll') : window
+  view.scrollTo({ top: 0, behavior: smooth && !reducedMotion.matches ? 'smooth' : 'auto' })
+}
+
 function renderHeader() {
   const menu = `<button data-do="settings" aria-label="메뉴 및 설정">${icon('menu', 23)}</button>`
   if (creating) {
@@ -1051,7 +1067,7 @@ function newYear() {
   Routine.reset(true)
   line = 0
   refresh()
-  window.scrollTo(0, 0)
+  scrollToStart()
 }
 const actions = {
   ...GolfStory.actions,
@@ -1065,11 +1081,11 @@ const actions = {
   ...Clubhouse.actions,
   home: () => {
     Routine.actions.todayTab()
-    window.scrollTo({ top: 0, behavior: reducedMotion.matches ? 'auto' : 'smooth' })
+    scrollToStart(true)
   },
   schedule: () => {
     Routine.actions.dayTab()
-    window.scrollTo(0, 0)
+    scrollToStart()
   },
   sound: () => {
     changeSound(!sound)
@@ -1441,7 +1457,7 @@ function openCreator(mode) {
     drawPlayer()
   })
   drawPlayer()
-  window.scrollTo(0, 0)
+  scrollToStart()
 }
 
 function drawPlayer() {
@@ -1536,7 +1552,7 @@ function startSeason() {
   hasSeason = true
   line = 0
   refresh()
-  window.scrollTo(0, 0)
+  scrollToStart()
 }
 
 if (hasSeason) renderCareer()

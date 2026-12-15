@@ -1,5 +1,5 @@
-// Browser-side membership and friend data. Shared read access is restricted to
-// exact public cards. A golfer's private save is never returned in a lookup.
+// A shared Firebase identity does not enroll anyone in the golf service.
+// Requests for name availability reveal no membership number or user ID.
 import { service } from './firebase-transport.js'
 import { emulator } from './firebase-config.js'
 import {
@@ -63,6 +63,8 @@ export async function logout() {
   account = null
 }
 
+const golfPath = 'services/golfer-maker'
+const golfDoc = (db, name, id) => doc(db, golfPath, name, id)
 const validId = id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id)
 const validNumber = s => typeof s === 'string' && /^[0-9]{8}$/.test(s)
 const validRoom = s => typeof s === 'string' && /^[0-9a-f]{32}$/.test(s)
@@ -92,15 +94,22 @@ function profile(uid, value) {
 export async function getProfile(uid) {
   if (!validId(uid)) throw Error('invalid')
   const { db } = member()
-  return profile(uid, (await getDocFromServer(doc(db, 'members', uid))).data())
+  return profile(uid, (await getDocFromServer(golfDoc(db, 'members', uid))).data())
 }
 
 async function lookup(index, key) {
   const { db } = member()
-  const uid = (await getDocFromServer(doc(db, index, key))).data()?.uid
+  const uid = (await getDocFromServer(golfDoc(db, index, key))).data()?.uid
   if (!uid) return null
   const card = await getProfile(uid)
   return card?.[index === 'numbers' ? 'number' : 'key'] === key ? card : null
+}
+
+export async function nicknameAvailable(name) {
+  if (!validName(name)) throw Error('nickname')
+  const { db } = member()
+  const ref = golfDoc(db, 'takenNames', name.toLowerCase())
+  return !(await getDocFromServer(ref)).exists()
 }
 
 export async function findNickname(name) {
@@ -117,22 +126,24 @@ export async function register(nickname) {
   const { uid, db } = member()
   if (!validName(nickname)) throw Error('nickname')
   const key = nickname.toLowerCase()
-  const own = doc(db, 'members', uid)
-  const nameRef = doc(db, 'nicknames', key)
-  // All three documents commit together, even if another phone chooses the
-  // same nickname. A generated number collision retries without user input.
+  const own = golfDoc(db, 'members', uid)
+  const nameMarker = golfDoc(db, 'takenNames', key)
+  // Check only occupancy before enrollment. The profile, searchable indexes
+  // and occupancy markers commit together even if two devices race.
   for (let attempt = 0; attempt < 5; attempt++) {
     const number = String(10000000 + crypto.getRandomValues(new Uint32Array(1))[0] % 90000000)
-    const numberRef = doc(db, 'numbers', number)
+    const numberMarker = golfDoc(db, 'takenNumbers', number)
     const result = await runTransaction(db, async tx => {
       const existing = profile(uid, (await tx.get(own)).data())
       if (existing) return existing
-      if ((await tx.get(nameRef)).exists()) throw Error('taken')
-      if ((await tx.get(numberRef)).exists()) return null
+      if ((await tx.get(nameMarker)).exists()) throw Error('taken')
+      if ((await tx.get(numberMarker)).exists()) return null
       const card = { nickname, key, number, changes: 0, accepts: true }
       tx.set(own, card)
-      tx.set(nameRef, { uid })
-      tx.set(numberRef, { uid })
+      tx.set(golfDoc(db, 'nicknames', key), { uid })
+      tx.set(golfDoc(db, 'numbers', number), { uid })
+      tx.set(nameMarker, { taken: true })
+      tx.set(numberMarker, { taken: true })
       return { uid, ...card }
     })
     if (result) return result
@@ -142,7 +153,7 @@ export async function register(nickname) {
 
 async function editProfile(changes) {
   const { uid, db } = member()
-  const own = doc(db, 'members', uid)
+  const own = golfDoc(db, 'members', uid)
   return runTransaction(db, async tx => {
     const old = profile(uid, (await tx.get(own)).data())
     if (!old) throw Error('register')
@@ -151,10 +162,12 @@ async function editProfile(changes) {
       if (old.changes) throw Error('changed')
       next.changes = 1
       if (old.key !== next.key) {
-        const nameRef = doc(db, 'nicknames', next.key)
-        if ((await tx.get(nameRef)).exists()) throw Error('taken')
-        tx.delete(doc(db, 'nicknames', old.key))
-        tx.set(nameRef, { uid })
+        const nameMarker = golfDoc(db, 'takenNames', next.key)
+        if ((await tx.get(nameMarker)).exists()) throw Error('taken')
+        tx.delete(golfDoc(db, 'nicknames', old.key))
+        tx.delete(golfDoc(db, 'takenNames', old.key))
+        tx.set(golfDoc(db, 'nicknames', next.key), { uid })
+        tx.set(nameMarker, { taken: true })
       }
       tx.update(own, { ...changes, changes: 1 })
     } else if (old.accepts !== next.accepts) tx.update(own, changes)
@@ -174,7 +187,7 @@ export async function setInvites(accepts) {
 
 export async function readSave() {
   const { uid, db } = member()
-  const save = (await getDocFromServer(doc(db, 'saves', uid))).data()
+  const save = (await getDocFromServer(golfDoc(db, 'saves', uid))).data()
   if (!save) return null
   if (!Number.isSafeInteger(save.rev) || save.rev < 1 || typeof save.data !== 'string')
     throw Error('invalid')
@@ -186,7 +199,7 @@ export async function writeSave(data, expectedRev) {
   if (typeof data !== 'string' || !data.length || new TextEncoder().encode(data).byteLength > 700000)
     throw Error('save-size')
   if (!Number.isSafeInteger(expectedRev) || expectedRev < 0) throw Error('conflict')
-  const ref = doc(db, 'saves', uid)
+  const ref = golfDoc(db, 'saves', uid)
   return runTransaction(db, async tx => {
     const before = (await tx.get(ref)).data()
     if ((before?.rev ?? 0) !== expectedRev) throw Error('conflict')
@@ -204,14 +217,14 @@ function pairFor(uid, other) {
 export async function relation(other, action) {
   const { db, uid } = member()
   const pair = pairFor(uid, other)
-  const ref = doc(db, 'relations', pair.join('~'))
+  const ref = golfDoc(db, 'relations', pair.join('~'))
   return runTransaction(db, async tx => {
     const old = (await tx.get(ref)).data()
     if (old?.status === 'blocked' && old.from !== uid) throw Error('unavailable')
     switch (action) {
       case 'request': {
         if (old) throw Error('requested')
-        const target = profile(other, (await tx.get(doc(db, 'members', other))).data())
+        const target = profile(other, (await tx.get(golfDoc(db, 'members', other))).data())
         if (!target?.accepts) throw Error('unavailable')
         tx.set(ref, { pair, from: uid, status: 'pending' })
         break
@@ -236,11 +249,11 @@ export async function challenge(to, room) {
   const { db, uid } = member()
   if (!validRoom(room)) throw Error('invalid')
   const pair = pairFor(uid, to)
-  const ref = doc(db, 'challenges', room + '~' + to)
+  const ref = golfDoc(db, 'challenges', room + '~' + to)
   return runTransaction(db, async tx => {
-    const relation = (await tx.get(doc(db, 'relations', pair.join('~')))).data()
+    const relation = (await tx.get(golfDoc(db, 'relations', pair.join('~')))).data()
     if (relation?.status !== 'accepted') throw Error('not-friends')
-    const card = profile(to, (await tx.get(doc(db, 'members', to))).data())
+    const card = profile(to, (await tx.get(golfDoc(db, 'members', to))).data())
     if (!card?.accepts) throw Error('unavailable')
     if ((await tx.get(ref)).exists()) throw Error('invited')
     tx.set(ref, { from: uid, to, room, status: 'pending', createdAt: serverTimestamp() })
@@ -250,7 +263,7 @@ export async function challenge(to, room) {
 export async function respond(room, status) {
   if (!validRoom(room) || !['accepted', 'declined'].includes(status)) throw Error('invalid')
   const { db, uid } = member()
-  const ref = doc(db, 'challenges', room + '~' + uid)
+  const ref = golfDoc(db, 'challenges', room + '~' + uid)
   return runTransaction(db, async tx => {
     const old = (await tx.get(ref)).data()
     if (old?.status === status) return
@@ -275,7 +288,7 @@ export function watchSocial(onChange, onError) {
   const updates = {}
   let active = true
   function observe(field, filters, valid) {
-    const source = query(collection(db, field), ...filters)
+    const source = query(collection(db, golfPath, field), ...filters)
     return onSnapshot(source, { includeMetadataChanges: true }, snap => {
       // Don't show an unacknowledged friend acceptance as a completed action.
       if (!active || snap.metadata.fromCache || snap.metadata.hasPendingWrites) return

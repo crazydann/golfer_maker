@@ -120,7 +120,7 @@ const MemberView = (() => {
       <p>선수와 훈련 기록을 이어가고 친구와 한 라운드 즐겨보세요.</p></div>
       ${InviteGate.inApp() ? InviteGate.guide() :
         '<button class="member-google" data-do="memberLogin">Google로 계속하기</button>'}
-      <small>가입하면 닉네임과 회원번호로 친구를 찾을 수 있어요. 선수·시즌·온라인 경기 기록은 내 계정에 저장돼요. 친구에게 Google 이메일을 보여주지 않아요.</small>
+      <small>처음이라면 Google 로그인 후 닉네임을 정해 골퍼 메이커에 가입할 수 있어요. Google 이메일은 친구에게 공개되지 않아요.</small>
       <button class="member-sub" data-do="close">가입 없이 계속하기</button>`)
   }
   function card() {
@@ -138,7 +138,7 @@ const MemberView = (() => {
       <button class="member-line" data-do="memberBackup">지금 저장하기 ${icon('chevron',18)}</button>
       ${p.changes ? '' : '<button class="member-line" data-do="memberRename">닉네임 변경 <small>1회 가능</small></button>'}
       <button class="member-line" data-do="memberToggle" aria-pressed="${p.accepts}">친구 신청과 대결 초대 <b>${p.accepts ? '받기' : '받지 않기'}</b></button>
-      <button class="member-sub" data-do="memberLogout">로그아웃</button>`)
+      <button class="member-sub" data-do="memberLogout">골퍼 메이커에서 로그아웃</button>`)
   }
 
   async function reconcile(interactive) {
@@ -222,15 +222,16 @@ const MemberView = (() => {
   }
 
   function editor(rename) {
-    panel(`<h3>${rename ? '새 닉네임 정하기' : '클럽에서 사용할 닉네임'}</h3>
-      <p>${rename ? '한 번만 바꿀 수 있어요. 선수 이름은 유지돼요.' : '친구에게 보이는 이름이에요. 선수 이름은 따로 정할 수 있어요.'}</p>
+    panel(`<h3>${rename ? '새 닉네임 정하기' : '골퍼 메이커 가입'}</h3>
+      <p>${rename ? '한 번만 바꿀 수 있어요. 선수 이름은 유지돼요.' : '친구에게 보여줄 닉네임을 정해 주세요. 선수 이름과 달라도 돼요.'}</p>
       <label for="member-name">한글·영문·숫자 2~8자</label>
       <input id="member-name" autocomplete="off" maxlength="8" autocapitalize="off" spellcheck="false">
       <small id="member-error" role="alert" hidden></small>
       <small id="member-check" role="status"></small>
       <div id="member-suggestions"></div>
       <button class="primary" data-do="memberRegister" disabled>${rename ? '이 이름으로 변경' : '가입하고 골퍼 연결하기'}</button>
-      ${rename ? '' : '<small>닉네임과 회원번호는 다른 회원이 검색할 수 있어요. 내 골퍼와 훈련 기록은 본인 계정에 저장됩니다.</small>'}`)
+      ${rename ? '' : `<small>가입하면 다른 골퍼가 닉네임과 회원번호로 나를 찾을 수 있어요. 선수와 훈련 기록은 내 계정에 저장돼요.</small>
+        <button class="member-sub" data-do="close">나중에 가입하기</button>`}`)
     const input = $('member-name')
     const submit = popup.querySelector('[data-do=memberRegister]')
     const name = () => input.value.normalize().trim()
@@ -263,8 +264,12 @@ const MemberView = (() => {
       debounce = setTimeout(async () => {
         if (!input.isConnected) return
         try {
-          const old = await service.findNickname(value)
-          if (old) throw Error('taken')
+          if (rename && value === member.nickname) {
+            if (input.isConnected && name() === value) $('member-check').textContent = '현재 닉네임이에요.'
+            return
+          }
+          const sameKey = rename && value.toLowerCase() === member.key
+          if (!sameKey && !await service.nicknameAvailable(value)) throw Error('taken')
           if (!input.isConnected || name() !== value) return
           $('member-check').textContent = '사용할 수 있는 닉네임이에요.'
           submit.disabled = false

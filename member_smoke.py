@@ -111,16 +111,48 @@ def check_guest(browser):
     print("PASS no player key prompt, guest season and local friend match resume", flush=True)
 
 
-def register(page, nickname, duplicate=None):
+def companion_login(page):
+    # Simulate another web app with its own session in the same Auth project.
+    # This second app exists only inside an isolated emulator browser.
+    return page.evaluate("""async () => {
+        const { firebaseConfig, emulator } = await import('./assets/firebase-config.js')
+        if (!emulator || firebaseConfig.projectId !== 'demo-golfer-maker' ||
+            !['127.0.0.1', 'localhost'].includes(location.hostname)) throw Error('Local tests only')
+        const sdk = await import('./assets/firebase-sdk.js')
+        const app = sdk.initializeApp({...firebaseConfig, appId: '1:123:web:second'}, 'companion-demo')
+        const auth = sdk.initializeAuth(app, { persistence: sdk.indexedDBLocalPersistence })
+        sdk.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true })
+        const sub = localStorage.getItem('gm-demo-user')
+        const token = JSON.stringify({sub, email: sub + '@example.test', email_verified: true})
+        const credential = sdk.GoogleAuthProvider.credential(token)
+        const result = await sdk.signInWithCredential(auth, credential)
+        window.signOutCompanion = () => sdk.signOut(auth)
+        return result.user.uid
+    }""")
+
+
+def register(page, nickname, duplicate=None, shared_uid=None):
     settings(page)
     tap(page, "memberLogin")
     field = page.locator("#member-name")
     field.wait_for()
+    if shared_uid:
+        assert page.evaluate("MemberView.api().ready()") == shared_uid
+        assert page.evaluate("MemberView.profile()") is None
+        assert page.evaluate("localStorage.getItem('gm-session')") is None
+        before = page.evaluate("localStorage.getItem(saveKey)")
+        page.get_by_role("button", name="나중에 가입하기").tap()
+        assert page.evaluate("uid => MemberView.api().getProfile(uid)", shared_uid) is None
+        assert page.evaluate("localStorage.getItem(saveKey)") == before
+        settings(page)
+        field.wait_for()
+        print("PASS same project UID, separate game opt-in and unchanged local golfer", flush=True)
     submit = page.locator("[data-do=memberRegister]")
     if duplicate:
         field.fill(duplicate.swapcase())
         page.locator("#member-error").wait_for()
         page.locator("#member-suggestions button").first.wait_for()
+        assert "이미 사용 중" in page.locator("#member-error").inner_text()
         assert submit.is_disabled(), "A taken nickname must be rejected even when its case differs"
     field.fill(nickname)
     tap(page, "memberRegister")
@@ -128,6 +160,10 @@ def register(page, nickname, duplicate=None):
     profile = page.evaluate("MemberView.profile()")
     assert re.fullmatch("[0-9]{8}", profile["number"])
     assert profile["nickname"] == nickname
+    if shared_uid:
+        assert profile["uid"] == shared_uid
+        page.evaluate("signOutCompanion()")
+        assert page.evaluate("MemberView.api().ready()") == shared_uid
     return profile["number"]
 
 
@@ -145,7 +181,8 @@ def check_members(browser):
     name, friend = "마스터A" + suffix, "마스터B" + suffix
     host = phone(browser, errors, host_id)
     golf = create(host, "해오름")
-    number = register(host, name)
+    shared_uid = companion_login(host)
+    number = register(host, name, shared_uid=shared_uid)
     guest = phone(browser, errors, "bob" + suffix, large=True)
     create(guest, "한강주말골퍼")
     assert register(guest, friend, duplicate=name) != number

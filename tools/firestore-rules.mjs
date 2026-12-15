@@ -9,7 +9,7 @@ process.on('uncaughtExceptionMonitor', error => {
   const lines = [...error.stack.matchAll(/firestore-rules\.mjs:(\d+)/g)]
   const line = lines.at(-1)?.[1] ?? 1
   const message = error.message.replace(/[\w.-]{32,}/g, '[omitted]').replace(/[\r\n%]/g, ' ')
-  console.log(`::error file=tools/firestore-rules.mjs,line=${line}::${message.slice(0, 500)}`)
+  console.log(`::error file=tools/firestore-rules.mjs,line=${line}::${message.slice(0, 300)}`)
 })
 
 const project = 'demo-golfer-maker'
@@ -21,32 +21,28 @@ const base = `projects/${project}/databases/(default)/documents`
 const endpoint = `http://${FIRESTORE_EMULATOR_HOST}/v1/${base}`
 const path = '/golfRooms/' + randomBytes(16).toString('hex')
 
-async function anonymous() {
-  const url = `http://${FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo`
+async function authenticate(operation, details = {}) {
+  const url = `http://${FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts:${operation}?key=demo`
   const res = await fetch(url, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ returnSecureToken: true }),
+    body: JSON.stringify({ returnSecureToken: true, ...details }),
   })
   assert.equal(res.status, 200)
   const { localId, idToken } = await res.json()
   return { uid: localId, token: idToken }
 }
+const anonymous = () => authenticate('signUp')
 
-// Auth Emulator accepts a local JSON fixture for an identity provider token.
-// No OAuth, project credentials or external requests are needed.
-async function google() {
+// The Auth emulator accepts JSON fixtures as identity provider tokens.
+function google(existing) {
   const sub = randomBytes(10).toString('hex')
-  const idToken = JSON.stringify({ sub, email: sub + '@example.test', email_verified: true })
-  const response = await fetch('http://' + FIREBASE_AUTH_EMULATOR_HOST + '/identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=demo', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      requestUri: 'http://localhost', returnSecureToken: true,
-      postBody: new URLSearchParams({ providerId: 'google.com', id_token: idToken }).toString(),
-    }),
+  const idToken = JSON.stringify({
+    sub, email: existing?.email || sub + '@example.test', email_verified: true,
   })
-  assert.equal(response.status, 200)
-  const user = await response.json()
-  return { uid: user.localId, token: user.idToken }
+  return authenticate('signInWithIdp', {
+    requestUri: 'http://localhost', idToken: existing?.token,
+    postBody: new URLSearchParams({ providerId: 'google.com', id_token: idToken }).toString(),
+  })
 }
 
 async function request(user, suffix, status, body, method = body ? 'POST' : 'GET') {
@@ -56,9 +52,11 @@ async function request(user, suffix, status, body, method = body ? 'POST' : 'GET
   const result = await response.json()
   // Firestore's streaming REST bridge can send a query error as the sole
   // response element with HTTP 200. Never accept an error alongside results.
-  const streamingError = suffix === ':runQuery' && response.ok && Array.isArray(result) && result.length === 1
-    ? result[0].error : null
-  assert.equal(streamingError?.code ?? response.status, status, `${method} ${suffix} expected ${status}, got ${response.status}: ${result.error?.message || ''}`)
+  const stream = suffix.endsWith(':runQuery') && Array.isArray(result)
+  const error = stream ? result.find(row => row.error)?.error : result.error
+  if (stream && error) assert.equal(result.length, 1, 'Query mixed errors and data')
+  const actual = response.ok && error ? error.code : response.status
+  assert.equal(actual, status, `${method} ${suffix} expected ${status}, got ${actual}. ${error?.message || ''}`)
   return result
 }
 
@@ -143,56 +141,114 @@ const fieldQuery = (collectionId, fieldPath, op, value) => ({
     from: [{ collectionId }], where: { fieldFilter: { field: { fieldPath }, op, value: wire(value) } },
   },
 })
-const [a, b, c, d] = await Promise.all(Array.from({ length: 4 }, google))
-const member = user => '/members/' + user.uid
-const save = user => '/saves/' + user.uid
-const nick = profile => '/nicknames/' + profile.key
-const number = profile => '/numbers/' + profile.number
+const gameRoot = '/services/golfer-maker'
+const queryPath = gameRoot + ':runQuery'
+const member = user => gameRoot + '/members/' + user.uid
+const save = user => gameRoot + '/saves/' + user.uid
+const nick = p => gameRoot + '/nicknames/' + p.key
+const number = p => gameRoot + '/numbers/' + p.number
+const takenName = p => gameRoot + '/takenNames/' + p.key
+const takenNumber = p => gameRoot + '/takenNumbers/' + p.number
+const marker = target => put(target, { taken: true })
 const profile = (nickname, number) => ({ nickname, key: nickname.toLowerCase(), number, changes: 0, accepts: true })
 const register = (user, p) => [
   put(member(user), p), put(nick(p), { uid: user.uid }), put(number(p), { uid: user.uid }),
+  marker(takenName(p)), marker(takenNumber(p)),
+]
+const rename = (user, old, next) => [
+  put(member(user), next), put(nick(next), { uid: user.uid }), marker(takenName(next)),
+  remove(nick(old)), remove(takenName(old)),
 ]
 const run = String(randomBytes(4).readUInt32BE() % 100000).padStart(5, '0')
 const p = profile('버디A' + run, '11' + run + '1')
 const q = profile('로리' + run, '11' + run + '2')
 const r = profile('파왕' + run, '11' + run + '3')
 const s = profile('감각' + run, '11' + run + '4')
+const [a, b, c] = await Promise.all([google(), google(), google(third)])
+assert.equal(c.uid, third.uid, 'Google sign-up should preserve the linked guest seat')
 
+// A different sign-in provider in the same Firebase project does not
+// confer access. A subsequently linked Google identity qualifies.
+const account = { email: randomBytes(10).toString('hex') + '@example.test', password: randomBytes(10).toString('hex') }
+const other = await authenticate('signUp', account)
+await request(other, member(other), 403)
+await request(other, takenName(p), 403)
+await commit(other, 403, ...register(other, p))
+await google({ ...other, email: account.email })
+const d = await authenticate('signInWithPassword', account)
+assert.equal(d.uid, other.uid)
+await request(d, takenName(p), 404)
 await request(a, member(a), 404)
-await request(a, nick(p), 404)
-await request(a, number(p), 404)
+await request(a, takenName(p), 404)
+await request(a, takenNumber(p), 404)
+await request(a, nick(p), 403)
+await request(a, number(p), 403)
 await commit(host, 403, ...register(host, p))
 await commit(b, 403, ...register(a, p))
-await commit(a, 403, put(member(a), p))
-await commit(a, 403, put(nick(p), { uid: a.uid }))
-await commit(a, 403, put(number(p), { uid: a.uid }))
+const enrollment = register(a, p)
+for (const [i, write] of enrollment.entries()) {
+  await commit(a, 403, write)
+  await commit(a, 403, ...enrollment.filter((_, j) => j !== i))
+}
+await commit(a, 403, ...enrollment.slice(0, 3), put(takenName(p), { taken: true, uid: a.uid }), marker(takenNumber(p)))
+await commit(a, 403, ...enrollment.slice(0, 4), put(takenNumber(p), { taken: false }))
 for (const bad of [
   profile('A', p.number), profile('TooLong88', p.number), profile('<script>', p.number),
   profile('AdMiN', p.number), profile('운영자', p.number), profile('FucKbad', p.number),
   profile('bird', '12345'), { ...p, key: 'wrong' }, { ...p, changes: 1 }, { ...p, email: 'test' },
 ]) await commit(a, 403, ...register(a, bad))
-await commit(a, 200, ...register(a, p))
+await commit(a, 200, ...enrollment)
+
+// A shared Google account has no golf membership until it explicitly
+// registers. Preflight reveals only that a specific value is unavailable.
+await request(b, member(b), 404)
+for (const target of [member(a), nick(p), number(p), save(b), save(a)]) await request(b, target, 403)
+for (const target of [takenName(p), takenNumber(p)]) {
+  assert.deepEqual((await request(b, target, 200)).fields, { taken: { booleanValue: true } })
+  await request(host, target, 403)
+  await request(null, target, 403)
+  await commit(b, 403, patch(target, { uid: b.uid }))
+}
+await commit(b, 403, put(save(b), { data: '{}', rev: 1 }, 'updatedAt'))
+await request(b, queryPath, 403, fieldQuery('relations', 'pair', 'ARRAY_CONTAINS', b.uid))
+await request(b, queryPath, 403, fieldQuery('challenges', 'to', 'EQUAL', b.uid))
 await commit(b, 403, ...register(b, profile(p.nickname.toLowerCase(), q.number)))
 await commit(b, 403, ...register(b, profile(q.nickname, p.number)))
 await commit(b, 200, ...register(b, q))
 await commit(c, 200, ...register(c, r))
 await request(host, member(a), 403)
-for (const target of [member(a), nick(p), number(p)]) {
+for (const target of [member(a), nick(p), number(p), takenName(p), takenNumber(p)]) {
   await request(b, target, 200)
   await request(b, target.slice(0, target.lastIndexOf('/')), 403)
   await commit(a, 403, remove(target))
   await commit(b, 403, remove(target))
 }
+for (const root of ['', '/services/companion-demo']) {
+  const foreign = target => root + target.slice(gameRoot.length)
+  await request(a, foreign(member(a)), 403)
+  await request(a, foreign(save(a)), 403)
+  await request(a, foreign(takenName(p)), 403)
+  await commit(a, 403, put(foreign(member(a)), p))
+  await commit(a, 403, put(foreign(save(a)), { data: '{}', rev: 1 }, 'updatedAt'))
+}
+console.log('PASS shared Google identity, isolated namespaces and UID-free availability checks')
+
 await commit(b, 403, patch(member(a), { accepts: false }))
 await commit(a, 403, patch(member(a), { number: '99999999' }))
 const renamed = { ...profile('Fly' + run, p.number), changes: 1 }
-await commit(a, 403, put(member(a), renamed), put(nick(renamed), { uid: a.uid }))
-await commit(a, 200, put(member(a), renamed), put(nick(renamed), { uid: a.uid }), remove(nick(p)))
+const renameWrites = rename(a, p, renamed)
+for (let i = 0; i < renameWrites.length; i++)
+  await commit(a, 403, ...renameWrites.filter((_, j) => j !== i))
+await commit(a, 200, ...renameWrites)
 await request(a, nick(p), 404)
+await request(d, takenName(p), 404)
+await request(d, takenName(renamed), 200)
 await commit(a, 403, patch(member(a), { changes: 0 }))
-await commit(a, 403, put(member(a), { ...p, changes: 1 }), put(nick(p), { uid: a.uid }), remove(nick(renamed)))
+await commit(a, 403, ...rename(a, renamed, { ...p, changes: 1 }))
 await commit(d, 200, ...register(d, profile(p.nickname, s.number)))
-console.log('PASS Google accounts, atomic registration, case-insensitive uniqueness, one rename and private directory lookups')
+await commit(d, 200, patch(member(d), { nickname: p.key, changes: 1 }))
+await commit(d, 403, patch(member(d), { nickname: p.nickname, changes: 1 }))
+console.log('PASS atomic registration, case-insensitive uniqueness, one rename and paired marker cleanup')
 
 const snapshot = rev => put(save(a), { data: '{"game":{}}', rev }, 'updatedAt')
 await commit(a, 403, snapshot(2))
@@ -203,7 +259,7 @@ await commit(a, 403, put(save(a), { data: 'x', rev: 1 }))
 await commit(a, 200, snapshot(1))
 await request(a, save(a), 200)
 await request(b, save(a), 403)
-await request(a, '/saves', 403)
+await request(a, gameRoot + '/saves', 403)
 await commit(a, 403, snapshot(1))
 await commit(a, 403, snapshot(3))
 await commit(a, 403, remove(save(a)))
@@ -212,7 +268,7 @@ await commit(a, 200, snapshot(2))
 console.log('PASS private saves, size caps, server timestamps and expected revision')
 
 const pair = [a.uid, b.uid].sort()
-const rel = '/relations/' + pair.join('~')
+const rel = gameRoot + '/relations/' + pair.join('~')
 const relation = (user, status) => put(rel, { pair, from: user.uid, status })
 await request(a, rel, 404)
 await request(c, rel, 403)
@@ -220,17 +276,17 @@ await commit(c, 403, relation(c, 'pending'))
 await commit(a, 403, relation(b, 'pending'))
 await commit(a, 403, relation(a, 'accepted'))
 const reversed = [...pair].reverse()
-await commit(a, 403, put('/relations/' + reversed.join('~'), { pair: reversed, from: a.uid, status: 'pending' }))
+await commit(a, 403, put(gameRoot + '/relations/' + reversed.join('~'), { pair: reversed, from: a.uid, status: 'pending' }))
 await commit(b, 200, patch(member(b), { accepts: false }))
 await commit(a, 403, relation(a, 'pending'))
 await commit(b, 200, patch(member(b), { accepts: true }))
 await commit(a, 200, relation(a, 'pending'))
 await request(c, rel, 403)
-await request(a, '/relations', 403)
+await request(a, gameRoot + '/relations', 403)
 const byPair = fieldQuery('relations', 'pair', 'ARRAY_CONTAINS', a.uid)
-const result = await request(a, ':runQuery', 200, byPair)
+const result = await request(a, queryPath, 200, byPair)
 assert.ok(result.some(row => row.document?.name === base + rel))
-await request(c, ':runQuery', 403, byPair)
+await request(c, queryPath, 403, byPair)
 await commit(a, 403, relation(a, 'accepted'))
 await commit(b, 403, relation(b, 'accepted'))
 
@@ -239,7 +295,7 @@ const otherRoom = randomBytes(16).toString('hex')
 const game = { version: 1, course: 12, host: a.uid, players: { [a.uid]: seat(1) } }
 const createGame = key => put('/golfRooms/' + key, game, 'createdAt')
 await commit(a, 200, createGame(roomId), createGame(otherRoom))
-const challengePath = (room, to) => '/challenges/' + room + '~' + to
+const challengePath = (room, to) => gameRoot + '/challenges/' + room + '~' + to
 const invite = (from, to, room = roomId) =>
   put(challengePath(room, to.uid), { room, from: from.uid, to: to.uid, status: 'pending' }, 'createdAt')
 const challenge = challengePath(roomId, b.uid)
@@ -259,11 +315,11 @@ await commit(a, 403, invite(a, b))
 await request(a, challenge, 200)
 await request(b, challenge, 200)
 await request(c, challenge, 403)
-await request(b, '/challenges', 403)
+await request(b, gameRoot + '/challenges', 403)
 const inbox = fieldQuery('challenges', 'to', 'EQUAL', b.uid)
-const incoming = await request(b, ':runQuery', 200, inbox)
+const incoming = await request(b, queryPath, 200, inbox)
 assert.ok(incoming.some(row => row.document?.name === base + challenge))
-await request(a, ':runQuery', 403, inbox)
+await request(a, queryPath, 403, inbox)
 await commit(a, 403, remove(challenge))
 await commit(a, 403, patch(challenge, { status: 'declined' }))
 await commit(b, 403, patch(challenge, { status: 'accepted' }))

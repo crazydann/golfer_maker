@@ -11,7 +11,7 @@
   font-weight: 550;
   font-size: 0.94rem;
 }
-.story-pin {
+:is(.story-pin, .today-link) {
   position: absolute;
   left: var(--panel);
   top: calc(var(--head) + 7px);
@@ -27,6 +27,24 @@
 }
 .story-pin .glyph:first-child {
   color: var(--green);
+}
+.club-hero .today-link {
+  left: auto;
+  right: var(--panel);
+  padding: 0 12px;
+}
+.today-link .bang {
+  position: static;
+  order: -1;
+}
+.today-link b {
+  color: var(--green);
+}
+@media (max-width: 365px) {
+  .club-hero .today-link {
+    padding: 0 8px;
+    gap: 4px;
+  }
 }
 .story-wait:disabled {
   width: 100%;
@@ -381,7 +399,7 @@ dialog:has(.dream-list, .story-hub, .trip) .dialog-head {
   color: var(--green);
 }
 @media (min-width: 901px) {
-  .story-pin {
+  :is(.story-pin, .today-link) {
     top: 23px;
     left: 27px;
   }
@@ -397,7 +415,7 @@ dialog:has(.dream-list, .story-hub, .trip) .dialog-head {
   .dream-list h3 {
     font-size: 1.2rem;
   }
-  .story-pin {
+  :is(.story-pin, .today-link) {
     top: var(--head);
     font-size: 0.85rem;
   }
@@ -514,15 +532,6 @@ dialog:has(.dream-list, .story-hub, .trip) .dialog-head {
 }
 .earned-pins small {
   font-size: 0.85rem;
-}
-.club-details .bang,
-nav .bang {
-  background: var(--green);
-  color: var(--pine);
-}
-.club-details .bang {
-  height: 15px;
-  width: 15px;
 }
 
 /* Personal replay album. Automatic records stay in their own sections. */

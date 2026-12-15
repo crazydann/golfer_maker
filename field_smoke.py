@@ -64,6 +64,7 @@ def check(browser, reduced=False):
     if reduced:
         tap("#shot-bag")
         tap('[data-club="0"]')
+        assert popup.locator("#shot-ready .bang").is_visible()
         tap("#shot-ready")
 
     # Keep the same small lateral miss in both runs. Only the longer club
@@ -89,10 +90,12 @@ def check(browser, reduced=False):
     if reduced:
         assert miss == round(hypot(lateral, depth), 1) and miss > 3
         assert not popup.locator("#shot-register").is_visible()
+        assert popup.locator("#shot-again .bang").is_visible()
         tap("#shot-again")
         popup.locator("canvas.field-view[data-phase=address]").wait_for()
         tap("#shot-bag")
         tap('[data-shape="stinger"]')
+        assert popup.locator("#shot-ready .bang").is_visible()
         tap("#shot-ready")
         stroke("#shot-hit")
         tap("#shot-analysis")
@@ -101,12 +104,14 @@ def check(browser, reduced=False):
         assert saved() == before
     else:
         assert miss == abs(lateral) and 0 < miss <= 3
+        assert popup.locator("#shot-register .bang").is_visible()
         tap("#shot-putt")
         power = popup.locator("#putt-power")
         assert float(power.input_value()) == miss
         tap("#putt-back")
         result.wait_for()
         assert float(result.get_attribute("data-miss")) == miss
+        assert popup.locator("#shot-register .bang").is_visible()
         tap("#shot-putt")
         assert float(power.input_value()) == miss
         tap(".putt-tip")
@@ -117,10 +122,12 @@ def check(browser, reduced=False):
         steps = int(-2 * green["drift"])
         for _ in range(abs(steps)):
             tap('[data-aim="-1"]' if steps < 0 else '[data-aim="1"]')
+        assert not popup.locator("#putt-hit .bang").count()  # No weekly reward in a follow-up.
         stroke("#putt-hit", "roll")
         popup.locator("#putt-result").wait_for()
         assert popup.locator("#putt-restart").is_visible()
         assert saved() == before
+        assert popup.locator("#putt-record .bang").is_visible()
         tap("#putt-record")
         popup.locator(".shot-book").wait_for()
         after = saved()

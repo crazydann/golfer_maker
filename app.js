@@ -196,10 +196,9 @@ function renderHeader() {
     ['shop', '상점', 'shop'],
     ['records', '기록실', 'records'],
   ]
-    .map(([id, label, img]) => {
-      const ready = id === 'putt' && !state.practice?.[state.week] && state.phase === 'plan'
-      return `<button data-do="${id}"><span>${icon(img)}${Clubhouse.flag(ready)}</span>${label}</button>`
-    })
+    .map(([id, label, img]) =>
+      `<button data-do="${id}"><span>${icon(img)}</span>${label}</button>`,
+    )
     .join('')
   $('tools').innerHTML =
     `<button class="balance" data-do="shop" aria-label="보유 금액 ${money(state.money)}, 상점 열기">${money(state.money)}</button>${menu}`
@@ -268,11 +267,13 @@ function schedule(now = Date.now()) {
     $('schedule').replaceChildren()
     return
   }
+  const pending = DailyActions.read(state, now)
+  const checkin = Checkin.panel(now, pending)
   if (home) {
-    $('schedule').innerHTML = Checkin.panel(now)
+    $('schedule').innerHTML = checkin
   } else {
     planView(now)
-    $('schedule').querySelector('.schedule-tabs').insertAdjacentHTML('afterend', Checkin.panel(now))
+    $('schedule').querySelector('.schedule-tabs').insertAdjacentHTML('afterend', checkin)
     $('schedule').insertAdjacentHTML(
       'beforeend',
       `<div class="plan-links">
@@ -280,6 +281,7 @@ function schedule(now = Date.now()) {
       <button data-do="tour">${icon('trophy', 20)}대회 일정</button></div>`,
     )
   }
+  DailyActions.paint(document, pending)
   Checkin.update()
 }
 function planView(now) {
@@ -340,6 +342,7 @@ function show(title, content, dismissible = true) {
   popup.innerHTML = `<div class="dialog-head"><h2 id="title">${title}</h2>
     ${dismissible ? '<button data-do="close" aria-label="닫기">×</button>' : ''}</div>
     <div class="content">${content}</div>`
+  if (!creating && state.phase === 'plan') DailyActions.paint(popup)
   if (!popup.open) popup.showModal()
   popup.scrollTop = 0
   popup.querySelector('button:not(:disabled)')?.focus({ preventScroll: true })
@@ -1178,7 +1181,8 @@ function guideDialog() {
     `${icon('records')} 게임 안내`,
     `
     <p>12주 동안 나만의 골퍼를 키우세요. 마지막 대회에서 3위 안에 들면 프로 투어에 진출해요.</p>
-    <p>처음엔 홈에서 느낌표가 있는 버튼을 눌러 보세요. 니어핀 한 번, 일정 확인 한 번, 오늘의 한 수 한 문제를 마치면 단풍 마커와 100 G를 받아요.</p>
+    <p>빨간 점을 따라가면 지금 할 수 있는 활동이 나와요. 홈의 ‘오늘 할 일’에서 한 번에 볼 수 있어요.</p>
+    <p>니어핀 한 번, 일정 확인 한 번, 오늘의 한 수 한 문제를 마치면 단풍 마커와 100 G를 받아요.</p>
     <p>‘오늘의 한 수’를 푼 뒤 원포인트 레슨을 받아 보세요. 게임 속 한 주에 한 번, 고른 장면에서 직접 치면 파워·정확도·퍼팅 중 하나가 1 올라요. 다음 일정의 시간과 체력은 그대로예요.</p>
     <p>‘일정’을 열고 ‘하루 일정’에서 요일과 시간을 눌러 수면과 아침·낮·저녁을 고르세요. ‘하루 예상’을 누르면 어떤 활동이 성장에 도움을 주는지 볼 수 있어요.</p>
     <p>한 주의 첫 5일은 하루 한 번 훈련하거나 쉬어요. 생활 관리에서 나이별 회복 규칙과 주간 목표를 보고, 남은 날을 자동으로 채울 수 있어요.</p>

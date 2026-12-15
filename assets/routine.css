@@ -402,10 +402,6 @@
 .checkin-art .confirm-slot .glyph {
   order: 1;
 }
-.checkin-art .confirm-slot .bang {
-  background: #1a2f24;
-  color: #fff;
-}
 .checkin-links {
   padding-block: 4px;
   display: flex;

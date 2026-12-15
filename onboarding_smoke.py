@@ -100,7 +100,7 @@ def check_onboarding(browser):
     assert paid["introPaid"] is True and paid["lesson"]["prize"] in (30, 60)
     assert paid["money"] == checked["money"] + paid["lesson"]["prize"] + 100
     click("close")
-    badge("lesson", False)
+    badge("lesson")  # The weekly coaching shot remains available after the quiz.
 
     # Free time can surface a personal activity without unlocking a future check-in.
     assert page.locator(".club-main").get_attribute("data-do") == "journey"
@@ -123,7 +123,7 @@ def check_onboarding(browser):
     page.reload()
     assert saved() == equipped
     for action in ("near", "step", "lesson"):
-        badge(action, False)
+        badge(action, action == "lesson")
 
     # Midnight in Korea opens new challenges without awarding anything for elapsed time.
     page.evaluate("""() => {

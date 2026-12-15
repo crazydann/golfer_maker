@@ -65,7 +65,7 @@ const Approach = (() => {
           <output id="shot-line" for="shot-aim"></output>
         </div>
         ${Field.ruler('shot-aim', '좌우 조준', -22, 22, 1, 'id="shot-left"', 'id="shot-right"')}
-        <button class="field-button" id="shot-hit" disabled>샷 하기</button>
+        <button class="field-button" id="shot-hit" data-task="signature" data-task-day="${day}" disabled>샷 하기</button>
       </div>
       <div class="field-bottom" id="approach-bag" hidden>
         <h3>클럽</h3>
@@ -77,7 +77,7 @@ const Approach = (() => {
         ${S.types.map((t) => `<button data-shape="${t.id}">${contour(t.id)}${t.name}</button>`).join('')}
         </div>
         <p id="bag-hint" aria-live="polite"></p>
-        <button class="field-button" id="shot-ready">조준하기</button>
+        <button class="field-button" id="shot-ready" data-task="signature" data-task-day="${day}">조준하기</button>
       </div>
       <div class="field-bottom field-result" id="shot-result" hidden role="status"></div>`,
     )
@@ -90,6 +90,7 @@ const Approach = (() => {
       panel = get('#shot-result')
     const scene = ApproachScene.create(view, () => {
       hit.disabled = false
+      DailyActions.paint(root)
     })
     const restart = () => open(id, notes, contour, club, aim)
     const changed = () => open(id, notes, contour, 1, 0, '바람이 바뀌었어요. 다시 조준해 보세요.')
@@ -185,10 +186,11 @@ const Approach = (() => {
         </div>
         ${canPutt ? '<button class="field-button" id="shot-putt">이어서 퍼팅 · ' + gap(miss) + '</button>' : ''}
         <div class="${canPutt ? 'field-links' : 'approach-end'}">
-          ${eligible ? '<button id="shot-register">오늘의 샷 기록</button>' : ''}
-          <button id="shot-again">다시 치기</button>
+          ${eligible ? `<button id="shot-register" data-task="signature" data-task-day="${day}">오늘의 샷 기록</button>` : ''}
+          <button id="shot-again" ${eligible ? '' : 'data-task="signature"'} data-task-day="${day}">다시 치기</button>
         </div>`
       panel.hidden = false
+      DailyActions.paint(panel)
       const report = get('#flight-report')
       const inspect = get('#shot-notes')
       inspect.id = 'shot-analysis'
@@ -212,6 +214,7 @@ const Approach = (() => {
           follow: {
             distance: miss,
             label: '어프로치',
+            day,
             replay: restart,
             register: saveable ? register : null,
           },

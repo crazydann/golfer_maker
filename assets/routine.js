@@ -62,9 +62,9 @@ const Routine = (() => {
           : '훈련을 선택해 주세요.'
     return `${dayName(day)} ${L.times[p.slot]} · ${issue}`
   }
-  function warning(p, current = false) {
+  function warning(p) {
     const day = p.missing ?? p.short ?? p.tired
-    return `<button class="day-prediction problem" data-do="repairSlot" data-day="${day}" data-n="${p.slot}">${error(p)}${current ? Clubhouse.flag(true) : icon('chevron', 18)}</button>`
+    return `<button class="day-prediction problem" data-do="repairSlot" data-day="${day}" data-n="${p.slot}">${error(p)}${icon('chevron', 18)}</button>`
   }
   function timelineEntry(k, d, label, image, name, tip, readonly) {
     const tag = readonly ? 'div' : 'button'

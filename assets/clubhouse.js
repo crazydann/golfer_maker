@@ -1,7 +1,5 @@
 'use strict'
 const Clubhouse = (() => {
-  const bang = '<i class="bang" aria-hidden="true">!</i><span class="sr-only">지금 가능</span>'
-  const flag = (ready) => (ready ? bang : '')
   const marker = (id, size = 48) =>
     `<img class="ball-marker" width="${size}" height="${size}" src="assets/markers/${id}.webp" alt="">`
   const count = (s) => Club.tasks(s).filter(Boolean).length
@@ -38,6 +36,8 @@ const Clubhouse = (() => {
   function collection() {
     const owned = Club.owned(state)
     const worn = Club.worn(state)
+    const { routes, repair, d, k } = DailyActions.read(state, Date.now())
+    const paths = ['near', repair ? 'repairSlot' : 'toSlot', 'lesson']
     show(
       '나의 볼 마커 · ' + owned.length + ' / 6',
       `
@@ -46,10 +46,13 @@ const Clubhouse = (() => {
           ? `<div class="intro-task"><b>입문 미션 · ${count(state)} / 3</b>
       <p>순서는 자유예요. 세 가지를 마치면 단풍 마커와 100 G를 받아요.</p>
       ${Club.tasks(state)
-        .map(
-          (v, i) =>
-            `<span>${v ? icon('check', 19) : icon('flag', 19)}${tasks[i]}${v ? ' · 완료' : ''}</span>`,
-        )
+        .map((done, i) => {
+          const key = paths[i]
+          if (done || !(routes[key] || key === 'repairSlot'))
+            return `<span>${icon(done ? 'check' : 'flag', 19)}${tasks[i]}${done ? ' · 완료' : ''}</span>`
+          const slot = key === 'repairSlot' ? ` data-day="${d}" data-n="${k}"` : ''
+          return `<button data-do="${key}"${slot}>${icon('flag', 19)}${tasks[i]}${icon('chevron', 16)}</button>`
+        })
         .join('')}</div>`
           : ''
       }
@@ -160,7 +163,7 @@ const Clubhouse = (() => {
         <div class="near-play field-bottom">
           ${readout}
           <div class="field-dial">${shorter}${scale}${longer}</div>
-          <button class="field-button" id="near-hit" disabled>샷 하기</button>
+          <button class="field-button" id="near-hit" data-task="near" data-task-day="${day}" disabled>샷 하기</button>
         </div>
         <div class="near-result field-result field-bottom" role="status" hidden></div>`,
       )
@@ -185,6 +188,7 @@ const Clubhouse = (() => {
       view &&
       ApproachScene.create(view, () => {
         hit.disabled = false
+        DailyActions.paint(root)
       })
     const present = () => root.isConnected && popup.open
     // Start within five taps of the zone. Timed play keeps its own moving
@@ -399,8 +403,6 @@ const Clubhouse = (() => {
     }
   }
   return {
-    bang,
-    flag,
     marker,
     playerPin,
     collectionLink,

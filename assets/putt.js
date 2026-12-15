@@ -194,7 +194,7 @@ const Putting = (() => {
           <output for="putt-power"></output>
         </div>
         ${Field.ruler('putt-power', '보낼 거리', lo, hi, 0.1, 'data-step="-0.5"', 'data-step="0.5"')}
-        <button class="field-button" id="putt-hit" disabled>퍼팅하기</button>
+        <button class="field-button" id="putt-hit" ${follow ? '' : 'data-task="putt"'} disabled>퍼팅하기</button>
       </div>
       <div class="field-bottom field-result" id="putt-result" hidden role="status"></div>`,
     )
@@ -207,6 +207,7 @@ const Putting = (() => {
     const hit = get('#putt-hit')
     const art = scene(view, green, () => {
       hit.disabled = false
+      DailyActions.paint(root)
     })
     const panel = get('#putt-result')
     let aim = 0,
@@ -292,9 +293,10 @@ const Putting = (() => {
               : '<button id="putt-retry" class="field-button">다시 연습</button>'
         }
         <div class="field-links">
-          ${follow ? (follow.register ? '<button id="putt-record">오늘의 샷 기록</button>' : keepPlaying ? '<button id="putt-restart">샷부터 다시</button>' : '') : ''}
+          ${follow ? (follow.register ? `<button id="putt-record" data-task="signature" data-task-day="${follow.day}">오늘의 샷 기록</button>` : keepPlaying ? '<button id="putt-restart">샷부터 다시</button>' : '') : ''}
           <button data-do="close">마치기</button>
         </div>`
+      DailyActions.paint(panel)
       if (get('#putt-record')) get('#putt-record').onclick = () => follow.register(false)
       if (get('#putt-restart')) get('#putt-restart').onclick = follow.replay
       if (keepPlaying)

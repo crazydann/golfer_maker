@@ -23,7 +23,7 @@ const ShotBook = (() => {
       : '어프로치부터 퍼팅까지'
     return `<button class="shot-link" data-do="signature">
       ${contour(p?.id || 'draw')}
-      <span><b>${title} ${Clubhouse.flag(ready)}</b><small>${detail}</small></span>
+      <span><b>${title}</b><small>${detail}</small></span>
       ${icon('chevron', 18)}</button>`
   }
   function progress(p) {
@@ -89,7 +89,7 @@ const ShotBook = (() => {
       }
       ${p.level && !active ? `<button id="shot-equip" class="primary">${p.name}를 주특기로 선택</button>` : ''}
       ${active ? `<button class="secondary full" data-do="preview" data-n="${p.hole}">${icon('play', 18)} 주특기 스윙 보기</button>` : ''}
-      <button class="${active || !p.level ? 'primary' : 'secondary'} full" id="shot-retry">${icon('wind', 22)} ${p.name} 연습하기</button>
+      <button class="${active || !p.level ? 'primary' : 'secondary'} full" id="shot-retry" data-task="signature">${icon('wind', 22)} ${p.name} 연습하기</button>
       ${p.level ? history(state, p.id) : ''}
       <small>하루 한 구질만 기록할 수 있어요. 한국 시간 자정에 바람이 바뀌면 다시 기록할 수 있어요.</small>
       </section>`,

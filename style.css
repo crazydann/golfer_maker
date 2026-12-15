@@ -249,14 +249,6 @@ nav button[aria-current] .glyph {
 nav button span {
   position: relative;
 }
-nav .bang {
-  position: absolute;
-  left: 15px;
-  top: -3px;
-  width: 14px;
-  height: 14px;
-  font-size: 10px;
-}
 .creating nav {
   display: none;
 }
@@ -2315,9 +2307,6 @@ details + details {
 }
 
 @media (max-width: 900px) {
-  #schedule .practice {
-    display: none;
-  }
   .day strong {
     white-space: nowrap;
   }

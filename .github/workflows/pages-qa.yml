@@ -65,6 +65,9 @@ jobs:
       - name: Verify portrait selection, saves and birthdays
         if: matrix.suite == 'mobile'
         run: python look_smoke.py
+      - name: Follow red dots from menus to available activities
+        if: matrix.suite == 'mobile'
+        run: python dots_smoke.py
       - name: Save and replay favorite shots
         if: matrix.suite == 'mobile'
         run: python favorites_smoke.py
@@ -107,6 +110,10 @@ jobs:
         env:
           GOLFER_BROWSER: webkit
         run: python look_smoke.py
+      - name: Follow red dots from menus to available activities on WebKit
+        env:
+          GOLFER_BROWSER: webkit
+        run: python dots_smoke.py
       - name: Verify Korean dates on WebKit
         env:
           GOLFER_BROWSER: webkit

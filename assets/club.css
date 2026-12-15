@@ -34,19 +34,51 @@
   overflow: hidden;
   padding: 0;
 }
+/* A single cue follows the same activity through navigation, cards and dialogs. */
 .bang {
-  display: inline-grid;
-  place-items: center;
-  background: var(--lime);
-  color: #111e18;
-  font:
-    700 12px/1 Pretendard,
-    sans-serif;
-  letter-spacing: 0;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
+  display: inline-block;
+  width: 8px;
+  height: 8px;
   flex: none;
+  border-radius: 50%;
+  background: #ff504e;
+  box-shadow: 0 0 0 1px #280c101f;
+  pointer-events: none;
+}
+:where(button:has(> .bang)) {
+  position: relative;
+}
+button > .bang,
+nav .bang {
+  position: absolute;
+  right: 9px;
+  top: 6px;
+}
+nav .bang {
+  top: -2px;
+  right: -5px;
+  box-shadow: 0 0 0 2px var(--pine);
+}
+.club-mission b .bang {
+  margin-left: 7px;
+  vertical-align: 0.2em;
+}
+:is(.primary, .field-button, .confirm-slot, .secondary) > .bang {
+  top: 8px;
+  right: 15px;
+  background: #ed3e40;
+}
+.club-main > .bang,
+.checkin-art .confirm-slot > .bang,
+.field-button > .bang,
+.retake-shot > .bang,
+#shot-retry > .bang {
+  position: static;
+}
+.schedule-tabs .bang,
+.lesson-link .bang {
+  position: static;
+  margin-left: 3px;
 }
 /* Today's primary action shares its illustration with the player editor. */
 .club-home {
@@ -104,10 +136,6 @@
   right: 23px;
   stroke-width: 1.3;
   transform: scaleX(1.23);
-}
-.club-main .bang {
-  background: #1a2f24;
-  color: white;
 }
 .club-main:disabled {
   background: var(--mint);
@@ -395,6 +423,43 @@
   gap: 7px;
   color: var(--green);
   align-items: center;
+}
+#today-tasks {
+  display: grid;
+}
+#today-tasks button,
+.intro-task button {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 10px;
+  text-align: left;
+  padding-right: 3px;
+}
+#today-tasks button {
+  min-height: 72px;
+  padding-block: 10px;
+}
+#today-tasks button + button {
+  border-top: 1px solid var(--rule);
+}
+#today-tasks small {
+  display: block;
+  color: var(--muted);
+  font-weight: 460;
+  margin-top: 3px;
+}
+#today-tasks .glyph:first-child,
+.intro-task button .glyph:first-child {
+  color: var(--green);
+}
+#today-tasks .glyph:last-of-type,
+.intro-task button .glyph:last-of-type {
+  order: 1;
+}
+#today-tasks .bang,
+.intro-task button .bang {
+  position: static;
+  margin-left: auto;
 }
 .pin-grid {
   display: grid;

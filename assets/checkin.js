@@ -32,14 +32,41 @@ const Checkin = (() => {
       '후'
     )
   }
-  function status(now) {
-    const d = L.today(state),
-      k = L.cursor(state),
-      at = state.checkin?.readyAt || 0
-    const id = L.cell(state, d, L.calendar(state)[d], k)
-    const p = g.preview(state, d, k)
-    const ready = now >= at
-    return { d, k, id, at, p, ready }
+  const status = (now) => DailyActions.read(state, now)
+  function todayTasks() {
+    const now = Date.now()
+    const { items, at, d, k, id } = status(now)
+    const options = {
+      toSlot: ['calendar', '일정 확인', L.times[k] + ' · ' + name(id)],
+      repairSlot: ['calendar', '일정 수정', L.times[k] + ' · 활동을 골라 주세요'],
+      near: ['pinFlag', '오늘의 니어핀', '첫 샷 보상 · 최대 100 G'],
+      lesson: ['book', '오늘의 한 수', '공략 고르기 · 최대 60 G'],
+      coach: ['golf', '원포인트 레슨', '주 1회 · 능력치 +1'],
+      signature: ['wind', '오늘의 샷 기록', '필드 연습에서 핀 3 m 이내'],
+      putt: ['putt', '퍼팅 연습', '주 1회 · 최대 200 G'],
+    }
+    const rows = items.map((key) => {
+      const [glyph, title, tip] = options[key]
+      const slot = key === 'repairSlot' ? ` data-day="${d}" data-n="${k}"` : ''
+      return `<button data-do="${key}"${slot}>${icon(glyph, 23)}
+        <span><b>${title}</b><small>${tip}</small></span>${icon('chevron', 18)}</button>`
+    })
+    show(
+      '오늘 할 일',
+      `<div id="today-tasks">${rows.join('') || '<p>지금 할 수 있는 활동을 모두 마쳤어요.</p>'}</div>
+      ${at > now ? `<p class="life-hint">다음 일정은 ${koreaTime(at, now)}에 열려요.</p>` : ''}`,
+    )
+  }
+  function toSlot() {
+    popup.close()
+    // Show the effects before asking the player to confirm.
+    Routine.actions.dayTab()
+    window.scrollTo(0, 0)
+  }
+  function refreshTaskList() {
+    if (!popup.open) return
+    if (popup.querySelector('#today-tasks')) todayTasks()
+    if (popup.querySelector('.intro-task')) Clubhouse.actions.markers()
   }
   const rewardLine = (gains, net, energy) =>
     [
@@ -55,12 +82,12 @@ const Checkin = (() => {
   function todayPanel(now, status, estimate, done) {
     const { d, k, id, at, p, ready } = status
     const target = Club.target(state, now)
-    const played = state.near?.day >= target.day
+    const played = !status.routes.near
     const newPlayer = !state.near && !state.checkin && state.week === 1
     const near = {
       action: 'near',
       label: '니어핀 도전',
-      live: !played,
+      live: status.routes.near,
       glyph: 'pinFlag',
       title: '오늘의 니어핀',
       tag: `${g.holes[target.hole].name}<i></i>${target.distance} m`,
@@ -73,13 +100,13 @@ const Checkin = (() => {
     const lesson = {
       action: 'lesson',
       label: '오늘의 한 수',
-      live: !done,
+      live: status.routes.lesson,
       glyph: 'book',
       title: RangeLessons[target.day % RangeLessons.length].title,
       tag: '오늘의 한 수',
       tip: '공략을 고르고 최대 60 G를 받으세요.',
       summary: done
-        ? ReturnShot.canCoach(state)
+        ? status.routes.coach
           ? '레슨 받기'
           : '완료 · +' + state.lesson.prize + ' G'
         : '최대 60 G',
@@ -92,7 +119,7 @@ const Checkin = (() => {
     const slot = {
       action: 'step',
       label: name(id),
-      live: ready && !!p.stats,
+      live: status.routes.step,
       glyph: ['sunrise', 'sun', 'moon'][k],
       title: name(id),
       tag: (ready ? '지금 확인' : '다음 일정') + '<i></i>' + title(d, k, now),
@@ -112,7 +139,7 @@ const Checkin = (() => {
       `data-do="${t.action}"${t.field ? ` data-field="${t.field}"` : ''}${t === slot ? ` data-day="${d}" data-n="${k}" ${t.live ? '' : 'disabled'}` : ''}`
     const item = (t) => `<button class="club-row" ${attrs(t)}>
       ${icon(t.glyph, 23)}
-      <span><b>${t.label}${Clubhouse.flag(t.live)}</b>
+      <span><b>${t.label}</b>
       ${
         t === slot && !ready
           ? `<small class="next-check">${koreaTime(at, now)}<span class="confirm-slot">${t.cta}</span></small>`
@@ -123,14 +150,15 @@ const Checkin = (() => {
       <div class="club-hero">
         ${scenic ? `<div class="cover story-landscape"><img src="${lead.image}" alt=""></div>` : `<div class="cover"><img class="player" src="${portrait(state.player)}" alt="골프 선수 ${playerName()}"></div>`}
         ${GolfStory.pin()}
+        <button class="today-link" data-do="todayTasks"><span>오늘 할 일</span> ${status.items.length ? `<b>${status.items.length}</b>` : icon('check', 17)}</button>
         <small>${icon(lead.glyph, 20)}${lead.tag}</small>
         <h2>${lead.title}</h2>
         <p>${lead.tip}</p>
         <button class="club-main primary ${lead === slot ? 'confirm-slot' : ''}" ${attrs(lead)}>
-          ${lead.cta}${Clubhouse.flag(lead.live)}${lead.live || free ? icon('arrow', 28) : ''}
+          ${lead.cta}${lead.live || free ? icon('arrow', 28) : ''}
         </button>
         ${free ? `<button class="story-wait" ${attrs(slot)}>${icon('calendar', 17)} ${slot.label} · ${koreaTime(at, now)} <small class="confirm-slot">${slot.cta}</small></button>` : ''}
-        ${p.stats ? '' : Routine.warning(p, true)}
+        ${p.stats ? '' : Routine.warning(p)}
       </div>
       <div class="club-details">
         ${profile(target.day)}
@@ -147,8 +175,7 @@ const Checkin = (() => {
     </section>`
   }
 
-  function panel(now = Date.now()) {
-    const current = status(now)
+  function panel(now, current) {
     const { d, k, id, at, p, ready } = current
     const last = state.checkin?.result
     const estimate = p.stats
@@ -159,7 +186,7 @@ const Checkin = (() => {
       : ready
         ? [k === 0 ? '수면 포함' : '', estimate || '일정 확인'].filter(Boolean).join(' · ')
         : koreaTime(at, now) + '에 확인'
-    const done = state.lesson?.day >= L.koreaDay(now)
+    const done = !current.routes.answer
     if (Routine.isToday()) return todayPanel(now, current, estimate, done)
     const tag = ready ? '지금 확인' : '다음 일정'
     return `<section class="checkin" aria-label="현재 확인할 일정" data-ready="${ready}" data-date="${L.koreaDay(now)}">
@@ -169,14 +196,14 @@ const Checkin = (() => {
           <h2>${name(id)}</h2>
           <span>${message}</span>
         </div>
-        <button class="confirm-slot" data-do="step" data-day="${d}" data-n="${k}" ${ready && p.stats ? '' : 'disabled'}>${!ready ? countdown(at - now) : p.stats ? '확인하기' : '선택 필요'}${ready && p.stats ? icon('arrow', 18) : ''}${Clubhouse.flag(ready && p.stats)}</button>
+        <button class="confirm-slot" data-do="step" data-day="${d}" data-n="${k}" ${ready && p.stats ? '' : 'disabled'}>${!ready ? countdown(at - now) : p.stats ? '확인하기' : '선택 필요'}${ready && p.stats ? icon('arrow', 18) : ''}</button>
         ${!ready ? '<div class="checkin-track"><i></i></div>' : ''}
       </div>
       <div class="checkin-links">
         <button data-do="checkInfo">${icon('info', 18)}${last ? '확인 내역' : '진행 방법'}</button>
-        <button data-do="lesson" class="lesson-link">${icon(done ? 'check' : 'flag', 18)}오늘의 한 수 <b>${done ? '완료' : '최대 60 G'}</b>${icon('chevron', 16)}${Clubhouse.flag(!done)}</button>
+        <button data-do="lesson" class="lesson-link">${icon(done ? 'check' : 'flag', 18)}오늘의 한 수 <b>${current.routes.coach ? '레슨 받기' : done ? '완료' : '최대 60 G'}</b>${icon('chevron', 16)}</button>
       </div>
-      ${p.stats ? '' : Routine.warning(p, true)}
+      ${p.stats ? '' : Routine.warning(p)}
     </section>`
   }
   let tick
@@ -191,11 +218,16 @@ const Checkin = (() => {
       schedule(now)
       Routine.updateDates(now)
       if (popup.open && popup.querySelector('#check-info')) info()
+      if (popup.open && popup.querySelector('.lesson-stamps')) lesson()
+      refreshTaskList()
       return
     }
     if (el.dataset.ready !== String(now >= at)) {
-      el.outerHTML = panel(now)
+      const pending = status(now)
+      el.outerHTML = panel(now, pending)
       el = document.querySelector('#schedule .checkin')
+      DailyActions.paint(document, pending)
+      refreshTaskList()
     }
     const remaining = at - now
     if (remaining > 0) {
@@ -315,6 +347,6 @@ const Checkin = (() => {
   return {
     panel,
     update,
-    actions: { step, checkInfo: info, lesson: () => lesson(), answer, coach },
+    actions: { step, toSlot, todayTasks, checkInfo: info, lesson: () => lesson(), answer, coach },
   }
 })()

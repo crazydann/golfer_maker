@@ -173,6 +173,7 @@ const Field = (() => {
     return () => {
       popup.replaceChildren(...nodes)
       returnTo.resume()
+      DailyActions.paint(returnTo.root)
       focus?.focus({ preventScroll: true })
     }
   }

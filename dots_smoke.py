@@ -1,0 +1,213 @@
+"""Trace the red dots from the navigation bar to each available action."""
+
+from os import getenv
+from shutil import which
+import traceback
+
+from playwright.sync_api import sync_playwright
+
+
+def check(browser):
+    page = browser.new_page(
+        viewport={"width": 320, "height": 620}, is_mobile=True, has_touch=True,
+        reduced_motion="reduce", timezone_id="America/Los_Angeles",
+    )
+    errors = []
+    page.set_default_timeout(15000)
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("response", lambda r: errors.append((r.status, r.url)) if r.status >= 400 else None)
+    page.add_init_script("""
+        localStorage.setItem('golfer-maker-large-text', 'on')
+        Date.now = () => Number(sessionStorage.now) || Date.parse('2026-12-15T09:30+09:00')
+    """)
+    page.goto(getenv("GOLFER_URL", "http://127.0.0.1:8000/"))
+    page.evaluate("document.fonts.ready")
+    assert page.evaluate("document.documentElement.classList.contains('large')")
+
+    def saved():
+        game = page.evaluate("JSON.parse(localStorage.getItem(saveKey)).game")
+        assert game == page.evaluate("state")
+        return game
+
+    def resume(kst):
+        page.evaluate("""time => {
+            sessionStorage.now = Date.parse(time + '+09:00')
+            document.dispatchEvent(new Event('visibilitychange'))
+        }""", kst)
+
+    def tap(selector):
+        page.locator(selector).tap()
+        assert page.evaluate("""() => {
+            const d = document.querySelector('dialog[open]')
+            return document.documentElement.scrollWidth <= innerWidth &&
+                (!d || d.scrollWidth <= d.clientWidth)
+        }"""), ("horizontal overflow", selector)
+
+    def dot(selector, active=True, count=1):
+        buttons = page.locator(selector + ":visible")
+        buttons.first.wait_for()
+        assert buttons.count() == count, (selector, buttons.count())
+        if active:
+            page.locator(selector + ":enabled:visible").first.wait_for()
+        for button in buttons.all():
+            marks = button.locator("i.bang")
+            assert marks.count() == int(active), (selector, active, marks.count())
+            assert (button.get_attribute("aria-describedby") == "task-hint") == active, selector
+            if active:
+                assert button.is_enabled() and marks.is_visible(), selector
+                assert marks.evaluate("""mark => {
+                    const css = getComputedStyle(mark)
+                    const [r, g, b] = css.backgroundColor.match(/[0-9.]+/g).map(Number)
+                    const {width, height} = mark.getBoundingClientRect()
+                    return r > 180 && r > g + 60 && r > b + 60 &&
+                        width >= 6 && width <= 10 && Math.abs(width - height) < 0.1 &&
+                        parseFloat(css.borderRadius) >= width / 2 && !mark.textContent.trim()
+                }"""), ("expected a small round red dot", selector)
+
+    def follow(selector):
+        dot(selector)
+        tap(selector)
+
+    def routes(scope, *names):
+        return [f"#{scope} [data-do={name}]" for name in names]
+
+    home, schedule, putt, records = routes("nav", "home", "schedule", "putt", "records")
+    step, near, lesson, signature = routes("schedule", "step", "near", "lesson", "signature")
+    daily, weekly, practice, markers = routes("schedule", "dayTab", "weekTab", "practice", "markers")
+    close = "dialog .dialog-head [data-do=close]"
+    tasks = "[data-do=todayTasks]"
+
+    def pending(*names):
+        follow(tasks)
+        rows = page.locator("#today-tasks [data-do]").evaluate_all(
+            "buttons => buttons.map(button => button.dataset.do)"
+        )
+        assert sorted(rows) == sorted(names), rows
+        for route in routes("today-tasks", *names):
+            dot(route)
+
+    tap("[data-do=begin]")
+    for route in (home, schedule, step, near, lesson, signature, putt, records, markers):
+        dot(route)
+    dot("#nav [data-do=shop]", False)
+    initial = saved()
+    pending("near", "toSlot", "lesson", "putt", "signature")
+    tap(close)
+    follow(markers)
+    for action in ("near", "toSlot", "lesson"):
+        dot(f".intro-task [data-do={action}]")
+    tap(close)
+    assert saved() == initial
+
+    # A submitted answer still has an optional coaching shot. All answers
+    # have identical cues so the indicator cannot give away the right one.
+    follow(schedule)
+    dot(home)
+    dot(daily)
+    dot(step)
+    follow(lesson)
+    dot("dialog [data-do=answer]", count=2)
+    tap('dialog [data-do=answer][data-n="0"]')
+    dot("dialog [data-do=coach]")
+    tap(close)
+    dot(lesson)
+    follow(home)
+    pending("near", "toSlot", "coach", "putt", "signature")
+    tap(close)
+    follow(lesson)
+    follow("dialog [data-do=coach]")
+    dot("dialog [data-retake]:enabled", count=3)
+    tap('dialog [data-retake="1"]')
+    follow(".retake-shot")
+    dot(".retake-shot", False)
+    tap(close)
+    dot(lesson, False)
+    assert saved()["lesson"]["coached"]
+
+    # Both ways into the same weekly reward should clear at once.
+    follow(putt)
+    dot("#putt-hit")
+    tap(close)
+    follow(schedule)
+    follow(weekly)
+    follow(practice)
+    follow("#putt-hit")
+    tap(close)
+    for route in (putt, weekly, practice):
+        dot(route, False)
+    dot(schedule)
+    dot(daily)
+    dot(step)
+    follow(home)
+    dot(schedule)
+    dot(near)
+    follow(markers)
+    follow(".intro-task [data-do=near]")
+    follow("#near-hit")
+    tap(close)
+    dot(near, False)
+    follow(step)
+    dot(step, False)
+    assert page.locator(step).is_disabled()
+    dot(schedule, False)
+    dot(markers, False)
+
+    # A field shot only counts after the player explicitly saves it.
+    dot(signature)
+    follow(records)
+    follow("dialog [data-do=shotBook]")
+    follow("#shot-retry")
+    aim = page.evaluate("""() => {
+        const {bend, drift} = g.signature.target(state, 'draw', Date.now())
+        return Math.round(-bend - drift)
+    }""")
+    page.locator("#shot-aim").fill(str(aim))
+    follow("#shot-hit")
+    dot(records)
+    follow("#shot-register")
+    dot("#shot-retry", False)
+    tap(close)
+    finished = saved()
+    page.reload()
+    for route in (home, schedule, putt, records, tasks, step, near, lesson, signature):
+        dot(route, False)
+    assert saved() == finished
+
+    # The afternoon check-in and the new daily rewards are separate clocks.
+    tap(tasks)
+    assert not page.locator("#today-tasks [data-do]").count()
+    resume("2026-12-15T12:00")
+    dot("#today-tasks [data-do=toSlot]")
+    tap(close)
+    dot(step)
+    dot(schedule)
+    pending("toSlot")
+    tap("#today-tasks [data-do=toSlot]")
+    dot(step)
+    dot(lesson, False)
+    dot(records, False)
+    resume("2026-12-16T00:00")
+    dot(lesson)
+    dot(records)
+    dot(putt, False)
+    follow(home)
+    for route in (step, near, lesson, signature):
+        dot(route)
+    assert saved() == finished
+    assert not errors, errors
+    page.close()
+    print("PASS 320×620 · red dots for nested actions, completion, reload and Korean time")
+
+
+if __name__ == "__main__":
+    with sync_playwright() as pw:
+        browser = (pw.webkit.launch() if getenv("GOLFER_BROWSER") == "webkit"
+                   else pw.chromium.launch(executable_path=which("chromium")))
+        try:
+            check(browser)
+        except Exception:
+            trace = traceback.format_exc()
+            print("::error::" + trace[:700].replace("\n", " ") + " " + trace[-420:].replace("\n", " "))
+            raise
+        finally:
+            browser.close()

@@ -243,7 +243,7 @@ const ReturnShot = (() => {
             const value = state.stats[i]
             const growth =
               scene.skill + (value === 100 ? ' · 최고치' : ' ' + value + ' → ' + (value + 1))
-            return `<button data-retake="${i}" ${coaching && value >= 100 ? 'disabled' : ''} style="background-image:linear-gradient(90deg, #051913f5, #081e19b0 49%, #10261c1c),url(assets/${scene.image}.webp)">
+            return `<button data-retake="${i}" ${coaching ? 'data-task="coach"' : ''} ${coaching && value >= 100 ? 'disabled' : ''} style="background-image:linear-gradient(90deg, #051913f5, #081e19b0 49%, #10261c1c),url(assets/${scene.image}.webp)">
             <span><b>${scene.title}</b><small>${coaching ? growth : note}</small></span>${icon('chevron', 22)}
           </button>`
           })
@@ -283,7 +283,7 @@ const ReturnShot = (() => {
           </div>
           <button aria-label="${['오른쪽으로 1 m', '1 m 길게', '5 cm 길게'][i]}">${icon(i ? 'plus' : 'chevron')}</button>
         </div>
-        <button class="primary retake-shot"></button>
+        <button class="primary retake-shot" ${coaching ? 'data-task="coach"' : ''}><span></span>${icon('arrow', 21)}</button>
         <div class="retake-footer">
           <button class="retake-back">${icon('left', 18)} 돌아가기</button>
           <small>${coaching ? '첫 샷에 ' + scene.skill + ' +1' : gain(state, i) ? improvement(state, i) + ' · 오차 감소' : scene.training + ' 훈련으로 오차 감소'}</small>
@@ -362,7 +362,8 @@ const ReturnShot = (() => {
             '지난 샷은 ' + offset(i, before.error) + '. ' + scene.adjust[Number(before.error > 0)]
         message(scene.task, hint)
         strike.disabled = false
-        strike.innerHTML = (trained ? '같은 조건으로 치기' : scene.action) + icon('arrow', 21)
+        if (!strike.querySelector('span')) strike.innerHTML = '<span></span>' + icon('arrow', 21)
+        strike.querySelector('span').textContent = trained ? '같은 조건으로 치기' : scene.action
       }
       function finish(shot, previousShot) {
         busy = false

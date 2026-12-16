@@ -5,7 +5,6 @@
       "do:album": 1,
       "do:auto": 1,
       "do:autoSwing": 1,
-      "do:begin": 1,
       "do:buy": 1,
       "do:choice": 1,
       "do:clear": 1,
@@ -343,5 +342,12 @@
       "unkeyed:textarea": 1
     }
   },
-  "reviewed": {}
+  "reviewed": {
+    "app.js": {
+      "do:begin": {
+        "count": 1,
+        "event": "golfer_created"
+      }
+    }
+  }
 }

@@ -3,7 +3,8 @@
 const Swing = (() => {
   const { dot, unit, cross, along } = SwingMesh
   const { at, top, impact, finish, ball, iron, smooth: ease } = SwingMotion
-  const travel = 1.75
+  const settleZoom = 1.09
+  const travel = 2.18
   const landing = impact + travel
   const duration = 4.3
   const cups = [
@@ -104,9 +105,8 @@ const Swing = (() => {
 
   // Block the standing figure, full arc and landing zone in the course's
   // original 960 x 540 space, then pan the portrait crop with the shot.
-  function framing(seconds, w, h, near) {
+  function framing(seconds, w, h, near, hit, point) {
     const after = seconds - impact
-    const follow = ease((after - 0.19) / 1.21)
     const settle = ease((after - 0.27) / 0.69)
     const height = 540
     const wide = (height * w) / h
@@ -117,11 +117,21 @@ const Swing = (() => {
     const up = cross(eye, right)
     // Pull back into the swing plane before the takeaway. Lock framing
     // through impact so the feet, ball and target don't slide on the grass.
-    const zoom = 1 + 0.19 * (1 - ease(seconds / 0.73)) + 0.09 * settle
+    const zoom = 1 + 0.19 * (1 - ease(seconds / 0.73)) + (settleZoom - 1) * settle
     const scale = 1.78 * zoom
     const x = near ? 260 : 292
     const y = 470
-    const origin = (960 - wide) * mix(0.042, 0.674, follow)
+    // Track the projected ball with a slight lag. Limit the pan on short
+    // shots so the camera cannot pass the ball and make it fly backwards.
+    const crop = 960 - wide
+    let origin = crop * 0.042
+    let follow = 0
+    if (after > 0) {
+      const span = mix(x, hit.endX, settleZoom) - hit.startX
+      const progress = clamp((mix(x, point.x, zoom) - hit.startX) / span)
+      follow = progress * (1 - 0.36 * (1 - progress) ** 2)
+      origin += Math.min(crop * 0.57, span * 0.70) * follow
+    }
     const camera = { right, eye, up, scale, x, y }
     const screen = { right, eye, up, scale: scale * ratio, x: (x - origin) * ratio, y: y * ratio }
     return { camera, screen, ratio, origin, follow, zoom }
@@ -220,11 +230,11 @@ const Swing = (() => {
 
   // Air time and run share one clock. A fade lands softly, while a low
   // stinger gets down early and uses more of the same green to roll out.
-  const stock = { curve: 0, height: 1, carry: 1.35, run: 15, bounce: 17 }
+  const stock = { curve: 0, height: 1, carry: 1.68, run: 14, bounce: 6 }
   const shapes = {
-    draw: { curve: 65, height: 0.96, carry: 1.31, run: 24, bounce: 15 },
-    fade: { curve: -60, height: 1.2, carry: 1.43, run: 7, bounce: 12 },
-    stinger: { curve: 0, height: 0.53, carry: 1.12, run: 36, bounce: 9 },
+    draw: { curve: 65, height: 0.93, carry: 1.62, run: 19, bounce: 5 },
+    fade: { curve: -60, height: 1.09, carry: 1.78, run: 7, bounce: 4 },
+    stinger: { curve: 0, height: 0.62, carry: 1.43, run: 29, bounce: 3 },
   }
 
   // Power and accuracy determine carry and dispersion in free practice.
@@ -250,10 +260,36 @@ const Swing = (() => {
     const endX = cupX + dx
     const endY = cupY + dy
     const arc = Object.hasOwn(shapes, shape) ? shapes[shape] : stock
-    const loft = ((aggressive ? 208 : 162) - 10 * hole) * (0.36 + 0.7 * form.speed) * arc.height
+    const [startX, startY] = position(framing(impact, 960, 540, near).camera, ball)
+    // Loft is a projected height. Compensate for the slope under the apex
+    // so even a trained fade over a raised green stays inside the sky.
+    const rise = (aggressive ? 232 : 212) + (form.speed - 0.85) * 54
+    const loft = (rise + (endY - 300) * 0.53) * arc.height
     // Keep some dispersion from accuracy without reversing a deliberate curve.
     const bend = arc.curve + 46 * form.drift * side * (arc === stock ? 1 : 0.23)
-    return { cupX, cupY, target, endX, endY, loft, bend, pace: 0.35 + 0.93 * form.speed, arc }
+    const pace = 0.4 + 0.4 * form.speed
+    return { cupX, cupY, target, startX, startY, endX, endY, loft, bend, pace, arc }
+  }
+
+  // Work in the painting's coordinates for the entire path, including the
+  // tracer. Apply the camera once, just as for the flag and the green.
+  function flight({ startX, startY, endX, endY, loft, bend, pace, arc }, time) {
+    const f = clamp(time / arc.carry)
+    const progress = Math.expm1(-pace * f) / Math.expm1(-pace)
+    const curve = 2 * progress * (1 - progress) * bend
+    const lift = 4 * loft * f * (1 - f) * (0.84 + 0.32 * f)
+    const roll = clamp((time - arc.carry) / (travel - arc.carry))
+    const remaining = arc.run * (1 - roll) ** 2
+    // Two progressively shorter, lower hops, then only rolling resistance.
+    const hop = roll < 0.42 ? roll / 0.42 : clamp((roll - 0.42) / 0.21)
+    const bounce = 4 * hop * (1 - hop) * arc.bounce * (roll < 0.42 ? 1 : 0.25)
+    const ground = mix(startY, endY + remaining / 3, progress)
+    return {
+      x: mix(startX, endX - remaining, progress) + curve,
+      y: ground - lift - bounce,
+      r: (1.78 * 2.45) / (1 + 0.64 * progress),
+      ground,
+    }
   }
 
   function scene(canvas, course, player, hole, options) {
@@ -263,43 +299,17 @@ const Swing = (() => {
     const model = swingPlayer(player, form.stats)
     const soft = backdrop(course)
     const shadow = surface(480, 83)
-    const { cupX, cupY, target, endX, endY, loft, bend, pace, arc } = shot(hole, form, options)
-    const trail = arc === stock ? 0.41 : arc.carry * 0.72
-    const launch = framing(impact, 960, 540, near).camera
+    const hit = shot(hole, form, options)
+    const { cupX, cupY, target, startX, startY, arc } = hit
+    const trail = arc.carry * (arc === stock ? 0.28 : 0.42)
 
     return (seconds) => {
       const t = seconds - impact
+      const point = flight(hit, t)
       const { camera, screen, origin, ratio, follow, zoom } = framing(
-        seconds,
-        canvas.width,
-        canvas.height,
-        near,
+        seconds, canvas.width, canvas.height, near, hit, point,
       )
       const p = at(seconds, form)
-      const [startX, startY] = position(t > 0 ? launch : camera, ball)
-      const radius = camera.scale * 2.45
-      const pinX = mix(camera.x, endX, zoom),
-        pinY = mix(camera.y, endY, zoom)
-      const flight = (time) => {
-        const f = clamp(time / arc.carry)
-        const depth = 1 + pace * f
-        const progress = ((1 + pace) * f) / depth
-        // A draw starts to the right of the target and turns back left.
-        // Apply its offset in perspective so it flattens into the roll.
-        const turn = arc === stock ? f : progress
-        const roll = clamp((time - arc.carry) / (travel - arc.carry))
-        const bounce = Math.abs(Math.sin(2 * Math.PI * roll)) * arc.bounce * (1 - roll) ** 1.45
-        const run = (1 - roll) ** 2
-        const ground = pinY + (arc.run / 3) * run
-        return [
-          mix(startX, pinX - arc.run, progress) +
-            arc.run * (1 - run) +
-            4 * turn * (1 - turn) * bend,
-          mix(startY, ground, progress) - (4 * loft * f * (1 - f)) / depth - bounce,
-          radius / (1 + 1.2 * f),
-          ground,
-        ]
-      }
       c.save()
       c.setTransform(ratio, 0, 0, ratio, -ratio * origin, 0)
       c.save()
@@ -328,6 +338,8 @@ const Swing = (() => {
       c.drawImage(layer, 0, 0)
       c.restore()
 
+      c.translate(camera.x * (1 - zoom), camera.y * (1 - zoom))
+      c.scale(zoom, zoom)
       if (t > 0 && t < 0.42) {
         // A small divot, not a flash over the player's hands.
         for (let i = 0; i < 12; i++) {
@@ -336,31 +348,42 @@ const Swing = (() => {
           if (y < startY + 5) oval(x, y, 3.3, 1.3, i % 2 ? '#bec259' : '#586823', i + t * 10)
         }
       }
-      const [x, y, r, ground] = flight(t)
+      const { x, y, r, ground } = point
       if (t > 0 && t < arc.carry) {
-        const [u, v] = flight(t - trail)
-        const tracer = c.createLinearGradient(u, v, x, y)
-        tracer.addColorStop(0, '#ffffec00')
-        tracer.addColorStop(1, '#fffff6')
-        c.strokeStyle = tracer
-        c.lineWidth = 3.5
-        c.beginPath()
-        for (let j = 0; j <= 18; j++) {
-          const [a, b] = flight(t - trail * (1 - j / 18))
-          c.lineTo(a, b)
+        // Taper by time rather than a straight gradient across the chord.
+        // The tail stays faint even where the path curls over the summit.
+        const length = Math.min(t, trail)
+        const alpha = ease((arc.carry - t) / 0.19)
+        let previous = flight(hit, t - length)
+        for (let j = 1; j <= 20; j++) {
+          const u = j / 20
+          const next = flight(hit, t - length * (1 - u))
+          c.beginPath()
+          c.moveTo(previous.x, previous.y)
+          c.lineTo(next.x, next.y)
+          c.globalAlpha = u * alpha
+          c.lineWidth = 2 + 2 * u
+          c.strokeStyle = '#19446438'
+          c.stroke()
+          c.lineWidth = 0.5 + 2 * u
+          c.strokeStyle = '#fffef1df'
+          c.stroke()
+          previous = next
         }
-        if (arc !== stock) c.globalAlpha = ease((arc.carry - t) / 0.17)
-        c.stroke()
         c.globalAlpha = 1
       }
-      const drop = target?.sunk ? ease((t - 1.68) / 0.09) : 0
+      const drop = target?.sunk ? ease((t - travel + 0.07) / 0.09) : 0
       if (drop) {
         c.save()
         c.globalAlpha = 1 - drop
         c.translate(0, 5 * drop)
       }
-      if (t <= 0 || t > arc.carry - 0.05)
-        oval(x, t <= 0 ? startY + radius + 1 : ground + 4, r * 1.2, 1.8, '#33422899')
+      if (ground - y < 36) {
+        c.save()
+        c.globalAlpha *= 1 - (ground - y) / 36
+        oval(x, ground + r + 1, r * 1.2, r * 0.4, '#33422899')
+        c.restore()
+      }
       if (target && t >= arc.carry) {
         oval(x, y, r + 3.2, r + 3.2, '#183737')
         oval(x, y, r + 1.8, r + 1.8, '#fffdf4')
@@ -381,5 +404,5 @@ const Swing = (() => {
     }
   }
 
-  return { scene, shot, duration, top, impact, finish, landing, golfer }
+  return { scene, shot, flight, duration, top, impact, finish, landing, golfer }
 })()

@@ -21,7 +21,9 @@ const Putting = (() => {
       shot,
       t = 0,
       pixels
-    const depth = clamp(0.65 + distance * 0.18, 0.66, 2.2)
+    // A longer lens keeps the foreground ball below 60% of the cup width
+    // even on the longest putt. At the hole both use the same physical scale.
+    const camera = 4 + 2 * distance
     function draw() {
       if (!image || !view.present()) return
       const w = canvas.width,
@@ -32,25 +34,31 @@ const Putting = (() => {
       const cy = (compact ? 0.412 : 0.44) * h + h * 0.094 * clamp(1 - distance / 1.5) ** 2
       const by = (compact ? 0.616 : 0.673) * h
       const cup = w * clamp(0.061 - (distance - 3.5) * 0.002, 0.042, 0.074)
-      // Leave enough pixels at the lip to tell a short putt from a hole-out.
-      // A smooth secondary scale expands the last few centimetres without
-      // moving either the address point or the cup between camera views.
-      const lens = clamp(distance * 2.5, 1.35, 12)
+      const lip = cup * (0.39 + 0.12 * clamp(1 - distance / 2))
       const radius = (cup * PuttModel.ball) / PuttModel.cup
       pixels = 2 * cup
+      // Match the last centimetres of roll to the projected depth of the
+      // opening. Compress the rest to fit the green, retaining a linear
+      // component so a long putt moves visibly from the first frame.
+      const length = (2 * lip * distance) / PuttModel.cup
+      const span = Math.min(length, by - cy)
+      const lens = 2 * (length / span - 1)
+      // Give a tap-in enough separation to see the target at address.
+      // Ease out this extra space before reaching the front of the hole.
+      const entry = distance - (PuttModel.cup - PuttModel.ball) / 2
+      const clearance = Math.max(0, lip + 3 * radius - span)
       const project = (x, z) => {
-        const f = z / distance
-        const scale = (depth + 1) / (1 + depth * Math.max(f, 0))
-        const d = 1 - f
-        const near = (d * lens) / (1 + Math.abs(d) * (lens - 1))
-        const offset = (by - cy) * (0.48 * d + 0.52 * near)
+        const scale = (camera + distance) / (camera + z)
+        const d = 1 - z / distance
+        const near = (d * (1 + lens)) / (1 + Math.abs(d) * lens)
+        const offset = span * (d + near) * 0.5 + clearance * clamp(1 - z / entry) ** 2
         const y = offset >= 0 ? cy + offset : cy + offset / (1 - offset / (cy - horizon))
         const r = radius * scale
         const inset = r + w * 0.025
         return { x: clamp(w / 2 + (x * pixels * scale) / PuttModel.cup, inset, w - inset), y, r }
       }
       if (!shot) contours(c, w, h, cy, by, drift, grade)
-      Green.cup(c, w / 2, cy, cup, cup * 0.265)
+      Green.cup(c, w / 2, cy, cup, lip)
       if (!shot) {
         // A reticle is the start line, never a preview of the solved putt.
         const x = w / 2 + aim * pixels
@@ -69,19 +77,24 @@ const Putting = (() => {
       if (point.drop < 1) {
         c.save()
         if (point.drop) {
-          const bottom = cy + cup * 0.2
+          // Occlude against the curved front rim only on a captured shot.
           c.beginPath()
-          c.rect(0, 0, w, bottom)
+          c.moveTo(0, 0)
+          c.lineTo(w, 0)
+          c.lineTo(w, cy)
+          c.ellipse(w / 2, cy, cup, lip, 0, 0, Math.PI)
+          c.lineTo(0, cy)
+          c.closePath()
           c.clip()
         }
         const r = pos.r
         Green.ball(
           c,
           pos.x,
-          pos.y - r + point.drop * r * 2.45,
+          pos.y - r + point.drop * (2 * r + lip),
           r,
           (point.z * 2) / PuttModel.ball,
-          1 - point.drop,
+          shot?.holed ? clamp((entry - point.z) / Math.min(entry, PuttModel.cup)) : 1,
         )
         c.restore()
       }

@@ -15,7 +15,7 @@ from urllib.parse import unquote, urlsplit
 from playwright.sync_api import sync_playwright
 
 sys.dont_write_bytecode = True
-from capture import ENDPOINT, GOLF, ORIGIN, PRIVATE, SCOPE, SERVICE, Receiver, check_key, until
+from capture import ENDPOINT, GOLF, ORIGIN, PRIVATE, SCOPE, SERVICE, GuestConsent, Receiver, check_key, until
 
 SDK_DIR = os.environ.get("AMPLITUDE_SDK_DIR")
 WEB = re.compile(r"https://cdn\.amplitude\.com/script/([a-f0-9]{32})\.experiment\.js")
@@ -153,24 +153,10 @@ def exercise(browser, receiver):
     page.add_init_script("window.engagementTest = {starts:0, reverts:0, boots:0, stops:0, forwarded:[], views:[]}")
     if GOLF:
         page.add_init_script("localStorage.setItem('golfer-maker-large-text', 'on')")
-    settings = page.locator('[data-do="settings"]' if GOLF else '#settingsLink')
-    stats = page.locator('[data-do="usageConsent"]' if GOLF else '#baroUsage')
-    engagement = page.locator('[data-do="usageEngagement"]' if GOLF else '#baroEngagement')
-    replay = page.locator('[data-do="usageReplay"]' if GOLF else '#baroReplay')
-
-    def enabled(control):
-        return control.get_attribute("aria-pressed") == "true" if GOLF else control.is_checked()
-
-    def preferences():
-        settings.tap()
-        page.locator('[data-do="usageInfo"]' if GOLF else '#accountOpen').tap()
-        if not GOLF:
-            page.locator('#baroEmail').fill(PRIVATE + '@example.test')
+    ui = GuestConsent(page)
 
     def home():
-        page.locator('#membership [data-do="close"]' if GOLF else '#sheetBody > .close').tap()
-        if not GOLF:
-            settings.tap()
+        ui.leave_settings()
         page.locator('.club-main' if GOLF else '#view[data-r="home"]').wait_for()
 
     receiver.phase = "guest settings"
@@ -178,16 +164,19 @@ def exercise(browser, receiver):
     page.evaluate("document.fonts.ready")
     if GOLF:
         page.locator('[data-do="begin"]').tap()
-    preferences()
-    assert not enabled(stats) and engagement.is_disabled() and not receiver.calls
+    ui.open_settings()
+    assert not ui.stats.is_checked() and ui.engage.is_disabled() and not receiver.calls
     assert not receiver.scripts and not receiver.resources
     receiver.phase = "independent consent"
-    stats.tap()
+    ui.stats.tap()
+    ui.save()
     until(page, lambda: receiver.properties("service_opened"), "Missing guest event")
-    assert not enabled(engagement) and not engagement.is_disabled()
+    ui.open()
+    assert not ui.engage.is_checked() and not ui.engage.is_disabled()
     assert not receiver.scripts and not receiver.resources
-    engagement.tap()
-    assert enabled(engagement) and enabled(stats) and not enabled(replay)
+    ui.engage.tap()
+    assert ui.engage.is_checked() and ui.stats.is_checked() and not ui.replay.is_checked()
+    ui.save()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.wait_for_timeout(300)
     assert not receiver.scripts and not receiver.resources, "Engagement started on a private screen"
@@ -228,23 +217,26 @@ def exercise(browser, receiver):
         assert len(receiver.properties(IMPRESSION)) == 1
     assert sorted(receiver.scripts) == ["gs", "web"] and not receiver.errors
     receiver.phase = "revoke engagement"
-    preferences()
-    assert enabled(engagement)
+    ui.open_settings()
+    assert ui.engage.is_checked()
     if not SDK_DIR:
         # Test retained callbacks before withdrawal, on the protected settings screen.
         page.evaluate("engagementTest.impression('C'); engagementTest.guide()")
         page.wait_for_timeout(150)
         assert len(receiver.properties(IMPRESSION)) == len(receiver.properties(VIEW)) == 1
         receiver.phase = "return from private view"
+        ui.finish("close")
         home()
         page.wait_for_timeout(350)
         assert page.evaluate("engagementTest.views.filter(Boolean).every(v => ['home','daily','weekly','exercises'].includes(v))")
-        preferences()
+        ui.open_settings()
     receiver.phase = "engagement withdrawal"
-    engagement.tap()
+    ui.engage.tap()
+    ui.finish("next")  # Reducing permissions needs no additional opt-in.
     page.wait_for_timeout(300)
     if receiver.documents == 1:
-        assert not enabled(engagement) and enabled(stats)
+        ui.open()
+        assert not ui.engage.is_checked() and ui.stats.is_checked()
         if not SDK_DIR:
             assert page.evaluate("""engagementTest.status === 'denied' && engagementTest.stops > 0
                                   && engagementTest.reverts > 0""")
@@ -253,24 +245,29 @@ def exercise(browser, receiver):
             page.wait_for_timeout(250)
             assert len(receiver.properties(IMPRESSION)) == len(receiver.properties(VIEW)) == 1
             receiver.phase = "rejoin without reviving old assignments"
-            engagement.tap()
-            assert page.locator("#usage-reopen" if GOLF else "#baroExperimentReload").is_visible()
+            ui.engage.tap()
+            ui.save()
+            ui.open()
+            assert ui.step("reload").is_visible()
+            ui.finish("close")
             home()
             page.wait_for_function("engagementTest.boots === 2 && engagementTest.disabled === false")
             assert page.evaluate("engagementTest.starts === 1 && engagementTest.status === 'denied'")
-            preferences()
+            ui.open_settings()
         receiver.phase = "revoke analytics"
-        stats.tap()
-        assert engagement.is_disabled() and not enabled(engagement)
+        ui.finish("decline")
         sent = len(receiver.calls)
+        ui.open()
+        assert not ui.stats.is_checked() and ui.engage.is_disabled() and not ui.engage.is_checked()
+        ui.finish("close")
         home()
         page.wait_for_timeout(250)
         assert len(receiver.calls) == sent
     else:
         # Reloading disposes all callbacks. The page must not restart the SDKs.
         page.wait_for_load_state()
-        preferences()
-        assert not enabled(engagement)
+        ui.open_settings()
+        assert not ui.engage.is_checked()
     assert sorted(receiver.scripts) == ["gs", "web"] and not receiver.errors
     context.close()
 

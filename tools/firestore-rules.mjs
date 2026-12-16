@@ -479,3 +479,63 @@ await commit(verified, 403, upload(verified, { revision: 2 }))
 await commit(verified, 200, upload(verified))
 await request(verified, save(verified), 200)
 console.log('PASS Baro workout schema, UTF-8 limit, revision ordering, deletion and restart')
+
+// A shared account must have joined each service it opts into. Every change
+// including withdrawal has a server time and an immutable matching receipt.
+const consent = user => '/analyticsConsents/' + user.uid
+const receipt = (user, revision) => consent(user) + '/receipts/' + revision
+const choice = { version: '20261216', revision: 1, golf: 7, baro: 3, link: true }
+function consentWrites(user, edits = {}) {
+  const data = { ...choice, ...edits }
+  return [put(consent(user), data, 'updatedAt'), put(receipt(user, data.revision), data, 'updatedAt')]
+}
+const neither = await google()
+for (const user of [host, unrelated, pending, neither]) {
+  await request(user, consent(user), 403)
+  await commit(user, 403, ...consentWrites(user, { golf: 0, baro: 0, link: false }))
+}
+for (const user of [a, baroOnly]) {
+  await request(user, consent(user), 404)
+  await commit(user, 403, ...consentWrites(user))
+  await commit(user, 403, ...consentWrites(user, { link: false }))
+  await commit(user, 200, ...consentWrites(user, { golf: user === a ? 5 : 0, baro: user === a ? 0 : 1, link: false }))
+}
+const [head, proof] = consentWrites(verified)
+await commit(verified, 403, head)
+await commit(verified, 403, proof)
+await commit(verified, 403, head, consentWrites(verified, { link: false })[1])
+await commit(verified, 403, head, put(receipt(verified, '01'), choice, 'updatedAt'))
+await commit(verified, 403, put(consent(verified), choice), put(receipt(verified, 1), choice))
+for (const bad of [
+  { revision: 0 }, { revision: 2 }, { revision: '1' }, { version: 'old' }, { notes: '' },
+  { golf: '7' }, { golf: 0 }, { baro: 0 }, { golf: 2 }, { baro: 4 }, { baro: 6 },
+  { golf: 8 }, { link: 1 },
+]) await commit(verified, 403, ...consentWrites(verified, bad))
+for (const key of Object.keys(choice)) {
+  const missing = consentWrites(verified)
+  for (const item of missing) delete item.update.fields[key]
+  await commit(verified, 403, ...missing)
+}
+await commit(verified, 200, head, proof)
+const original = (await request(verified, consent(verified), 200)).fields
+assert.ok(original.updatedAt.timestampValue)
+assert.deepEqual((await request(verified, receipt(verified, 1), 200)).fields, original)
+for (const viewer of [null, pending, a, baroOnly]) {
+  await request(viewer, consent(verified), 403)
+  await request(viewer, receipt(verified, 1), 403)
+  await commit(viewer, 403, ...consentWrites(verified, { revision: 2 }))
+}
+await request(verified, '/analyticsConsents', 403)
+await request(verified, consent(verified) + '/receipts', 403)
+await commit(verified, 403, remove(consent(verified)))
+await commit(verified, 403, remove(receipt(verified, 1)))
+await commit(verified, 403, head, proof)
+await commit(verified, 403, ...consentWrites(verified, { revision: 3 }))
+const withdrawal = { revision: 2, golf: 0, baro: 0, link: false }
+await commit(verified, 200, ...consentWrites(verified, withdrawal))
+await commit(verified, 403, ...consentWrites(verified, { revision: 2 }))
+const withdrawn = (await request(verified, consent(verified), 200)).fields
+assert.equal(withdrawn.link.booleanValue, false)
+assert.deepEqual((await request(verified, receipt(verified, 2), 200)).fields, withdrawn)
+assert.deepEqual((await request(verified, receipt(verified, 1), 200)).fields, original)
+console.log('PASS shared consent membership, owner isolation, schema, atomic receipts, conflicts and withdrawal')

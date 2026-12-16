@@ -15,8 +15,17 @@ const MemberView = (() => {
     if ($('sync-state')) $('sync-state').textContent = text
   }
   const label = () => member ? member.nickname + ' · 내 멤버십' : '회원 가입 · 내 골퍼 불러오기'
+  const legal = (signup = false) => `<div class="member-legal amp-private">
+    ${signup ? '<span>가입하면 이용약관에 동의하게 돼요. 이용 통계 공유는 별도로 선택할 수 있어요.</span>' : ''}
+    ${window.ConsentCenter?.links() || '<a href="vendor/amplitude/privacy.html#terms" target="_blank" rel="noopener">이용약관</a> <a href="vendor/amplitude/privacy.html#privacy" target="_blank" rel="noopener">개인정보 처리방침</a>'}
+  </div>`
+  const usageLink = (style) => usage.available() && window.ConsentCenter
+    ? `<button class="${style} amp-private" data-do="usageInfo" aria-haspopup="dialog">이용 통계 공유
+      <b>${usage.consent() ? '켜짐' : '꺼짐'}</b></button>`
+    : ''
   const link = () => `<button class="secondary full" data-do="member">${icon('golf', 20)}${label()}</button>
-    ${usage.available() ? `<button class="secondary full" data-do="usageInfo">이용 통계 공유 · ${usage.consent() ? '켜짐' : '꺼짐'}</button>` : ''}`
+    ${usageLink('secondary full')}
+    ${legal()}`
   const creator = () => `<div id="member-intro"><button data-do="member">${icon('golf', 19)}
     <span>${member ? member.nickname + ' · 내 멤버십' : '로그인 · 기존 골퍼 불러오기'}</span>${icon('chevron', 16)}</button>
     ${member ? '' : InviteGate.pendingFriend() ? '<small>골퍼를 먼저 만들고 로그인해도 돼요.</small>' : '<small>아래에서 가입 없이 바로 시작해도 돼요.</small>'}</div>`
@@ -146,6 +155,7 @@ const MemberView = (() => {
     if (!document.hidden) usage.record('auth_screen_viewed')
     panel(`<div class="member-cover"><small>GOLFER MAKER</small><h3>어디서든 내 골퍼로</h3>
       <p>키우던 선수를 불러오고 친구와 라운드를 즐겨보세요.</p></div>
+      ${legal(true)}
       ${InviteGate.inApp() ? InviteGate.guide() : `<div class="member-methods">
         <button class="member-google" data-do="memberLogin">Google로 계속하기</button>
         <button class="secondary full" data-do="memberEmail">이메일로 계속하기</button>
@@ -173,6 +183,7 @@ const MemberView = (() => {
             <button type="button" aria-controls="auth-password" aria-pressed="false" id="auth-reveal">보기</button>
           </div>`}
         <small id="auth-notice" role="alert"></small>
+        ${create ? legal(true) : ''}
         <button type="submit" class="primary" data-do="emailSubmit">${create ? '가입하고 인증 메일 받기' : reset ? '재설정 메일 받기' : '로그인'}</button>
       </form>
       ${create || reset ? '<button class="member-sub" data-do="memberEmail">로그인으로 돌아가기</button>' :
@@ -273,57 +284,37 @@ const MemberView = (() => {
       <p id="sync-state" role="status">${note}</p>
       ${creating ? '<button class="primary" data-do="close">골퍼 만들기</button>' :
         `<button class="primary" data-do="social" data-task="${SocialView.pending() ? 'friends' : 'none'}">내 친구 · 초대하기 ${icon('pair',21)}</button>`}
+      ${invitation()}
       <button class="member-line" data-do="memberBackup">지금 저장하기 ${icon('chevron',18)}</button>
       ${p.changes ? '' : '<button class="member-line" data-do="memberRename">닉네임 변경 <small>1회 가능</small></button>'}
       <button class="member-line" data-do="memberToggle" aria-pressed="${p.accepts}">친구 신청과 대결 초대 <b>${p.accepts ? '받기' : '받지 않기'}</b></button>
-      ${usage.available() ? `<button class="member-line" data-do="usageInfo">이용 통계 공유 <b>${usage.consent() ? '켜짐' : '꺼짐'}</b></button>` : ''}
+      ${usageLink('member-line')}
       <button class="member-sub" data-do="memberLogout">골퍼 메이커에서 로그아웃</button>`)
   }
 
+  function inviteBody() {
+    if (!window.ConsentCenter?.pending(usage)) return ''
+    return `<section class="usage-invite amp-private" aria-label="이용 통계 공유 안내">
+      <strong>골퍼 메이커 개선에 참여할까요?</strong>
+      <span>이용 통계 공유는 선택이에요. 설정에서 언제든 바꿀 수 있어요.</span>
+      <div>
+        <button data-do="usageSetup" aria-haspopup="dialog">참여 설정</button>
+        <button data-do="usageDecline">공유 안 함</button>
+      </div>
+    </section>`
+  }
+  const invitation = () => `<div class="usage-invite-slot">${inviteBody()}</div>`
   function usageInfo() {
-    if (!usage.available()) return popup.close()
-    panel(`<p>게임 개선을 위해 동의한 항목만 Amplitude(미국)에 보내요. 언제든 끌 수 있어요.</p>
-      <div class="usage-option">
-        <button class="member-line" data-do="usageConsent" aria-describedby="usage-stats">이용 통계 공유 <b aria-hidden="true"></b></button>
-        <small id="usage-stats">화면 이동, 버튼 조작, 훈련과 대결 진행 상황을 세션 ID와 함께 보내요.</small>
-      </div>
-      <small class="usage-note">통계를 켜면 아래 두 항목을 따로 선택할 수 있어요.</small>
-      <div class="usage-option">
-        <button class="member-line" data-do="usageReplay" aria-describedby="usage-replay" disabled>세션 리플레이 <b aria-hidden="true"></b></button>
-        <small id="usage-replay">모든 대상 세션의 화면 배치와 터치 흐름을 보내요. 글자와 계정 화면은 가려요.</small>
-      </div>
-      <div class="usage-option">
-        <button class="member-line" data-do="usageEngagement" aria-describedby="usage-engagement" disabled>화면 실험·가이드·설문 <b aria-hidden="true"></b></button>
-        <small id="usage-engagement">화면 조작에 따라 배정된 실험 버전, 가이드 이용 내역과 설문에서 고른 답을 보내요.</small>
-        <small id="usage-reopen" role="status" hidden>이 탭을 새로고침하면 화면 실험이 다시 적용돼요.</small>
-      </div>
-      <small>${usage.isGuest() ? '이 탭에만 적용돼요. 로그인하거나 탭을 닫으면 공유가 끝나요.' :
-        '이 기기의 현재 계정에 적용돼요. 바로얼라인에서도 동의하면 공통 가명 ID로 두 앱의 이용 흐름을 함께 분석해요.'}</small>
-      <small>계정 정보, 초대 링크, 직접 입력한 글은 보내지 않아요. 공유하지 않아도 게임을 즐길 수 있어요.</small>
-      <button class="primary" data-do="close">닫기</button>`, '이용 통계 공유 · 선택')
-    paintUsage()
+    if (usage.available()) window.ConsentCenter?.open(usage)
   }
   function paintUsage() {
-    const enabled = usage.consent()
-    function toggle(action, on, disabled = false) {
-      const button = popup.querySelector(`[data-do="${action}"]`)
-      button.disabled = disabled
-      button.dataset.n = on ? '0' : '1'
-      button.setAttribute('aria-pressed', String(on))
-      button.querySelector('b').textContent = on ? '켜짐' : '꺼짐'
+    const body = inviteBody()
+    for (const slot of document.querySelectorAll('.usage-invite-slot')) {
+      if (slot.hasChildNodes() !== !!body) slot.innerHTML = body
     }
-    toggle('usageConsent', enabled)
-    toggle('usageReplay', enabled && usage.replayEnabled(), !enabled)
-    // A returning PWA can briefly have the previous cached analytics client.
-    const available = enabled && typeof usage.engagementEnabled === 'function'
-    toggle('usageEngagement', available && usage.engagementEnabled(), !available)
-    popup.querySelector('#usage-reopen').hidden = !usage.experimentNeedsReload?.()
-  }
-  function updateUsage(saved) {
-    // Keep focus and scroll position when switching options on a small screen.
-    paintUsage()
-    if (!saved) return toast('설정을 저장하지 못했어요.')
-    usage.activate()
+    for (const status of document.querySelectorAll('[data-do="usageInfo"] b')) {
+      status.textContent = usage.consent() ? '켜짐' : '꺼짐'
+    }
   }
 
   async function reconcile(interactive, created) {
@@ -369,7 +360,10 @@ const MemberView = (() => {
     OnlineSync.refresh(true)
   }
   async function fetchAccount(send = false) {
-    if (user && !member) usage.clearGuest()
+    if (user && !member) {
+      usage.clearGuest()
+      paintUsage()
+    }
     const pending = service.pendingEmail?.()
     if (pending) {
       let warning = ''
@@ -436,6 +430,7 @@ const MemberView = (() => {
       stage('계정을 전환하고 있어요…')
       await service.logout()
       user = null
+      paintUsage()
       if (onScreen()) signedOut()
     } catch (error) { if (onScreen()) problem(error) }
     finally { busy = false }
@@ -449,9 +444,10 @@ const MemberView = (() => {
       <small id="member-error" role="alert" hidden></small>
       <small id="member-check" role="status"></small>
       <div id="member-suggestions"></div>
-      <button class="primary" data-do="memberRegister" disabled>${rename ? '이 이름으로 변경' : '가입하고 골퍼 연결하기'}</button>
       ${rename ? '' : `<small>가입하면 다른 골퍼가 닉네임과 회원번호로 나를 찾을 수 있어요. 선수와 훈련 기록은 내 계정에 저장돼요.</small>
-        <button class="member-sub" data-do="close">나중에 가입하기</button>
+        ${legal(true)}`}
+      <button class="primary" data-do="memberRegister" disabled>${rename ? '이 이름으로 변경' : '가입하고 골퍼 연결하기'}</button>
+      ${rename ? '' : `<button class="member-sub" data-do="close">나중에 가입하기</button>
         ${switchButton()}`}`)
     const input = $('member-name')
     const submit = popup.querySelector('[data-do=memberRegister]')
@@ -559,6 +555,7 @@ const MemberView = (() => {
     finally { busy = false }
   }
   function listen() {
+    window.addEventListener('consentchange', paintUsage)
     if (prefers()) initialize()
     else usage.activate()
     popup.addEventListener('close', () => {
@@ -578,12 +575,10 @@ const MemberView = (() => {
   }
   return {
     profile: () => member, api: () => service, isGuest: () => !member && !user,
-    creator, changed, open, link, listen,
+    creator, changed, open, link, listen, invitation,
     actions: {
-      usageInfo,
-      usageConsent: value => updateUsage(usage.setConsent(value === 1)),
-      usageReplay: value => updateUsage(usage.setReplay(value === 1)),
-      usageEngagement: value => updateUsage(usage.setEngagement(value === 1)),
+      usageInfo, usageSetup: usageInfo,
+      usageDecline: () => window.ConsentCenter?.decline(usage),
       member: open, memberLogin: login,
       memberEmail: () => emailForm('login'), emailJoin: () => emailForm('join'),
       emailReset: () => emailForm('reset'), emailSubmit: () => {},

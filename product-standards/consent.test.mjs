@@ -1,0 +1,160 @@
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import test from 'node:test'
+import { setImmediate as settle } from 'node:timers/promises'
+
+const { create } = createRequire(import.meta.url)('../vendor/amplitude/client.js')
+const member = 'testSharedMember01'
+const key = 'portfolio.choice.v3.' + member
+const none = { golf: 0, baro: 0, link: false }
+const golfOnly = { ...none, golf: 1 }
+const both = { golf: 3, baro: 5, link: false }
+function memory() {
+  const data = new Map([['gm-session', member]])
+  return {
+    getItem: k => data.get(k) ?? null,
+    setItem: (k,v) => data.set(k,v),
+    removeItem: k => data.delete(k),
+  }
+}
+function setup(localStorage = memory(), here = 'golf', api, projectKey = here) {
+  const service = here === 'golf' ? 'golfer-maker' : 'baro-align'
+  const path = here === 'golf' ? '/golfer_maker/' : '/baro-align/'
+  const events = new Set(['test_action'])
+  const sent = []
+  let uid = member
+  const env = {
+    localStorage, sessionStorage: memory(), navigator: { onLine: true },
+    location: { origin: 'https://crazydann.github.io', pathname: path },
+    matchMedia: () => ({ matches: false }),
+    fetch: async (_, request) => { sent.push(JSON.parse(request.body).events[0]); return { ok: true } },
+  }
+  const user = create({ service, path, events }, { projectKey, region: 'US' }, () => uid, env)
+  user.bindConsentCloud(() => api)
+  return { user, events, sent, change: value => { uid = value } }
+}
+
+test('new actions in the approved scope reuse the choice without widening it', async () => {
+  const local = memory()
+  const first = setup(local).user
+  assert.equal(first.choice().save(golfOnly), false)
+  assert.equal(first.choice().save(golfOnly, true), true)
+  const before = local.getItem(key)
+  const { user, events, sent } = setup(local)
+  assert.equal(user.choice().pending, false)
+  assert.equal(await user.record('next_action'), false)
+  events.add('next_action')
+  assert.equal(await user.record('next_action'), true)
+  assert.equal(sent.length, 1)
+  assert.equal(user.choice().delivered, true)
+  assert.equal(user.choice().save({ ...golfOnly, golf: 3 }), false)
+  assert.equal(user.replayEnabled(), false)
+  assert.equal(user.engagementEnabled(), false)
+  assert.equal(local.getItem(key), before)
+  const changed = setup(local, 'golf', null, 'replacement-project').user
+  assert.equal(changed.consent(), false)
+  assert.equal(changed.choice().pending, true)
+})
+
+test('old selections prefill only, incomplete or outdated receipts never grant permission', async () => {
+  const local = memory()
+  const old = 'golfer-maker.analytics.v2.member.' + member
+  local.setItem(old, 'US:golf:replay')
+  const { user, sent } = setup(local)
+  assert.equal(user.choice().legacy, 3)
+  assert.equal(await user.record('test_action'), false)
+  assert.equal(user.choice().save(golfOnly, true), true)
+  assert.equal(local.getItem(old), null)
+  const approved = JSON.parse(local.getItem(key))
+  for (const patch of [{ age: false }, { overseas: false }, { version: 'outdated' }, { golf: 2 },
+    { link: true }, { time: Date.now() - 366 * 86400000 }]) {
+    local.setItem(key, JSON.stringify({ ...approved, ...patch }))
+    assert.equal(user.choice().pending, true)
+    assert.equal(await user.record('test_action'), false)
+  }
+  assert.equal(local.getItem(key), null)
+  assert.equal(sent.length, 0)
+})
+
+test('declining a second app preserves the first, cross-app identity requires separate choice', async () => {
+  const local = memory()
+  const a = setup(local)
+  assert.equal(a.user.choice().save(both, true), false)
+  assert.equal(a.user.choice().save(golfOnly, true), true)
+  const b = setup(local, 'baro')
+  assert.equal(b.user.choice().pending, true)
+  assert.equal(b.user.choice().save(golfOnly, false), true)
+  assert.equal(b.user.choice().pending, false)
+  assert.equal(a.user.consent(), true)
+  assert.equal(b.user.consent(), false)
+  assert.equal(b.user.choice().save(both, true), true)
+  async function pair() {
+    for (const x of [a,b]) assert.equal(await x.user.record('test_action'), true)
+    return [a,b].map(x => x.sent.at(-1).user_id)
+  }
+  const separate = await pair()
+  assert.notEqual(...separate)
+  assert.equal(a.user.replayEnabled(), true)
+  assert.equal(b.user.engagementEnabled(), true)
+  const link = { ...both, link: true }
+  assert.equal(a.user.choice().save(link), false)
+  assert.equal(a.user.choice().save(link, true), true)
+  const combined = await pair()
+  assert.equal(...combined)
+  assert.ok(!separate.includes(combined[0]))
+  assert.equal(b.user.choice().save(both), true)
+  assert.deepEqual(await pair(), separate)
+  for (const {sent} of [a,b]) assert.equal(new Set(sent.map(e=>e.device_id)).size, 3)
+  const stale = b.user.choice()
+  assert.equal(a.user.choice().save(none), true)
+  assert.equal(stale.save(both,true), false)
+  b.change('unrelated')
+  assert.equal(b.user.choice().paired, false)
+  assert.equal(stale.save(both,true), false)
+  assert.equal(await b.user.record('test_action'), false)
+})
+
+test('cloud receipt gates first send until a fresh read, newer withdrawal wins', async () => {
+  const local = memory()
+  let remote = null, writes = 0
+  const api = {
+    readConsent: async () => remote,
+    saveConsent: async (head, value) => {
+      writes++
+      remote = { ...value, revision: head + 1 }
+      return remote
+    },
+  }
+  const first = setup(local, 'golf', api).user
+  assert.equal(first.choice().save(golfOnly, true), true)
+  const draft = first.choice()
+  await settle()
+  assert.equal(first.choice().cloud, true)
+  assert.equal(draft.save(golfOnly, false), true)
+  await settle()
+  assert.equal(writes, 1)
+  const next = setup(local, 'golf', api).user
+  next.activate()
+  assert.equal(await next.record('test_action'), false)
+  await settle()
+  assert.equal(await next.record('test_action'), true)
+  remote = { ...none, revision: 2 }
+  const { user, sent } = setup(local, 'golf', api)
+  user.activate()
+  assert.equal(await user.record('test_action'), false)
+  await settle()
+  assert.equal(user.consent(), false)
+  assert.equal(writes, 1)
+  assert.equal(sent.length, 0)
+  assert.equal(await user.record('test_action'), false)
+})
+
+test('pending security rules leave the local choice usable and withdrawal immediate', async () => {
+  const { user } = setup(memory(), 'golf', { readConsent: async () => { throw Error('permission-denied') } })
+  user.choice().save(golfOnly, true)
+  await settle()
+  assert.equal(user.choice().cloud, false)
+  assert.equal(await user.record('test_action'), true)
+  assert.equal(user.choice().save(none), true)
+  assert.equal(await user.record('test_action'), false)
+})

@@ -55,6 +55,19 @@ def check(browser):
         for url in page.eval_on_selector_all("script[src], link[rel=stylesheet]", "els => els.map(e => e.src || e.href)"):
             assert url in hashes, ("Missing offline dependency", url)
         page.tap('[data-do=begin]')
+        if SITE == "https://crazydann.github.io/golfer_maker/":
+            # Verify the published consent flow without authorizing a real transmission.
+            page.tap('[data-do=usageSetup]')
+            dialog = page.locator('#consent-center')
+            assert not dialog.locator('input:checked').count()
+            dialog.locator('[data-consent=all]').tap()
+            dialog.locator('[data-consent=next]').tap()
+            assert "미국" in dialog.inner_text() and "30일" in dialog.inner_text()
+            assert dialog.locator('[data-consent=accept]').is_disabled()
+            dialog.locator('[data-consent=decline]').tap()
+            assert not page.locator('.usage-invite').count()
+            assert not page.evaluate("usage.consent()")
+            print("PASS published guest consent review and decline")
         page.tap('[data-do=step]')
         before = page.evaluate("localStorage.getItem(saveKey)")
         assert before and page.evaluate("!!state.checkin")

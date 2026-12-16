@@ -22,6 +22,50 @@ service cloud.firestore {
       return signedIn() && request.auth.uid == uid;
     }
 
+    // Only the member can synchronize their choices across the two services.
+    // Bit 1 includes the age and transfer confirmations, 2 replay, 4 engagement.
+    match /analyticsConsents/{uid} {
+      function golfMember() {
+        return exists(/databases/$(database)/documents/services/golfer-maker/members/$(uid));
+      }
+
+      function baroMember() {
+        return exists(/databases/$(database)/documents/services/baro-align/members/$(uid));
+      }
+
+      function owner() {
+        return self(uid) && (golfMember() || baroMember());
+      }
+
+      function validChoice(level) {
+        return level is int && level in [0, 1, 3, 5, 7];
+      }
+
+      function validChange(p, expected) {
+        let receipt = /databases/$(database)/documents/analyticsConsents/$(uid)/receipts/$(string(expected));
+        return p.keys().hasOnly(['version', 'revision', 'updatedAt', 'golf', 'baro', 'link'])
+          && p.version == '20261216' && p.updatedAt == request.time
+          && p.revision is int && p.revision == expected
+          && validChoice(p.golf) && (p.golf == 0 || golfMember())
+          && validChoice(p.baro) && (p.baro == 0 || baroMember())
+          && p.link is bool && (!p.link || (p.golf > 0 && p.baro > 0))
+          && !exists(receipt) && getAfter(receipt).data == p;
+      }
+
+      allow get: if owner();
+      allow create: if owner() && validChange(request.resource.data, 1);
+      allow update: if owner() && validChange(request.resource.data, resource.data.revision + 1);
+
+      // A receipt and its corresponding revision must be committed together.
+      // Clients cannot replace, delete or enumerate receipts.
+      match /receipts/{number} {
+        allow get: if owner();
+        allow create: if owner() && number == string(request.resource.data.revision)
+          && request.resource.data.updatedAt == request.time
+          && getAfter(/databases/$(database)/documents/analyticsConsents/$(uid)).data == request.resource.data;
+      }
+    }
+
     // Baro shares the sign-in provider, not the golfer directory or membership.
     match /services/baro-align/members/{uid} {
       allow get: if self(uid);

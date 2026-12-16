@@ -19,6 +19,8 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
+      - name: Check public Web Experiment and Guides SDK availability
+        run: node product-standards/live-engagement.mjs
       - name: Check UI inventory, event declarations and change review
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}

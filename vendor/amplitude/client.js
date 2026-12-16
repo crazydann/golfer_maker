@@ -106,6 +106,7 @@ const ProductUsage = (() => {
       const view = {
         here, guest: uid === guest, paired, golf: level(r, 'golf', uid), baro: level(r, 'baro', uid),
         link: linked(uid), pending: !r || r.projects[here] !== approval, time: r?.time,
+        stoppedOnSync: !!(r?.revision && r.age && !r.golf && !r.baro),
         cloud: !!r?.revision && !r.dirty, delivered: lastResponse?.uid === uid ? lastResponse.ok : null,
       }
       try {
@@ -120,14 +121,29 @@ const ProductUsage = (() => {
         }
       } catch {}
       const snapshot = v => v && JSON.stringify([fields(v), v.time, v.projects])
+      // A separately installed PWA can share a Firebase login but have no
+      // local receipt. Read the account revision while its choices are open.
+      // Never import grants, write a choice, or start a sender on this read.
+      let baseline = 0, preparing
+      async function inspect() {
+        if (uid === guest || r?.revision || view.golf || view.baro || !cloud || !online() || account() !== uid) return
+        try {
+          const remote = await cloud()?.readConsent?.()
+          if (account() === uid && valid(remote) && Number.isSafeInteger(remote.revision) && remote.revision > 0)
+            baseline = remote.revision
+        } catch { /* Offline choices still use the conservative merge. */ }
+      }
+      const prepare = () => preparing ??= inspect()
       const save = (value, confirmed = false) => {
         if (account() !== uid || !valid(value) || !paired && (value[other] || value.link)) return false
         const extra = (value.golf & ~view.golf) || (value.baro & ~view.baro) || (value.link && !view.link)
         if (extra && confirmed !== true) return false
         if (snapshot(read(uid)) !== snapshot(r) || peer !== marker(uid, other)) return false
-        return storePermission(uid, value, paired)
+        // Only an explicit grant can use the version seen before confirmation.
+        // A later remote withdrawal still wins in reconcile().
+        return storePermission(uid, value, paired, true, extra && confirmed ? baseline : 0)
       }
-      return { ...view, save }
+      return { ...view, prepare, save }
     }
     function stopReplay() {
       if (!replay) return
@@ -160,7 +176,7 @@ const ProductUsage = (() => {
       reset()
       return false
     }
-    function storePermission(uid, value, paired, remember = true) {
+    function storePermission(uid, value, paired, remember = true, baseline = 0) {
       const old = read(uid)
       const previous = permission(uid), level = value[here]
       if (!level || !previous || linked(uid) !== value.link) reset()
@@ -171,7 +187,7 @@ const ProductUsage = (() => {
       const projects = { [here]: approval }
       if (paired) projects[other] = marker(uid, other)
       const next = { ...fields(value), version, time: Date.now(), projects,
-        revision: old?.revision ?? 0, dirty: uid !== guest,
+        revision: old?.revision || baseline, dirty: uid !== guest,
         age: !!(value.golf || value.baro), overseas: !!(value.golf || value.baro) }
       if (!persist(uid, next, !remember && !level)) return false
       try {

@@ -149,6 +149,91 @@ test('cloud receipt gates first send until a fresh read, newer withdrawal wins',
   assert.equal(await user.record('test_action'), false)
 })
 
+// Separate home-screen installs can share a Firebase account but no storage.
+// The server holds one revision for both apps, including explicit withdrawals.
+function ledger() {
+  const receipts = []
+  const api = {
+    reads: 0,
+    async readConsent() {
+      api.reads++
+      return receipts.at(-1) ?? null
+    },
+    async saveConsent(expected, choice) {
+      if (expected !== receipts.length) throw Error('consent/conflict')
+      const saved = { ...choice, revision: expected + 1 }
+      receipts.push(saved)
+      return saved
+    },
+  }
+  return { api, receipts }
+}
+
+for (const order of [['golf', 'baro'], ['baro', 'golf']]) {
+  test(`separate installs can approve ${order.join(' then ')} without linking identities`, async () => {
+    const { api, receipts } = ledger()
+    const devices = { golf: memory(), baro: memory() }
+    const ids = {}
+    for (const app of order) {
+      const { user, sent, events } = setup(devices[app], app, api)
+      events.add('service_opened')
+      user.activate()
+      const before = receipts.length, reads = api.reads
+      const choice = user.choice()
+      await choice.prepare()
+      await settle()
+      assert.ok(api.reads > reads)
+      assert.equal(receipts.length, before)
+      assert.equal(await user.record('test_action'), false)
+      assert.equal(sent.length, 0)
+      const here = { ...none, [app]: both[app] }
+      assert.equal(choice.save(here, true), true)
+      await settle()
+      assert.equal(user.choice().cloud, true)
+      assert.equal(await user.record('test_action'), true)
+      ids[app] = sent.at(-1).user_id
+      assert.ok(ids[app])
+      assert.deepEqual(receipts.at(-1), { ...(before ? both : here), revision: before + 1 })
+    }
+    assert.notEqual(ids.golf, ids.baro)
+
+    // A different install may opt into linking. A read must never grant
+    // those extra permissions to either of these two installations.
+    await api.saveConsent(2, { golf: 7, baro: 7, link: true })
+    for (const app of order) {
+      const { user, sent, change } = setup(devices[app], app, api)
+      user.activate()
+      await settle()
+      assert.equal(user.choice()[app], both[app])
+      assert.equal(user.choice().link, false)
+      assert.equal(await user.record('test_action'), true)
+      assert.equal(sent.at(-1).user_id, ids[app])
+      devices[app].setItem('gm-session', 'unrelated')
+      change('unrelated')
+      assert.equal(await user.record('test_action'), false)
+    }
+    assert.equal(receipts.length, 3)
+  })
+
+  test(`newer remote withdrawal wins over a prepared ${order[1]} form`, async () => {
+    const { api, receipts } = ledger()
+    await api.saveConsent(0, both)
+    const app = order[1]
+    const { user, sent } = setup(memory(), app, api)
+    const choice = user.choice()
+    await choice.prepare()
+    assert.equal(user.consent(), false)
+    assert.equal(await user.record('test_action'), false)
+    await api.saveConsent(1, none)
+    choice.save({ ...none, [app]: both[app] }, true)
+    await settle()
+    assert.equal(user.consent(), false)
+    assert.equal(await user.record('test_action'), false)
+    assert.equal(sent.length, 0)
+    assert.deepEqual(receipts.at(-1), { ...none, revision: 2 })
+  })
+}
+
 test('pending security rules leave the local choice usable and withdrawal immediate', async () => {
   const { user } = setup(memory(), 'golf', { readConsent: async () => { throw Error('permission-denied') } })
   user.choice().save(golfOnly, true)

@@ -29,6 +29,8 @@ window.ConsentCenter = (() => {
     if (modal?.open) return
     const view = usage?.choice?.()
     if (!view) return
+    // Start the read early. Saving a reduction or dismissal never waits for it.
+    const ready = Promise.race([view.prepare?.(), new Promise(resolve => setTimeout(resolve, 3500))])
     const draft = { golf: view.golf, baro: view.baro, link: view.link }
     if (view.legacy) draft[view.here] = view.legacy
     const apps = view.paired ? ['golf', 'baro'] : [view.here]
@@ -48,6 +50,7 @@ window.ConsentCenter = (() => {
       <section data-pane="choice">
         <p>${intro}</p>
         ${view.legacy ? '<p class="cc-state">기존에 선택한 항목만 표시했어요. 새 국외 이전 안내를 확인하고 동의하기 전까지 전송하지 않아요.</p>' : saved}
+        ${view.stoppedOnSync ? '<p class="cc-state">계정과 동기화하면서 공유가 꺼졌어요. 다시 참여하려면 항목을 선택해 주세요.</p>' : ''}
         ${receipt}
         ${usage.experimentNeedsReload?.() ? '<p data-consent="reload">웹 실험을 다시 적용하려면 새로고침해 주세요.</p>' : ''}
         <div class="cc-all"><strong>모두 선택 사항이에요</strong>${button('all','전체 선택')}</div>
@@ -154,8 +157,17 @@ window.ConsentCenter = (() => {
     }
     get('back').onclick = () => pane(false)
     get('age').onchange = get('overseas').onchange = check
-    get('accept').onclick = () => {
-      if (!review.hidden && get('age').checked && get('overseas').checked) submit(draft,true)
+    get('accept').onclick = async () => {
+      if (review.hidden || !get('age').checked || !get('overseas').checked) return
+      const decision = { ...draft }
+      get('accept').disabled = true
+      get('accept').textContent = '설정 확인 중…'
+      await ready
+      if (!el.open) return
+      get('accept').textContent = '선택 항목 동의'
+      check()
+      if (!review.hidden && !get('accept').disabled && JSON.stringify(decision) === JSON.stringify(draft))
+        submit(decision, true)
     }
     get('decline').onclick = () => submit(blank(),false)
     get('close').onclick = () => el.close()

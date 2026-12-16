@@ -158,6 +158,32 @@ def check_season(browser, width, height):
                 assert page.locator("#swing-play").get_attribute("aria-label") == "재생"
                 samples.add(swing.evaluate(frame))
             assert len(samples) == 4
+            # Sample the white ball in the actual portrait crop, including pan
+            # and zoom. Seeking backwards must reconstruct the same frame.
+            path = swing.evaluate("""canvas => {
+                const seek = document.getElementById('swing-time')
+                const ctx = canvas.getContext('2d')
+                const ellipse = ctx.ellipse
+                let ball
+                ctx.ellipse = function(x, y, ...rest) {
+                    const p = this.getTransform().transformPoint({ x, y })
+                    if (rest[0] === rest[1]) ball = [p.x / canvas.width, p.y / canvas.height]
+                    ellipse.call(this, x, y, ...rest)
+                }
+                try {
+                    return [0, 0.48, 0.97, 1.4, 1.68, 0.97].map(t => {
+                        seek.value = Swing.impact + t
+                        seek.dispatchEvent(new Event('input'))
+                        return ball
+                    })
+                } finally {
+                    delete ctx.ellipse
+                }
+            }""")
+            assert path.pop() == path[2]
+            assert 0.05 < path[2][1] < 0.26, path
+            assert path[1][1] > path[2][1] < path[3][1], path
+            assert all(0 < a[0] < b[0] < 1 for a, b in zip(path, path[1:])), path
             page.click("#swing-slow")
             click("replay")
             assert page.locator("#swing-slow").get_attribute("aria-pressed") == "true"

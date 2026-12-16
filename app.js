@@ -915,6 +915,7 @@ function playSwing(id, result, aggressive = true, stroke, highlight) {
     silence,
     step = -1,
     at = 0,
+    endTime = Swing.duration,
     shown = false
   function draw(t) {
     at = t
@@ -922,6 +923,8 @@ function playSwing(id, result, aggressive = true, stroke, highlight) {
     if (!review) {
       if (!shown && t >= Swing.landing) {
         shown = true
+        // Give the score its full reading time, even on a slow first frame.
+        endTime = t + 0.9
         $('verdict').textContent = ['버디! −1', '파', '보기 +1'][result + 1]
       }
       return
@@ -942,13 +945,13 @@ function playSwing(id, result, aggressive = true, stroke, highlight) {
   }
   function tick(now) {
     // Accumulate scene time at the selected rate, but schedule audio in real seconds.
-    const t = Math.min(Swing.duration, at + ((now - (last ?? now)) * rate) / 1000)
+    const t = Math.min(endTime, at + ((now - (last ?? now)) * rate) / 1000)
     last = now
     const lead = (Swing.impact - t) / rate
     if (!silence && at < Swing.impact && lead <= 0.15 && lead > -0.06 && sound)
       silence = swingSound(lead, memory?.near || hole.par === 3 ? 'iron' : 'driver')
     if (t > at) draw(t)
-    if (at < Swing.duration) frame = requestAnimationFrame(tick)
+    if (at < endTime) frame = requestAnimationFrame(tick)
     else if (review) run(false)
     else finishSwing()
   }

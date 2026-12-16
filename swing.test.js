@@ -227,3 +227,57 @@ test('apparent age changes the rendered golfer while the actual age drives the s
   assert.deepEqual(render(2), render(undefined))
   assert.notDeepEqual(render(0), render(3))
 })
+
+test('the ball clears the skyline, peaks once and stays in frame on every course', () => {
+  for (const hole of [0, 1, 2]) {
+    for (const value of [0, 45, 100]) {
+      const player = form([value, value, 45, value])
+      for (const opts of [
+        {},
+        { score: -1 },
+        { score: 0 },
+        { score: 1, aggressive: false },
+        { near: { pin: [715, 350], distance: 120, error: 0 } },
+      ]) {
+        const peaks = ['fade', undefined, 'draw', 'stinger'].map((shape) => {
+          const shot = Swing.shot(hole, player, { ...opts, shape })
+          const points = Array.from({ length: 101 }, (_, i) =>
+            Swing.flight(shot, (shot.arc.carry * i) / 100),
+          )
+          const peak = points.reduce((a, b) => (a.y < b.y ? a : b))
+          const at = points.indexOf(peak)
+          assert.ok(at > 45 && at < 70)
+          assert.ok(peak.y > 58 && peak.y < (shape === 'stinger' ? 270 : 190))
+          for (let i = 1; i < points.length; i++) {
+            const a = points[i - 1], b = points[i]
+            assert.ok(b.x > a.x && b.r < a.r)
+            assert.ok(i <= at ? b.y < a.y : b.y > a.y)
+          }
+          return peak.y
+        })
+        assert.deepEqual(peaks, [...peaks].sort((a, b) => a - b))
+      }
+    }
+  }
+})
+
+test('contact, shrinking hops and roll end exactly at the scored position, even after seeking', () => {
+  const player = form([45, 46, 46, 38])
+  for (const shape of [undefined, 'fade', 'draw', 'stinger']) {
+    const shot = Swing.shot(0, player, { shape, near: { distance: 120, error: 0 } })
+    const from = Swing.flight(shot, 0)
+    assert.deepEqual([from.x, from.y], [shot.startX, shot.startY])
+    const carry = shot.arc.carry
+    const run = Swing.landing - Swing.impact - carry
+    const roll = (u) => Swing.flight(shot, carry + run * u)
+    const height = (p) => p.ground - p.y
+    const stop = roll(1)
+    assert.deepEqual([stop.x, stop.y], [shot.endX, shot.endY])
+    assert.deepEqual(Swing.flight(shot, Swing.duration - Swing.impact), stop)
+    assert.equal(height(roll(0)), 0)
+    assert.ok(height(roll(0.21)) > height(roll(0.525)) && height(roll(0.525)) > 0)
+    assert.equal(height(roll(0.8)), 0)
+    assert.ok(roll(0.5).x - roll(0).x > stop.x - roll(0.5).x)
+    assert.deepEqual(Swing.flight(shot, -1), from)
+  }
+})

@@ -62,6 +62,7 @@ def check(browser, reduced=False):
         assert phases == expected, phases
 
     def check_guide(step):
+        popup.locator("canvas.field-view[data-phase=address]").wait_for()
         tap(".putt-tip")
         guide = popup.locator("#putt-guide:visible")
         assert f"±{step} m" in guide.inner_text()
@@ -76,6 +77,28 @@ def check(browser, reduced=False):
             buttons.every(b => b.offsetWidth >= 44 && b.offsetHeight >= 44)
         """), "Small putting targets"
         power = popup.locator("#putt-power")
+        # Measure one real address frame. A correct ball diameter in metres
+        # alone didn't prevent the foreground projection dwarfing the cup.
+        ratio, clearance = power.evaluate("""slider => {
+            const {cup, ball} = Green
+            let width, lip, result
+            try {
+                Green.cup = (ctx, x, y, rx, ry) => {
+                    width = 2 * rx
+                    lip = y + ry
+                    cup(ctx, x, y, rx, ry)
+                }
+                Green.ball = (ctx, x, y, r, ...args) => {
+                    result = [2 * r / width, y - r - lip]
+                    ball(ctx, x, y, r, ...args)
+                }
+                slider.dispatchEvent(new Event('input'))
+            } finally {
+                Object.assign(Green, {cup, ball})
+            }
+            return result
+        }""")
+        assert 0.39 <= ratio <= 0.60 and clearance > 0, (ratio, clearance)
         start = float(power.input_value())
         for change, label in ((step, "늘리기"), (-step, "줄이기")):
             selector = f'[data-step="{change}"]'

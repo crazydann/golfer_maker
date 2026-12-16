@@ -128,7 +128,10 @@ def check(browser):
         context.route("**/*", static_only)
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("response", lambda r: errors.append((r.status, r.url)) if r.status >= 400 else None)
-        for path in ["", "sw.js", "app.js", "firestore.rules", "setup.html", "preview/field.mp3", "preview/practice.mp4"]:
+        for path in [
+            "", "sw.js", "app.js", "firestore.rules", "setup.html",
+            "preview/field.mp3", "preview/practice.mp4", "preview/swing.mp4",
+        ]:
             response = context.request.get(urljoin(SITE, path), headers={"Cache-Control": "no-cache"})
             assert response.ok, (response.status, response.url)
             assert hashlib.sha256(response.body()).hexdigest() == digest(path or "index.html"), (

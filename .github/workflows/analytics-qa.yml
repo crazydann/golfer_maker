@@ -22,12 +22,25 @@ jobs:
       - name: Check UI inventory, event declarations and change review
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        shell: bash
         run: |
+          # Manual runs lack a previous SHA. Compare the branch with its fork
+          # point, or the current revision with its first parent on main.
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            BASE=$(git merge-base HEAD origin/main)
+            if [[ "$BASE" == "$GITHUB_SHA" ]]; then
+              BASE=HEAD^1
+            fi
+          fi
           if [[ -n "$BASE" && "$BASE" != 0000000000000000000000000000000000000000 ]]; then
             node product-standards/check.mjs --base "$BASE" | tee -a "$GITHUB_STEP_SUMMARY"
           else
             node product-standards/check.mjs | tee -a "$GITHUB_STEP_SUMMARY"
           fi
-        shell: bash
       - name: Exercise sender, privacy, controls and negative cases
         run: node --test product-standards/*.test.mjs
+      - name: Verify recorded actions using isolated browser taps
+        run: |
+          python3 -m venv "$RUNNER_TEMP/analytics-test"
+          "$RUNNER_TEMP/analytics-test/bin/pip" install playwright==1.55.0
+          "$RUNNER_TEMP/analytics-test/bin/python" product-standards/browser.py

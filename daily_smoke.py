@@ -5,7 +5,7 @@ from shutil import which
 
 from playwright.sync_api import sync_playwright
 
-from tools.guest_fixture import guest_page
+from tools.guest_fixture import capture_events, event_counts, guest_page
 
 
 def check_daily_week(browser):
@@ -18,11 +18,17 @@ def check_daily_week(browser):
     page.add_init_script("""Date.now = () => Number(sessionStorage.getItem('now')) || Date.UTC(2026,11,14,0,30)""")
     page.goto(getenv("GOLFER_URL", "http://127.0.0.1:8000/"))
     page.evaluate("document.fonts.ready")
+    capture_events(page)
     popup = page.locator("dialog#popup")
     prediction = page.locator(".day-prediction:visible").first
 
     def game():
         return page.evaluate("state")
+
+    def expect(**counts):
+        captured = event_counts(page)
+        for event, count in counts.items():
+            assert captured[event] == count, (event, count, captured)
 
     def click(action, **fields):
         selector = f'button[data-do="{action}"]'
@@ -63,6 +69,7 @@ def check_daily_week(browser):
     assert not popup.is_visible()
     assert prediction.inner_text() != before
     assert game()["money"] == starting["money"]
+    expect(schedule_changed=1)
     click("step")
     breakfast = game()
     assert breakfast["life"]["partial"]["slots"] == ["meal"]
@@ -86,6 +93,7 @@ def check_daily_week(browser):
     assert monday["gains"][0] == 4 and game()["money"] == starting["money"] - 60
 
     page.reload()
+    capture_events(page)
     click("schedule")
     prediction.wait_for()
     assert game()["life"]["log"] == [monday]
@@ -107,6 +115,8 @@ def check_daily_week(browser):
     assert routine["log"] == [monday]
     assert routine["calendar"][0]["slots"][1] == "video"
     assert all(day["slots"][1] == "work" for day in routine["calendar"][1:5])
+    # One growth report and one saved preset, however many days the preset changes.
+    expect(growth_reviewed=1, schedule_changed=1)
 
     click("weekTab")
     # No automatic progress during a long absence and no backlog of free advances.
@@ -133,6 +143,7 @@ def check_daily_week(browser):
     assert days[5]["slots"][2] == "dinner" and days[6]["sleep"] == 6
     click("proceed")
     page.reload()
+    capture_events(page)
     click("schedule")
     prediction.wait_for()
     s = game()
@@ -152,6 +163,8 @@ def check_daily_week(browser):
     assert page.locator('[data-do=edit][data-n="0"]').is_disabled()
     click("auto", n=1)
     assert game()["plan"][0] == s["plan"][0]
+    # Sleep, workout time, dinner and focus are four edits. Confirming a slot is not one.
+    expect(schedule_changed=4)
     for _ in range(20):
         confirm_next()
     days = game()["weeks"][1]["days"]

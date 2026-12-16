@@ -7,15 +7,17 @@ import traceback
 
 from playwright.sync_api import sync_playwright
 
-from tools.guest_fixture import guest_page
+from tools.guest_fixture import capture_events, event_counts, guest_page
 
 
 def check(browser, reduced=False):
     width, height = (320, 620) if reduced else (390, 844)
+    # The reduced run fails a course image. A service worker would serve its cached copy.
     page = guest_page(
         browser,
         viewport={"width": width, "height": height}, has_touch=True, is_mobile=True,
         reduced_motion="reduce" if reduced else "no-preference",
+        service_workers="block" if reduced else "allow",
     )
     page.set_default_timeout(15000)
     errors = []
@@ -25,7 +27,13 @@ def check(browser, reduced=False):
     if reduced:
         page.add_init_script("localStorage.setItem('golfer-maker-large-text', 'on')")
     page.goto(getenv("GOLFER_URL", "http://127.0.0.1:8000/"))
+    capture_events(page)
     popup = page.locator("dialog#popup")
+
+    def expect(**counts):
+        seen = event_counts(page)
+        for name, count in counts.items():
+            assert seen[name] == count, (name, count, seen)
 
     def tap(selector):
         scope = popup if popup.is_visible() else page
@@ -87,6 +95,40 @@ def check(browser, reduced=False):
     tap("[data-do=begin]")
     before = saved()
     if reduced:
+        # Hold the green image until the first putting view is closed, then
+        # fail it. Only the reopened view shows the error and reports it.
+        course = "**/assets/field/green.webp"
+        held = []
+        page.route(course, lambda route: held.append(route))
+        tap("[data-do=putt]")
+        tap(".dialog-head [data-do=close]")
+        page.route(course, lambda route: route.abort())
+        for route in held:
+            route.abort()
+        tap("[data-do=putt]")
+        popup.locator(".field-error").wait_for()
+        expect(practice_load_failed=1)
+        # The approach loads two course images. When both fail it shows one
+        # error, and that error is reported once.
+        tap(".dialog-head [data-do=close]")
+        scene = "**/assets/field/lake.webp"
+        failed = []
+        page.on("requestfailed", lambda request: failed.append(request.url))
+        page.route(scene, lambda route: route.abort())
+        tap("[data-do=signature]")
+        popup.locator(".field-error").wait_for()
+        for _ in range(100):
+            if {url.rsplit("/", 1)[-1] for url in failed} >= {"lake.webp", "green.webp"}:
+                break
+            page.wait_for_timeout(20)
+        else:
+            raise AssertionError(("both course images should fail", failed))
+        page.evaluate("new Promise(done => setTimeout(done, 100))")
+        expect(practice_load_failed=2)
+        # Once the images load again, the practice opens without another report.
+        page.unroute(scene)
+        page.unroute(course)
+        tap(".dialog-head [data-do=close]")
         tap("[data-do=putt]")
         check_guide(0.5)
         page.set_viewport_size({"width": height, "height": width})
@@ -122,6 +164,7 @@ def check(browser, reduced=False):
     assert popup.locator("#flight-report polyline").count() == 1
     assert "발사각" in popup.locator("#flight-report:visible").inner_text()
     tap("#shot-analysis")
+    expect(practice_load_failed=2 if reduced else 0)
 
     if reduced:
         assert miss == round(hypot(lateral, depth), 1) and miss > 3

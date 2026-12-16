@@ -349,6 +349,10 @@
       "listener:change": {
         "count": 1,
         "exclude": "여러 슬라이더의 조작 완료를 구분하는 위임 리스너. 값은 제외"
+      },
+      "listener:click": {
+        "count": 1,
+        "event": "opportunity_selected"
       }
     },
     "vendor/amplitude/client.js": {

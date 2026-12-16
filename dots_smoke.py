@@ -6,7 +6,7 @@ import traceback
 
 from playwright.sync_api import sync_playwright
 
-from tools.guest_fixture import guest_page
+from tools.guest_fixture import capture_events, event_counts, guest_page
 
 
 def check(browser):
@@ -26,6 +26,7 @@ def check(browser):
     page.goto(getenv("GOLFER_URL", "http://127.0.0.1:8000/"))
     page.evaluate("document.fonts.ready")
     assert page.evaluate("document.documentElement.classList.contains('large')")
+    capture_events(page)
 
     def saved():
         game = page.evaluate("JSON.parse(localStorage.getItem(saveKey)).game")
@@ -67,9 +68,13 @@ def check(browser):
                         parseFloat(css.borderRadius) >= width / 2 && !mark.textContent.trim()
                 }"""), ("expected a small round red dot", selector)
 
+    # Each tap on a dotted button reports one selection, including the field buttons
+    # whose own click handler clears the dot before the click reaches the document.
     def follow(selector):
         dot(selector)
+        selected = event_counts(page)["opportunity_selected"]
         tap(selector)
+        assert event_counts(page)["opportunity_selected"] == selected + 1, selector
 
     def routes(scope, *names):
         return [f"#{scope} [data-do={name}]" for name in names]
@@ -115,6 +120,8 @@ def check(browser):
     tap("#tools [data-do=settings]")
     assert page.locator("dialog [data-do=install]").is_visible()
     tap(close)
+    # Buttons without a dot are not selections, even beside dotted ones.
+    assert not event_counts(page)["opportunity_selected"]
     content = page.locator("#game-scroll")
     for target in (180, 10000):
         content.evaluate("(el, target) => el.scrollTop = target", target)
@@ -259,6 +266,7 @@ def check(browser):
     dot("#schedule [data-do=invite]", False)
     finished = saved()
     page.reload()
+    capture_events(page)
     for route in (home, schedule, putt, records, tasks, step, near, lesson, signature):
         dot(route, False)
     assert saved() == finished
@@ -266,6 +274,7 @@ def check(browser):
     # The afternoon check-in and the new daily rewards are separate clocks.
     tap(tasks)
     assert not page.locator("#today-tasks [data-do]").count()
+    assert not event_counts(page)["opportunity_selected"]  # No dot, no selection.
     resume("2026-12-15T12:00")
     dot("#today-tasks [data-do=toSlot]")
     tap(close)

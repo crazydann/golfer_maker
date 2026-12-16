@@ -1385,6 +1385,16 @@ popup.addEventListener('cancel', (e) => {
   if (!canClose) e.preventDefault()
   if (currentSwing) finishSwing()
 })
+// Read the red dot before any handler runs. A field button's own handler
+// can redraw it, or disable it, before the click reaches the document.
+document.addEventListener(
+  'click',
+  (e) => {
+    const b = e.target.closest?.('button[data-do], button[data-task]')
+    if (e.isTrusted && b && !b.disabled && b.querySelector('i.bang')) usage.record('opportunity_selected')
+  },
+  true,
+)
 document.addEventListener('click', (e) => {
   if (e.target === popup && canClose) {
     const r = popup.getBoundingClientRect()
@@ -1392,9 +1402,7 @@ document.addEventListener('click', (e) => {
       popup.close()
   }
   const b = e.target.closest('button[data-do], button[data-task]')
-  if (!b || b.disabled) return
-  if (e.isTrusted && b.querySelector('i.bang')) usage.record('opportunity_selected')
-  if (!b.dataset.do) return
+  if (!b || b.disabled || !b.dataset.do) return
   if (staleSeason()) return location.reload()
   const { do: action, n, day, field } = b.dataset
   rememberMenu(b, action)

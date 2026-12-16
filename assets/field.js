@@ -136,10 +136,11 @@ const Field = (() => {
         if (present()) ready(image)
       }
       image.onerror = () => {
-        if (present()) {
-          get('.field-error').hidden = false
-          usage.record('practice_load_failed')
-        }
+        const error = present() && get('.field-error')
+        // A view loads up to two images but shows one error, so report it once.
+        if (!error || !error.hidden) return
+        error.hidden = false
+        usage.record('practice_load_failed')
       }
       image.src = 'assets/field/' + name + '.webp'
     }

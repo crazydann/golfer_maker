@@ -1,14 +1,15 @@
 """Play across two isolated phones. Use a shared test room or local Firebase emulators only."""
 
+from contextlib import contextmanager, suppress
 from os import getenv
 import re
 from shutil import which
 import traceback
 from urllib.parse import urldefrag, urlsplit
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
 
-from tools.guest_fixture import guest_page
+from tools.guest_fixture import capture_events, event_counts, guest_page
 
 
 SITE = getenv("GOLFER_URL", "http://127.0.0.1:8000/").rstrip("/") + "/"
@@ -30,6 +31,10 @@ export async function connect() {
     read,
     async transact(token, edit) {
       if (!navigator.onLine) throw Error('Offline')
+      if (window.rejectWrite) {
+        window.rejectWrite = false
+        throw Object.assign(Error('Rejected by rules'), { code: 'permission-denied' })
+      }
       const before = await read(token)
       const next = edit(structuredClone(before))
       if (!await window.roomCommit(token, before, next)) throw Error('Concurrent update')
@@ -109,6 +114,7 @@ def phone(browser, url, name, rooms, errors):
 
     page.goto(url)
     page.evaluate("document.fonts.ready")
+    capture_events(page)
     if large:
         page.locator("#creator .friend-welcome").wait_for()
     assert page.evaluate("document.documentElement.classList.contains('large')") == large
@@ -131,6 +137,49 @@ def tap(page, action):
         const d = document.querySelector('dialog[open]')
         return document.documentElement.scrollWidth <= innerWidth && (!d || d.scrollWidth <= d.clientWidth)
     }"""), ("horizontal overflow", page.viewport_size, action)
+
+
+def expect_events(page, **counts):
+    seen = event_counts(page)
+    assert all(seen[name] == n for name, n in counts.items()), (counts, dict(seen))
+
+
+def wait_events(page, **counts):
+    """Wait for asynchronous results to be reported, then check the exact counts."""
+    with suppress(PlaywrightTimeoutError):
+        page.wait_for_function("""counts => Object.entries(counts).every(([name, n]) =>
+            signals.filter(([event]) => event === name).length >= n)""", arg=counts)
+    expect_events(page, **counts)
+
+
+def firestore_commit(url):
+    dest = urlsplit(url)
+    return dest.netloc == "127.0.0.1:8080" and dest.path.endswith("/documents:commit")
+
+
+@contextmanager
+def rejected_write(page):
+    """Reject the next room write as security rules would. Firestore doesn't retry that."""
+    if not EMULATOR:
+        page.evaluate("window.rejectWrite = true")
+        yield
+        assert not page.evaluate("window.rejectWrite"), "No room write was rejected"
+        return
+    pending = [True]
+
+    def reject(route):
+        if not pending:
+            return route.fallback()
+        pending.clear()
+        route.fulfill(status=403, json={"error": {
+            "code": 403, "status": "PERMISSION_DENIED", "message": "Rejected by the smoke test"}})
+
+    page.route(firestore_commit, reject)
+    try:
+        yield
+    finally:
+        page.unroute(firestore_commit, reject)
+    assert not pending, "No room write was rejected"
 
 
 def progress(page, seat, count):
@@ -178,10 +227,12 @@ def check(browser):
     if not EMULATOR:
         # The server reserved a seat, but this phone never saw the acknowledgement.
         guest.locator("dialog [role=alert]").filter(has_text=re.compile("연결|인터넷")).wait_for()
+        expect_events(guest, match_entry_failed=1, match_joined=0)
         token = fragment.split("=")[1]
         reserved = rooms[token]["players"]
         assert set(reserved) == {"host", "guest"} and reserved["guest"]["id"] == 2
         guest.reload()
+        capture_events(guest)
         guest.locator(HOME + " i.bang").wait_for()
         guest.tap(HOME)
         tap(guest, "online")
@@ -191,12 +242,17 @@ def check(browser):
     for page in (host, guest):
         progress(page, 2, 0)
         assert page.locator(HOME + " i.bang").count() == 1
+    expect_events(host, match_created=1, match_entry_failed=0)
+    if EMULATOR:
+        expect_events(guest, match_joined=1, match_entry_failed=0)
 
     shot(host, 1, 0, focused=True)
     assert progress(guest, 1, 1) == progress(host, 1, 1)
+    wait_events(host, score_sync_finished=1)
     # The guest continues while the host is away. Returning cannot consume
     # a second seat or restore a used focus boost.
     host.reload()
+    capture_events(host)
     host.locator(HOME + " i.bang").wait_for()
     shot(guest, 1, 1)
     host.tap(HOME)
@@ -204,6 +260,9 @@ def check(browser):
     host.tap("dialog .online-room-link")
     progress(host, 2, 1)
     assert not host.locator(ROOM + " [data-do=onlineFocus]:enabled").count()
+    # Each upload is reported once it completes. Finish it before the next
+    # shot, which would otherwise join the same upload.
+    wait_events(guest, score_sync_finished=1)
 
     if not EMULATOR:
         guest.context.set_offline(True)
@@ -211,10 +270,19 @@ def check(browser):
     shot(guest, 2, 0, focused=True)
     if not EMULATOR:
         progress(host, 2, 1)
+        # A score kept on the phone while offline isn't synced yet.
+        expect_events(guest, score_sync_finished=1, score_sync_failed=0)
         guest.context.set_offline(False)
     assert progress(host, 2, 2) == progress(guest, 2, 2)
-    shot(host, 2, 1)
+    wait_events(guest, score_sync_finished=2)
+    with rejected_write(host):
+        shot(host, 2, 1)
+        host.locator(ROOM + " .online-status [data-do=onlineRoom]").wait_for()
+    expect_events(host, score_sync_failed=1, score_sync_finished=0)
+    # Reconnecting sends the kept score as a new upload.
+    tap(host, "onlineRoom")
     progress(guest, 1, 2)
+    wait_events(host, score_sync_finished=1)
     shot(host, 3, 1)
     progress(guest, 1, 3)
     guest.locator(ROOM + " .friend-target").wait_for()
@@ -247,6 +315,8 @@ def check(browser):
         assert all(set(player) == public for player in players.values())
         assert players["host"]["focus"] == 0 and players["guest"]["focus"] == 1
         assert players["host"]["picks"] == [0, 1, 1] and players["guest"]["picks"] == [1, 0, 0]
+    wait_events(host, score_sync_finished=2, score_sync_failed=1)
+    wait_events(guest, score_sync_finished=3, score_sync_failed=0)
     assert not errors, errors
     host.close()
     guest.close()

@@ -8,7 +8,7 @@ from traceback import extract_tb
 
 from playwright.sync_api import sync_playwright
 
-from tools.guest_fixture import guest_page
+from tools.guest_fixture import capture_events, event_counts, guest_page
 
 
 def open_game(page):
@@ -120,6 +120,7 @@ def check_season(browser, width, height):
     def preview(replay=False, compare=False):
         before = game()
         saved = page.evaluate("localStorage.getItem(saveKey)")
+        capture_events(page)
         click("preview")
         swing.wait_for()
         page.wait_for_selector('#swing-play:enabled')
@@ -159,6 +160,11 @@ def check_season(browser, width, height):
                 samples.add(swing.evaluate(frame))
             assert len(samples) == 4
             page.click("#swing-slow")
+        # Loading the swing is one view. Each pose, speed or comparison tap is one change.
+        played = event_counts(page)
+        assert played["swing_viewed"] == 1, played
+        assert played["swing_playback_changed"] == 3 * compare + 5 * replay, played
+        if replay:
             click("replay")
             assert page.locator("#swing-slow").get_attribute("aria-pressed") == "true"
             assert float(page.locator("#swing-time").input_value()) < 1
@@ -244,6 +250,7 @@ def check_season(browser, width, height):
     click("settings")
     click("sound")
     click("close")
+    capture_events(page)
     click("schedule")
     click("weekTab")
     click("clear")
@@ -251,6 +258,7 @@ def check_season(browser, width, height):
     assert page.locator('button[data-do="step"]:visible').is_enabled()  # Missing evening training cannot block breakfast.
     click("edit", 1)
     click("set", 3)
+    assert event_counts(page)["schedule_changed"] == 2
     page.reload()
     assert game()["plan"][1] == 3 and not page.evaluate("sound")
     click("schedule")
@@ -427,6 +435,7 @@ def check_practice(browser):
         page.reload()
         assert saved() == won
 
+    capture_events(page)
     page.click('[data-do="schedule"]')
     page.click('[data-do="weekTab"]')
     for n in range(4):
@@ -434,6 +443,9 @@ def check_practice(browser):
         focus.click()
         assert focus.get_attribute("aria-pressed") == "true"
         assert saved()["plan"].count(n) == 2
+    # Tapping the selected focus again saves nothing new.
+    focus.click()
+    assert event_counts(page)["schedule_changed"] == 4
     confirm_week(page)
     page.click('[data-do="proceed"]')
     trained = saved()
@@ -445,6 +457,7 @@ def check_practice(browser):
     page.click('[data-do="growth"]')
     assert page.locator(".skill-row").count() == 4
     assert f'+{sum(trained["weeks"][0]["gains"])}점' in page.locator(".growth-heading").inner_text()
+    assert event_counts(page)["growth_reviewed"] == 1
     page.keyboard.press("Escape")
 
     # Week two has a fresh reward. A straight putt misses the left break.

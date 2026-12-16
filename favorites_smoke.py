@@ -5,7 +5,7 @@ from shutil import which
 
 from playwright.sync_api import sync_playwright
 
-from tools.guest_fixture import guest_page
+from tools.guest_fixture import capture_events, event_counts, guest_page
 
 
 def check_favorites(browser):
@@ -23,7 +23,13 @@ def check_favorites(browser):
     """)
     page.goto(getenv("GOLFER_URL", "http://127.0.0.1:8000/"))
     page.evaluate("document.fonts.ready")
+    capture_events(page)
     popup = page.locator("dialog#popup")
+
+    def expect(**counts):
+        seen = event_counts(page)
+        for name, count in counts.items():
+            assert seen[name] == count, (name, count, seen)
 
     def tap(selector):
         scope = popup if popup.is_visible() else page
@@ -53,6 +59,7 @@ def check_favorites(browser):
     action("near")
     aim(0)
     keep()
+    expect(favorite_changed=1)
     first = picks()[0]
     assert first["near"]["error"] < -3
     action("toggleFavorite")
@@ -61,6 +68,7 @@ def check_favorites(browser):
     action("near")
     aim(0)
     assert popup.locator(".shot-keep").get_attribute("aria-pressed") == "true"
+    expect(favorite_changed=3)
     tap('.near-end [data-do="close"]')
 
     # Team shots share the same album. A full album leaves the shot in view.
@@ -73,6 +81,7 @@ def check_favorites(browser):
         keep()
     full = picks()
     assert len(full) == 5 and full[0]["near"]["partner"] == 5
+    expect(favorite_changed=7, focus_selected=1, journey_completed=4)
     action("tripShot")
     aim(10)
     action("toggleFavorite")
@@ -80,15 +89,18 @@ def check_favorites(browser):
     tap('[data-do="editFavorite"][data-n="0"]')
     tap('.shot-confirm [data-field="cancel"]')
     assert picks() == full
+    expect(favorite_changed=7, journey_completed=5)
     tap('[data-do="editFavorite"][data-n="0"]')
     tap('.shot-confirm [data-field="remove"]')
     assert picks() == full[1:]
     keep()
     saved = picks()
     assert saved[1:] == full[1:] and saved[-1] == first
+    expect(favorite_changed=9)
 
     # Replaying from the record room restores the expanded album without a write.
     page.reload()
+    capture_events(page)
     assert picks() == saved
     action("records")
     tap(".shot-album summary")
@@ -100,6 +112,7 @@ def check_favorites(browser):
     action("skip")
     assert popup.locator(".shot-album").evaluate("el => el.open")
     assert page.evaluate("localStorage.getItem(saveKey)") == before
+    expect(favorite_changed=0)
     assert not errors, errors
     page.close()
     print("PASS personal picks, capacity, undo, reload and replay at 320×620 with large text")

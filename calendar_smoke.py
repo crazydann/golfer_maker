@@ -6,7 +6,7 @@ import traceback
 
 from playwright.sync_api import sync_playwright
 
-from tools.guest_fixture import guest_page
+from tools.guest_fixture import capture_events, event_counts, guest_page
 
 
 def check(browser):
@@ -26,6 +26,7 @@ def check(browser):
     page.goto(getenv("GOLFER_URL", "http://127.0.0.1:8000/"))
     page.evaluate("document.fonts.ready")
     assert page.evaluate("document.documentElement.classList.contains('large')")
+    capture_events(page)
 
     def resume(kst):
         page.evaluate("""time => {
@@ -83,6 +84,9 @@ def check(browser):
     resume("2027-01-11T09:00")
     label(weekly, "1월11일")
     assert page.locator("[data-do=step]").is_enabled() and saved() == pending
+    # The check-in completes a slot. New dates and tabs only redraw the plan, never edit it.
+    counts = event_counts(page)
+    assert (counts["schedule_slot_completed"], counts["schedule_changed"]) == (1, 0), counts
     page.reload()
     label(home, "1월11일", "월요일")
     assert page.locator(home + " time").get_attribute("datetime") == "2027-01-11"

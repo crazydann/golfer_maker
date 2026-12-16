@@ -5,7 +5,7 @@ from shutil import which
 
 from playwright.sync_api import sync_playwright
 
-from tools.guest_fixture import guest_page
+from tools.guest_fixture import capture_events, event_counts, guest_page
 
 
 def check_signature(browser):
@@ -20,9 +20,15 @@ def check_signature(browser):
         "Date.now = () => Number(sessionStorage.now) || Date.UTC(2026, 11, 14, 14, 59)"
     )
     page.goto(getenv("GOLFER_URL", "http://127.0.0.1:8000/"))
+    capture_events(page)
     popup = page.locator("dialog#popup")
     register = popup.locator("#shot-register")
     badge = page.locator('[data-do="signature"] .bang')
+
+    def expect(**counts):
+        seen = event_counts(page)
+        for name, count in counts.items():
+            assert seen[name] == count, (name, count, seen)
 
     def saved():
         game = page.evaluate("JSON.parse(localStorage.getItem(saveKey)).game")
@@ -62,11 +68,13 @@ def check_signature(browser):
     hit("draw")
     assert register.is_visible() and saved() == initial
     register.tap()
+    expect(signature_saved=1)
     name = "바닷길 드로"
     popup.locator(".shot-name input").fill(name)
     popup.locator(".shot-name button").tap()
     first = saved()
     assert first["signature"]["book"]["draw"]["nickname"] == name
+    expect(signature_saved=1)  # Naming the shot is not another registration.
     # The practice day also records the latest time the training log saw.
     day = first["signature"]["savedOn"]
     seen = first["journey"]["training"]["seen"]
@@ -75,6 +83,7 @@ def check_signature(browser):
     assert {k: v for k, v in first.items() if k not in ("signature", "journey")} == initial
 
     page.reload()
+    capture_events(page)
     assert not badge.count() and name in page.locator(".shot-link").inner_text()
     action("signature")
     popup.locator("#shot-notes").tap()
@@ -93,16 +102,18 @@ def check_signature(browser):
     midnight()  # Midnight between the swing and the explicit registration.
     register.tap()
     assert not register.is_visible() and saved() == first
+    expect(signature_saved=0)
     hit("fade")
     register.tap()
     assert saved()["signature"]["active"] == "fade"
+    expect(signature_saved=1)
     popup.locator("[data-shape=draw]").tap()
     popup.locator("#shot-equip").tap()
     assert saved()["signature"]["active"] == "draw"
     action("close")
 
-    # Use the game transitions for the intervening weeks. The first tournament
-    # choices and the season hand-off go through the regular controls.
+    # Use the game transitions for the intervening weeks. The week-2 event, the
+    # first tournament choices and the season hand-off go through the regular controls.
     def advance_to(phase):
         page.evaluate("""phase => {
             for (let i = 0; state.phase !== phase; i++) {
@@ -115,19 +126,27 @@ def check_signature(browser):
             refresh()
         }""", phase)
 
+    advance_to("choice")
+    popup.locator('[data-do="choice"][data-n="1"]').tap()
+    expect(story_decision_applied=1)
     advance_to("round")
     popup.locator('[data-do="shot"][data-n="0"]').tap()
     assert not saved()["signature"]["rounds"]
+    # Showing the signature odds and playing another strategy is not a use.
+    expect(signature_used=0, story_decision_applied=1)
     popup.locator(".signature-option").tap()
     used = saved()
     history = used["signature"]["rounds"]
     assert len(history) == 1 and history[0]["id"] == "draw"
     assert history[0]["index"] == 1 and history[0]["score"] == used["round"][1]
+    expect(signature_used=1)
     page.reload()
+    capture_events(page)
     assert saved() == used and not popup.locator(".signature-option").count()
     assert name in popup.locator(".shot-result").inner_text()
     popup.locator('[data-do="shot"][data-n="1"]').tap()
     assert saved()["results"][0]["holes"][1] == history[0]["score"]
+    expect(signature_used=0)
     def watch_highlight():
         before = page.evaluate("localStorage.getItem(saveKey)")
         action("highlight")
@@ -153,6 +172,8 @@ def check_signature(browser):
     action("close")
     advance_to("end")
     assert watch_highlight() == original
+    # Replaying the signature highlight neither uses nor saves it again.
+    expect(signature_used=0, signature_saved=0)
     action("restart")
     page.fill("#golfer-name", "새선수")
     page.select_option("#golfer-age", "22")

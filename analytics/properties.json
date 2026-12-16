@@ -8,6 +8,7 @@
     ],
     "entry_type": ["sms_link", "unmarked"],
     "visitor_type": ["guest", "member"],
+    "identity_scope": ["guest_app", "guest_linked", "member_app", "member_linked"],
     "screen_id": "approved_screen",
     "action_id": "approved_control"
   },
@@ -175,7 +176,7 @@
   ],
   "protocol": {
     "session_id": "epoch_ms",
-    "device_id": "session_uuid",
+    "device_id": "session_uuid_or_linked_guest_uuid_max_24h",
     "[Amplitude] Session Replay ID": "sdk_verified_device_session_pair"
   }
 }

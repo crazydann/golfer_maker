@@ -8,6 +8,8 @@ from traceback import extract_tb
 
 from playwright.sync_api import sync_playwright
 
+from tools.guest_fixture import guest_page
+
 
 def open_game(page):
     # A cold Pages load and later navigations can include a service worker update.
@@ -51,7 +53,8 @@ def confirm_week(page):
 
 def check_season(browser, width, height):
     reduced = width == 320
-    page = browser.new_page(
+    page = guest_page(
+        browser,
         viewport={"width": width, "height": height},
         reduced_motion="reduce" if reduced else "no-preference",
     )
@@ -382,7 +385,7 @@ def check_season(browser, width, height):
 
 
 def check_practice(browser):
-    page = browser.new_page(viewport={"width": 390, "height": 844})
+    page = guest_page(browser, viewport={"width": 390, "height": 844})
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     open_game(page)

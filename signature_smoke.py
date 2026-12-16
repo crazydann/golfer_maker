@@ -5,9 +5,12 @@ from shutil import which
 
 from playwright.sync_api import sync_playwright
 
+from tools.guest_fixture import guest_page
+
 
 def check_signature(browser):
-    page = browser.new_page(
+    page = guest_page(
+        browser,
         viewport={"width": 390, "height": 844}, has_touch=True, reduced_motion="reduce"
     )
     errors = []

@@ -11,6 +11,8 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright
 
+from tools.guest_fixture import guest_page
+
 
 SITE = getenv("GOLFER_URL", "http://127.0.0.1:8000/").rstrip("/") + "/"
 EMULATOR = getenv("GOLFER_EMULATOR") == "1"
@@ -48,7 +50,8 @@ CLOSE = "dialog .dialog-head [data-do=close]"
 
 def phone(browser, errors, identity=None, *, large=False, site_config=False, staged=False):
     width, height = (320, 620) if large else (390, 844)
-    page = browser.new_page(
+    page = guest_page(
+        browser,
         viewport={"width": width, "height": height}, has_touch=True, is_mobile=True,
         timezone_id="Asia/Seoul", reduced_motion="reduce", service_workers="block",
     )

@@ -7,6 +7,8 @@ from urllib.parse import urldefrag
 
 from playwright.sync_api import sync_playwright
 
+from tools.guest_fixture import guest_page
+
 
 SITE = getenv("GOLFER_URL", "http://127.0.0.1:8000/")
 HOME = "#schedule [data-do=friends]"
@@ -18,8 +20,9 @@ GUEST = "마지막홀버디"
 
 def phone(browser, url, errors, large=False):
     width, height = (320, 620) if large else (390, 844)
-    # browser.new_page creates a fresh browser context and storage per player.
-    page = browser.new_page(
+    # Each player has a fresh browser context and storage.
+    page = guest_page(
+        browser,
         viewport={"width": width, "height": height}, is_mobile=True, has_touch=True,
         reduced_motion="reduce", timezone_id="Asia/Seoul",
     )

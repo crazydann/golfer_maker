@@ -6,10 +6,14 @@ from shutil import which
 
 from playwright.sync_api import sync_playwright
 
+from tools.guest_fixture import guest_page
+
 
 def check(browser):
-    page = browser.new_page(viewport={"width": 320, "height": 620}, has_touch=True,
-                            is_mobile=True, reduced_motion="reduce")
+    page = guest_page(
+        browser, viewport={"width": 320, "height": 620}, has_touch=True,
+        is_mobile=True, reduced_motion="reduce",
+    )
     page.set_default_timeout(10000)
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))

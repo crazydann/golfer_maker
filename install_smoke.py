@@ -7,6 +7,8 @@ import traceback
 
 from playwright.sync_api import sync_playwright
 
+from tools.guest_fixture import guest_page
+
 
 SITE = getenv("GOLFER_URL", "http://127.0.0.1:8000/").rstrip("/") + "/"
 IOS = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148"
@@ -16,7 +18,8 @@ MATCH = "#match=" + "f1" * 16
 
 
 def handset(browser, errors, agent, script=""):
-    page = browser.new_page(
+    page = guest_page(
+        browser,
         viewport={"width": 320, "height": 620}, is_mobile=True, has_touch=True,
         reduced_motion="reduce", service_workers="block", user_agent=agent, timezone_id="Asia/Seoul",
     )

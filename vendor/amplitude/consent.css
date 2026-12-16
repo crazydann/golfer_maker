@@ -1,0 +1,49 @@
+.cc-links { display:block; margin:10px 0; font-size:.92rem; line-height:1.6; text-align:center }
+.cc-links a { color:inherit; text-decoration:underline; text-underline-offset:3px; padding:6px 0 }
+#consent-center {
+  --cc-accent:#0e6554; --cc-line:#d9e3db;
+  position:fixed; inset:0; margin:auto; padding:0; box-sizing:border-box; border:1px solid var(--cc-line);
+  border-radius:22px; width:min(96vw,480px); max-width:96vw; height:fit-content;
+  max-height:90vh; max-height:min(92dvh,850px); overflow:auto; overscroll-behavior:contain;
+  color:#15382f; background:#fbfcf8; box-shadow:0 22px 80px #071d1952;
+  font:normal 1rem/1.5 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+  letter-spacing:-.02em; text-align:left; word-break:keep-all; overflow-wrap:anywhere; color-scheme:light
+}
+#consent-center:not([open]),#consent-center [hidden] { display:none!important }
+#consent-center[open]{display:block}
+#consent-center::backdrop{background:#041b17a6;backdrop-filter:blur(4px)}
+#consent-center * {box-sizing:border-box;letter-spacing:inherit}
+#consent-center :is(section,div,dl,dd,dt,h2,h3,p,label){width:auto;min-width:0;height:auto;text-align:left;margin:0;padding:0;color:inherit;line-height:1.5;background:transparent;border:none;position:static}
+#consent-center .cc-wrap{padding:0 clamp(14px,4vw,24px)}
+#consent-center h2{font-size:1.28em;font-weight:750}
+#consent-center h3{font-size:1.15em;font-weight:750}
+#consent-center p{color:#486258;font-size:.92em;margin:4px 0}
+#consent-center button{all:unset;box-sizing:border-box;cursor:pointer;padding:5px 10px;min-height:44px;text-align:center;line-height:1.42;color:var(--cc-accent);font-size:.95em;font-weight:700;border-radius:12px;word-break:keep-all}
+#consent-center button:disabled{opacity:.52;cursor:default}
+#consent-center :is(a,input,button):focus-visible{outline:3px solid #b27924;outline-offset:1px}
+#consent-center a{color:var(--cc-accent);display:inline-block;font-weight:600;text-decoration:underline;text-underline-offset:3px;margin:4px 0}
+#consent-center .cc-top,#consent-center .cc-all,#consent-center .cc-check {display:flex;align-items:center;gap:8px;justify-content:space-between}
+#consent-center .cc-top{padding:9px 0 5px}
+#consent-center [data-consent=close]{font-size:26px;width:44px;height:44px;padding:0}
+#consent-center .cc-all{margin:14px 0 4px;background:#e6f2e9;padding:5px 10px;border-radius:12px}
+#consent-center .cc-all strong{font-size:.92em}
+#consent-center [data-consent=all]{flex:none;text-decoration:underline;text-underline-offset:3px}
+#consent-center .cc-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(70px,25%);align-items:stretch}
+#consent-center .cc-two{grid-template-columns:minmax(0,1fr) repeat(2,minmax(67px,23%))}
+#consent-center .cc-grid>*{display:flex;align-items:center;justify-content:center;flex-direction:column;border-bottom:1px solid var(--cc-line);min-height:56px;padding:7px 0}
+#consent-center .cc-grid>span{font-size:.84em;font-weight:700;text-align:center;min-height:44px}
+#consent-center .cc-grid>span:first-child,#consent-center .cc-grid>div{align-items:start}
+#consent-center label{cursor:pointer}
+#consent-center strong{font-weight:750;color:#15382f}
+#consent-center .cc-grid p,#consent-center .cc-check p{font-size:.85em;margin:0}
+#consent-center input[type=checkbox]{all:revert;box-sizing:border-box;accent-color:var(--cc-accent);width:24px;height:24px;flex:none;margin:0;cursor:pointer}
+#consent-center .cc-check{padding:12px 2px;border-bottom:1px solid var(--cc-line);justify-content:start;gap:12px}
+#consent-center .cc-check span{flex:1}
+#consent-center dl{margin:10px 0}
+#consent-center dt{font-size:.88em;font-weight:750;padding-top:9px;border-top:1px solid var(--cc-line)}
+#consent-center dd{padding:3px 0 9px;font-size:.95em;color:#314f46}
+#consent-center .cc-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px 0 max(14px,env(safe-area-inset-bottom))}
+#consent-center .cc-actions button{min-height:49px;background:var(--cc-accent);color:#fff}
+#consent-center [data-consent=decline]{background:#e3eee7;color:#15382f;border:1px solid #a4baad}
+#consent-center .cc-state,#consent-center [data-consent=reload]{font-size:.87em;color:#196554}
+#consent-center .cc-error{color:#913b26}

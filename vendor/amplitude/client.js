@@ -9,9 +9,9 @@ const ProductUsage = (() => {
   const guest = Symbol('guest')
   const replayID = '[Amplitude] Session Replay ID'
   const validUid = uid => typeof uid === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(uid)
-  async function userId(uid, webCrypto = globalThis.crypto) {
+  async function userId(uid, webCrypto = globalThis.crypto, scope = 'portfolio:v1:golfer-maker-mvp') {
     if (!validUid(uid)) throw Error('identity')
-    const bytes = new TextEncoder().encode('portfolio:v1:golfer-maker-mvp:' + uid)
+    const bytes = new TextEncoder().encode(scope + ':' + uid)
     const hash = await webCrypto.subtle.digest('SHA-256', bytes)
     return Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, '0')).join('')
   }
@@ -23,19 +23,25 @@ const ProductUsage = (() => {
       !projectKey.startsWith('AIza') && Object.hasOwn(endpoints, region) &&
       env?.location?.origin === 'https://crazydann.github.io' &&
       [path, path + 'index.html'].includes(env.location.pathname)
-    const prefix = service + '.analytics.v2.'
+    // The version describes the notified purposes, fields, terms and destination.
+    // A new allowlisted action within the same scope does not change this version.
+    const version = '20261216'
+    const here = service === 'golfer-maker' ? 'golf' : 'baro'
+    const other = here === 'golf' ? 'baro' : 'golf'
     const approval = region + ':' + projectKey
+    const STATS = 1, REPLAY = 2, ENGAGE = 4
     const storage = uid => uid === guest ? env.sessionStorage : env.localStorage
-    const key = uid => prefix + (uid === guest ? 'visit' : 'member.' + uid)
+    const key = uid => uid === guest ? service + '.analytics.v3.visit' : 'portfolio.choice.v3.' + uid
+    const seenKey = (uid, app) => 'portfolio.joined.v3.' + app + '.' + uid
+    const declined = service + '.analytics.v3.declined'
     const sending = new Set(), blocked = new Set()
     let session, opened, loading, replay, observer, frame, revision = 0
     let experience, engagementScript, webRetired = false
-    // Keep the two pre-existing opt-ins intact. The new purpose needs its own choice.
-    const STATS = 1, REPLAY = 2, ENGAGE = 4
-    const approvals = new Map([
-      [STATS, approval], [STATS | REPLAY, approval + ':replay'],
-      [STATS | ENGAGE, approval + ':engage'], [STATS | REPLAY | ENGAGE, approval + ':replay:engage'],
-    ])
+    let cloud, sync, lastSync, lastResponse, verified
+    const validLevel = value => [0, 1, 3, 5, 7].includes(value)
+    const valid = value => value && validLevel(value.golf) && validLevel(value.baro) &&
+      typeof value.link === 'boolean' && (!value.link || !!(value.golf && value.baro))
+    const fields = ({ golf, baro, link }) => ({ golf, baro, link })
     function account() {
       if (!configured) return null
       try {
@@ -46,13 +52,82 @@ const ProductUsage = (() => {
         return uid
       } catch { return null }
     }
-    function permission(uid) {
+    function marker(uid, app) {
+      if (app === here) return approval
+      if (!uid || uid === guest) return null
+      try { return env.localStorage.getItem(seenKey(uid, app)) || null } catch { return null }
+    }
+    function read(uid) {
+      if (!uid || blocked.has(uid)) return
       try {
-        if (!uid || blocked.has(uid)) return 0
-        const value = storage(uid).getItem(key(uid))
-        for (const [level, stored] of approvals) if (value === stored) return level
-        return 0
-      } catch { return 0 }
+        const r = JSON.parse(storage(uid).getItem(key(uid)) || 'null')
+        if (r && Number.isSafeInteger(r.time) && Date.now() >= r.time + 365 * 86400000) {
+          storage(uid).removeItem(key(uid))
+          return
+        }
+        if (!valid(r) || r.version !== version || !Number.isSafeInteger(r.time) || r.time > Date.now() ||
+            !Number.isSafeInteger(r.revision) || r.revision < 0 || r.link && uid === guest || !r.projects ||
+            (r.golf || r.baro) && (r.overseas !== true || r.age !== true)) return
+        return r
+      } catch {}
+    }
+    function level(r, app, uid) {
+      return r && marker(uid, app) && marker(uid, app) === r.projects[app] ? r[app] : 0
+    }
+    function permission(uid) {
+      const r = read(uid)
+      return r?.overseas === true && r.age === true ? level(r, here, uid) : 0
+    }
+    // A previous server receipt needs a fresh check on launch and reconnect.
+    // Unsynced first-time choices still work locally while rules are pending.
+    function authorized(uid) {
+      const r = read(uid)
+      return permission(uid) && (!cloud || !r?.revision ||
+        verified?.uid === uid && verified.revision === r.revision)
+    }
+    function linked(uid) {
+      const r = read(uid)
+      return !!(r?.link && r.overseas && r.age && level(r, here, uid) && level(r, other, uid))
+    }
+    function announce() {
+      if (env.dispatchEvent && env.Event) env.dispatchEvent(new env.Event('consentchange'))
+    }
+    function recognized(uid) {
+      if (!uid || uid === guest || !cloud) return
+      try {
+        const k = seenKey(uid, here)
+        if (env.localStorage.getItem(k) !== approval) env.localStorage.setItem(k, approval)
+      } catch {}
+    }
+    function choice() {
+      const uid = account(), r = read(uid)
+      if (!uid) return null
+      const peer = marker(uid, other), paired = !!peer
+      const view = {
+        here, guest: uid === guest, paired, golf: level(r, 'golf', uid), baro: level(r, 'baro', uid),
+        link: linked(uid), pending: !r || r.projects[here] !== approval, time: r?.time,
+        cloud: !!r?.revision && !r.dirty, delivered: lastResponse?.uid === uid ? lastResponse.ok : null,
+      }
+      try {
+        if (uid === guest && env.localStorage.getItem(declined) === version) view.pending = false
+        // v2 did not capture a separate transfer decision. Carry only the old,
+        // affirmative choices into a draft, never grant a new flag from them.
+        if (view.pending) {
+          const old = storage(uid).getItem(service + '.analytics.v2.' + (uid === guest ? 'visit' : 'member.' + uid))
+          const legacy = [approval, approval + ':replay', approval + ':engage', approval + ':replay:engage']
+          const i = legacy.indexOf(old)
+          if (i >= 0) view.legacy = [1, 3, 5, 7][i]
+        }
+      } catch {}
+      const snapshot = v => v && JSON.stringify([fields(v), v.time, v.projects])
+      const save = (value, confirmed = false) => {
+        if (account() !== uid || !valid(value) || !paired && (value[other] || value.link)) return false
+        const extra = (value.golf & ~view.golf) || (value.baro & ~view.baro) || (value.link && !view.link)
+        if (extra && confirmed !== true) return false
+        if (snapshot(read(uid)) !== snapshot(r) || peer !== marker(uid, other)) return false
+        return storePermission(uid, value, paired)
+      }
+      return { ...view, save }
     }
     function stopReplay() {
       if (!replay) return
@@ -61,6 +136,7 @@ const ProductUsage = (() => {
     }
     function reset() {
       revision++
+      lastResponse = null
       opened = session = null
       observer?.disconnect()
       observer = null
@@ -71,44 +147,130 @@ const ProductUsage = (() => {
       for (const request of sending) request.abort()
       sending.clear()
     }
-    function setConsent(allow, withReplay = false) {
-      const uid = account()
-      if (!uid || typeof allow !== 'boolean' || typeof withReplay !== 'boolean') return false
-      return storePermission(uid, allow ? STATS | (withReplay ? REPLAY : 0) | (permission(uid) & ENGAGE) : 0)
+    function persist(uid, next, remove = false) {
+      try {
+        if (remove) storage(uid).removeItem(key(uid))
+        else storage(uid).setItem(key(uid), JSON.stringify(next))
+        blocked.delete(uid)
+        if (remove ? !read(uid) : JSON.stringify(read(uid)) === JSON.stringify(next)) return true
+      } catch {}
+      // Failure, including a full browser store, must not restore an old grant.
+      try { storage(uid).removeItem(key(uid)) } catch {}
+      blocked.add(uid)
+      reset()
+      return false
     }
-    function storePermission(uid, level) {
-      const previous = permission(uid)
-      const allow = !!level
-      if (!allow || !previous) reset()
+    function storePermission(uid, value, paired, remember = true) {
+      const old = read(uid)
+      const previous = permission(uid), level = value[here]
+      if (!level || !previous || linked(uid) !== value.link) reset()
       else {
         if (!(level & REPLAY)) stopReplay()
         if (!(level & ENGAGE)) stopEngagement()
       }
-      blocked.add(uid)
+      const projects = { [here]: approval }
+      if (paired) projects[other] = marker(uid, other)
+      const next = { ...fields(value), version, time: Date.now(), projects,
+        revision: old?.revision ?? 0, dirty: uid !== guest,
+        age: !!(value.golf || value.baro), overseas: !!(value.golf || value.baro) }
+      if (!persist(uid, next, !remember && !level)) return false
       try {
-        if (!allow) storage(uid).removeItem(key(uid))
-        else storage(uid).setItem(key(uid), approvals.get(level))
-        blocked.delete(uid)
-        if (permission(uid) === level) return true
+        storage(uid).removeItem(service + '.analytics.v2.' + (uid === guest ? 'visit' : 'member.' + uid))
+        if (paired) storage(uid).removeItem((here === 'golf' ? 'baro-align' : 'golfer-maker') + '.analytics.v2.member.' + uid)
+        if (uid === guest && remember) {
+          if (!level) env.localStorage.setItem(declined, version)
+          else env.localStorage.removeItem(declined)
+        }
       } catch {}
-      blocked.add(uid)
-      reset()
-      return false
+      if (remember) {
+        lastSync = null
+        announce()
+        activate()
+      }
+      return true
+    }
+    // Low-level setters are for the isolated SDK contract tests. Once bound to
+    // an app, all positive choices go through a versioned, account-bound form.
+    function setConsent(allow, withReplay = false) {
+      const uid = account()
+      if (cloud || !uid || typeof allow !== 'boolean' || typeof withReplay !== 'boolean') return false
+      return storePermission(uid, { golf: 0, baro: 0, link: false,
+        [here]: allow ? STATS | (withReplay ? REPLAY : 0) | (permission(uid) & ENGAGE) : 0 }, false, false)
     }
     function setReplay(allow) {
       return typeof allow === 'boolean' && !!permission(account()) && setConsent(true, allow)
     }
     function setEngagement(allow) {
       const uid = account(), level = permission(uid)
-      if (!level || typeof allow !== 'boolean') return false
-      return storePermission(uid, allow ? level | ENGAGE : level & ~ENGAGE)
+      if (cloud || !level || typeof allow !== 'boolean') return false
+      return storePermission(uid, { golf: 0, baro: 0, link: false,
+        [here]: allow ? level | ENGAGE : level & ~ENGAGE }, false, false)
     }
     function clearGuest() {
       reset()
-      try { env.sessionStorage.removeItem(key(guest)) } catch {}
+      verified = lastSync = null
+      try {
+        env.sessionStorage.removeItem(key(guest))
+        env.sessionStorage.removeItem(service + '.analytics.v2.visit')
+      } catch {}
+    }
+    function bindConsentCloud(getApi) {
+      cloud = getApi
+      recognized(account())
+    }
+    // An app can always withdraw locally. A server read can reduce permissions,
+    // never switch a new device on. Do not overwrite a newer remote withdrawal.
+    async function reconcile(uid) {
+      if (!cloud || !uid || uid === guest || !online() || sync) return
+      const local = read(uid)
+      if (!local || lastSync?.uid === uid && lastSync.time === local.time &&
+          lastSync.revision === local.revision && Date.now() - lastSync.at < 60000) return
+      const attempt = { uid, time: local.time, revision: local.revision, at: Date.now() }
+      sync = lastSync = attempt
+      const unchanged = () => uid === account() && JSON.stringify(read(uid)) === JSON.stringify(local)
+      try {
+        const api = cloud()
+        if (!api?.readConsent) return
+        let remote = await api.readConsent()
+        if (!unchanged() || remote && !valid(remote)) return
+        const head = remote?.revision || 0
+        if (!remote && local.revision) {
+          reset()
+          persist(uid, null, true)
+          announce()
+          return
+        }
+        const target = fields(local)
+        // Preserve the other app's settings if it has never been used here.
+        if (!local.projects[other]) target[other] = remote?.[other] || 0
+        if (head !== local.revision) {
+          for (const app of ['golf', 'baro']) target[app] &= remote?.[app] || 0
+          target.link = !!(remote?.link && target.link && target.golf && target.baro)
+        }
+        if (local.dirty && (!remote || Object.keys(target).some(k => remote[k] !== target[k]))) {
+          remote = await api.saveConsent(head, target)
+        }
+        if (!unchanged() || !valid(remote) || !Number.isSafeInteger(remote.revision)) return
+        const updated = { ...local, revision: remote.revision, dirty: false }
+        for (const app of ['golf', 'baro']) updated[app] &= remote[app]
+        updated.link = !!(updated.link && remote.link && updated.golf && updated.baro)
+        const changed = updated[here] !== local[here] || updated.link !== local.link
+        if (changed) reset()
+        if (JSON.stringify(local) !== JSON.stringify(updated) && !persist(uid, updated)) return
+        verified = { uid, revision: remote.revision }
+        attempt.revision = remote.revision
+        activate()
+        announce()
+      } catch {
+        // Current production rules may not yet include the private receipt path.
+        // Leave a pending receipt for retry. Never upload a deferred event.
+      } finally {
+        sync = null
+        if (!unchanged() || lastSync !== attempt) void reconcile(account())
+      }
     }
     const online = () => env.navigator.onLine === true
-    const current = s => s === session && s.uid === account() && permission(s.uid) && online()
+    const current = s => s === session && s.uid === account() && s.link === linked(s.uid) && authorized(s.uid) && online()
     const safePage = () => product.safePage(env.location) && !env.location.search &&
       [path, path + 'index.html'].includes(env.location.pathname)
     function loadModule(file, name) {
@@ -135,7 +297,7 @@ const ProductUsage = (() => {
     function eligible(s) {
       return current(s) && region === 'US' && (permission(s.uid) & ENGAGE) !== 0 &&
         Date.now() - s.last < 1800000 && !env.opener && !env.document.hidden && safePage() &&
-        publicScreen(screen(env.document))
+        !env.document.querySelector('#consent-center[open]') && publicScreen(screen(env.document))
     }
     async function syncEngagement(s) {
       if (experience && experience.session !== s) stopEngagement()
@@ -151,7 +313,7 @@ const ProductUsage = (() => {
       try {
         const [sdk, id] = await Promise.all([
           engagementScript ??= loadModule('engage.js', 'ProductEngagement'),
-          s.uid === guest ? undefined : s.pseudonym ??= userId(s.uid, env.crypto || globalThis.crypto),
+          s.uid === guest ? undefined : s.pseudonym ??= userId(s.uid, env.crypto || globalThis.crypto, s.scope),
         ])
         if (!allowed()) {
           if (experience === active) stopEngagement()
@@ -205,12 +367,13 @@ const ProductUsage = (() => {
     }
     const standalone = () => !!(env.navigator.standalone || env.matchMedia?.('(display-mode: standalone)').matches)
     function ensureSession(uid, now) {
-      if (session && (uid !== session.uid || now - session.last >= 1800000 || now < session.last)) {
+      const link = linked(uid)
+      if (session && (uid !== session.uid || link !== session.link || now - session.last >= 1800000 || now < session.last)) {
         const samePage = uid === opened
         reset()
         if (samePage) opened = uid
       }
-      if (!session) session = { uid, device: (env.crypto || globalThis.crypto).randomUUID(), id: now }
+      if (!session) session = { uid, link, scope: link ? 'linked:v3' : 'app:v3:' + service, device: (env.crypto || globalThis.crypto).randomUUID(), id: now }
       session.last = now
       return session
     }
@@ -221,7 +384,7 @@ const ProductUsage = (() => {
       try {
         if (!native && !events.has(name)) return false
         const uid = account(), opening = name === 'service_opened'
-        if (!permission(uid) || !online() || (opening && opened === uid)) return false
+        if (!authorized(uid) || !online() || (opening && opened === uid)) return false
         const time = Date.now(), s = ensureSession(uid, time), version = revision
         if (opening) opened = uid
         const props = { service, schema_version: 1, display_mode: standalone() ? 'standalone' : 'browser' }
@@ -241,7 +404,7 @@ const ProductUsage = (() => {
         const webCrypto = env.crypto || globalThis.crypto
         // Keep one digest promise in memory for the session. Later transitions
         // can start a keepalive request before the current page navigates away.
-        const id = await (uid === guest ? undefined : s.pseudonym ??= userId(uid, webCrypto))
+        const id = await (uid === guest ? undefined : s.pseudonym ??= userId(uid, webCrypto, s.scope))
         if (revision !== version || !current(s)) return false
         if (native) {
           if (experience !== native.active || !eligible(s)) return false
@@ -265,9 +428,13 @@ const ProductUsage = (() => {
           credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store',
           signal: request.signal, keepalive: true, body: JSON.stringify({ api_key: projectKey, events: [entry] }),
         })
-        return result.ok === true && !request.signal.aborted
-      } catch { return false }
-      finally {
+        const ok = result.ok === true && !request.signal.aborted
+        if (current(s) && !request.signal.aborted) lastResponse = { uid, ok }
+        return ok
+      } catch {
+        if (request && !request.signal.aborted && session?.uid === account()) lastResponse = { uid: session.uid, ok: false }
+        return false
+      } finally {
         native?.active.controller.signal.removeEventListener('abort', cancel)
         sending.delete(request)
       }
@@ -292,7 +459,9 @@ const ProductUsage = (() => {
     function activate() {
       try {
         const uid = account()
-        if (!permission(uid) || !online()) { if (session) reset(); return }
+        recognized(uid)
+        void reconcile(uid)
+        if (!authorized(uid) || !online()) { if (session) reset(); return }
         const s = ensureSession(uid, Date.now())
         if (!s.active) {
           s.active = true
@@ -323,15 +492,23 @@ const ProductUsage = (() => {
       isEnabled: consent, consent, replayEnabled: () => !!(permission(account()) & REPLAY),
       engagementEnabled: () => !!(permission(account()) & ENGAGE), setEngagement,
       experimentNeedsReload: () => webRetired && !!(permission(account()) & ENGAGE),
-      setConsent, setReplay, activate, clearGuest, reset, record }
+      choice, bindConsentCloud, setConsent, setReplay, activate, clearGuest, reset, record }
     if (configured && env.document) {
       env.document.addEventListener('click', interaction, true)
       env.document.addEventListener('change', interaction, true)
       env.addEventListener('storage', e => {
         if (!e.key || e.key === key(account()) ||
           (service === 'golfer-maker' ? e.key === 'gm-session' : e.key === 'baro.auth.present')) {
+          if (e.key === key(account()) && session && session.link === linked(session.uid) &&
+              authorized(session.uid) && e.oldValue && e.newValue) {
+            try {
+              const [a,b] = [e.oldValue,e.newValue].map(v=>JSON.parse(v))
+              if (a[here] === b[here] && a.link === b.link) { announce(); return }
+            } catch {}
+          }
           reset()
           activate()
+          announce()
         }
       })
       env.addEventListener('offline', () => {
@@ -339,7 +516,7 @@ const ProductUsage = (() => {
         reset()
         opened = previous
       })
-      env.addEventListener('online', activate)
+      env.addEventListener('online', () => { verified = lastSync = null; activate() })
       env.addEventListener('hashchange', activate)
       // The replay SDK flushes on pagehide. On revocation/reset we abort it immediately.
       function reportError() { void usage.record('client_error_observed') }

@@ -212,6 +212,7 @@ const Checkin = (() => {
       </div>
       <div class="club-details">
         ${profile(target.day)}
+        ${MemberView.invitation()}
         ${session.jobs.length && !session.readyCount ? TrainingView.link(now) : ''}
         <div class="club-choices">${others.map(item).join('')}</div>
         <div class="club-events">

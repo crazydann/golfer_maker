@@ -1,6 +1,7 @@
 """Tap both PWAs with a synthetic member. Never forward a request to a real service."""
 import gzip
 import json
+import re
 from hashlib import sha256
 from pathlib import Path
 from shutil import which
@@ -19,7 +20,7 @@ KEY_DIGEST = {
     "baro-align": "235ef2d8549c0e275d8750226e0e5fa2815990f5ba4c5357d6a446aa41dcb9f1",
 }[SERVICE]
 MEMBER = "demoSharedMember01"
-PSEUDONYM = sha256(("portfolio:v1:golfer-maker-mvp:" + MEMBER).encode()).hexdigest()
+PSEUDONYM = sha256(f"app:v3:{SERVICE}:{MEMBER}".encode()).hexdigest()
 REPLAY_ID = "[Amplitude] Session Replay ID"
 ENDPOINT = "https://api2.amplitude.com/2/httpapi"
 CONFIG = "https://sr-client-cfg.amplitude.com/config/"
@@ -137,6 +138,66 @@ def until(page, condition, reason):
         page.wait_for_timeout(50)
 
 
+class GuestConsent:
+    """Drive the actual guest controls without granting permission from a test hook."""
+
+    def __init__(self, page):
+        self.page = page
+        self.dialog = page.locator('#consent-center[open]')
+        self.settings = page.locator('[data-do="settings"]' if GOLF else '#settingsLink')
+        self.launcher = page.locator('[data-do="usageInfo"]' if GOLF else '#baroUsage')
+        app = "golf" if GOLF else "baro"
+        self.stats, self.replay, self.engage = (
+            self.dialog.locator(f'[data-choice="{app}:{purpose}"]')
+            for purpose in ("stats", "replay", "engage")
+        )
+
+    def step(self, name):
+        return self.dialog.locator(f'[data-consent="{name}"]')
+
+    def open_settings(self):
+        self.settings.tap()
+        if not GOLF:
+            self.page.locator('#accountOpen').tap()
+            self.page.locator('#baroEmail').fill(PRIVATE + '@example.test')
+        self.open()
+
+    def open(self):
+        self.launcher.tap()
+        self.dialog.wait_for()
+        assert self.dialog.evaluate("el => !!el.closest('.amp-private')")
+        self.check_width()
+
+    def check_width(self):
+        assert self.dialog.evaluate("""el => el.scrollWidth <= el.clientWidth &&
+            document.documentElement.scrollWidth <= innerWidth""")
+
+    def transfer(self):
+        self.step("next").tap()
+        self.step("overseas").wait_for()
+        self.check_width()
+        text = self.dialog.inner_text()
+        assert all(item in text for item in ["미국", "Amplitude", "14세", "1년"])
+        assert not self.step("overseas").is_checked() and not self.step("age").is_checked()
+        assert self.step("accept").is_disabled()
+
+    def save(self):
+        self.transfer()
+        self.step("age").tap()
+        assert self.step("accept").is_disabled()
+        self.step("overseas").tap()
+        self.finish("accept")
+
+    def finish(self, action):
+        self.step(action).tap()
+        self.dialog.wait_for(state="hidden")
+
+    def leave_settings(self):
+        self.page.locator('#popup .dialog-head [data-do="close"]' if GOLF else '#sheetBody > .close').tap()
+        if not GOLF:
+            self.settings.tap()
+
+
 def exercise(browser):
     context = browser.new_context(service_workers="block", viewport={"width": 390, "height": 844},
                                   has_touch=True, is_mobile=True, reduced_motion="reduce")
@@ -174,11 +235,16 @@ def exercise(browser):
         close.tap()
         page.locator('.induction-tools' if GOLF else '#settingsPanel').wait_for(state="hidden")
 
+    def grant(level):
+        assert page.evaluate("""level => {
+            const draft = __client.choice()
+            return draft.save({golf: 0, baro: 0, link: false, [draft.here]: level}, !!level)
+        }""", level)
+
     open_panel()
     close_panel()
     assert not receiver.calls, "Network traffic before consent"
-    assert page.evaluate("__client.setConsent(true)")
-    page.evaluate("__client.activate()")
+    grant(1)
     check_path(screen)
     open_panel()
     check_path(screen, panel)
@@ -192,8 +258,7 @@ def exercise(browser):
     assert all(REPLAY_ID not in e["event_properties"] for e in receiver.events)
 
     page.evaluate(INSERT, PRIVATE)
-    assert page.evaluate("__client.setReplay(true)")
-    page.evaluate("__client.activate()")
+    grant(3)
     until(page, lambda: any(t == 2 for _, t in receiver.frames), "SDK did not upload a full snapshot")
     page.evaluate(INSERT, PRIVATE)
     open_panel()
@@ -213,7 +278,7 @@ def exercise(browser):
             assert props[REPLAY_ID] == f'{event["device_id"]}/{event["session_id"]}'
     assert len({e["insert_id"] for e in receiver.events}) == len(receiver.events)
 
-    assert page.evaluate("__client.setConsent(false)")
+    grant(0)
     count = len(receiver.calls)
     close_panel()
     assert not page.evaluate("__client.record('service_opened')")
@@ -222,9 +287,7 @@ def exercise(browser):
     assert page.evaluate("typeof ProductReplay === 'object' && !Object.keys(ProductReplay.properties()).length")
 
     page.evaluate("marker => history.replaceState(null, '', '?invite=' + marker + '#match=' + marker)", PRIVATE)
-    assert page.evaluate("__client.setConsent(true)")
-    assert page.evaluate("__client.setReplay(true)")
-    page.evaluate("__client.activate()")
+    grant(3)
     open_panel()
     until(page, lambda: len(receiver.calls) > count, "Expected a sanitized event at a private URL")
     page.wait_for_timeout(350)
@@ -249,32 +312,63 @@ def guest_controls(browser):
                                   has_touch=True, is_mobile=True, reduced_motion="reduce")
     receiver = Receiver(guest=True)
     context.route("**/*", receiver.intercept)
+    context.route_web_socket("**/*", lambda socket: socket.close())
     page = context.new_page()
     page.set_default_timeout(30000)
     page.on("pageerror", lambda error: receiver.errors.append(str(error)))
     if GOLF:
         page.add_init_script("localStorage.setItem('golfer-maker-large-text', 'on')")
+    # A valid legacy grant covered neither the current disclosure nor a separate transfer decision.
+    config = ROOT / ("assets/portfolio.js" if GOLF else "vendor/account/config.js")
+    key = re.search(r"projectKey: '([a-f0-9]{32})', region: 'US'", config.read_text())[1]
+    check_key(key)
+    page.add_init_script(f"sessionStorage.setItem('{SERVICE}.analytics.v2.visit', 'US:{key}:replay')")
     page.goto(ORIGIN + SCOPE)
-    page.locator('[data-do="settings"]' if GOLF else '#settingsLink').tap()
-    page.locator('[data-do="usageInfo"]' if GOLF else '#accountOpen').tap()
-    if not GOLF:
-        page.locator('#baroEmail').fill(PRIVATE + '@example.test')
-    analytics = page.locator('[data-do="usageConsent"]' if GOLF else '#baroUsage')
-    replay = page.locator('[data-do="usageReplay"]' if GOLF else '#baroReplay')
-    assert replay.is_disabled() and not receiver.calls
-    analytics.tap()
+    ui = GuestConsent(page)
+    ui.open_settings()
+    assert ui.stats.is_checked() and ui.replay.is_checked() and not ui.engage.is_checked()
+    assert not receiver.calls, "Legacy consent was reused"
+    ui.step("all").tap()
+    assert ui.stats.is_checked() and ui.replay.is_checked() and ui.engage.is_checked()
+    ui.transfer()
+    assert "30일" in ui.dialog.inner_text()
+    ui.step("overseas").tap()
+    assert ui.step("accept").is_disabled(), "Transfer alone must not enable collection"
+    ui.step("back").tap()
+    ui.transfer()
+    ui.step("age").tap()
+    ui.step("overseas").tap()
+    ui.finish("close")
+    ui.open()
+    assert ui.stats.is_checked() and ui.replay.is_checked() and not ui.engage.is_checked()
+    ui.finish("decline")
+    ui.open()
+    assert not receiver.calls and not receiver.errors, "Traffic before explicit acceptance"
+    assert not ui.stats.is_checked() and ui.replay.is_disabled() and ui.engage.is_disabled()
+    ui.stats.tap()
+    ui.save()
     until(page, lambda: receiver.properties("service_opened"), "Guest could not enable analytics")
     assert set(receiver.calls) == {"api2.amplitude.com"}
-    replay.tap()
+    ui.open()
+    assert ui.stats.is_checked() and not ui.replay.is_checked()
+    ui.replay.tap()
+    assert set(receiver.calls) == {"api2.amplitude.com"}
+    ui.save()
     until(page, lambda: "sr-client-cfg.amplitude.com" in receiver.calls, "Guest could not enable replay")
     page.wait_for_timeout(450)
     assert not receiver.properties("replay_started") and not receiver.frames
+    assert len(receiver.properties("service_opened")) == 1
+    assert len({(e["device_id"], e["session_id"]) for e in receiver.events}) == 1
     assert all(REPLAY_ID not in e["event_properties"] for e in receiver.events)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    analytics.tap()
-    assert replay.is_disabled()
+    ui.open()
+    assert ui.replay.is_checked() and not ui.engage.is_checked()
+    ui.finish("decline")
     count = len(receiver.calls)
-    page.locator('#membership [data-do="close"]' if GOLF else '#sheetBody > .close').tap()
+    ui.open()
+    assert not ui.stats.is_checked() and ui.replay.is_disabled() and ui.engage.is_disabled()
+    ui.finish("close")
+    ui.leave_settings()
     page.wait_for_timeout(250)
     assert len(receiver.calls) == count and not receiver.errors, receiver.errors
     context.close()

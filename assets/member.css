@@ -43,19 +43,34 @@
 #member-card > span { text-align: right; }
 #membership h3, #membership p { margin: 0; }
 #membership .member-line { justify-content: space-between; border-bottom: 1px solid var(--rule); padding-block: 8px; }
-#membership .usage-option { border-top: 1px solid var(--rule); }
-#membership .usage-option .member-line { border: 0; min-height: 50px; }
-.usage-option .member-line b {
-  flex: none;
-  font-size: .85rem;
-  padding: 4px 12px;
-  border-radius: 20px;
-  background: var(--mint);
+.member-legal, .usage-invite {
+  font-size: .9rem;
+  line-height: 1.5;
   color: var(--muted);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
-.usage-option .member-line[aria-pressed="true"] b { background: var(--green); color: var(--pine); }
-.usage-option small { display: block; }
-#membership .usage-note { color: var(--gold); }
+.member-legal { padding-block: 4px; }
+.member-legal > span { display: block; margin-bottom: 4px; }
+.member-legal a { color: var(--green); text-underline-offset: 3px; text-decoration: underline; }
+.usage-invite-slot:empty { display: none; }
+.club-details .usage-invite { margin-block: 6px 14px; }
+.usage-invite {
+  padding: 14px 16px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+  background: linear-gradient(120deg, #a0e2c612, #f0d29608);
+}
+.usage-invite strong { display: block; margin-bottom: 4px; font-size: 1rem; color: var(--ink); }
+.usage-invite > div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.usage-invite button {
+  flex: 1 1 6rem;
+  min-height: 44px;
+  border-radius: 24px;
+  border: 1px solid var(--rule);
+  color: var(--ink);
+}
+.usage-invite button:first-child { background: var(--mint); color: var(--green); }
 .member-sub, #member-suggestions button { color: var(--green); min-height: 44px; }
 .member-methods, #member-credentials, #email-verification {
   display: grid;

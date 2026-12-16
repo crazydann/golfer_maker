@@ -4,7 +4,7 @@
 
 게임 웹 앱의 공개 설정을 등록했습니다. [운영자 설정 안내](https://crazydann.github.io/golfer_maker/setup.html)에서 **로그인 도메인 확인**을 누르면 공개된 승인 도메인 목록에 게임 주소가 있는지 확인합니다. 이 검사는 로그인 계정을 만들거나 게임 데이터를 쓰지 않습니다. 로그인 방법과 Firestore 규칙은 따로 확인하세요.
 
-[Amplitude 포트폴리오 연동 안내](PORTFOLIO.md)에서 두 서비스의 공통 회원 식별 규칙을 확인하세요. 아직 Amplitude 프로젝트를 연결하지 않았으며 이용 통계 전송은 꺼져 있습니다.
+[Amplitude 포트폴리오 연동 안내](PORTFOLIO.md)에서 두 서비스의 공통 회원 식별 규칙을 확인하세요. 앱별 Amplitude 프로젝트에 연결되어 있으며 통계와 미국 이전에 동의한 범위에서 전송합니다. 회원의 선택과 철회 동기화에는 이 저장소의 `analyticsConsents` 및 `receipts` 규칙 게시가 필요합니다. [운영 점검](docs/analytics-operations.md)에서 확인 절차를 볼 수 있습니다.
 
 ## 기존 게임에 이메일 가입 열기
 

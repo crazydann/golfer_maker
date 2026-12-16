@@ -4,6 +4,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const portfolio = require('./assets/portfolio.js')
 const uid = 'demoSharedMember01'
+const unlinked = 'f69bbc82388118b5faa6393a3737760b64728013346824ea93320575139be07d'
 const expected = '8b23d8c5374605f8229100d40884c5d040b3440fba42b298965cee27af847fa1'
 const project = { projectKey: 'only-this-game', region: 'US' }
 
@@ -69,7 +70,7 @@ test('one destination, one foreground event and only allowlisted non-personal pr
   assert.equal(delivery.body.api_key, project.projectKey)
   assert.equal(delivery.body.events.length, 1)
   const event = delivery.body.events[0]
-  assert.equal(event.user_id, expected)
+  assert.equal(event.user_id, unlinked)
   assert.equal(event.event_type, 'training_claimed')
   assert.deepEqual(event.event_properties, { service: 'golfer-maker', schema_version: 1, display_mode: 'standalone' })
   assert.notEqual(event.insert_id, sent[0].body.events[0].insert_id)

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import test from 'node:test'
@@ -8,7 +9,7 @@ assert.ok(['golfer-maker', 'baro-align'].includes(service))
 const golf = service === 'golfer-maker'
 const portfolio = require(golf ? '../assets/portfolio.js' : '../vendor/account/portfolio.js')
 const uid = 'demoSharedMember01'
-const userId = '8b23d8c5374605f8229100d40884c5d040b3440fba42b298965cee27af847fa1'
+const userId = createHash('sha256').update('app:v3:' + service + ':' + uid).digest('hex')
 const projectKey = 'test-only-' + service
 
 // Exercise both apps' real senders against the registry, never against a live project.

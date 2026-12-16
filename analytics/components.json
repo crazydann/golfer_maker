@@ -200,8 +200,6 @@
       "do:memberSwitch": 1,
       "do:memberToggle": 1,
       "do:social": 1,
-      "do:usageConsent": 1,
-      "do:usageInfo": 1,
       "handler:click": 3,
       "handler:submit": 1,
       "id:auth-email": 1,
@@ -364,27 +362,79 @@
       }
     },
     "assets/member-view.js": {
-      "do:close": {
-        "count": 1,
-        "exclude": "분석 설정과 동의 선택은 추적하지 않음"
-      },
       "do:usageInfo": {
         "count": 1,
-        "exclude": "분석 설정과 동의 선택은 추적하지 않음"
+        "exclude": "설정과 멤버십에서 분석 참여 설정을 여는 행동은 제외"
       },
-      "do:usageReplay": {
+      "do:usageSetup": {
         "count": 1,
-        "exclude": "분석 설정과 동의 선택은 추적하지 않음"
+        "exclude": "첫 안내에서 분석 참여 설정을 여는 행동은 제외"
       },
-      "do:usageEngagement": {
+      "do:usageDecline": {
         "count": 1,
-        "exclude": "화면 실험·가이드·설문 공유 동의와 철회는 추적하지 않음"
+        "exclude": "첫 안내에서 공유를 거절한 사실은 전송하지 않음"
+      },
+      "unkeyed:a": {
+        "count": 2,
+        "exclude": "가입 시 이용약관과 개인정보 처리방침을 읽은 사실은 제외"
       }
     },
     "assets/field.js": {
       "handler:pointerup": {
         "count": 1,
         "exclude": "조준 완료를 shot_setup_changed로 구분하며 좌표는 제외"
+      }
+    },
+    "vendor/amplitude/consent.js": {
+      "data:choice": {
+        "count": 2,
+        "exclude": "앱별 분석 항목과 이용 기록 연결 여부는 전송하지 않음"
+      },
+      "data:consent": {
+        "count": 4,
+        "exclude": "연령 확인과 국외 이전 동의, 설정 창 조작은 제외"
+      },
+      "handler:change": {
+        "count": 4,
+        "exclude": "선택 변경과 확인란 입력은 동의 절차 안에서만 처리"
+      },
+      "handler:click": {
+        "count": 6,
+        "exclude": "전체 선택, 단계 이동, 저장, 거절, 닫기는 분석에서 제외"
+      },
+      "unkeyed:a": {
+        "count": 1,
+        "exclude": "약관과 국외 이전 안내를 열어 본 사실은 제외"
+      }
+    },
+    "vendor/amplitude/privacy.html": {
+      "route:options": {
+        "count": 1,
+        "exclude": "분석 항목 설명 열람은 제외"
+      },
+      "route:privacy": {
+        "count": 1,
+        "exclude": "개인정보 처리방침 열람은 제외"
+      },
+      "route:rights": {
+        "count": 4,
+        "exclude": "철회와 삭제 안내 열람은 제외"
+      },
+      "route:terms": {
+        "count": 1,
+        "exclude": "이용약관 열람은 제외"
+      },
+      "route:top": {
+        "count": 1,
+        "exclude": "약관 문서 안의 이동은 제외"
+      },
+      "route:transfer": {
+        "count": 1,
+        "exclude": "국외 이전 안내 열람은 제외"
+      },
+      "unkeyed:a": {
+        "count": 2,
+        "exclude": "약관에서 앱으로 돌아가는 링크 사용은 제외"
       }
     }
   }

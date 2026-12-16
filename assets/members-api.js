@@ -248,6 +248,53 @@ export async function setInvites(accepts) {
   return editProfile({ accepts })
 }
 
+// Shared preferences have their own revision, independent of cloud game saves.
+const consentVersion = '20261216'
+const consentError = code => Object.assign(Error(code), { code })
+function consentChoice({ golf, baro, link } = {}) {
+  if (![golf, baro].every(level => [0, 1, 3, 5, 7].includes(level)) ||
+      typeof link !== 'boolean' || (link && (!golf || !baro))) throw consentError('consent/invalid')
+  return { golf, baro, link }
+}
+
+function consentSnapshot(snap) {
+  if (!snap.exists()) return null
+  const data = snap.data()
+  const { version, revision, updatedAt } = data
+  if (version !== consentVersion || !Number.isSafeInteger(revision) || revision < 1 ||
+      typeof updatedAt?.toMillis !== 'function') throw consentError('consent/invalid')
+  return { ...consentChoice(data), revision, time: Math.floor(updatedAt.toMillis()) }
+}
+
+export async function readConsent() {
+  const { uid, db } = member()
+  const result = await getDocFromServer(doc(db, 'analyticsConsents', uid))
+  if (member().uid !== uid) throw Error('identity')
+  return consentSnapshot(result)
+}
+
+export async function saveConsent(expectedRevision, value) {
+  const { uid, db } = member()
+  const check = () => { if (member().uid !== uid) throw Error('identity') }
+  const choice = consentChoice(value ?? {})
+  const ref = doc(db, 'analyticsConsents', uid)
+  const revision = expectedRevision + 1
+  if (!Number.isSafeInteger(revision) || revision < 1) throw consentError('consent/invalid')
+  await runTransaction(db, async tx => {
+    check()
+    const previous = consentSnapshot(await tx.get(ref))
+    check()
+    if ((previous?.revision ?? 0) !== expectedRevision) throw consentError('consent/conflict')
+    const next = { ...choice, version: consentVersion, revision, updatedAt: serverTimestamp() }
+    tx.set(ref, next)
+    tx.set(doc(db, 'analyticsConsents', uid, 'receipts', String(revision)), next)
+  })
+  check()
+  const saved = await readConsent()
+  if (saved?.revision !== revision) throw consentError('consent/conflict')
+  return saved
+}
+
 export async function readSave() {
   const { uid, db } = member()
   const save = (await getDocFromServer(golfDoc(db, 'saves', uid))).data()

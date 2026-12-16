@@ -56,7 +56,7 @@
     if (event.source !== navigator.serviceWorker.controller || event.data?.type !== 'golfer-maker:assets') return
     // Before this release the worker could confirm only the old set of
     // cached files. Wait for controllerchange before promising offline use.
-    if (!(event.data.version >= 28)) return
+    if (!(event.data.version >= 32)) return
     setOfflineStatus(event.data.ready ? '오프라인 플레이 준비 완료' : '인터넷에 연결하고 최신 버전을 불러와 주세요.')
   })
   navigator.serviceWorker.addEventListener('controllerchange', checkOffline)
@@ -71,6 +71,8 @@
   async function watchRelease() {
     const worker = await navigator.serviceWorker.ready
     const sources = ['./', 'app.js', 'assets/audio.js', 'engine.js', 'style.css', 'pwa.js', 'icons.js',
+      'vendor/amplitude/client.js', 'vendor/amplitude/consent.js',
+      'vendor/amplitude/consent.css', 'vendor/amplitude/privacy.html',
       'assets/green.js',
       'assets/field.js',
       'assets/field-player.js',

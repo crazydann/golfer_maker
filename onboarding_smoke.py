@@ -62,7 +62,13 @@ def check_onboarding(browser):
 
     customize = page.locator("#creator details.customize")
     assert customize.is_visible() and not customize.evaluate("el => el.open")
+    # The analytics client is intentionally disabled on localhost. Render the
+    # first-visit card there too, without enabling a sender or granting consent.
+    page.evaluate("""() => {
+      if (!usage.configured) ConsentCenter.pending = () => true
+    }""")
     click("begin")
+    assert page.locator(".club-details .usage-invite").is_visible()
     initial = saved()
     assert initial["player"]["gender"] == "male" and initial["player"]["age"] == 45
     assert page.locator("nav [aria-current=page]").inner_text() == "홈"
@@ -70,9 +76,12 @@ def check_onboarding(browser):
     assert page.locator(".club-main").get_attribute("data-do") == "near"
     assert "첫 샷 치기" in page.locator(".club-main").inner_text()
     assert page.locator(".ratings:visible b").all_text_contents() == [str(n) for n in initial["stats"]]
-    assert page.evaluate("""() => [...document.querySelectorAll('.club-row')].every(row =>
-        row.getBoundingClientRect().bottom <= document.getElementById('nav').getBoundingClientRect().top)
-    """)
+    assert page.evaluate("""() => {
+        const rows = [...document.querySelectorAll('.club-row')]
+        const card = document.querySelector('.club-details .usage-invite')
+        const limit = Math.min(card.getBoundingClientRect().top, document.getElementById('nav').getBoundingClientRect().top)
+        return rows.length > 0 && rows.every(row => row.getBoundingClientRect().bottom <= limit)
+    }"""), "The participation card or navigation covers a daily action"
     assert not page.locator(".timeline:visible").count()
     for action in ("near", "step", "lesson", "putt"):
         badge(action)

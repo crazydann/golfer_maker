@@ -1,6 +1,8 @@
 """Run with Playwright and Chromium. Set GOLFER_URL to override the local server URL."""
 
 from os import getenv
+from pathlib import Path
+from urllib.parse import urlsplit
 from shutil import which
 from traceback import extract_tb
 
@@ -14,6 +16,11 @@ def open_game(page):
     page.set_default_navigation_timeout(30000)
     response = page.goto(getenv("GOLFER_URL", "http://127.0.0.1:8000/"))
     assert response and response.ok, "Game document failed to load"
+    # A fresh installation downloads the entire offline shell. Complete that
+    # first load before the season test starts to navigate and reload.
+    if page.evaluate("'serviceWorker' in navigator && window.isSecureContext"):
+        page.wait_for_function("""() => !!navigator.serviceWorker.controller &&
+            offlineStatus.includes('준비 완료')""", timeout=45000)
 
 
 def confirm_week(page):
@@ -49,9 +56,33 @@ def check_season(browser, width, height):
         reduced_motion="reduce" if reduced else "no-preference",
     )
     errors = []
-    page.on("pageerror", lambda error: errors.append(str(error)))
-    page.on("requestfailed", lambda request: errors.append(request.url))
-    page.on("response", lambda response: errors.append((response.status, response.url)) if response.status >= 400 else None)
+    def report(category, url=None):
+        # The synthetic browser has no member data. Only print file names that
+        # exist in this checkout, without query strings, hashes or raw messages.
+        name = ""
+        if url:
+            file = Path(urlsplit(url).path.removeprefix("/golfer_maker/").lstrip("/"))
+            if ".." not in file.parts and file.is_file():
+                name = " " + file.name
+        if getenv("GITHUB_ACTIONS"):
+            print(f"::error file=smoke.py::Season {width} {category}{name}", flush=True)
+
+    def failed(request):
+        report("request " + request.resource_type + " " + str(request.failure), request.url)
+        errors.append(request.url)
+
+    def response_received(response):
+        if response.status >= 400:
+            report(f"HTTP {response.status}", response.url)
+            errors.append((response.status, response.url))
+
+    def script_error(error):
+        report("page error " + str(error.name))
+        errors.append(str(error))
+
+    page.on("pageerror", script_error)
+    page.on("requestfailed", failed)
+    page.on("response", response_received)
     open_game(page)
     page.evaluate("document.fonts.ready")
     assert page.title() == "골퍼 메이커"

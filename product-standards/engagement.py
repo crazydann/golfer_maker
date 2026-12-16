@@ -45,7 +45,7 @@ WEB_DOUBLE = """
     },
     revertVariants() { qa.reverts++ },
     applyVariants() {},
-    trackEvent(name) { qa.forwarded.push(name) }
+    trackEvent(name, props) { qa.forwarded.push(name); qa.views.push(props.screen_id) }
   }
 })()
 """
@@ -66,8 +66,10 @@ GS_DOUBLE = """
     })
     gs._analytics.hasBooted = true
   }
+  gs.disable = () => { qa.disabled = true }
+  gs.enable = () => { qa.disabled = false }
   gs.shutdown = () => { qa.stops++; gs._analytics.hasBooted = false }
-  gs.forwardEvent = event => qa.forwarded.push(event.event_type || event)
+  gs.forwardEvent = event => { qa.forwarded.push(event.event_type); qa.views.push(event.event_properties.screen_id) }
   window.engagement = gs
 })()
 """
@@ -148,7 +150,7 @@ def exercise(browser, receiver):
     context.route_web_socket("**/*", lambda socket: socket.close())
     page = context.new_page()
     page.on("pageerror", lambda _: receiver.errors.append("Browser script error"))
-    page.add_init_script("window.engagementTest = {starts:0, reverts:0, boots:0, stops:0, forwarded:[]}")
+    page.add_init_script("window.engagementTest = {starts:0, reverts:0, boots:0, stops:0, forwarded:[], views:[]}")
     if GOLF:
         page.add_init_script("localStorage.setItem('golfer-maker-large-text', 'on')")
     settings = page.locator('[data-do="settings"]' if GOLF else '#settingsLink')
@@ -233,6 +235,12 @@ def exercise(browser, receiver):
         page.evaluate("engagementTest.impression('C'); engagementTest.guide()")
         page.wait_for_timeout(150)
         assert len(receiver.properties(IMPRESSION)) == len(receiver.properties(VIEW)) == 1
+        receiver.phase = "return from private view"
+        home()
+        page.wait_for_timeout(350)
+        assert page.evaluate("engagementTest.views.filter(Boolean).every(v => ['home','daily','weekly','exercises'].includes(v))")
+        preferences()
+    receiver.phase = "engagement withdrawal"
     engagement.tap()
     page.wait_for_timeout(300)
     if receiver.documents == 1:
@@ -244,6 +252,13 @@ def exercise(browser, receiver):
             page.evaluate("engagementTest.impression('D'); engagementTest.guide()")
             page.wait_for_timeout(250)
             assert len(receiver.properties(IMPRESSION)) == len(receiver.properties(VIEW)) == 1
+            receiver.phase = "rejoin without reviving old assignments"
+            engagement.tap()
+            assert page.locator("#usage-reopen" if GOLF else "#baroExperimentReload").is_visible()
+            home()
+            page.wait_for_function("engagementTest.boots === 2 && engagementTest.disabled === false")
+            assert page.evaluate("engagementTest.starts === 1 && engagementTest.status === 'denied'")
+            preferences()
         receiver.phase = "revoke analytics"
         stats.tap()
         assert engagement.is_disabled() and not enabled(engagement)

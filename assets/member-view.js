@@ -295,6 +295,7 @@ const MemberView = (() => {
       <div class="usage-option">
         <button class="member-line" data-do="usageEngagement" aria-describedby="usage-engagement" disabled>화면 실험·가이드·설문 <b aria-hidden="true"></b></button>
         <small id="usage-engagement">화면 조작에 따라 배정된 실험 버전, 가이드 이용 내역과 설문에서 고른 답을 보내요.</small>
+        <small id="usage-reopen" role="status" hidden>이 탭을 새로고침하면 화면 실험이 다시 적용돼요.</small>
       </div>
       <small>${usage.isGuest() ? '이 탭에만 적용돼요. 로그인하거나 탭을 닫으면 공유가 끝나요.' :
         '이 기기의 현재 계정에 적용돼요. 바로얼라인에서도 동의하면 공통 가명 ID로 두 앱의 이용 흐름을 함께 분석해요.'}</small>
@@ -316,6 +317,7 @@ const MemberView = (() => {
     // A returning PWA can briefly have the previous cached analytics client.
     const available = enabled && typeof usage.engagementEnabled === 'function'
     toggle('usageEngagement', available && usage.engagementEnabled(), !available)
+    popup.querySelector('#usage-reopen').hidden = !usage.experimentNeedsReload?.()
   }
   function updateUsage(saved) {
     // Keep focus and scroll position when switching options on a small screen.

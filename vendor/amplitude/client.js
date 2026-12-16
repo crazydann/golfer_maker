@@ -29,7 +29,7 @@ const ProductUsage = (() => {
     const key = uid => prefix + (uid === guest ? 'visit' : 'member.' + uid)
     const sending = new Set(), blocked = new Set()
     let session, opened, loading, replay, observer, frame, revision = 0
-    let experience, engagementScript
+    let experience, engagementScript, webRetired = false
     // Keep the two pre-existing opt-ins intact. The new purpose needs its own choice.
     const STATS = 1, REPLAY = 2, ENGAGE = 4
     const approvals = new Map([
@@ -124,14 +124,18 @@ const ProductUsage = (() => {
     function stopEngagement() {
       const active = experience
       experience = null
+      // The visual tag is a singleton. Never transfer a previous player's
+      // assignments to a new SDK session, and never reload mid-game.
+      if (active?.sdk && env.experimentIntegration) webRetired = true
       active?.controller.abort()
     }
     // An opt-in never expands the eligible URLs or gives a campaign access to the
     // login, invitation, settings, camera, records or recording screens.
+    const publicScreen = id => ['home', 'daily', 'weekly', 'exercises'].includes(id)
     function eligible(s) {
       return current(s) && region === 'US' && (permission(s.uid) & ENGAGE) !== 0 &&
         Date.now() - s.last < 1800000 && !env.opener && !env.document.hidden && safePage() &&
-        ['home', 'daily', 'weekly', 'exercises'].includes(screen(env.document))
+        publicScreen(screen(env.document))
     }
     async function syncEngagement(s) {
       if (experience && experience.session !== s) stopEngagement()
@@ -160,7 +164,7 @@ const ProductUsage = (() => {
         })
         // An event from the initial paint may predate SDK loading. Forward the
         // current screen only to local triggers, without sending HTTP V2 twice.
-        if (s.screen && allowed()) active.sdk.forward({ event_type: 'screen_viewed',
+        if (publicScreen(s.screen) && allowed() && screen(env.document) === s.screen) active.sdk.forward({ event_type: 'screen_viewed',
           event_properties: { service, screen_id: s.screen } })
       } catch {
         if (experience === active) {
@@ -230,6 +234,10 @@ const ProductUsage = (() => {
           if (!screens.has(id)) return false
           props.screen_id = id
         }
+        // Capture the source before a tap or an identity lookup can move the UI.
+        // In particular, screen_exited refers to the old screen, not the new DOM.
+        const destination = !native && experience?.sdk && eligible(s) &&
+          (!props.screen_id || publicScreen(props.screen_id)) ? experience : null
         const webCrypto = env.crypto || globalThis.crypto
         // Keep one digest promise in memory for the session. Later transitions
         // can start a keepalive request before the current page navigates away.
@@ -238,9 +246,9 @@ const ProductUsage = (() => {
         if (native) {
           if (experience !== native.active || !eligible(s)) return false
           Object.assign(props, native.event.event_properties)
-        } else if (experience?.sdk && eligible(s)) {
+        } else if (destination && destination === experience && eligible(s)) {
           // Never echo an SDK event, a private screen or a Replay identifier.
-          experience.sdk.forward({ event_type: name, event_properties: { ...props } })
+          destination.sdk.forward({ event_type: name, event_properties: { ...props } })
         }
         const link = replayProperty(s)
         if (link) props[replayID] = link
@@ -314,6 +322,7 @@ const ProductUsage = (() => {
     const usage = { configured, available: () => !!account(), isGuest: () => account() === guest,
       isEnabled: consent, consent, replayEnabled: () => !!(permission(account()) & REPLAY),
       engagementEnabled: () => !!(permission(account()) & ENGAGE), setEngagement,
+      experimentNeedsReload: () => webRetired && !!(permission(account()) & ENGAGE),
       setConsent, setReplay, activate, clearGuest, reset, record }
     if (configured && env.document) {
       env.document.addEventListener('click', interaction, true)

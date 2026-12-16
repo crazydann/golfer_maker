@@ -61,6 +61,9 @@ function start(options) {
         integrations: [{ track }],
       })
       if (owner !== options || signal.aborted) return
+      // A previous stop can leave the runtime disabled. Only re-enable after
+      // binding this owner's integrations, never while old boot args exist.
+      if (active()) optional(() => sdk.enable?.())
       ready = true
       if (active()) for (const event of pending) forwardGuide(event)
       pending = []

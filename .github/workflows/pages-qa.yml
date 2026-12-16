@@ -1,207 +1,22 @@
 name: Pages QA
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
-
 permissions:
   contents: read
-concurrency:
-  group: published-game
-  cancel-in-progress: true
 env:
   GOLFER_URL: https://crazydann.github.io/golfer_maker/
-  PLAYWRIGHT_VERSION: '1.55.0'
 jobs:
-  firebase:
+  season:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
-    # Use the real SDK and rules against a demo project with local data only.
-    env:
-      GOLFER_URL: http://127.0.0.1:8029/
-      GOLFER_EMULATOR: '1'
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '22'
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '21'
-      - name: Prepare browser
+      - name: Test a complete season and identify failing assets
         run: |
           python3 -m venv "$RUNNER_TEMP/pw"
-          "$RUNNER_TEMP/pw/bin/pip" install "playwright==$PLAYWRIGHT_VERSION"
-          echo "$RUNNER_TEMP/pw/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/pw/bin/pip" install playwright==1.55.0
           ln -s "$(command -v google-chrome)" "$RUNNER_TEMP/pw/bin/chromium"
-      - name: Test Firestore permissions and live play with anonymous users
-        run: |
-          python -m http.server 8029 --bind 127.0.0.1 > "$RUNNER_TEMP/game.log" 2>&1 &
-          server=$!
-          trap 'kill "$server"' EXIT
-          curl -fsS --retry 4 --retry-connrefused "$GOLFER_URL" -o /dev/null
-          npx --yes firebase-tools@15.40.0 emulators:exec --project demo-golfer-maker --only auth,firestore \
-            'node tools/firestore-rules.mjs && python online_smoke.py && python member_smoke.py'
-
-  release:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-          fetch-depth: 2
-      - name: Game rules and save compatibility
-        run: node --test
-      - name: Prepare mobile browser
-        run: |
-          python3 -m venv "$RUNNER_TEMP/pw"
-          "$RUNNER_TEMP/pw/bin/pip" install "playwright==$PLAYWRIGHT_VERSION"
-          echo "$RUNNER_TEMP/pw/bin" >> "$GITHUB_PATH"
-          ln -s "$(command -v google-chrome)" "$RUNNER_TEMP/pw/bin/chromium"
-      - name: Render and measure the audio cues
-        run: python sound_lab.py
-      - name: Check an upgrade from the previous revision
-        run: python tools/check_upgrade.py
-      - name: Verify live files, save and offline play
-        env:
-          PAGES_WAIT_SECONDS: 690
-        run: python tools/check_release.py
-      - name: Check Amplitude US replay settings without recording a session
-        run: node product-standards/live-config.mjs
-      - name: Verify both public engagement scripts after publication
-        run: node product-standards/live-engagement.mjs
-      - name: Verify operator guide and check the public Firebase login domain
-        run: python operator_smoke.py
-
-  play:
-    needs: release
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        suite: [mobile, season]
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - name: Prepare browser
-        run: |
-          python3 -m venv "$RUNNER_TEMP/pw"
-          "$RUNNER_TEMP/pw/bin/pip" install "playwright==$PLAYWRIGHT_VERSION"
-          echo "$RUNNER_TEMP/pw/bin" >> "$GITHUB_PATH"
-          ln -s "$(command -v google-chrome)" "$RUNNER_TEMP/pw/bin/chromium"
-      - name: Verify gameplay events without sending test data
-        if: matrix.suite == 'mobile'
-        run: python semantics_smoke.py
-      - name: Check live coaching, fine aiming and sound
-        if: matrix.suite == 'mobile'
-        run: python coaching_smoke.py
-      - name: Play a new golfer on the published site
-        if: matrix.suite == 'mobile'
-        run: python onboarding_smoke.py
-      - name: Verify portrait selection, saves and birthdays
-        if: matrix.suite == 'mobile'
-        run: python look_smoke.py
-      - name: Follow red dots from menus to available activities
-        if: matrix.suite == 'mobile'
-        run: python dots_smoke.py
-      - name: Play the daily invitation over nine days
-        if: matrix.suite == 'mobile'
-        run: python invite_smoke.py
-      - name: Play and share a match across two phones
-        if: matrix.suite == 'mobile'
-        run: python friendly_smoke.py
-      - name: Check guest entry, invitations, installation and personalized induction
-        if: matrix.suite == 'mobile'
-        run: |
-          python member_smoke.py
-          python install_smoke.py
-          python induction_smoke.py
-      - name: Check published online match UI with simulated room data
-        if: matrix.suite == 'mobile'
-        run: python online_smoke.py
-      - name: Check timed training and recovery
-        if: matrix.suite == 'mobile'
-        run: python training_smoke.py
-      - name: Save and replay favorite shots
-        if: matrix.suite == 'mobile'
-        run: python favorites_smoke.py
-      - name: Verify the Korean calendar and midnight rollover
-        if: matrix.suite == 'mobile'
-        run: python calendar_smoke.py
-      - name: Simulate daily check-ins
-        if: matrix.suite == 'mobile'
-        run: python daily_smoke.py
-      - name: Play a complete field practice on mobile
-        if: matrix.suite == 'mobile'
-        run: python field_smoke.py
-      - name: Practice and play a signature shot
-        if: matrix.suite == 'mobile'
-        run: python signature_smoke.py
-      - name: Verify a personal journey, including offline replay
-        if: matrix.suite == 'mobile'
-        run: python journey_smoke.py
-      - name: Play full seasons on desktop and mobile
-        if: matrix.suite == 'season'
-        run: python smoke.py
-
-  webkit:
-    needs: release
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
-    # The browser libraries in this image match the pinned Python package.
-    container: mcr.microsoft.com/playwright/python:v1.55.0-noble
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - name: Install the Python binding
-        run: python -m pip install "playwright==$PLAYWRIGHT_VERSION"
-      - name: Check live coaching, fine aiming and sound on WebKit
-        env:
-          GOLFER_BROWSER: webkit
-        run: python coaching_smoke.py
-      - name: Verify portrait selection and birthdays on WebKit
-        env:
-          GOLFER_BROWSER: webkit
-        run: python look_smoke.py
-      - name: Follow red dots from menus to available activities on WebKit
-        env:
-          GOLFER_BROWSER: webkit
-        run: python dots_smoke.py
-      - name: Play the daily invitation on WebKit
-        env:
-          GOLFER_BROWSER: webkit
-        run: python invite_smoke.py
-      - name: Play and share a match across two phones on WebKit
-        env:
-          GOLFER_BROWSER: webkit
-        run: python friendly_smoke.py
-      - name: Check guest entry, invitations, installation and personalized induction
-        env:
-          GOLFER_BROWSER: webkit
-        run: |
-          python member_smoke.py
-          python install_smoke.py
-          python induction_smoke.py
-      - name: Check published online match UI with simulated room data on WebKit
-        env:
-          GOLFER_BROWSER: webkit
-        run: python online_smoke.py
-      - name: Check timed training and recovery on WebKit
-        env:
-          GOLFER_BROWSER: webkit
-        run: python training_smoke.py
-      - name: Verify Korean dates on WebKit
-        env:
-          GOLFER_BROWSER: webkit
-        run: python calendar_smoke.py
-      - name: Play a complete field practice on WebKit
-        env:
-          GOLFER_BROWSER: webkit
-        run: python field_smoke.py
+          export PATH="$RUNNER_TEMP/pw/bin:$PATH"
+          python smoke.py

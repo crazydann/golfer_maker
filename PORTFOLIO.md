@@ -9,7 +9,7 @@
 | 항목 | 규칙 |
 |---|---|
 | 계정 | 골퍼 메이커와 바로얼라인을 같은 Firebase 프로젝트 `golfer-maker-mvp`의 별도 웹 앱으로 등록합니다. 각 앱에서 동일한 Google 계정이나 인증을 마친 이메일 계정으로 로그인하면 같은 Firebase UID를 사용합니다. 로그인 상태, 서비스별 가입과 분석 동의는 따로 관리합니다. |
-| `user_id` | UTF-8로 인코딩한 문자열 `portfolio:v1:golfer-maker-mvp:` 뒤에 원본 Firebase UID를 이어 붙인 전체 바이트를 SHA-256으로 해시하고 소문자 16진수 64자리로 표현합니다. 공백과 줄바꿈을 추가하지 않습니다. |
+| `user_id` | 비회원에게는 없습니다. 회원은 앱별 ID를 사용합니다. 양쪽에서 통계를 허용하고 **두 앱의 이용 기록 연결**까지 선택해야 공통 ID를 사용합니다. |
 | `event_type` | 두 앱에서 공통으로 쓰는 `service_opened`는 동의한 회원 또는 비회원의 앱 시작을 뜻합니다. 골퍼 메이커에서는 페이지 로드 후 동의와 이용 자격을 확인한 시점에 한 번 기록합니다. 한 화면을 다시 그리거나 재접속 확인을 반복해도 중복 기록하지 않습니다. |
 | `event_properties.service` | 골퍼 메이커는 `golfer-maker`를 사용합니다. 다른 앱도 자체 서비스 이름을 소문자 영문과 하이픈으로 고정합니다. |
 | `event_properties.schema_version` | 숫자 `1`입니다. |
@@ -17,23 +17,17 @@
 | `insert_id` | 이벤트마다 새 UUID를 부여합니다. |
 | `time` | 이벤트 시각을 Unix 밀리초 정수로 기록합니다. |
 
-### 공통 ID 확인 예시
+### 회원 ID 확인 예시
 
-개발용 UID `demoSharedMember01`을 넣으면 두 앱에서 다음 값이 나와야 합니다.
+아래 접두사 뒤에 대소문자를 유지한 Firebase UID를 붙입니다. 전체 문자열의 UTF-8 바이트를 SHA-256으로 해시해 소문자 16진수로 표현합니다. 개발용 UID `demoSharedMember01`의 결과입니다.
 
-```text
-8b23d8c5374605f8229100d40884c5d040b3440fba42b298965cee27af847fa1
-```
+| 범위 | 접두사 | 테스트 값 |
+|---|---|---|
+| 골퍼 메이커 | `app:v3:golfer-maker:` | `f69bbc82388118b5faa6393a3737760b64728013346824ea93320575139be07d` |
+| 바로얼라인 | `app:v3:baro-align:` | `1c4db275c7f97929702a41752b21ff67eb64bafd91dd09cf50ffa16ae4a7acbe` |
+| 기록 연결 동의 후 | `linked:v3:` | `6068bbc5f760fb2a6873ae92044d8f76f54f6204df171e1573bc41dddf7ac15b` |
 
-```js
-async function portfolioId(uid) {
-  const bytes = new TextEncoder().encode('portfolio:v1:golfer-maker-mvp:' + uid)
-  const hash = await crypto.subtle.digest('SHA-256', bytes)
-  return Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, '0')).join('')
-}
-```
-
-UID의 대소문자를 유지합니다. 앱 이름, 로그인 방법, 회원번호, 이메일, 닉네임, 브라우저 기기 ID는 계산에 넣지 않습니다. 이메일 주소가 같아도 Firebase UID가 다르면 두 계정의 이벤트를 합치지 않습니다. 이 값은 가명 정보이므로 개인 정보와 동일한 주의가 필요합니다. 로그인이나 접근 권한 판정에는 쓸 수 없습니다.
+연결을 변경하면 새 세션에서 이후 이벤트의 ID가 바뀝니다. 이전 버전의 `portfolio:v1:golfer-maker-mvp:`는 과거 자료 조회·삭제에만 참고하세요. 이전 ID나 연결 전 이벤트를 소급해서 합치지 않습니다. 분석 ID를 로그인이나 권한 판정에 쓰지 않습니다. [동의와 철회 운영 안내](docs/analytics-operations.md)를 참고하세요.
 
 ### 골퍼 메이커 주요 이벤트
 
@@ -46,7 +40,7 @@ UID의 대소문자를 유지합니다. 앱 이름, 로그인 방법, 회원번�
 | `link_round_completed` | 결과 공유 방식의 3홀을 내가 끝냈을 때 |
 | `online_round_completed` | 온라인 대결의 마지막 샷을 내 기기에 기록했을 때 |
 
-포트폴리오에서는 같은 기간에 각 서비스에서 `service_opened`를 남긴 회원의 교집합이나 한쪽 서비스 이용 후 다른 서비스도 시작한 회원 비율을 확인할 수 있습니다. 양쪽의 고유 사용자 수를 단순 합산하면 중복 회원이 생깁니다. 양쪽 앱에서 동의하고 가입한 회원의 사용 흐름만 연결됩니다. 이 표본으로 게스트를 포함한 전체 이용자 전환율을 계산할 수 없습니다.
+포트폴리오에서는 같은 기간에 각 서비스에서 `service_opened`를 남긴 회원의 교집합이나 한쪽 서비스 이용 후 다른 서비스도 시작한 회원 비율을 확인할 수 있습니다. 양쪽의 고유 사용자 수를 단순 합산하면 중복 회원이 생깁니다. 양쪽 앱의 통계와 이용 기록 연결을 모두 선택한 회원의 사용 흐름만 연결됩니다. 이 표본으로 게스트를 포함한 전체 이용자 전환율을 계산할 수 없습니다.
 
 ## 운영 확인
 

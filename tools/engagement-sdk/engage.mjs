@@ -1,0 +1,116 @@
+// Loaded only by the product consent controller. Use standalone integrations
+// so there is no second analytics instance, session, autocapture or event queue.
+import { init } from '@amplitude/engagement-browser'
+import { guideEvent, guideRequest } from './guides.mjs'
+import { startWeb } from './web.mjs'
+
+let runtime, owner
+const mountId = 'app-guides'
+function optional(call) {
+  try { Promise.resolve(call()).catch(() => {}) } catch { /* An SDK failure cannot interrupt the app. */ }
+}
+
+function load(options) {
+  if (runtime) return runtime
+  const mount = document.createElement('div')
+  mount.id = mountId
+  mount.className = 'amp-private'
+  document.body.append(mount)
+  // Do not put a user's boot call into the CDN loader's pending command queue.
+  // If the script arrives after a logout, no user can be booted by that callback.
+  runtime = new Promise((resolve, reject) => {
+    init(options.projectKey, {
+      serverZone: 'US', locale: 'ko-KR', instanceName: options.service,
+      options: { splitting: false, persistResourceCenter: false, mountElementId: mountId, webMcp: false },
+      transport: {
+        handleHttpRequest(request) {
+          return owner ? guideRequest(request, owner) : Promise.resolve(new Response(null, { status: 403 }))
+        },
+      },
+    })
+    const script = document.getElementById('engagement-sdk-bundle')
+    if (!script) return reject(Error('Guide script unavailable'))
+    script.addEventListener('load', () => resolve(window.engagement), { once: true })
+    script.addEventListener('error', () => reject(Error('Guide script unavailable')), { once: true })
+  })
+  return runtime
+}
+
+function start(options) {
+  const { signal, allowed, emit, userId, deviceId, sessionId, projectKey } = options
+  let web, guides, booting = false, live = true, ready = false, pending = []
+  const active = () => owner === options && !signal.aborted && live && allowed()
+  function track(event) {
+    if (!active()) return
+    const clean = guideEvent(event)
+    if (clean) emit(clean)
+  }
+  function forwardGuide(event) {
+    if (ready) optional(() => guides.forwardEvent(event))
+    else if (pending.length < 32) pending.push(event)
+  }
+  async function boot() {
+    if (booting || ready || !active()) return
+    booting = true
+    try {
+      const sdk = await load(options)
+      if (!active()) return
+      guides = sdk
+      await sdk.boot({
+        user: { device_id: deviceId, user_id: userId, getSessionId: () => sessionId },
+        integrations: [{ track }],
+      })
+      if (owner !== options || signal.aborted) return
+      ready = true
+      if (active()) for (const event of pending) forwardGuide(event)
+      pending = []
+    } catch { pending = [] }
+    finally { booting = false }
+  }
+  function visible(show) {
+    if (live === show || owner !== options) return
+    live = show
+    const mount = document.getElementById(mountId)
+    if (mount) mount.hidden = !show
+    if (show) {
+      optional(() => web?.resume())
+      optional(() => guides?.enable?.())
+      void boot()
+    } else {
+      pending = []
+      optional(() => web?.pause())
+      optional(() => guides?.disable?.())
+    }
+  }
+  function stop() {
+    if (owner !== options) return
+    owner = null
+    pending = []
+    optional(() => web?.stop())
+    optional(() => guides?.disable?.())
+    optional(() => guides?.rc?.clearState?.())
+    optional(() => guides?.assistant?.clearSession?.())
+    optional(() => guides?.shutdown())
+    const root = document.getElementById(mountId)
+    if (root) root.hidden = true
+    const suffix = userId ? 'user_id:' + userId : 'device_id:' + deviceId
+    optional(() => localStorage.removeItem('amplitude.engagement.eus.' + projectKey.slice(0, 6) + '.' + suffix))
+  }
+  if (!allowed() || signal.aborted || owner) throw Error('Unavailable session')
+  owner = options
+  signal.addEventListener('abort', stop, { once: true })
+  const mount = document.getElementById(mountId)
+  if (mount) mount.hidden = false
+  optional(() => { web = startWeb(options) })
+  void boot()
+  return {
+    visible,
+    forward(event) {
+      if (!active()) return
+      optional(() => web?.forward(event))
+      forwardGuide(event)
+    },
+  }
+}
+
+window.ProductEngagement = { start }

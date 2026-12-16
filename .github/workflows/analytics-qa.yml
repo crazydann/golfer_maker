@@ -19,8 +19,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
-      - name: Check public Web Experiment and Guides SDK availability
-        run: node product-standards/live-engagement.mjs
       - name: Check UI inventory, event declarations and change review
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -40,10 +38,16 @@ jobs:
             node product-standards/check.mjs | tee -a "$GITHUB_STEP_SUMMARY"
           fi
       - name: Exercise sender, privacy, controls and negative cases
-        run: node --test product-standards/*.test.mjs tools/replay-sdk/privacy.test.mjs
+        run: node --test product-standards/*.test.mjs tools/replay-sdk/privacy.test.mjs tools/engagement-sdk/*.test.mjs
       - name: Verify recorded actions using isolated browser taps
         run: |
           python3 -m venv "$RUNNER_TEMP/analytics-test"
           "$RUNNER_TEMP/analytics-test/bin/pip" install playwright==1.55.0
           "$RUNNER_TEMP/analytics-test/bin/python" product-standards/browser.py
           "$RUNNER_TEMP/analytics-test/bin/python" product-standards/capture.py
+          "$RUNNER_TEMP/analytics-test/bin/python" product-standards/engagement.py
+      - name: Exercise official SDKs with isolated service responses
+        run: |
+          export AMPLITUDE_SDK_DIR="$(mktemp -d)"
+          node product-standards/live-engagement.mjs
+          "$RUNNER_TEMP/analytics-test/bin/python" product-standards/engagement.py

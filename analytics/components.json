@@ -375,6 +375,10 @@
       "do:usageReplay": {
         "count": 1,
         "exclude": "분석 설정과 동의 선택은 추적하지 않음"
+      },
+      "do:usageEngagement": {
+        "count": 1,
+        "exclude": "화면 실험·가이드·설문 공유 동의와 철회는 추적하지 않음"
       }
     },
     "assets/field.js": {

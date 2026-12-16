@@ -8,7 +8,7 @@ const MemberView = (() => {
     try { return localStorage.getItem(session) } catch { return null }
   }
   const message = error => service?.errorText(error) || '온라인 연결을 확인한 뒤 다시 시도해 주세요.'
-  const panel = body => show('내 멤버십', `<section id="membership">${body}</section>`)
+  const panel = (body, title = '내 멤버십') => show(title, `<section id="membership">${body}</section>`)
   const onScreen = () => popup.open && $('membership')
   const showNote = text => {
     note = text
@@ -282,24 +282,46 @@ const MemberView = (() => {
 
   function usageInfo() {
     if (!usage.available()) return popup.close()
-    const enabled = usage.consent(), replay = usage.replayEnabled()
-    panel(`<h3>이용 통계 공유 · 선택</h3>
-      <p>게임을 개선하기 위해 화면 이동, 버튼 조작, 훈련과 대결 진행 상황을 세션 ID와 함께 Amplitude(미국)에 보내요.</p>
-      <p>${usage.isGuest() ? '이 탭에서만 적용돼요. 로그인하거나 탭을 닫으면 비회원 공유가 끝나요.' :
-        '이 기기에서 이 계정에 적용돼요. 바로얼라인에서도 별도로 동의하면 공통 가명 ID로 두 앱의 이용 흐름을 함께 분석해요.'}</p>
-      <small>이름, 이메일, 초대 주소, 입력 내용은 보내지 않아요. 공유하지 않아도 모든 기능을 이용할 수 있고 언제든 여기서 끌 수 있어요.</small>
-      <button class="member-line" data-do="usageConsent" aria-pressed="${enabled}" data-n="${enabled ? 0 : 1}">이용 통계 공유 <b>${enabled ? '켜짐' : '꺼짐'}</b></button>
-      <button class="member-line" data-do="usageReplay" aria-pressed="${replay}" data-n="${replay ? 0 : 1}" ${enabled ? '' : 'disabled'}>세션 리플레이 공유 <b>${replay ? '켜짐' : '꺼짐'}</b></button>
-      <small>통계를 켠 뒤 따로 선택할 수 있어요. 켜면 모든 대상 세션의 화면 배치와 터치 흐름을 Amplitude로 보내요. 글자와 계정 화면은 가려요.</small>
-      <button class="primary" data-do="close">닫기</button>`)
+    panel(`<p>게임 개선을 위해 동의한 항목만 Amplitude(미국)에 보내요. 언제든 끌 수 있어요.</p>
+      <div class="usage-option">
+        <button class="member-line" data-do="usageConsent" aria-describedby="usage-stats">이용 통계 공유 <b aria-hidden="true"></b></button>
+        <small id="usage-stats">화면 이동, 버튼 조작, 훈련과 대결 진행 상황을 세션 ID와 함께 보내요.</small>
+      </div>
+      <small class="usage-note">통계를 켜면 아래 두 항목을 따로 선택할 수 있어요.</small>
+      <div class="usage-option">
+        <button class="member-line" data-do="usageReplay" aria-describedby="usage-replay" disabled>세션 리플레이 <b aria-hidden="true"></b></button>
+        <small id="usage-replay">모든 대상 세션의 화면 배치와 터치 흐름을 보내요. 글자와 계정 화면은 가려요.</small>
+      </div>
+      <div class="usage-option">
+        <button class="member-line" data-do="usageEngagement" aria-describedby="usage-engagement" disabled>화면 실험·가이드·설문 <b aria-hidden="true"></b></button>
+        <small id="usage-engagement">화면 조작에 따라 배정된 실험 버전, 가이드 이용 내역과 설문에서 고른 답을 보내요.</small>
+      </div>
+      <small>${usage.isGuest() ? '이 탭에만 적용돼요. 로그인하거나 탭을 닫으면 공유가 끝나요.' :
+        '이 기기의 현재 계정에 적용돼요. 바로얼라인에서도 동의하면 공통 가명 ID로 두 앱의 이용 흐름을 함께 분석해요.'}</small>
+      <small>계정 정보, 초대 링크, 직접 입력한 글은 보내지 않아요. 공유하지 않아도 게임을 즐길 수 있어요.</small>
+      <button class="primary" data-do="close">닫기</button>`, '이용 통계 공유 · 선택')
+    paintUsage()
   }
-  function updateUsage(value, replay = false) {
-    if (!(replay ? usage.setReplay(value === 1) : usage.setConsent(value === 1))) {
-      return toast('설정을 저장하지 못했어요.')
+  function paintUsage() {
+    const enabled = usage.consent()
+    function toggle(action, on, disabled = false) {
+      const button = popup.querySelector(`[data-do="${action}"]`)
+      button.disabled = disabled
+      button.dataset.n = on ? '0' : '1'
+      button.setAttribute('aria-pressed', String(on))
+      button.querySelector('b').textContent = on ? '켜짐' : '꺼짐'
     }
+    toggle('usageConsent', enabled)
+    toggle('usageReplay', enabled && usage.replayEnabled(), !enabled)
+    // A returning PWA can briefly have the previous cached analytics client.
+    const available = enabled && typeof usage.engagementEnabled === 'function'
+    toggle('usageEngagement', available && usage.engagementEnabled(), !available)
+  }
+  function updateUsage(saved) {
+    // Keep focus and scroll position when switching options on a small screen.
+    paintUsage()
+    if (!saved) return toast('설정을 저장하지 못했어요.')
     usage.activate()
-    usageInfo()
-    popup.querySelector(replay ? '[data-do=usageReplay]' : '[data-do=usageConsent]')?.focus()
   }
 
   async function reconcile(interactive, created) {
@@ -557,8 +579,9 @@ const MemberView = (() => {
     creator, changed, open, link, listen,
     actions: {
       usageInfo,
-      usageConsent: value => updateUsage(value),
-      usageReplay: value => updateUsage(value, true),
+      usageConsent: value => updateUsage(usage.setConsent(value === 1)),
+      usageReplay: value => updateUsage(usage.setReplay(value === 1)),
+      usageEngagement: value => updateUsage(usage.setEngagement(value === 1)),
       member: open, memberLogin: login,
       memberEmail: () => emailForm('login'), emailJoin: () => emailForm('join'),
       emailReset: () => emailForm('reset'), emailSubmit: () => {},

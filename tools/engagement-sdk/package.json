@@ -1,0 +1,14 @@
+{
+  "name": "consent-gated-engagement",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@amplitude/engagement-browser": "1.0.13"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

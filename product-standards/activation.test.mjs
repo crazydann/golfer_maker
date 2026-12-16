@@ -74,3 +74,34 @@ test('30 min inactivity starts a new session without recounting a page load', as
   assert.equal(calls[2].session_id, now)
   assert.notEqual(calls[0].device_id, calls[2].device_id)
 })
+
+test('engagement needs its own opt-in and cannot migrate from Replay or a guest session', () => {
+  const { client, login } = fixture()
+  assert.equal(client.setEngagement(true), false)
+  assert.equal(client.setConsent(true, true), true)
+  assert.equal(client.engagementEnabled(), false)
+  assert.equal(client.setEngagement(true), true)
+  assert.equal(client.replayEnabled(), true)
+  assert.equal(client.setReplay(false), true)
+  assert.equal(client.engagementEnabled(), true)
+  assert.equal(client.setEngagement('true'), false)
+  login()
+  assert.equal(client.engagementEnabled(), false)
+  assert.equal(client.setConsent(true), true)
+  assert.equal(client.engagementEnabled(), false)
+  assert.equal(client.setEngagement(true), true)
+  assert.equal(client.setConsent(false), true)
+  assert.equal(client.setConsent(true), true)
+  assert.equal(client.engagementEnabled(), false)
+  assert.equal(client.replayEnabled(), false)
+})
+
+test('forged SDK actions cannot use the public event method', async () => {
+  const { client, calls } = fixture()
+  client.setConsent(true)
+  client.setEngagement(true)
+  for (const name of ['$impression', '$exposure', '[Guides-Surveys] Survey Submitted']) {
+    assert.equal(await client.record(name, {}, { event: { event_type: name } }), false)
+  }
+  assert.deepEqual(calls, [])
+})

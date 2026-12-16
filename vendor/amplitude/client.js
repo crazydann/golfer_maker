@@ -1,5 +1,5 @@
 // A single HTTP V2 destination. Only reviewed IDs can leave this module.
-// No global SDK cookies, DOM text, URL enrichment, persistent event queue or backfill.
+// Native SDK signals share this sender. No raw DOM values, URLs or event backfill.
 'use strict'
 const ProductUsage = (() => {
   const endpoints = {
@@ -29,6 +29,13 @@ const ProductUsage = (() => {
     const key = uid => prefix + (uid === guest ? 'visit' : 'member.' + uid)
     const sending = new Set(), blocked = new Set()
     let session, opened, loading, replay, observer, frame, revision = 0
+    let experience, engagementScript, webRetired = false
+    // Keep the two pre-existing opt-ins intact. The new purpose needs its own choice.
+    const STATS = 1, REPLAY = 2, ENGAGE = 4
+    const approvals = new Map([
+      [STATS, approval], [STATS | REPLAY, approval + ':replay'],
+      [STATS | ENGAGE, approval + ':engage'], [STATS | REPLAY | ENGAGE, approval + ':replay:engage'],
+    ])
     function account() {
       if (!configured) return null
       try {
@@ -43,7 +50,8 @@ const ProductUsage = (() => {
       try {
         if (!uid || blocked.has(uid)) return 0
         const value = storage(uid).getItem(key(uid))
-        return value === approval + ':replay' ? 2 : value === approval ? 1 : 0
+        for (const [level, stored] of approvals) if (value === stored) return level
+        return 0
       } catch { return 0 }
     }
     function stopReplay() {
@@ -59,20 +67,27 @@ const ProductUsage = (() => {
       if (frame) env.cancelAnimationFrame(frame)
       frame = null
       stopReplay()
+      stopEngagement()
       for (const request of sending) request.abort()
       sending.clear()
     }
     function setConsent(allow, withReplay = false) {
       const uid = account()
       if (!uid || typeof allow !== 'boolean' || typeof withReplay !== 'boolean') return false
-      const level = allow ? (withReplay ? 2 : 1) : 0
+      return storePermission(uid, allow ? STATS | (withReplay ? REPLAY : 0) | (permission(uid) & ENGAGE) : 0)
+    }
+    function storePermission(uid, level) {
       const previous = permission(uid)
+      const allow = !!level
       if (!allow || !previous) reset()
-      else if (level < previous) stopReplay()
+      else {
+        if (!(level & REPLAY)) stopReplay()
+        if (!(level & ENGAGE)) stopEngagement()
+      }
       blocked.add(uid)
       try {
         if (!allow) storage(uid).removeItem(key(uid))
-        else storage(uid).setItem(key(uid), approval + (withReplay ? ':replay' : ''))
+        else storage(uid).setItem(key(uid), approvals.get(level))
         blocked.delete(uid)
         if (permission(uid) === level) return true
       } catch {}
@@ -83,6 +98,11 @@ const ProductUsage = (() => {
     function setReplay(allow) {
       return typeof allow === 'boolean' && !!permission(account()) && setConsent(true, allow)
     }
+    function setEngagement(allow) {
+      const uid = account(), level = permission(uid)
+      if (!level || typeof allow !== 'boolean') return false
+      return storePermission(uid, allow ? level | ENGAGE : level & ~ENGAGE)
+    }
     function clearGuest() {
       reset()
       try { env.sessionStorage.removeItem(key(guest)) } catch {}
@@ -91,19 +111,71 @@ const ProductUsage = (() => {
     const current = s => s === session && s.uid === account() && permission(s.uid) && online()
     const safePage = () => product.safePage(env.location) && !env.location.search &&
       [path, path + 'index.html'].includes(env.location.pathname)
-    function loadReplay() {
-      if (env.ProductReplay) return Promise.resolve(env.ProductReplay)
-      if (!loading) loading = new Promise((resolve, reject) => {
+    function loadModule(file, name) {
+      if (env[name]) return Promise.resolve(env[name])
+      return new Promise((resolve, reject) => {
         const script = env.document.createElement('script')
-        script.src = path + 'vendor/amplitude/replay.js'
-        script.onload = () => resolve(env.ProductReplay)
-        script.onerror = () => { loading = null; reject(Error('replay unavailable')) }
+        script.src = path + 'vendor/amplitude/' + file
+        script.onload = () => env[name] ? resolve(env[name]) : reject(Error('missing SDK'))
+        script.onerror = () => reject(Error('SDK unavailable'))
         env.document.head.append(script)
       })
-      return loading
+    }
+    function stopEngagement() {
+      const active = experience
+      experience = null
+      // The visual tag is a singleton. Never transfer a previous player's
+      // assignments to a new SDK session, and never reload mid-game.
+      if (active?.sdk && env.experimentIntegration) webRetired = true
+      active?.controller.abort()
+    }
+    // An opt-in never expands the eligible URLs or gives a campaign access to the
+    // login, invitation, settings, camera, records or recording screens.
+    const publicScreen = id => ['home', 'daily', 'weekly', 'exercises'].includes(id)
+    function eligible(s) {
+      return current(s) && region === 'US' && (permission(s.uid) & ENGAGE) !== 0 &&
+        Date.now() - s.last < 1800000 && !env.opener && !env.document.hidden && safePage() &&
+        publicScreen(screen(env.document))
+    }
+    async function syncEngagement(s) {
+      if (experience && experience.session !== s) stopEngagement()
+      if (!(permission(s.uid) & ENGAGE)) return stopEngagement()
+      if (experience) {
+        experience.sdk?.visible(eligible(s))
+        return
+      }
+      if (!eligible(s) || s.nextAttempt > Date.now()) return
+      const active = { session: s, controller: new AbortController() }
+      experience = active
+      const allowed = () => experience === active && eligible(s)
+      try {
+        const [sdk, id] = await Promise.all([
+          engagementScript ??= loadModule('engage.js', 'ProductEngagement'),
+          s.uid === guest ? undefined : s.pseudonym ??= userId(s.uid, env.crypto || globalThis.crypto),
+        ])
+        if (!allowed()) {
+          if (experience === active) stopEngagement()
+          return
+        }
+        active.sdk = sdk.start({
+          service, projectKey, deviceId: s.device, userId: id, sessionId: s.id, allowed,
+          signal: active.controller.signal,
+          emit(event) { if (allowed()) void deliver(event.event_type, undefined, { active, event }) },
+        })
+        // An event from the initial paint may predate SDK loading. Forward the
+        // current screen only to local triggers, without sending HTTP V2 twice.
+        if (publicScreen(s.screen) && allowed() && screen(env.document) === s.screen) active.sdk.forward({ event_type: 'screen_viewed',
+          event_properties: { service, screen_id: s.screen } })
+      } catch {
+        if (experience === active) {
+          stopEngagement()
+          engagementScript = null
+          s.nextAttempt = Date.now() + 60000
+        }
+      }
     }
     async function syncReplay(s) {
-      const eligible = () => current(s) && region === 'US' && permission(s.uid) === 2 &&
+      const eligible = () => current(s) && region === 'US' && !!(permission(s.uid) & REPLAY) &&
         safePage() && Date.now() - s.last < 1800000
       if (!eligible()) { stopReplay(); return }
       if (replay?.session === s || s.retryAfter > Date.now()) return
@@ -111,7 +183,7 @@ const ProductUsage = (() => {
       replay = token
       const allowed = () => token === replay && eligible()
       try {
-        const sdk = await loadReplay()
+        const sdk = await (loading ??= loadModule('replay.js', 'ProductReplay').catch(e => { loading = null; throw e }))
         if (!allowed()) { if (replay === token) stopReplay(); return }
         const ready = await sdk.start({ projectKey, deviceId: s.device, sessionId: s.id, allowed })
         if (ready && allowed() && replayProperty(s)) {
@@ -125,7 +197,7 @@ const ProductUsage = (() => {
       }
     }
     function replayProperty(s) {
-      if (replay?.session !== s || permission(s.uid) !== 2 || !safePage()) return
+      if (replay?.session !== s || !(permission(s.uid) & REPLAY) || !safePage()) return
       try {
         const value = env.ProductReplay?.properties()?.[replayID]
         if (value === s.device + '/' + s.id) return value
@@ -142,10 +214,12 @@ const ProductUsage = (() => {
       session.last = now
       return session
     }
-    async function record(name, control) {
+    const record = (name, control) => deliver(name, control)
+    async function deliver(name, control, native) {
       let request
+      const cancel = () => request.abort()
       try {
-        if (!events.has(name)) return false
+        if (!native && !events.has(name)) return false
         const uid = account(), opening = name === 'service_opened'
         if (!permission(uid) || !online() || (opening && opened === uid)) return false
         const time = Date.now(), s = ensureSession(uid, time), version = revision
@@ -160,11 +234,22 @@ const ProductUsage = (() => {
           if (!screens.has(id)) return false
           props.screen_id = id
         }
+        // Capture the source before a tap or an identity lookup can move the UI.
+        // In particular, screen_exited refers to the old screen, not the new DOM.
+        const destination = !native && experience?.sdk && eligible(s) &&
+          (!props.screen_id || publicScreen(props.screen_id)) ? experience : null
         const webCrypto = env.crypto || globalThis.crypto
         // Keep one digest promise in memory for the session. Later transitions
         // can start a keepalive request before the current page navigates away.
         const id = await (uid === guest ? undefined : s.pseudonym ??= userId(uid, webCrypto))
         if (revision !== version || !current(s)) return false
+        if (native) {
+          if (experience !== native.active || !eligible(s)) return false
+          Object.assign(props, native.event.event_properties)
+        } else if (destination && destination === experience && eligible(s)) {
+          // Never echo an SDK event, a private screen or a Replay identifier.
+          destination.sdk.forward({ event_type: name, event_properties: { ...props } })
+        }
         const link = replayProperty(s)
         if (link) props[replayID] = link
         if (name === 'replay_started' && !link) return false
@@ -174,6 +259,7 @@ const ProductUsage = (() => {
         }
         request = new AbortController()
         sending.add(request)
+        if (native) native.active.controller.signal.addEventListener('abort', cancel, { once: true })
         const result = await env.fetch(endpoints[region], {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store',
@@ -181,7 +267,10 @@ const ProductUsage = (() => {
         })
         return result.ok === true && !request.signal.aborted
       } catch { return false }
-      finally { sending.delete(request) }
+      finally {
+        native?.active.controller.signal.removeEventListener('abort', cancel)
+        sending.delete(request)
+      }
     }
 
     // A render may rebuild the whole view every second. Count visible transitions only.
@@ -197,6 +286,7 @@ const ProductUsage = (() => {
           s.screen = id
           void usage.record('screen_viewed')
         }
+        void syncEngagement(s)
       })
     }
     function activate() {
@@ -230,7 +320,9 @@ const ProductUsage = (() => {
     }
     const consent = () => !!permission(account())
     const usage = { configured, available: () => !!account(), isGuest: () => account() === guest,
-      isEnabled: consent, consent, replayEnabled: () => permission(account()) === 2,
+      isEnabled: consent, consent, replayEnabled: () => !!(permission(account()) & REPLAY),
+      engagementEnabled: () => !!(permission(account()) & ENGAGE), setEngagement,
+      experimentNeedsReload: () => webRetired && !!(permission(account()) & ENGAGE),
       setConsent, setReplay, activate, clearGuest, reset, record }
     if (configured && env.document) {
       env.document.addEventListener('click', interaction, true)
@@ -253,9 +345,10 @@ const ProductUsage = (() => {
       function reportError() { void usage.record('client_error_observed') }
       env.addEventListener('error', reportError)
       env.addEventListener('unhandledrejection', reportError)
+      env.addEventListener('pagehide', stopEngagement)
       env.addEventListener('pageshow', activate)
       env.document.addEventListener('visibilitychange', () => {
-        if (env.document.hidden) return
+        if (env.document.hidden) { experience?.sdk?.visible(false); return }
         const prior = session
         activate()
         if (prior && prior === session) void usage.record('session_resumed')

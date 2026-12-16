@@ -9,8 +9,9 @@ from tools.guest_fixture import guest_page
 
 
 def check_onboarding(browser):
-    page = guest_page(
-        browser,
+    # This scenario exercises a deferred decision. A profile which already
+    # declined would correctly have no participation card on the home screen.
+    page = browser.new_page(
         viewport={"width": 390, "height": 844}, has_touch=True, reduced_motion="reduce"
     )
     errors = []
@@ -65,11 +66,12 @@ def check_onboarding(browser):
 
     customize = page.locator("#creator details.customize")
     assert customize.is_visible() and not customize.evaluate("el => el.open")
-    # The analytics client is intentionally disabled on localhost. Render the
-    # first-visit card there too, without enabling a sender or granting consent.
-    page.evaluate("""() => {
-      if (!usage.configured) ConsentCenter.pending = () => true
-    }""")
+    if page.evaluate("usage.configured"):
+        page.locator('#consent-center[open] [data-consent="close"]').click()
+        assert page.evaluate("usage.choice().pending && !usage.consent()")
+    else:
+        # The local build has no analytics. Still exercise the card layout.
+        page.evaluate("ConsentCenter.pending = () => true")
     click("begin")
     assert page.locator(".club-details .usage-invite").is_visible()
     initial = saved()
@@ -134,6 +136,10 @@ def check_onboarding(browser):
     equipped = saved()
     assert equipped["marker"] == 1 and equipped["money"] == paid["money"]
     page.reload()
+    if page.evaluate("usage.configured"):
+        page.locator('#consent-center[open] [data-consent="decline"]').click()
+        assert page.evaluate("!usage.choice().pending && !usage.consent()")
+        assert not page.locator(".club-details .usage-invite").count()
     assert saved() == equipped
     for action in ("near", "step", "lesson"):
         badge(action, action == "lesson")

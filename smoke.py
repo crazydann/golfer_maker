@@ -104,7 +104,15 @@ def check_season(browser, width, height):
         return page.evaluate("state")
 
     def portrait():
-        return page.locator("#athlete").evaluate("async img => { await img.decode(); return img.src }")
+        # Both previews are replaced when changing the body, cancelling, or
+        # choosing a different look. Validate the actual images before moving on.
+        return page.locator("#athlete").evaluate("""async img => {
+            const small = document.querySelector('#draft-portrait')
+            await Promise.all([img.decode(), small.decode()])
+            if (img.src !== small.src || !img.naturalWidth || !small.naturalWidth)
+                throw Error('Inconsistent player portraits')
+            return img.src
+        }""")
 
     def preview(replay=False, compare=False):
         before = game()
@@ -315,12 +323,14 @@ def check_season(browser, width, height):
     finished = game()
     click("restart")
     assert creator.is_visible()
+    assert portrait().endswith("/players/2-4.webp")
     click("begin")
     click("cancel")
     click("abandon")
     page.reload()
     assert game() == finished and dialog.is_visible()
     click("restart")
+    assert portrait().endswith("/players/2-4.webp")
     click("begin")
     click("reset")
     assert game()["week"] == 1 and game()["money"] == 1200
@@ -341,14 +351,17 @@ def check_season(browser, width, height):
     page.reload()
     assert game() == legacy and not creator.is_visible()
     click("player")
+    assert portrait().endswith("/players/2-1.webp")
     page.fill("#golfer-name", "새이름")
     click("abandon")
     page.reload()
     assert game() == legacy
     click("settings")
     click("player")
+    assert portrait().endswith("/players/2-1.webp")
     page.fill("#golfer-name", "최지우")
     page.fill("#golfer-look", "0")
+    assert portrait().endswith("/players/0-1.webp")
     creator.locator("details.customize > summary").click()
     click("select", 0, "body")
     preview(compare=True)

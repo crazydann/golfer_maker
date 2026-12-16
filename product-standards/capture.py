@@ -305,6 +305,55 @@ def exercise(browser):
     print(SERVICE, "verified consent, isolated HTTP V2, screen transitions, taps, masked replay, private URL and logout")
 
 
+def guest_entry(browser, sms):
+    # Follow a real first visit from the public route. No patched identity or SDK
+    # hooks, and the receiver terminates every request locally.
+    context = browser.new_context(service_workers="block", viewport={"width": 390, "height": 844},
+                                  has_touch=True, is_mobile=True, reduced_motion="reduce")
+    receiver = Receiver(guest=True)
+    context.route("**/*", receiver.intercept)
+    context.route_web_socket("**/*", lambda socket: socket.close())
+    page = context.new_page()
+    page.on("pageerror", lambda error: receiver.errors.append(str(error)))
+    base = ORIGIN + SCOPE
+    page.goto(base + ("?via=sms" if sms else ""))
+    page.evaluate("document.fonts.ready")
+    launch = page.locator('#creator [data-do=usageSetup]' if GOLF else '#baroInviteSetup')
+    launch.wait_for()
+    assert launch.evaluate("""button => {
+        const b = button.getBoundingClientRect()
+        return b.top >= 0 && b.bottom <= innerHeight &&
+            button.contains(document.elementFromPoint(b.x + b.width/2, b.y + b.height/2))
+    }"""), "First opt-in is hidden or covered"
+    ui = GuestConsent(page)
+    launch.tap()
+    assert not ui.dialog.locator('input:checked').count()
+    ui.stats.tap()
+    ui.transfer()
+    assert not receiver.calls, "Traffic while only drafting consent"
+    ui.step("age").tap()
+    ui.step("overseas").tap()
+    ui.finish("accept")
+    launch.wait_for(state="hidden")
+    until(page, lambda: receiver.properties("screen_viewed"), "Missing first guest screen")
+    assert page.url == base
+    assert receiver.properties("screen_viewed")[0]["screen_id"] == ("creator" if GOLF else "home")
+    assert not receiver.properties("control_activated"), "Consent controls must remain private"
+    page.tap('[data-do=induction]' if GOLF else 'a[href="#exercises"]')
+    until(page, lambda: len(receiver.properties("screen_viewed")) == 2, "Missing first navigation")
+    assert len(receiver.properties("service_opened")) == len(receiver.properties("session_started")) == 1
+    action, = receiver.properties("control_activated")
+    assert action["action_id"] == ("do:induction" if GOLF else "route:exercises")
+    assert len({e["device_id"] for e in receiver.events}) == 1
+    for event in receiver.events:
+        props = event["event_properties"]
+        assert props["visitor_type"] == "guest" and props["entry_type"] == ("sms_link" if sms else "unmarked")
+        assert "user_id" not in event and "via=" not in json.dumps(event)
+    assert not receiver.errors and set(receiver.calls) == {"api2.amplitude.com"}, receiver.errors
+    context.close()
+    print(SERVICE, "verified voluntary guest entry and first action", "SMS" if sms else "plain")
+
+
 def guest_controls(browser):
     # Keep both the production identity provider and the app's actual preferences
     # controls. The mock project disables Replay despite opting in on this device.
@@ -380,6 +429,8 @@ if __name__ == "__main__":
         chromium = pw.chromium.launch(executable_path=which("google-chrome") or which("chromium"),
                                       args=["--host-resolver-rules=MAP * ~NOTFOUND"])
         try:
+            guest_entry(chromium, False)
+            guest_entry(chromium, True)
             guest_controls(chromium)
             exercise(chromium)
         finally:

@@ -71,6 +71,7 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
       assert.deepEqual(body, { api_key: projectKey, events: [{
         event_type: name, user_id: userId, time, insert_id, session_id, device_id,
         event_properties: { service, schema_version: 1, display_mode: display,
+          entry_type: 'unmarked', visitor_type: 'member',
           ...(['screen_viewed', 'control_activated'].includes(name) && { screen_id }),
           ...(name === 'control_activated' && { action_id }) },
       }] })

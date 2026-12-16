@@ -28,7 +28,7 @@ const MemberView = (() => {
     ${legal()}`
   const creator = () => `<div id="member-intro"><button data-do="member">${icon('golf', 19)}
     <span>${member ? member.nickname + ' · 내 멤버십' : '로그인 · 기존 골퍼 불러오기'}</span>${icon('chevron', 16)}</button>
-    ${member ? '' : InviteGate.pendingFriend() ? '<small>골퍼를 먼저 만들고 로그인해도 돼요.</small>' : '<small>아래에서 가입 없이 바로 시작해도 돼요.</small>'}</div>`
+    ${member ? '' : InviteGate.pendingFriend() ? '<small>골퍼를 먼저 만들고 로그인해도 돼요.</small>' : '<small>가입 없이 시작 가능</small>'}</div>`
   function paint() {
     if ($('member-intro')) $('member-intro').outerHTML = creator()
     if (member && creating === 'new') Induction.prefill(member.nickname)
@@ -292,25 +292,26 @@ const MemberView = (() => {
       <button class="member-sub" data-do="memberLogout">골퍼 메이커에서 로그아웃</button>`)
   }
 
-  function inviteBody() {
+  function inviteBody(compact) {
     if (!window.ConsentCenter?.pending(usage)) return ''
     return `<section class="usage-invite amp-private" aria-label="이용 통계 공유 안내">
-      <strong>골퍼 메이커 개선에 참여할까요?</strong>
-      <span>이용 통계 공유는 선택이에요. 설정에서 언제든 바꿀 수 있어요.</span>
+      ${compact ? '<strong>이용 통계 <small>선택</small></strong>' :
+        `<strong>골퍼 메이커 개선에 참여할까요?</strong>
+        <span>이용 통계 공유는 선택이에요. 설정에서 언제든 바꿀 수 있어요.</span>`}
       <div>
         <button data-do="usageSetup" aria-haspopup="dialog">참여 설정</button>
         <button data-do="usageDecline">공유 안 함</button>
       </div>
     </section>`
   }
-  const invitation = () => `<div class="usage-invite-slot">${inviteBody()}</div>`
+  const invitation = (compact = false) => `<div class="usage-invite-slot">${inviteBody(compact)}</div>`
   function usageInfo() {
     if (usage.available()) window.ConsentCenter?.open(usage)
   }
   function paintUsage() {
-    const body = inviteBody()
+    const pending = !!window.ConsentCenter?.pending(usage)
     for (const slot of document.querySelectorAll('.usage-invite-slot')) {
-      if (slot.hasChildNodes() !== !!body) slot.innerHTML = body
+      if (slot.hasChildNodes() !== pending) slot.innerHTML = inviteBody(!!slot.closest('#creator'))
     }
     for (const status of document.querySelectorAll('[data-do="usageInfo"] b')) {
       status.textContent = usage.consent() ? '켜짐' : '꺼짐'

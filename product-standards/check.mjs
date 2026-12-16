@@ -43,7 +43,9 @@ export function validate({events, properties, components, actual, baseline, chan
   check(['golfer-maker','baro-align'].includes(service) && project === 'mk-demo-' + service, 'Wrong destination')
   const defined = properties.defined
   check(defined.service === service && defined.schema_version === 1 &&
-    Object.keys(defined).sort().join() === 'action_id,display_mode,schema_version,screen_id,service' &&
+    Object.keys(defined).sort().join() === 'action_id,display_mode,entry_type,schema_version,screen_id,service,visitor_type' &&
+    JSON.stringify(defined.entry_type) === '["sms_link","unmarked"]' &&
+    JSON.stringify(defined.visitor_type) === '["guest","member"]' &&
     defined.action_id === 'approved_control' && defined.screen_id === 'approved_screen' &&
     JSON.stringify(defined.display_mode) === '["browser","standalone"]', 'Update the runtime property contract and payload tests')
   const propSet = new Set(Object.keys(defined))

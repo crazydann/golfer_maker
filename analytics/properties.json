@@ -6,6 +6,8 @@
       "browser",
       "standalone"
     ],
+    "entry_type": ["sms_link", "unmarked"],
+    "visitor_type": ["guest", "member"],
     "screen_id": "approved_screen",
     "action_id": "approved_control"
   },
@@ -54,7 +56,6 @@
     "end_reason",
     "engaged_ms",
     "entry_point",
-    "entry_type",
     "error_group",
     "existing_save",
     "exit_kind",

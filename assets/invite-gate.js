@@ -30,6 +30,7 @@ const InviteGate = (() => {
   async function receiveFriend() {
     const number = pendingFriend()
     if (!number || creating || state.phase !== 'plan' || previewed === number) return
+    if (prompted !== number) inviteOpened()
     if (!MemberView.profile()) {
       if (prompted === number) return
       prompted = number
@@ -70,10 +71,13 @@ const InviteGate = (() => {
     const field = area.querySelector('input')
     const status = area.querySelector('[role=status]')
     const url = base + (fragment || '')
+    const outcome = shareOutcome()
     try {
       await navigator.clipboard.writeText(url)
+      outcome('success')
       status.textContent = `복사했어요. ${browser} 주소창에 붙여 넣으세요.`
-    } catch {
+    } catch (error) {
+      outcome(error.name)
       field.hidden = false
       field.value = url
       field.focus()

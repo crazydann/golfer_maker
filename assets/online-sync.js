@@ -158,6 +158,15 @@ const OnlineSync = (() => {
     return room
   }
   async function enter(state, invitation) {
+    const current = sameAudience()
+    try {
+      return await reserve(state, invitation, current)
+    } catch (error) {
+      if (current()) usage.record('match_entry_failed')
+      throw error
+    }
+  }
+  async function reserve(state, invitation, audience) {
     const api = await client()
     const restored = await recover(api)
     if (!invitation && restored?.me.id === 1) return restored
@@ -185,6 +194,11 @@ const OnlineSync = (() => {
         return current ? { ...current, players: entry.players }
           : { version: 1, host: uid, course, players: entry.players }
       })
+      // Only count a transaction once, outside Firebase's retryable callback.
+      if (audience()) {
+        if (invitation) usage.record('match_joined')
+        else usage.record('match_created')
+      }
       return confirm(entry)
     } finally { reserving = false }
   }
@@ -231,7 +245,14 @@ const OnlineSync = (() => {
   function flush(id) {
     if (sends.has(id)) return sends.get(id)
     if (!navigator.onLine || !byToken(id) || !B.dirty(byToken(id))) return
-    const task = push(id).catch(e => failed(id, e)).finally(() => sends.delete(id))
+    const current = sameAudience()
+    const task = push(id).then(() => {
+      const entry = byToken(id)
+      if (current() && entry && !B.dirty(entry)) usage.record('score_sync_finished')
+    }, error => {
+      if (current()) usage.record('score_sync_failed')
+      failed(id, error)
+    }).finally(() => sends.delete(id))
     sends.set(id, task)
     return task
   }

@@ -91,11 +91,15 @@ const SocialView = (() => {
       ready = true
       warning = ''
       const previous = [...requests.keys()]
+      const outgoing = [...relations.keys()].filter(uid => relations.get(uid).status === 'pending' && !incoming(uid))
       relations.clear()
       requests.clear()
       for (const rel of data.relations) {
         const uid = rel.pair.find(id => id !== owner)
         if (uid && (rel.status !== 'blocked' || rel.from === owner)) relations.set(uid, rel)
+      }
+      for (const uid of outgoing) {
+        if (isFriend(uid) && !document.hidden) usage.record('friendship_confirmed')
       }
       for (const invite of data.challenges) {
         if (invite.to === owner && invite.status === 'pending' && OnlineBook.token(invite.room) === invite.room)
@@ -210,6 +214,8 @@ const SocialView = (() => {
       (page.length < rows.length ? '<button class="secondary" data-do="socialMore">더 보기</button>' : '')
     if (expanded && target.querySelector('.' + expanded)) target.querySelector('.' + expanded).open = true
     DailyActions.paint(target)
+    if (popup.open) observeMilestone(target.querySelector('[data-do=socialAccept]'),
+      target, () => usage.record('friend_request_seen'))
     const unknown = [...new Set(page.map(row => row.uid))].filter(uid => !names.has(uid))
     if (!unknown.length) return
     const account = owner
@@ -300,6 +306,7 @@ const SocialView = (() => {
         name.startsWith('#') ? null : api().findNickname(name),
       ])
       if (!active()) return
+      usage.record('friend_search_finished')
       const result = [...new Map(matches.filter(Boolean).map(p => [p.uid, p])).values()]
       if (!result.length) return fail('일치하는 골퍼가 없어요. 닉네임이나 회원번호를 확인하세요.')
       if (result.length === 1 && result[0].uid === owner) return fail('내 회원 정보예요. 친구의 정보를 입력하세요.')
@@ -338,16 +345,22 @@ const SocialView = (() => {
       <small id="social-shared" role="status"></small>${back}`)
     const field = $('social-url')
     field.value = link
+    usage.record('friend_link_prepared')
     field.onclick = () => field.select()
   }
   async function sendLink(native) {
     const field = $('social-url')
     const note = $('social-shared')
+    const outcome = shareOutcome()
     try {
-      if (native) return await navigator.share({ title: '골퍼 메이커 · 친구 초대', url: field.value })
-      await navigator.clipboard.writeText(field.value)
-      note.textContent = '복사했어요. 친구에게 링크를 보내세요.'
+      if (native) await navigator.share({ title: '골퍼 메이커 · 친구 초대', url: field.value })
+      else {
+        await navigator.clipboard.writeText(field.value)
+        note.textContent = '복사했어요. 친구에게 링크를 보내세요.'
+      }
+      outcome('success')
     } catch (e) {
+      outcome(e.name)
       if (e.name === 'AbortError' || !field.isConnected) return
       field.focus()
       field.select()
@@ -393,8 +406,18 @@ const SocialView = (() => {
   }
   function change(uid, action, message) {
     return run(async active => {
-      await api().relation(uid, action)
-      if (action === 'accept') usage.record('friend_accepted')
+      const current = sameAudience()
+      try {
+        await api().relation(uid, action)
+      } catch (error) {
+        if (current()) usage.record('friend_relation_failed')
+        throw error
+      }
+      if (current()) {
+        if (action === 'accept') usage.record('friend_accepted')
+        else if (action === 'request') usage.record('friend_request_sent')
+        else usage.record('friend_relation_changed')
+      }
       if (active()) home(message)
     })
   }
@@ -425,13 +448,15 @@ const SocialView = (() => {
         if (active()) roomId = token
       }
       if (!active()) return
+      const current = sameAudience()
       try { await api().challenge(p.uid, token) }
       catch (error) {
+        if (current()) usage.record('match_invitation_failed')
         if (!active()) return
         player(p.uid)
         return fail((invitedRoom ? '' : '경기는 만들었지만 초대를 보내지 못했어요. ') + api().errorText(error))
       }
-      usage.record('match_invitation_sent')
+      if (current()) usage.record('match_invitation_sent')
       if (active()) OnlineView.room(token)
     })
   }

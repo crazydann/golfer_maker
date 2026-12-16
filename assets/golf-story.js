@@ -129,6 +129,7 @@ const GolfStory = (() => {
     )
   }
   function select(id) {
+    const previous = creating ? draftGoal : state.journey?.focus
     if (creating) {
       draftGoal = id
       $('dream-label').textContent = J.path(id)?.short || '맞춤 추천'
@@ -137,7 +138,8 @@ const GolfStory = (() => {
       save()
       render()
       open()
-    }
+    } else return
+    if (previous !== id) usage.record('focus_selected')
   }
   function milestones(s, id) {
     const list = tasks(s, id)
@@ -216,6 +218,9 @@ const GolfStory = (() => {
     return `<button class="shot-keep" data-do="toggleFavorite" aria-pressed="${kept}" aria-label="이 샷 간직하기">
       ${icon('star', 19)}${kept ? '기록실에 간직한 샷' : '이 샷 간직하기'}</button>`
   }
+  function saveFavorites() {
+    if (save()) usage.record('favorite_changed')
+  }
   function toggleFavorite() {
     const button = popup.querySelector('.shot-keep')
     if (!button || !lastShot) return
@@ -232,7 +237,7 @@ const GolfStory = (() => {
     }
     const changed = n === -1 ? J.addFavorite(state, lastShot) : J.removeFavorite(state, n)
     if (!changed) return
-    save()
+    saveFavorites()
     button.outerHTML = keepButton()
     popup.querySelector('.shot-keep').focus({ preventScroll: true })
   }
@@ -286,7 +291,7 @@ const GolfStory = (() => {
     const keep = popup.querySelector('.shot-keep')
     if (action === 'remove') {
       if (!J.removeFavorite(state, n)) return
-      save()
+      saveFavorites()
       if (keep || !J.favorites(state).length) {
         list.remove()
         return (keep || popup.querySelector('.story-link')).focus()

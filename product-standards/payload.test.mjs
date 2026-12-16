@@ -22,7 +22,7 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
       origin: 'https://crazydann.github.io', pathname: golf ? '/golfer_maker/' : '/baro-align/',
       hash: '#match=private-invite', search: '?code=private-code',
     }
-    const client = portfolio.create({ projectKey, region }, () => uid, {
+    const env = {
       location, navigator: { onLine: true, standalone: display === 'standalone' },
       matchMedia: () => ({ matches: false }),
       localStorage: {
@@ -31,14 +31,28 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
         removeItem: key => values.delete(key),
       },
       fetch: async (url, request) => { calls.push({ url, request }); return { ok: true } },
-    })
+    }
+    const client = portfolio.create({ projectKey, region }, () => uid, env)
+    const screen_id = golf ? 'creator' : 'home'
+    const action_id = golf ? 'do:induction' : 'id:settingsLink'
+    env.document = {
+      querySelector: selector => selector.startsWith('#creator'),
+      getElementById: () => null,
+    }
     const defined = events.filter(e => e.status === 'defined').map(e => e.name)
     assert.ok(defined.includes('service_opened'))
     for (const name of defined) assert.equal(await client.record(name), false, name)
     assert.equal(client.setConsent(true), true)
     const ids = new Set()
     for (const name of defined) {
-      assert.equal(await client.record(name, { uid, email: 'private@example.test', ...location }), true, name)
+      const privateData = { uid, email: 'private@example.test', ...location }
+      if (name === 'replay_started' || name === 'screen_exited') {
+        // Positive case requires real SDK identifiers and is exercised in capture.py.
+        assert.equal(await client.record(name, privateData), false)
+        continue
+      }
+      if (name === 'control_activated') assert.equal(await client.record(name, privateData), false)
+      assert.equal(await client.record(name, name === 'control_activated' ? action_id : privateData), true, name)
       assert.equal(calls.length, ids.size + 1, name)
       const { url, request } = calls.at(-1)
       assert.equal(url, 'https://' + host + '/2/httpapi')
@@ -46,13 +60,18 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
       assert.equal(request.referrerPolicy, 'no-referrer')
       assert.doesNotMatch(JSON.stringify(request), /demoSharedMember01|private-|private@|github\.io/)
       const body = JSON.parse(request.body)
-      const { time, insert_id } = body.events[0]
+      const { time, insert_id, session_id, device_id } = body.events[0]
+      assert.match(device_id, /^[a-f0-9-]{36}$/)
+      assert.equal(device_id, JSON.parse(calls[0].request.body).events[0].device_id)
+      assert.equal(session_id, JSON.parse(calls[0].request.body).events[0].time)
       assert.ok(Number.isSafeInteger(time) && time > 0)
       assert.match(insert_id, /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/)
       ids.add(insert_id)
       assert.deepEqual(body, { api_key: projectKey, events: [{
-        event_type: name, user_id: userId, time, insert_id,
-        event_properties: { service, schema_version: 1, display_mode: display },
+        event_type: name, user_id: userId, time, insert_id, session_id, device_id,
+        event_properties: { service, schema_version: 1, display_mode: display,
+          ...(['screen_viewed', 'control_activated'].includes(name) && { screen_id }),
+          ...(name === 'control_activated' && { action_id }) },
       }] })
     }
     for (const { name, status } of events) {
@@ -61,8 +80,8 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
     assert.equal(await client.record('unknown_event'), false)
     assert.equal(client.setConsent(false), true)
     for (const name of defined) assert.equal(await client.record(name), false, name)
-    assert.equal(ids.size, defined.length)
-    assert.equal(calls.length, defined.length)
+    assert.equal(ids.size, defined.length - 2)
+    assert.equal(calls.length, defined.length - 2)
     assert.equal(network.mock.callCount(), 0)
   })
 }

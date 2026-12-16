@@ -5,10 +5,11 @@
     "display_mode": [
       "browser",
       "standalone"
-    ]
+    ],
+    "screen_id": "approved_screen",
+    "action_id": "approved_control"
   },
   "planned": [
-    "action_id",
     "active_days_7d",
     "activity_id",
     "aim_band",
@@ -140,7 +141,6 @@
     "rule_version",
     "save_state",
     "score_band",
-    "screen_id",
     "season_week",
     "setting_id",
     "shot_shape",
@@ -171,5 +171,10 @@
     "view_ref",
     "viewable_before_click",
     "visible_ms"
-  ]
+  ],
+  "protocol": {
+    "session_id": "epoch_ms",
+    "device_id": "session_uuid",
+    "[Amplitude] Session Replay ID": "sdk_verified_device_session_pair"
+  }
 }

@@ -201,6 +201,7 @@ const Putting = (() => {
       </div>
       <div class="field-bottom field-result" id="putt-result" hidden role="status"></div>`,
     )
+    if (stroke === 1) practiceStarted(options.retry)
     const { get, root } = view
     if (back) get('#putt-back').onclick = back
     const guide = get('#putt-guide')
@@ -238,16 +239,21 @@ const Putting = (() => {
       Field.dial(powerInput, power, metres(power))
       art.aim(aim)
     }
+    function nudge(direction, strength) {
+      if (busy) return
+      adjust(aim + direction, power + strength)
+      shotSetupChanged()
+    }
     root
       .querySelectorAll('[data-aim]')
-      .forEach((b) => (b.onclick = () => adjust(aim + Number(b.dataset.aim) / 2, power)))
-    shorter.onclick = () => adjust(aim, power - step)
-    longer.onclick = () => adjust(aim, power + step)
+      .forEach((b) => (b.onclick = () => nudge(Number(b.dataset.aim) / 2, 0)))
+    shorter.onclick = () => nudge(0, -step)
+    longer.onclick = () => nudge(0, step)
     powerInput.oninput = () => adjust(aim, powerInput.valueAsNumber)
     view.drag((x) => {
       guideState(false)
       adjust(art.at(x), power)
-    })
+    }, () => aim)
     adjust(0, distance)
 
     function result(shot, award, prior) {
@@ -302,6 +308,7 @@ const Putting = (() => {
           ${follow ? (follow.register ? `<button id="putt-record" data-task="signature" data-task-day="${follow.day}">오늘의 샷 기록</button>` : keepPlaying ? '<button id="putt-restart">샷부터 다시</button>' : '') : ''}
           <button data-do="close">마치기</button>
         </div>`
+      shotResultViewed()
       DailyActions.paint(panel)
       if (get('#putt-record')) get('#putt-record').onclick = () => follow.register(false)
       if (get('#putt-restart')) get('#putt-restart').onclick = follow.replay
@@ -310,7 +317,7 @@ const Putting = (() => {
           open({ ...options, follow: { ...follow, back, distance: next, stroke: stroke + 1 } })
       if (!follow)
         get('#putt-retry').onclick = () =>
-          open({ ...options, previous: options.previous || award?.reward })
+          open({ ...options, retry: true, previous: options.previous || award?.reward })
       panel.querySelector('.field-button').focus({ preventScroll: true })
     }
     hit.onclick = () => {
@@ -319,6 +326,7 @@ const Putting = (() => {
       busy = true
       guideState(false)
       const shot = PuttModel.play(green, aim, power, stats[2])
+      shotPlayed()
       const award = follow ? null : options.resolve(shot.holed)
       const prev = last.get(state)
       const prior = prev && prev.week === week && prev.distance === distance ? prev : null

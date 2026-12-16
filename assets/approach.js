@@ -44,7 +44,7 @@ const Approach = (() => {
     </div>`
   }
 
-  function open(id, notes, contour, club = 1, aim = 0, notice = '') {
+  function open(id, notes, contour, club = 1, aim = 0, notice = '', retry = false) {
     const target = S.target(state, id, Date.now())
     if (!target || state.phase !== 'plan') return
     const { day, distance, wind } = target
@@ -92,7 +92,8 @@ const Approach = (() => {
       hit.disabled = false
       DailyActions.paint(root)
     })
-    const restart = () => open(id, notes, contour, club, aim)
+    if (!notice) practiceStarted(retry)
+    const restart = () => open(id, notes, contour, club, aim, '', true)
     const changed = () => open(id, notes, contour, 1, 0, '바람이 바뀌었어요. 다시 조준해 보세요.')
     let busy = false
     function adjust(n) {
@@ -126,21 +127,28 @@ const Approach = (() => {
     get('#shot-ready').onclick = () => choose(false)
     for (const b of root.querySelectorAll('[data-club]'))
       b.onclick = () => {
+        if (club !== Number(b.dataset.club)) shotSetupChanged()
         club = Number(b.dataset.club)
         selection()
       }
     for (const b of root.querySelectorAll('[data-shape]'))
       b.onclick = () => {
+        if (id !== b.dataset.shape) shotSetupChanged()
         id = b.dataset.shape
         selection()
       }
     get('#shot-notes').onclick = () => notes(id)
     line.oninput = () => adjust(line.valueAsNumber)
-    get('#shot-left').onclick = () => adjust(aim - 1)
-    get('#shot-right').onclick = () => adjust(aim + 1)
+    function nudge(by) {
+      if (busy) return
+      adjust(aim + by)
+      shotSetupChanged()
+    }
+    get('#shot-left').onclick = () => nudge(-1)
+    get('#shot-right').onclick = () => nudge(1)
     view.drag((x) => {
       if (!busy && bag.hidden) adjust(Math.round((x - 0.667) / 0.0124))
-    })
+    }, () => aim)
     selection()
 
     function result(shot) {
@@ -190,6 +198,7 @@ const Approach = (() => {
           <button id="shot-again" ${eligible ? '' : 'data-task="signature"'} data-task-day="${day}">다시 치기</button>
         </div>`
       panel.hidden = false
+      shotResultViewed()
       DailyActions.paint(panel)
       const report = get('#flight-report')
       const inspect = get('#shot-notes')
@@ -224,8 +233,12 @@ const Approach = (() => {
         if (!eligible) return
         if (staleSeason()) return location.reload()
         if (!S.record(state, id, shot.aim, day, Date.now())) return changed()
+        const milestones = activityMilestones()
         Training.practice(state, Date.now())
-        save()
+        if (save()) {
+          usage.record('signature_saved')
+          milestones()
+        }
         render()
         const next = S.profile(state, id)
         playCue('confirm')
@@ -248,6 +261,7 @@ const Approach = (() => {
       const shot = ApproachModel.play(state, id, aim, Date.now(), club)
       if (!shot || shot.day !== day) return changed()
       busy = true
+      shotPlayed()
       scene.play(shot, () => result(shot))
     }
   }

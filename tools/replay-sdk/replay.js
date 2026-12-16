@@ -1,0 +1,114 @@
+// A new SDK instance per opt-in prevents old timers, buffers and callbacks from
+// being attached to a different user on a shared browser.
+import { SessionReplay } from '@amplitude/session-replay-browser/lib/esm/session-replay'
+import { cleanPacket, configResponse, layouts, privacyConfig } from './privacy.js'
+
+const property = '[Amplitude] Session Replay ID'
+const network = { credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error', cache: 'no-store' }
+let current
+
+function stop() {
+  const run = current
+  current = null
+  if (!run) return
+  run.controller.abort()
+  try { run.sdk.shutdown() } catch { /* Pending init might not have a recorder yet. */ }
+  try {
+    localStorage.removeItem(run.startKey)
+    localStorage.removeItem(run.configKey)
+  } catch { /* Storage may be disabled. */ }
+}
+
+function properties() {
+  const run = current
+  if (!run) return {}
+  if (!run.live()) { stop(); return {} }
+  return run.id ? { [property]: run.id } : {}
+}
+
+async function start({ projectKey, deviceId, sessionId, allowed }) {
+  stop()
+  const controller = new AbortController()
+  const { signal } = controller
+  const sdk = new SessionReplay()
+  const keyPrefix = projectKey.slice(0, 10)
+  const startKey = 'AMP_SR_START_' + keyPrefix + '_' + sessionId
+  const configKey = 'AMP_remote_config_' + keyPrefix
+  function live() {
+    try { return !signal.aborted && navigator.onLine && !window.opener && allowed() === true }
+    catch { return false }
+  }
+  if (!live()) return false
+  const run = current = { controller, live, sdk, startKey, configKey }
+  const layout = layouts()
+
+  async function handleFetchConfig({ url, headers, signal: timeout }) {
+    const expected = 'https://sr-client-cfg.amplitude.com/config/' + encodeURIComponent(projectKey) + '?config_group=browser'
+    if (!live() || url !== expected) return new Response(null, { status: 403 })
+    const request = new AbortController()
+    const abort = () => request.abort()
+    signal.addEventListener('abort', abort)
+    timeout?.addEventListener('abort', abort)
+    try {
+      const response = await fetch(url, { ...network, signal: request.signal, headers })
+      if (!response.ok) return response
+      const safe = configResponse(await response.json())
+      if (!safe || !live()) return new Response(null, { status: 403 })
+      return new Response(JSON.stringify(safe), { headers: { 'Content-Type': 'application/json' } })
+    } finally {
+      signal.removeEventListener('abort', abort)
+      timeout?.removeEventListener('abort', abort)
+    }
+  }
+
+  async function handleSendEvents({ url, headers, body, keepalive }) {
+    const params = new URLSearchParams({ device_id: deviceId, session_id: sessionId, type: 'replay' })
+    if (!live() || url !== 'https://api-sr.amplitude.com/sessions/v2/track?' + params) {
+      return new Response(null, { status: 403 })
+    }
+    const clean = cleanPacket(body, layout)
+    if (!clean) return new Response(null, { status: 204 })
+    const safeHeaders = new Headers(headers)
+    safeHeaders.delete('X-Client-Url')
+    // Restoring the public stylesheet can take a previously small snapshot
+    // over the browser's keepalive limit. Check the final payload size.
+    if (keepalive && new Blob([clean]).size > 60 * 1024) keepalive = false
+    let payload = clean
+    if (clean.length > 4096 && !keepalive && typeof CompressionStream === 'function') {
+      const compressed = new Blob([clean]).stream().pipeThrough(new CompressionStream('gzip'))
+      payload = await new Response(compressed).arrayBuffer()
+      safeHeaders.set('Content-Encoding', 'gzip')
+    }
+    if (!live()) return new Response(null, { status: 403 })
+    return fetch(url, { ...network, signal, method: 'POST', headers: safeHeaders, body: payload, keepalive })
+  }
+
+  try {
+    // Do not fall back to a cached, less restrictive configuration.
+    localStorage.removeItem(configKey)
+    await sdk.init(projectKey, {
+      deviceId, sessionId, serverZone: 'US', sampleRate: 1, storeType: 'memory',
+      // This SDK counts the first send toward this limit.
+      logLevel: 0, flushMaxRetries: 1, privacyConfig, handleFetchConfig, handleSendEvents,
+      useWebWorker: false, enableTransportCompression: false, eagerFullSnapshotSend: true,
+      shouldInlineStylesheet: false, inlineImages: false, captureAdoptedStyleSheets: false,
+      captureDocumentTitle: false, crossOriginIframes: { enabled: false },
+    }).promise
+    // SDK init resolves before the bundled recorder and plugins finish their microtasks.
+    await new Promise(resolve => setTimeout(resolve, 0))
+    if (live() && sdk.recordCancelCallback) {
+      const id = sdk.getSessionReplayProperties()[property]
+      if (id === deviceId + '/' + sessionId) {
+        run.id = id
+        return true
+      }
+    }
+  } catch { /* Playback is optional. Never fall back to unmasked delivery. */ }
+  if (current === run) stop()
+  else {
+    try { sdk.shutdown() } catch { /* Already stopped during initialization. */ }
+  }
+  return false
+}
+
+window.ProductReplay = Object.freeze({ start, stop, properties })

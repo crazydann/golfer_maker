@@ -294,26 +294,35 @@ const SwingStudio = (() => {
       animation = requestAnimationFrame(tick)
     }
     play.onclick = () => {
+      swingPlaybackChanged()
       if (animation != null) return pause(t)
-      if (restart || t >= finish) t = 0
+      if (restart || t >= finish) {
+        t = 0
+        swingViewed()
+      }
       play.setAttribute('aria-label', '일시 정지')
       play.toggleAttribute('data-playing', true)
       describe(-1)
       animation = requestAnimationFrame(tick)
     }
     speed.onclick = () => {
+      swingPlaybackChanged()
       rate = rate === 1 ? 0.5 : 1
       speed.textContent = rate + '배속'
       speed.setAttribute('aria-pressed', rate < 1)
     }
     layer.onclick = () => {
+      swingPlaybackChanged()
       overlay = !overlay
       layer.setAttribute('aria-pressed', overlay)
       studio.classList.toggle('studio-overlay', overlay)
       if (animation == null) draw(t, false)
     }
     buttons.forEach((button, i) => {
-      button.onclick = () => pause(phases[i].time, true)
+      button.onclick = () => {
+        swingPlaybackChanged()
+        pause(phases[i].time, true)
+      }
     })
     seek.onpointerdown = () => pause(t)
     seek.oninput = () => pause(seek.valueAsNumber)

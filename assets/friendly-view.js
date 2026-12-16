@@ -133,7 +133,10 @@ const FriendlyView = (() => {
 
   function create() {
     const next = B.create(book, state, randomId(), Date.now())
-    if (commit(next)) openRoom(book[0].id)
+    if (commit(next)) {
+      usage.record('link_round_created')
+      openRoom(book[0].id)
+    }
   }
   function openRoom(id) {
     const room = book.find((r) => r.id === id)
@@ -228,6 +231,7 @@ const FriendlyView = (() => {
     if (!room || room.me.scores.length !== index) return
     const focused = !!popup.querySelector('.friend-focus[aria-pressed="true"]')
     if (!commit(B.play(book, room.id, index, pick, focused, Date.now()))) return
+    matchHolePlayed()
     if (book[0].me.scores.length === 3) usage.record('link_round_completed')
     animate(book[0].me, room.id, index, pick, () => openRoom(room.id))
   }
@@ -300,6 +304,7 @@ const FriendlyView = (() => {
       ${InviteGate.afterMatch()}
       <button class="friend-paste-link" data-do="friendPaste">받은 링크 입력</button>
       </div>${controls()}`, room)
+    if (!solo) watchLeaderboard()
   }
 
   // Sharing always starts with a preview. The browser share sheet and clipboard
@@ -336,19 +341,25 @@ const FriendlyView = (() => {
   }
   async function copy() {
     const field = $('friend-url')
+    const outcome = shareOutcome()
     try {
       await navigator.clipboard.writeText(field.value)
+      outcome('success')
       if (field.isConnected) $('friend-copy-note').textContent = '링크를 복사했어요. 친구에게 붙여 넣어 주세요.'
-    } catch {
+    } catch (error) {
+      outcome(error.name)
       if (field.isConnected) fallback(field)
     }
   }
   async function send() {
     const field = $('friend-url')
+    const outcome = shareOutcome()
     try {
       // A single URL can be pasted into an installed app from a messenger.
       await navigator.share({ title: '골퍼 메이커 · 친구 대결', url: field.value })
+      outcome('success')
     } catch (err) {
+      outcome(err.name)
       if (err.name !== 'AbortError' && field.isConnected) fallback(field)
     }
   }
@@ -362,9 +373,15 @@ const FriendlyView = (() => {
   function read() {
     if (InviteGate.fromLink($('friend-input').value)) return
     const token = OnlineBook.token($('friend-input').value)
-    if (token) return OnlineView.invite(token)
+    if (token) {
+      inviteOpened()
+      return OnlineView.invite(token)
+    }
     const cards = FriendlyLink.parse($('friend-input').value)
-    if (cards) return preview(cards)
+    if (cards) {
+      inviteOpened()
+      return preview(cards)
+    }
     $('friend-error').textContent = '링크를 읽지 못했어요. 주소 끝까지 복사했는지 확인하세요.'
     $('friend-error').hidden = false
   }
@@ -396,12 +413,14 @@ const FriendlyView = (() => {
         : `<button class="primary" data-do="friendMerge">내 순위표에 ${additions.length}명 추가</button>
         <small>이미 저장한 점수는 그대로 유지돼요.</small>`}
       ${lobbyButton}`, room)
+    if (joining) matchInviteViewed()
   }
   function accept(joining) {
     if (!incoming) return lobby()
     const next = joining ? B.join(book, state, incoming, randomId(), Date.now())
       : B.merge(book, incoming, Date.now())
     if (!commit(next)) return
+    if (joining) usage.record('link_round_joined')
     incoming = null
     openRoom(book[0].id)
   }
@@ -430,6 +449,7 @@ const FriendlyView = (() => {
     // Leave the fragment intact until a golfer is ready, including across
     // a reload during creation, a tournament or a pending season rollover.
     history.replaceState(history.state, '', location.pathname + location.search)
+    if (cards) inviteOpened()
     if (match && cards) return OnlineView.invite(cards)
     if (cards) preview(cards)
     else problem('올바른 대결 링크가 아니에요. 친구에게 링크를 다시 받아 주세요.')

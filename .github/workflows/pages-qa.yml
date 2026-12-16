@@ -70,6 +70,8 @@ jobs:
         env:
           PAGES_WAIT_SECONDS: 690
         run: python tools/check_release.py
+      - name: Check Amplitude US replay settings without recording a session
+        run: node product-standards/live-config.mjs
       - name: Verify operator guide and check the public Firebase login domain
         run: python operator_smoke.py
 
@@ -91,6 +93,9 @@ jobs:
           "$RUNNER_TEMP/pw/bin/pip" install "playwright==$PLAYWRIGHT_VERSION"
           echo "$RUNNER_TEMP/pw/bin" >> "$GITHUB_PATH"
           ln -s "$(command -v google-chrome)" "$RUNNER_TEMP/pw/bin/chromium"
+      - name: Verify gameplay events without sending test data
+        if: matrix.suite == 'mobile'
+        run: python semantics_smoke.py
       - name: Check live coaching, fine aiming and sound
         if: matrix.suite == 'mobile'
         run: python coaching_smoke.py

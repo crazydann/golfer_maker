@@ -153,6 +153,18 @@ const TrainingView = (() => {
     return rows[key].canStart ? key : rows.findIndex((row) => row.canStart)
   }
 
+  function watchAction({ job, lost }, index) {
+    const log = state.journey?.training
+    if (job?.ready) {
+      const original = log.jobs?.find(item => item.index === index) ?? log.job
+      observeMilestone(popup.querySelector('[data-do=trainClaim]:enabled'), original,
+        () => usage.record('training_ready_seen'))
+    } else if (lost && !job) {
+      observeMilestone(popup.querySelector('[data-do=trainStart]'), log.skills[index],
+        () => usage.record('form_recovery_offered'))
+    }
+  }
+
   function open(selected, receipt) {
     if (state.phase !== 'plan') return
     const now = Date.now()
@@ -174,6 +186,7 @@ const TrainingView = (() => {
       const focus = plan.contains(document.activeElement)
       plan.outerHTML = content
       DailyActions.paint(popup)
+      watchAction(session.rows[index], index)
       if (focus)
         popup.querySelector(`[data-do=skillPick][data-n="${index}"]`).focus({ preventScroll: true })
       if (rules.open && popup.scrollTop > 0)
@@ -190,12 +203,13 @@ const TrainingView = (() => {
         <p>정규 대회와 하루 한 홀의 확률에 반영돼요. 버디 최대 97%, 보기 최소 0%로 실제 효과는 홀과 공략마다 달라요.</p>
       </details>
     </section>`)
+    watchAction(session.rows[index], index)
   }
 
   function start(index, displayed) {
     const now = Date.now()
     if (displayed !== day(now) || !Training.start(state, index, now)) return open()
-    save()
+    if (save()) usage.record('training_started')
     render()
     open(index)
   }
@@ -203,10 +217,14 @@ const TrainingView = (() => {
   function claim(index) {
     const now = Date.now()
     const { rows } = read(state, now)
+    const milestones = activityMilestones()
     const result = Training.claim(state, now, index)
     if (!result) return open()
-    save()
-    usage.record('training_claimed')
+    if (save()) {
+      usage.record('training_claimed')
+      if (!result.restore) usage.record('skill_level_changed')
+      milestones()
+    }
     playCue('confirm')
     render()
     open(result.index, { restore: result.restore, before: rows[result.index].active })

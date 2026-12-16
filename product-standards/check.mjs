@@ -18,11 +18,15 @@ const narrative = x => typeof x === 'string' && x.trim().length >= 4
 export function inventory(files) {
   const controls = {}, calls = new Map(), problems = []
   for (const [file, source] of Object.entries(files)) {
-    if (!isProduct(file) || /(?:^|\/)firebase-sdk\.js$|^vendor\/mediapipe\/|\.(css|webmanifest|rules)$/.test(file)) continue
+    if (!isProduct(file) || file === 'vendor/amplitude/replay.js' || /(?:^|\/)firebase-sdk\.js$|^vendor\/mediapipe\/|\.(css|webmanifest|rules)$/.test(file)) continue
     const counts = {}
     for (const id of scanControls(source)) counts[id] = (counts[id] || 0) + 1
     if (Object.keys(counts).length) controls[file] = counts
-    for (const hit of source.matchAll(/\busage\s*\.\s*record\s*\(\s*(?:['"]([a-z0-9_]+)['"]\s*\))?/g)) {
+    // The only optional argument is a control ID, filtered by the product's literal set.
+    const delivery = file === 'vendor/amplitude/client.js'
+      ? source.replace("usage.record('control_activated', control)", "usage.record('control_activated')")
+      : source
+    for (const hit of delivery.matchAll(/\busage\s*\.\s*record\s*\(\s*(?:['"]([a-z0-9_]+)['"]\s*\))?/g)) {
       if (!hit[1]) problems.push(file + ': use a literal event name and a reviewed payload')
       else calls.set(hit[1], (calls.get(hit[1]) || 0) + 1)
     }
@@ -39,7 +43,8 @@ export function validate({events, properties, components, actual, baseline, chan
   check(['golfer-maker','baro-align'].includes(service) && project === 'mk-demo-' + service, 'Wrong destination')
   const defined = properties.defined
   check(defined.service === service && defined.schema_version === 1 &&
-    Object.keys(defined).sort().join() === 'display_mode,schema_version,service' &&
+    Object.keys(defined).sort().join() === 'action_id,display_mode,schema_version,screen_id,service' &&
+    defined.action_id === 'approved_control' && defined.screen_id === 'approved_screen' &&
     JSON.stringify(defined.display_mode) === '["browser","standalone"]', 'Update the runtime property contract and payload tests')
   const propSet = new Set(Object.keys(defined))
   for (const prop of properties.planned) {

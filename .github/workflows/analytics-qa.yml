@@ -38,9 +38,10 @@ jobs:
             node product-standards/check.mjs | tee -a "$GITHUB_STEP_SUMMARY"
           fi
       - name: Exercise sender, privacy, controls and negative cases
-        run: node --test product-standards/*.test.mjs
+        run: node --test product-standards/*.test.mjs tools/replay-sdk/privacy.test.mjs
       - name: Verify recorded actions using isolated browser taps
         run: |
           python3 -m venv "$RUNNER_TEMP/analytics-test"
           "$RUNNER_TEMP/analytics-test/bin/pip" install playwright==1.55.0
           "$RUNNER_TEMP/analytics-test/bin/python" product-standards/browser.py
+          "$RUNNER_TEMP/analytics-test/bin/python" product-standards/capture.py

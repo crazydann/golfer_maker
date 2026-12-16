@@ -11,7 +11,7 @@ function fixture(extra = '') {
     events: {service, project: 'mk-demo-golfer-maker', events: [
       {name:'demo_done', status:'defined', proposedProperties:['mode'], trigger:'성공이 확인됨', guard:'취소 시 제외'}
     ]},
-    properties: {defined: {service, schema_version:1, display_mode:['browser','standalone']}, planned:['mode']},
+    properties: {defined: {service, schema_version:1, action_id:'approved_control', screen_id:'approved_screen', display_mode:['browser','standalone']}, planned:['mode']},
     baseline: {existing}, components: {existing: structuredClone(existing), reviewed:{}},
     changes:['app.js'], reviews:['목표','계측','보호','실험','검증'].map(k => '- ' + k + ' 예시 근거를 확인했다').join('\n').split('\n\n')
   }

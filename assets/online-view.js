@@ -107,6 +107,7 @@ const OnlineView = (() => {
             <button class="primary" data-do="onlineJoin" data-task="friends" data-n="${doc.course}">이 선수로 수락하기</button>
             <p>지금 수락하고 나중에 쳐도 돼요. 이 기기에서 이어가세요.</p>${disclosure}`}
         <button class="friend-exit" data-do="onlineReject">초대 닫기</button>`, id)
+      matchInviteViewed()
     }, id)
   }
   function enter(join) {
@@ -158,6 +159,7 @@ const OnlineView = (() => {
       ${n === 3 ? InviteGate.afterMatch() : ''}
       <div class="friend-tools">${back}<button data-do="onlineRemove">기록 정리</button></div>
     </div>`, id)
+    watchLeaderboard()
     S.watch(id)
   }
   function play(pick, index) {
@@ -166,6 +168,7 @@ const OnlineView = (() => {
     try {
       const focus = !!popup.querySelector('.friend-focus[aria-pressed=true]')
       const after = S.play(entry.token, index, pick, focus)
+      matchHolePlayed()
       if (after.me.scores.length === 3) usage.record('online_round_completed')
       schedule()
       V.animate(after.me, entry.course, index, pick, () => room(entry.token))
@@ -217,6 +220,7 @@ const OnlineView = (() => {
         if (context) context.innerHTML = V.teeStatus(tee(entry), B.seats(entry))
         const expanded = livePanel.querySelector('details')?.open
         livePanel.innerHTML = live(entry)
+        watchLeaderboard()
         if (expanded && livePanel.querySelector('details')) livePanel.querySelector('details').open = true
         if (B.full(entry)) popup.querySelector('.online-share')?.remove()
       }

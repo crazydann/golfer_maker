@@ -20,6 +20,48 @@ def digest(path):
     return hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
 
 
+def review_guest_consent(page):
+    """Exercise the live first-visit dialog without approving any analytics."""
+    dialog = page.locator("#consent-center[open]")
+    own = dialog.locator('[data-choice="golf:stats"]')
+    both = dialog.locator('[data-choice="both"]')
+    link = dialog.locator('[data-choice="link"]')
+    accept = dialog.locator('[data-consent=accept]')
+    dialog.wait_for()
+    assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth")
+    assert not dialog.locator("input:checked").count()
+    assert "미국" in dialog.inner_text() and "30일" in dialog.inner_text()
+    assert accept.is_disabled()
+    own.tap()
+    assert own.is_checked() and not both.is_checked() and link.is_disabled()
+    both.tap()
+    assert both.is_checked() and not own.is_checked()
+    assert link.is_enabled() and not link.is_checked()
+    link.tap()
+    assert link.is_checked()
+    own.tap()
+    assert not link.is_checked() and link.is_disabled()
+    dialog.locator('[data-consent=close]').tap()
+    dialog.wait_for(state="hidden")
+    launch = page.locator('#creator [data-do=usageSetup]')
+    assert launch.evaluate('el => el.getBoundingClientRect().bottom <= innerHeight')
+    launch.tap()
+    dialog.wait_for()
+    assert not dialog.locator("input:checked").count()
+    both.tap()
+    dialog.locator('[data-consent=age]').tap()
+    assert accept.is_disabled(), "Transfer permission is required"
+    dialog.locator('[data-consent=overseas]').tap()
+    assert accept.is_enabled() and not link.is_checked(), "Cross-app linking must remain optional"
+    dialog.locator('[data-consent=age]').tap()
+    assert accept.is_disabled(), "Age confirmation is required"
+    dialog.locator('[data-consent=decline]').tap()
+    dialog.wait_for(state="hidden")
+    assert not page.locator(".usage-invite").count()
+    assert not page.evaluate("usage.consent()")
+    print("PASS published guest auto-open, optional linking, age, transfer review and decline")
+
+
 def check(browser):
     context = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True,
                                   is_mobile=True, reduced_motion="reduce")
@@ -27,6 +69,15 @@ def check(browser):
         page = context.new_page()
         page.set_default_timeout(30000)
         errors = []
+
+        def static_only(route):
+            request = route.request
+            if request.method in ("GET", "HEAD") and request.url.startswith(SITE):
+                return route.continue_()
+            errors.append(("Unexpected network request", request.method))
+            route.abort()
+
+        context.route("**/*", static_only)
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("response", lambda r: errors.append((r.status, r.url)) if r.status >= 400 else None)
         for path in ["", "sw.js", "app.js", "firestore.rules", "setup.html", "preview/field.mp3", "preview/practice.mp4"]:
@@ -55,20 +106,9 @@ def check(browser):
         for url in page.eval_on_selector_all("script[src], link[rel=stylesheet]", "els => els.map(e => e.src || e.href)"):
             assert url in hashes, ("Missing offline dependency", url)
         if SITE == "https://crazydann.github.io/golfer_maker/":
-            # Verify the published consent flow without authorizing a real transmission.
-            launch = page.locator('#creator [data-do=usageSetup]')
-            assert launch.evaluate('el => el.getBoundingClientRect().bottom <= innerHeight')
-            launch.tap()
-            dialog = page.locator('#consent-center')
-            assert not dialog.locator('input:checked').count()
-            dialog.locator('[data-consent=all]').tap()
-            dialog.locator('[data-consent=next]').tap()
-            assert "미국" in dialog.inner_text() and "30일" in dialog.inner_text()
-            assert dialog.locator('[data-consent=accept]').is_disabled()
-            dialog.locator('[data-consent=decline]').tap()
-            assert not page.locator('.usage-invite').count()
-            assert not page.evaluate("usage.consent()")
-            print("PASS published guest consent review and decline")
+            review_guest_consent(page)
+        else:
+            assert not page.locator("#consent-center").is_visible()
         page.tap('[data-do=begin]')
         page.tap('[data-do=step]')
         before = page.evaluate("localStorage.getItem(saveKey)")

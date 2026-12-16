@@ -162,6 +162,8 @@ def exercise(browser, receiver):
     receiver.phase = "guest settings"
     page.goto(ORIGIN + SCOPE)
     page.evaluate("document.fonts.ready")
+    ui.check_unselected()
+    ui.finish("decline")
     if GOLF:
         page.locator('[data-do="begin"]').tap()
     ui.open_settings()
@@ -172,6 +174,7 @@ def exercise(browser, receiver):
     ui.save()
     until(page, lambda: receiver.properties("service_opened"), "Missing guest event")
     ui.open()
+    ui.options()
     assert not ui.engage.is_checked() and not ui.engage.is_disabled()
     assert not receiver.scripts and not receiver.resources
     ui.engage.tap()
@@ -218,6 +221,7 @@ def exercise(browser, receiver):
     assert sorted(receiver.scripts) == ["gs", "web"] and not receiver.errors
     receiver.phase = "revoke engagement"
     ui.open_settings()
+    ui.options()
     assert ui.engage.is_checked()
     if not SDK_DIR:
         # Test retained callbacks before withdrawal, on the protected settings screen.
@@ -230,12 +234,14 @@ def exercise(browser, receiver):
         page.wait_for_timeout(350)
         assert page.evaluate("engagementTest.views.filter(Boolean).every(v => ['home','daily','weekly','exercises'].includes(v))")
         ui.open_settings()
+        ui.options()
     receiver.phase = "engagement withdrawal"
     ui.engage.tap()
-    ui.finish("next")  # Reducing permissions needs no additional opt-in.
+    ui.finish("accept")  # Reducing permissions needs no additional opt-in.
     page.wait_for_timeout(300)
     if receiver.documents == 1:
         ui.open()
+        ui.options()
         assert not ui.engage.is_checked() and ui.stats.is_checked()
         if not SDK_DIR:
             assert page.evaluate("""engagementTest.status === 'denied' && engagementTest.stops > 0

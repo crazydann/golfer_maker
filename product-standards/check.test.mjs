@@ -12,7 +12,8 @@ function fixture(extra = '') {
       {name:'demo_done', status:'defined', proposedProperties:['mode'], trigger:'성공이 확인됨', guard:'취소 시 제외'}
     ]},
     properties: {defined: {service, schema_version:1, action_id:'approved_control', screen_id:'approved_screen', display_mode:['browser','standalone'],
-      entry_type:['sms_link','unmarked'],visitor_type:['guest','member']}, planned:['mode']},
+      entry_type:['sms_link','unmarked'],visitor_type:['guest','member'],
+      identity_scope:['guest_app','guest_linked','member_app','member_linked']}, planned:['mode']},
     baseline: {existing}, components: {existing: structuredClone(existing), reviewed:{}},
     changes:['app.js'], reviews:['목표','계측','보호','실험','검증'].map(k => '- ' + k + ' 예시 근거를 확인했다').join('\n').split('\n\n')
   }

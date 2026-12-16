@@ -5,9 +5,12 @@ from shutil import which
 
 from playwright.sync_api import sync_playwright
 
+from tools.guest_fixture import guest_page
+
 
 def check(browser, width, height, large=False):
-    page = browser.new_page(
+    page = guest_page(
+        browser,
         viewport={"width": width, "height": height}, has_touch=True, is_mobile=True,
         reduced_motion="reduce", timezone_id="Asia/Seoul",
     )

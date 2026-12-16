@@ -5,9 +5,11 @@ from shutil import which
 
 from playwright.sync_api import sync_playwright
 
+from tools.guest_fixture import guest_page
+
 
 def check_daily_week(browser):
-    page = browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True)
+    page = guest_page(browser, viewport={"width": 390, "height": 844}, has_touch=True)
     page.set_default_timeout(5000)
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))

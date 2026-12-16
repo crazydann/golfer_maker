@@ -30,10 +30,15 @@ const ProductUsage = (() => {
     const other = here === 'golf' ? 'baro' : 'golf'
     const approval = region + ':' + projectKey
     const STATS = 1, REPLAY = 2, ENGAGE = 4
-    const storage = uid => uid === guest ? env.sessionStorage : env.localStorage
-    const key = uid => uid === guest ? service + '.analytics.v3.visit' : 'portfolio.choice.v3.' + uid
+    // Guest receipts are local to this browser, never synchronized to an account.
+    // Only the two displayed destinations may share a guest's choice.
+    const pins = { golf: 'US:da419d99c2ebd6c415ee694048de5b20', baro: 'US:efaa643dccf91b5196f35e380ebb9cf9' }
+    const guestVersion = 'guest-20261216-v4'
+    const lifetime = 24 * 60 * 60 * 1000
+    const key = uid => uid === guest ? 'portfolio.guest.v4' : 'portfolio.choice.v3.' + uid
     const seenKey = (uid, app) => 'portfolio.joined.v3.' + app + '.' + uid
-    const declined = service + '.analytics.v3.declined'
+    const declined = app => (app === 'golf' ? 'golfer-maker' : 'baro-align') + '.analytics.v3.declined'
+    let expiryTimer
     const sending = new Set(), blocked = new Set()
     let session, opened, loading, replay, observer, frame, revision = 0
     let experience, engagementScript, webRetired = false
@@ -54,19 +59,61 @@ const ProductUsage = (() => {
     }
     function marker(uid, app) {
       if (app === here) return approval
-      if (!uid || uid === guest) return null
+      if (uid === guest) return pins[here] === approval ? pins[app] : null
+      if (!uid) return null
       try { return env.localStorage.getItem(seenKey(uid, app)) || null } catch { return null }
+    }
+    function readGuest() {
+      const raw = env.localStorage.getItem(key(guest))
+      if (!raw) return
+      const r = JSON.parse(raw), now = Date.now()
+      if (!valid(r) || r.version !== guestVersion || r.age !== true || r.overseas !== true ||
+          !Number.isSafeInteger(r.time) || r.time > now || !r.projects || !r.until ||
+          (r.link && (typeof r.device !== 'string' ||
+            !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(r.device)))) return
+      let expired = false
+      for (const app of ['golf', 'baro']) {
+        if (!r[app]) continue
+        const end = r.until[app]
+        if (!Number.isSafeInteger(end) || end > r.time + lifetime ||
+            !r.projects[app] || r.projects[app] !== marker(guest, app)) return
+        if (now >= end) {
+          r[app] = 0
+          delete r.projects[app]
+          delete r.until[app]
+          r.link = false
+          delete r.device
+          expired = true
+        }
+      }
+      if (expired && env.localStorage.getItem(key(guest)) === raw) {
+        if (r.golf || r.baro) env.localStorage.setItem(key(guest), JSON.stringify(r))
+        else env.localStorage.removeItem(key(guest))
+      }
+      if (r.golf || r.baro) return r
+    }
+    function scheduleExpiry() {
+      env.clearTimeout?.(expiryTimer)
+      const r = read(guest)
+      if (!r || !env.setTimeout) return
+      const end = Math.min(r.golf ? r.until.golf : Infinity, r.baro ? r.until.baro : Infinity)
+      expiryTimer = env.setTimeout(() => {
+        if (account() !== guest) return
+        activate()
+        announce()
+      }, Math.max(0, end - Date.now()))
     }
     function read(uid) {
       if (!uid || blocked.has(uid)) return
       try {
-        const r = JSON.parse(storage(uid).getItem(key(uid)) || 'null')
+        if (uid === guest) return readGuest()
+        const r = JSON.parse(env.localStorage.getItem(key(uid)) || 'null')
         if (r && Number.isSafeInteger(r.time) && Date.now() >= r.time + 365 * 86400000) {
-          storage(uid).removeItem(key(uid))
+          env.localStorage.removeItem(key(uid))
           return
         }
         if (!valid(r) || r.version !== version || !Number.isSafeInteger(r.time) || r.time > Date.now() ||
-            !Number.isSafeInteger(r.revision) || r.revision < 0 || r.link && uid === guest || !r.projects ||
+            !Number.isSafeInteger(r.revision) || r.revision < 0 || !r.projects ||
             (r.golf || r.baro) && (r.overseas !== true || r.age !== true)) return
         return r
       } catch {}
@@ -110,17 +157,24 @@ const ProductUsage = (() => {
         cloud: !!r?.revision && !r.dirty, delivered: lastResponse?.uid === uid ? lastResponse.ok : null,
       }
       try {
-        if (uid === guest && env.localStorage.getItem(declined) === version) view.pending = false
+        if (uid === guest) {
+          if (env.localStorage.getItem(declined(here)) === version) view.pending = false
+          view.expiresAt = r?.until[here]
+        }
         // v2 did not capture a separate transfer decision. Carry only the old,
         // affirmative choices into a draft, never grant a new flag from them.
-        if (view.pending) {
-          const old = storage(uid).getItem(service + '.analytics.v2.' + (uid === guest ? 'visit' : 'member.' + uid))
+        if (uid !== guest && view.pending) {
+          const old = env.localStorage.getItem(service + '.analytics.v2.member.' + uid)
           const legacy = [approval, approval + ':replay', approval + ':engage', approval + ':replay:engage']
           const i = legacy.indexOf(old)
           if (i >= 0) view.legacy = [1, 3, 5, 7][i]
         }
       } catch {}
-      const snapshot = v => v && JSON.stringify([fields(v), v.time, v.projects])
+      const snapshot = v => v && JSON.stringify([fields(v), v.time, v.projects, v.until, v.device])
+      // A decline in another tab also invalidates an unsubmitted draft.
+      const refusals = () => uid === guest && ['golf', 'baro'].map(app => env.localStorage.getItem(declined(app))).join('/')
+      let initial
+      try { initial = refusals() } catch { /* persist will fail closed */ }
       // A separately installed PWA can share a Firebase login but have no
       // local receipt. Read the account revision while its choices are open.
       // Never import grants, write a choice, or start a sender on this read.
@@ -138,6 +192,7 @@ const ProductUsage = (() => {
         if (account() !== uid || !valid(value) || !paired && (value[other] || value.link)) return false
         const extra = (value.golf & ~view.golf) || (value.baro & ~view.baro) || (value.link && !view.link)
         if (extra && confirmed !== true) return false
+        try { if (initial !== refusals()) return false } catch { return false }
         if (snapshot(read(uid)) !== snapshot(r) || peer !== marker(uid, other)) return false
         // Only an explicit grant can use the version seen before confirmation.
         // A later remote withdrawal still wins in reconcile().
@@ -165,16 +220,36 @@ const ProductUsage = (() => {
     }
     function persist(uid, next, remove = false) {
       try {
-        if (remove) storage(uid).removeItem(key(uid))
-        else storage(uid).setItem(key(uid), JSON.stringify(next))
+        if (remove) env.localStorage.removeItem(key(uid))
+        else env.localStorage.setItem(key(uid), JSON.stringify(next))
         blocked.delete(uid)
         if (remove ? !read(uid) : JSON.stringify(read(uid)) === JSON.stringify(next)) return true
       } catch {}
       // Failure, including a full browser store, must not restore an old grant.
-      try { storage(uid).removeItem(key(uid)) } catch {}
+      try { env.localStorage.removeItem(key(uid)) } catch {}
       blocked.add(uid)
       reset()
       return false
+    }
+    function storeGuest(value, old, remember) {
+      const time = Date.now(), projects = {}, until = {}
+      const next = { ...fields(value), version: guestVersion, time, projects, until, age: true, overseas: true }
+      for (const app of ['golf', 'baro']) {
+        if (!value[app]) continue
+        projects[app] = marker(guest, app)
+        // Changing options, linking or visiting the peer never extends an existing grant.
+        until[app] = old?.until[app] || time + lifetime
+      }
+      if (value.link) next.device = old?.device || (env.crypto || globalThis.crypto).randomUUID()
+      if (!persist(guest, next, !value.golf && !value.baro)) return false
+      try {
+        for (const app of ['golf', 'baro']) {
+          if (value[app]) env.localStorage.removeItem(declined(app))
+          else if (remember && (app === here || old?.[app])) env.localStorage.setItem(declined(app), version)
+        }
+        removeLegacyGuest()
+      } catch {}
+      return true
     }
     function storePermission(uid, value, paired, remember = true, baseline = 0) {
       const old = read(uid)
@@ -184,20 +259,20 @@ const ProductUsage = (() => {
         if (!(level & REPLAY)) stopReplay()
         if (!(level & ENGAGE)) stopEngagement()
       }
-      const projects = { [here]: approval }
-      if (paired) projects[other] = marker(uid, other)
-      const next = { ...fields(value), version, time: Date.now(), projects,
-        revision: old?.revision || baseline, dirty: uid !== guest,
-        age: !!(value.golf || value.baro), overseas: !!(value.golf || value.baro) }
-      if (!persist(uid, next, !remember && !level)) return false
-      try {
-        storage(uid).removeItem(service + '.analytics.v2.' + (uid === guest ? 'visit' : 'member.' + uid))
-        if (paired) storage(uid).removeItem((here === 'golf' ? 'baro-align' : 'golfer-maker') + '.analytics.v2.member.' + uid)
-        if (uid === guest && remember) {
-          if (!level) env.localStorage.setItem(declined, version)
-          else env.localStorage.removeItem(declined)
-        }
-      } catch {}
+      if (uid === guest) {
+        if (!storeGuest(value, old, remember)) return false
+      } else {
+        const projects = { [here]: approval }
+        if (paired) projects[other] = marker(uid, other)
+        const next = { ...fields(value), version, time: Date.now(), projects,
+          revision: old?.revision || baseline, dirty: true,
+          age: !!(value.golf || value.baro), overseas: !!(value.golf || value.baro) }
+        if (!persist(uid, next, !remember && !level)) return false
+        try {
+          env.localStorage.removeItem(service + '.analytics.v2.member.' + uid)
+          if (paired) env.localStorage.removeItem((here === 'golf' ? 'baro-align' : 'golfer-maker') + '.analytics.v2.member.' + uid)
+        } catch {}
+      }
       if (remember) {
         lastSync = null
         announce()
@@ -222,17 +297,27 @@ const ProductUsage = (() => {
       return storePermission(uid, { golf: 0, baro: 0, link: false,
         [here]: allow ? level | ENGAGE : level & ~ENGAGE }, false, false)
     }
+    function removeLegacyGuest() {
+      env.sessionStorage.removeItem(service + '.analytics.v3.visit')
+      env.sessionStorage.removeItem(service + '.analytics.v2.visit')
+    }
     function clearGuest() {
       reset()
       verified = lastSync = null
-      try {
-        env.sessionStorage.removeItem(key(guest))
-        env.sessionStorage.removeItem(service + '.analytics.v2.visit')
-      } catch {}
+      env.clearTimeout?.(expiryTimer)
+      try { env.localStorage.removeItem(key(guest)) } catch { blocked.add(guest) }
+      try { removeLegacyGuest() } catch {}
     }
     function bindConsentCloud(getApi) {
       cloud = getApi
       recognized(account())
+      const { search, hash } = env.location || {}
+      // Never cover an invitation, authentication redirect or private route.
+      if (!configured || hash || search && search !== '?via=sms' || account() !== guest) return
+      env.setTimeout?.(() => {
+        if (account() === guest && choice()?.pending && !env.document?.querySelector('dialog[open]'))
+          env.ConsentCenter?.open(usage)
+      }, 0)
     }
     // An app can always withdraw locally. A server read can reduce permissions,
     // never switch a new device on. Do not overwrite a newer remote withdrawal.
@@ -286,7 +371,9 @@ const ProductUsage = (() => {
       }
     }
     const online = () => env.navigator.onLine === true
-    const current = s => s === session && s.uid === account() && s.link === linked(s.uid) && authorized(s.uid) && online()
+    const sameIdentity = s => s.link === linked(s.uid) &&
+      (s.uid !== guest || !s.link || s.device === read(guest)?.device)
+    const current = s => s === session && s.uid === account() && sameIdentity(s) && authorized(s.uid) && online()
     const safePage = () => product.safePage(env.location) && !env.location.search &&
       [path, path + 'index.html'].includes(env.location.pathname)
     function loadModule(file, name) {
@@ -395,14 +482,15 @@ const ProductUsage = (() => {
     }
     function ensureSession(uid, now) {
       const link = linked(uid)
-      if (session && (uid !== session.uid || link !== session.link || now - session.last >= 1800000 || now < session.last)) {
+      if (session && (uid !== session.uid || !sameIdentity(session) || now - session.last >= 1800000 || now < session.last)) {
         const samePage = uid === opened
         reset()
         if (samePage) opened = uid
       }
       if (!session) session = {
         uid, link, scope: link ? 'linked:v3' : 'app:v3:' + service,
-        device: (env.crypto || globalThis.crypto).randomUUID(), id: now, entry: entryType(),
+        device: link && uid === guest ? read(guest).device : (env.crypto || globalThis.crypto).randomUUID(),
+        id: now, entry: entryType(),
       }
       session.last = now
       return session
@@ -446,6 +534,7 @@ const ProductUsage = (() => {
         // Keep the classification local to the HTTP V2 event, out of targeting.
         props.entry_type = s.entry
         props.visitor_type = uid === guest ? 'guest' : 'member'
+        props.identity_scope = props.visitor_type + (s.link ? '_linked' : '_app')
         const link = replayProperty(s)
         if (link) props[replayID] = link
         if (name === 'replay_started' && !link) return false
@@ -493,6 +582,7 @@ const ProductUsage = (() => {
       try {
         const uid = account()
         recognized(uid)
+        if (uid === guest) scheduleExpiry()
         void reconcile(uid)
         if (!authorized(uid) || !online()) { if (session) reset(); return }
         const s = ensureSession(uid, Date.now())
@@ -530,13 +620,27 @@ const ProductUsage = (() => {
       env.document.addEventListener('click', interaction, true)
       env.document.addEventListener('change', interaction, true)
       env.addEventListener('storage', e => {
+        // A second open app can receive a decision while it is still asking.
+        // Dismiss its first-visit prompt, never save a stale draft over that choice.
+        if (e.key === key(guest) && account() === guest && permission(guest))
+          env.document.querySelector?.('#consent-center[open][data-first-visit]')?.close()
+        if (account() === guest && e.key === declined(here)) { announce(); return }
         if (!e.key || e.key === key(account()) ||
           (service === 'golfer-maker' ? e.key === 'gm-session' : e.key === 'baro.auth.present')) {
-          if (e.key === key(account()) && session && session.link === linked(session.uid) &&
+          if (e.key === key(account()) && session && sameIdentity(session) &&
               authorized(session.uid) && e.oldValue && e.newValue) {
             try {
               const [a,b] = [e.oldValue,e.newValue].map(v=>JSON.parse(v))
-              if (a[here] === b[here] && a.link === b.link) { announce(); return }
+              if (a.link === b.link && a.device === b.device && (a[here] === b[here] || session.uid === guest)) {
+                if (a[here] !== b[here]) {
+                  if (!(b[here] & REPLAY)) stopReplay()
+                  if (!(b[here] & ENGAGE)) stopEngagement()
+                  activate()
+                }
+                if (session.uid === guest) scheduleExpiry()
+                announce()
+                return
+              }
             } catch {}
           }
           reset()

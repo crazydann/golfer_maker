@@ -7,10 +7,13 @@ import traceback
 
 from playwright.sync_api import sync_playwright
 
+from tools.guest_fixture import guest_page
+
 
 def check(browser, reduced=False):
     width, height = (320, 620) if reduced else (390, 844)
-    page = browser.new_page(
+    page = guest_page(
+        browser,
         viewport={"width": width, "height": height}, has_touch=True, is_mobile=True,
         reduced_motion="reduce" if reduced else "no-preference",
     )

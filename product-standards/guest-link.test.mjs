@@ -1,0 +1,300 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import test from 'node:test'
+
+const require = createRequire(import.meta.url)
+const { create } = require('../vendor/amplitude/client.js')
+const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8')
+// Each CI job checks out only its own app. Check its deployed configuration
+// against the adapter's pinned pair without copying or logging public keys.
+const golf = require('../analytics/events.json').service === 'golfer-maker'
+const own = read(golf ? 'assets/portfolio.js' : 'vendor/account/config.js')
+const [, ownKey, region] = own.match(/projectKey:\s*'([a-f0-9]{32})',\s*region:\s*'([A-Z]{2})'/) || []
+const pins = new Set(read('vendor/amplitude/client.js').match(/\b[a-f0-9]{32}\b/g))
+assert.ok(region === 'US' && pins.size === 2 && pins.has(ownKey), 'Expected both approved destinations')
+const peerKey = [...pins].find(key => key !== ownKey)
+const keys = golf ? { golf: ownKey, baro: peerKey } : { baro: ownKey, golf: peerKey }
+const off = { golf: 0, baro: 0, link: false }
+const separate = { golf: 3, baro: 5, link: false }
+const linked = { ...separate, link: true }
+const member = 'sharedTestAccount01'
+
+function storage(data, change = () => {}) {
+  function write(key, value) {
+    const before = data.get(key) ?? null
+    if (value === before) return
+    if (value === null) data.delete(key)
+    else data.set(key, value)
+    change({ key, oldValue: before, newValue: value })
+  }
+  return { getItem: key => data.get(key) ?? null, setItem: write, removeItem: key => write(key, null) }
+}
+
+// The browser updates storage synchronously but dispatches events later, to
+// other tabs only. Each tab has its own session storage and mocked transport.
+function browser(t) {
+  const data = new Map(), tabs = [], events = [], timers = new Set()
+  let random = 0, cloud = 0
+  t.after(() => assert.equal(cloud, 0, 'Guests must not use the member API'))
+  function open(app, legacy = false) {
+    const service = app === 'golf' ? 'golfer-maker' : 'baro-align'
+    const path = app === 'golf' ? '/golfer_maker/' : '/baro-align/'
+    const product = { service, path, safePage: () => false, actions: new Set(),
+      events: new Set(['service_opened', 'session_started', 'test_action']) }
+    const target = new EventTarget(), sent = []
+    const localStorage = storage(data, change => {
+      for (const peer of tabs) if (peer !== target) events.push(() => {
+        peer.dispatchEvent(Object.assign(new Event('storage'), change))
+      })
+    })
+    const sessionStorage = storage(new Map())
+    if (legacy) {
+      const marker = region + ':' + keys[app]
+      sessionStorage.setItem(service + '.analytics.v2.visit', marker + ':replay:engage')
+      sessionStorage.setItem(service + '.analytics.v3.visit', JSON.stringify({
+        ...off, [app]: 7, version: '20261216', time: Date.now(), projects: { [app]: marker },
+        revision: 0, dirty: false, age: true, overseas: true,
+      }))
+    }
+    tabs.push(target)
+    const env = {
+      localStorage, sessionStorage, navigator: { onLine: true },
+      location: { origin: 'https://crazydann.github.io', pathname: path },
+      document: { hidden: true, querySelector: () => null, addEventListener() {} },
+      MutationObserver: class { observe() {} disconnect() {} },
+      addEventListener: target.addEventListener.bind(target),
+      dispatchEvent: target.dispatchEvent.bind(target), Event,
+      setTimeout(fn, delay) {
+        const timer = { fn, at: Date.now() + delay }
+        timers.add(timer)
+        return timer
+      },
+      clearTimeout(timer) { timers.delete(timer) },
+      crypto: { subtle: crypto.subtle, randomUUID() { random++; return crypto.randomUUID() } },
+      fetch: async (url, request) => {
+        const body = JSON.parse(request.body)
+        sent.push(...body.events)
+        return { ok: url === 'https://api2.amplitude.com/2/httpapi' && body.api_key === keys[app] }
+      },
+    }
+    let uid, changes = 0
+    target.addEventListener('consentchange', () => changes++)
+    const client = create(product, { projectKey: keys[app], region }, () => uid, env, () => !uid)
+    client.bindConsentCloud(() => { if (!uid) cloud++ })
+    client.activate()
+    function login() {
+      client.clearGuest()
+      uid = member
+      if (app === 'golf') localStorage.setItem('gm-session', uid)
+      client.activate()
+    }
+    return { client, login, sent, changes: () => changes, send: () => client.record('test_action') }
+  }
+  return {
+    open, random: () => random,
+    flush() { while (events.length) events.shift()() },
+    tick() {
+      for (const timer of [...timers]) if (timer.at <= Date.now() && timers.delete(timer)) timer.fn()
+    },
+  }
+}
+
+async function record(tab, scope) {
+  assert.equal(await tab.send(), true)
+  const e = tab.sent.at(-1)
+  assert.equal(e.event_type, 'test_action')
+  assert.equal(e.event_properties.identity_scope, scope)
+  assert.ok(e.device_id)
+  if (scope.startsWith('guest_')) assert.ok(!('user_id' in e))
+  else assert.match(e.user_id, /^[a-f0-9]{64}$/)
+  return e
+}
+
+for (const [first, second] of [['golf', 'baro'], ['baro', 'golf']]) {
+  test(first + ' guest approval is scoped, linking requires confirmation and stops on withdrawal', async t => {
+    const b = browser(t), a = b.open(first, true), peer = b.open(second, true)
+    b.tick()
+    const only = { ...off, [first]: 1 }
+    for (const tab of [a, peer]) {
+      const view = tab.client.choice()
+      assert.ok(view.guest && view.paired && view.pending)
+      await view.prepare()
+      assert.equal(view.golf, 0)
+      assert.equal(view.baro, 0)
+      assert.equal(view.link, false)
+      assert.equal(view.save(only), false)
+      assert.equal(view.save({ ...only, link: true }, true), false)
+      assert.equal(await tab.send(), false)
+      assert.equal(tab.sent.length, 0)
+    }
+    assert.equal(b.random(), 0)
+    const old = peer.client.choice(), changes = peer.changes()
+    assert.equal(a.client.choice().save(only, true), true)
+    assert.equal(old.save(linked, true), false)
+    b.flush()
+    assert.ok(peer.changes() > changes)
+    await record(a, 'guest_app')
+    assert.equal(await peer.send(), false)
+    assert.equal(peer.sent.length, 0)
+    assert.equal(peer.client.choice().save(separate), false)
+    assert.equal(peer.client.choice().save(separate, true), true)
+    b.flush()
+    const one = await record(a, 'guest_app'), two = await record(peer, 'guest_app')
+    assert.notEqual(one.device_id, two.device_id)
+    assert.equal(a.client.choice().save(linked), false)
+    assert.equal(a.client.choice().save(linked, true), true)
+    b.flush()
+    const shared = (await record(peer, 'guest_linked')).device_id
+    assert.equal((await record(a, 'guest_linked')).device_id, shared)
+    assert.ok(![one.device_id, two.device_id].includes(shared))
+    assert.equal((await record(b.open(second), 'guest_linked')).device_id, shared)
+
+    const stale = peer.client.choice()
+    const pending = peer.send()
+    assert.equal(a.client.choice().save(only), true)
+    assert.equal(await pending, false)
+    assert.equal(stale.save(linked, true), false)
+    b.flush()
+    assert.equal(await peer.send(), false)
+    assert.notEqual((await record(a, 'guest_app')).device_id, shared)
+    assert.equal(a.client.replayEnabled() || a.client.engagementEnabled(), false)
+    assert.equal(peer.client.choice().save(off), true)
+    b.flush()
+    assert.equal(await a.send(), false)
+    assert.equal(await peer.send(), false)
+  })
+
+  test(first + ' expires first without renewing its grant or shortening ' + second, async t => {
+    let now = 1700000000000
+    t.mock.method(Date, 'now', () => now)
+    const b = browser(t), a = b.open(first), peer = b.open(second)
+    b.tick()
+    assert.equal(a.client.choice().save({ ...off, [first]: 1 }, true), true)
+    const firstEnd = now + 86400000
+    now += 3600000
+    const secondEnd = now + 86400000
+    assert.equal(peer.client.choice().save(linked, true), true)
+    b.flush()
+    assert.equal(a.client.choice().expiresAt, firstEnd)
+    assert.equal(peer.client.choice().expiresAt, secondEnd)
+    const shared = (await record(a, 'guest_linked')).device_id
+    now = firstEnd
+    const before = a.changes()
+    b.tick()
+    b.flush()
+    assert.ok(a.changes() > before)
+    assert.equal(await a.send(), false)
+    assert.equal(peer.client.choice().link, false)
+    assert.equal(peer.client.choice().expiresAt, secondEnd)
+    assert.notEqual((await record(peer, 'guest_app')).device_id, shared)
+    now = secondEnd
+    b.tick()
+    assert.equal(await peer.send(), false)
+  })
+}
+
+test('unlink and re-link replace the guest ID even before the other tab receives either event', async t => {
+  const b = browser(t), a = b.open('golf'), peer = b.open('baro')
+  assert.equal(a.client.choice().save(linked, true), true)
+  b.flush()
+  const old = (await record(peer, 'guest_linked')).device_id
+  const pending = peer.send(), stale = peer.client.choice()
+  assert.equal(a.client.choice().save(separate), true)
+  assert.equal(a.client.choice().save(linked, true), true)
+  assert.equal(await pending, false)
+  assert.equal(stale.save(off), false)
+  const replacement = (await record(a, 'guest_linked')).device_id
+  assert.notEqual(replacement, old)
+  assert.equal((await record(peer, 'guest_linked')).device_id, replacement)
+  b.flush()
+  assert.equal((await record(peer, 'guest_linked')).device_id, replacement)
+  assert.equal(peer.client.choice().save(separate), true)
+  b.flush()
+  const one = await record(a, 'guest_app'), two = await record(peer, 'guest_app')
+  assert.equal(new Set([old, replacement, one.device_id, two.device_id]).size, 4)
+})
+
+test('guest choice expires after 24 hours, including on an open tab and after a new session', async t => {
+  let now = 1700000000000
+  t.mock.method(Date, 'now', () => now)
+  const b = browser(t), a = b.open('golf')
+  a.client.choice().save(linked, true)
+  const prior = a.client.choice()
+  assert.equal(prior.time, now)
+  assert.equal(prior.expiresAt, now + 86400000)
+  const original = (await record(a, 'guest_linked')).device_id
+  now = prior.expiresAt - 1
+  const peer = b.open('baro')
+  assert.equal((await record(peer, 'guest_linked')).device_id, original)
+  now++
+  assert.equal(await peer.send(), false)
+  assert.equal(await a.send(), false)
+  assert.equal(a.client.choice().pending, true)
+  assert.equal(prior.save(linked, true), false)
+  assert.equal(b.open('golf').client.consent(), false)
+  assert.equal(peer.client.choice().save(linked, true), true)
+  assert.notEqual((await record(peer, 'guest_linked')).device_id, original)
+})
+
+test('declines and invalid or unconfirmed grants never create guest IDs or send events', async t => {
+  const b = browser(t), a = b.open('golf'), peer = b.open('baro')
+  const choice = a.client.choice()
+  for (const golf of [-1, 2, 4, 6, 8, '1']) {
+    assert.equal(choice.save({ ...off, golf }, true), false)
+  }
+  assert.equal(choice.save(linked, 1), false)
+  assert.equal(choice.save(off), true)
+  b.flush()
+  for (const tab of [a, peer]) {
+    assert.equal(await tab.send(), false)
+    assert.equal(tab.sent.length, 0)
+  }
+  assert.equal(b.random(), 0)
+})
+
+test('login ends guest sharing everywhere and keeps member scopes independent', async t => {
+  const b = browser(t), a = b.open('golf'), peer = b.open('baro')
+  a.client.choice().save(linked, true)
+  b.flush()
+  const guestId = (await record(peer, 'guest_linked')).device_id
+  const stale = a.client.choice()
+  a.login()
+  b.flush()
+  assert.equal(stale.save(linked, true), false)
+  assert.equal(await a.send(), false)
+  assert.equal(await peer.send(), false)
+  peer.login()
+  assert.equal(a.client.choice().save(separate, true), true)
+  b.flush()
+  const golf = await record(a, 'member_app'), baro = await record(peer, 'member_app')
+  assert.notEqual(golf.user_id, baro.user_id)
+  assert.ok(![golf.device_id, baro.device_id].includes(guestId))
+  assert.equal(peer.client.choice().save(linked, true), true)
+  b.flush()
+  const first = await record(a, 'member_linked'), second = await record(peer, 'member_linked')
+  assert.equal(first.user_id, second.user_id)
+  assert.ok(![golf.user_id, baro.user_id].includes(first.user_id))
+  const guest = b.open('baro')
+  assert.equal(await guest.send(), false)
+  assert.equal(guest.client.choice().save(off), true)
+  assert.equal((await record(a, 'member_linked')).user_id, first.user_id)
+})
+
+test('changing optional features on a linked peer does not count another launch', async t => {
+  const b = browser(t), golf = b.open('golf'), baro = b.open('baro')
+  const stats = { golf: 1, baro: 1, link: true }
+  assert.ok(golf.client.choice().save(stats, true))
+  b.flush()
+  const first = await record(baro, 'guest_linked')
+  assert.ok(golf.client.choice().save(linked, true))
+  b.flush()
+  assert.equal(baro.client.engagementEnabled(), true)
+  assert.ok(golf.client.choice().save(stats))
+  b.flush()
+  const after = await record(baro, 'guest_linked')
+  assert.equal(baro.client.engagementEnabled(), false)
+  assert.equal(first.device_id, after.device_id)
+  assert.equal(first.session_id, after.session_id)
+  assert.equal(baro.sent.filter(e => e.event_type === 'service_opened').length, 1)
+})

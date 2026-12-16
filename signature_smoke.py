@@ -67,7 +67,11 @@ def check_signature(browser):
     popup.locator(".shot-name button").tap()
     first = saved()
     assert first["signature"]["book"]["draw"]["nickname"] == name
-    assert first["journey"] == {"training": {"skills": {}, "days": [first["signature"]["savedOn"]]}}
+    # The practice day also records the latest time the training log saw.
+    day = first["signature"]["savedOn"]
+    seen = first["journey"]["training"]["seen"]
+    assert (seen + 9 * 3600000) // 86400000 == day
+    assert first["journey"] == {"training": {"skills": {}, "days": [day], "seen": seen}}
     assert {k: v for k, v in first.items() if k not in ("signature", "journey")} == initial
 
     page.reload()

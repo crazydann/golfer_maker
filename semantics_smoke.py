@@ -130,6 +130,9 @@ def check(browser):
             else actions.proceed()
         }
         if (state.phase !== 'end') throw Error('season')
+        // Each slot above opened at a later time. Training in the next year
+        // starts after the last of them, never on a clock set back.
+        window.now = Math.max(now, state.checkin.confirmedAt)
         renderCareer()
         actions.newYear()
         const write = Storage.prototype.setItem
@@ -142,6 +145,32 @@ def check(browser):
     }""")
     expect(tournament_entered=3, hole_completed=9, tournament_completed=3, season_completed=1,
            next_season_started=1, training_started=1, season_save_failed=1)
+
+    # A clock set back cannot start training. The notice counts once per
+    # opened panel, however often the clock refreshes or the skill changes.
+    notice = "#training .training-behind"
+    for opened in (1, 2):
+        page.evaluate("""() => {
+            window.now -= 3600000
+            popup.close()
+            actions.training()
+            actions.skillPick(1)
+        }""")
+        page.locator(notice).scroll_into_view_if_needed()
+        page.wait_for_function("n => signals.filter(([name]) => name === 'training_clock_blocked').length === n",
+                               arg=opened)
+        assert not page.locator("#training [data-do=trainStart]").count()
+        page.evaluate("""() => {
+            actions.skillPick(2)
+            Checkin.update()
+            actions.skillPick(1)
+        }""")
+        page.locator(notice).scroll_into_view_if_needed()
+        expect(training_clock_blocked=opened)
+        # Back on time, the open panel offers training again by itself.
+        advance(page.evaluate("now") + 3600000)
+        page.locator("#training [data-do=trainStart]").wait_for()
+    expect(training_clock_blocked=2, training_started=1)
     page.close()
     print("PASS semantic events · drills, daily credits, shots, matches, sharing, season and save failure")
 

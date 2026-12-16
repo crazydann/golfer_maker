@@ -14,6 +14,9 @@ const Training = (() => {
   const durations = [1, 15, 60, 240, 480].map((minutes) => minutes * 60000)
   const day = (now) => Math.floor((now + 9 * 3600000) / 86400000)
   const validTime = (now) => Number.isSafeInteger(now) && now >= 0
+  // Small corrections from network time are normal. Anything earlier than
+  // this is a clock set back, which must not shorten a timer.
+  const drift = 10 * 60000
 
   function trainingLog(s) {
     const journey = (s.journey ??= {})
@@ -28,8 +31,13 @@ const Training = (() => {
     return true
   }
 
+  // A clock set back cannot fill in earlier days of the rolling week.
   function practice(s, now) {
-    return s.phase === 'plan' && validTime(now) && practiceDay(trainingLog(s), day(now))
+    if (s.phase !== 'plan' || !validTime(now) || behind(s, now)) return false
+    const log = trainingLog(s)
+    if (!practiceDay(log, day(now))) return false
+    note(log, now)
+    return true
   }
 
   function rhythm(s, today) {
@@ -57,30 +65,50 @@ const Training = (() => {
     return log?.jobs ?? (log?.job ? [log.job] : [])
   }
 
+  // The latest time this save has recorded: a training change, a session
+  // start or a confirmed check-in. Older saves fall back to what they have.
+  function latest(s) {
+    const log = s.journey?.training
+    const times = [log?.seen, s.checkin?.confirmedAt, ...pending(log).map(job => job.start)]
+    return Math.max(0, ...times.filter(validTime))
+  }
+  const behind = (s, now) => now < latest(s) - drift
+  function note(log, now) {
+    log.seen = Math.max(validTime(log.seen) ? log.seen : 0, now)
+  }
+
   function read(s, now) {
     const today = day(now)
     const { discount } = rhythm(s, today)
     const playable = s.phase === 'plan' && validTime(now)
+    // Finished sessions can still be claimed. Only new ones wait for the clock.
+    const late = playable && behind(s, now)
     const jobs = pending(s.journey?.training)
       .map(job => ({ ...job, ready: now >= job.end }))
       .sort((a, b) => a.end - b.end || a.index - b.index)
     const rows = skills.map((_, index) => {
       const skill = form(s, index, today, discount)
       const job = jobs.find(j => j.index === index) ?? null
-      return { ...skill, job, canStart: playable && !job && skill.duration > 0 }
+      return { ...skill, job, canStart: playable && !late && !job && skill.duration > 0 }
     })
     const startCount = rows.filter(row => row.canStart).length
     const readyCount = jobs.filter(job => job.ready).length
-    return { rows, jobs, startCount, readyCount, available: playable && startCount + readyCount > 0 }
+    return {
+      rows, jobs, startCount, readyCount, available: playable && startCount + readyCount > 0,
+      behind: late, resume: late ? latest(s) - drift : 0,
+    }
   }
 
   function start(s, index, now) {
     if (!Number.isInteger(index) || !skills[index]) return false
     const { duration, lost, canStart } = read(s, now).rows[index]
-    if (!canStart || !validTime(now + duration)) return false
+    // Within the allowed drift, a session still starts from the latest time.
+    const at = Math.max(now, latest(s))
+    if (!canStart || !validTime(at + duration)) return false
     const log = trainingLog(s)
-    log.jobs = [...pending(log), { index, start: now, end: now + duration, restore: lost > 0 }]
+    log.jobs = [...pending(log), { index, start: at, end: at + duration, restore: lost > 0 }]
     delete log.job
+    note(log, at)
     return true
   }
 
@@ -97,16 +125,17 @@ const Training = (() => {
     practiceDay(log, today)
     log.jobs = pending(log).filter(job => job.index !== index)
     delete log.job
+    note(log, now)
     return { index, level, restore }
   }
 
   // Only confirmed activities refresh form. The last slot can also close the week.
   function maintain(s, activity, now) {
     const index = activities.findIndex((ids) => ids.includes(activity))
-    if (index < 0 || !validTime(now)) return -1
+    if (index < 0 || !validTime(now) || behind(s, now)) return -1
     const today = day(now)
     const log = trainingLog(s)
-    practiceDay(log, today)
+    if (practiceDay(log, today)) note(log, now)
     const entry = log.skills[index]
     if (!entry || pending(log).some(job => job.index === index) || today < entry.day) return -1
     entry.day = today

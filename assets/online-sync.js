@@ -49,18 +49,32 @@ const OnlineSync = (() => {
       try { localStorage.removeItem('golfer-maker-firebase-web') } catch {}
     }).catch(() => {})
 
+  // Seats this UID holds in matches it has not finished or fully sent.
+  // Another Firebase user cannot continue them from this browser.
+  const seats = uid => !uid ? 0 : book.filter(e => e.uid === uid && (B.pending(e) || B.dirty(e))).length +
+    Number(joining?.uid === uid)
+  const stored = (rooms, draft) => JSON.stringify(draft ? { rooms, joining: draft } : rooms)
+
   function useAccount(uid) {
     if (reserving) throw Error('pending')
     leave()
     connection = null
     lastRefresh = 0
     if (uid === account) return
-    const guest = !account && uid && !broken && (book.length || joining) &&
-      book.every(e => e.uid === uid) && (!joining || joining.uid === uid)
     const destination = uid ? guestKey + '-' + uid : guestKey
-    if (guest && !localStorage.getItem(destination)) {
-      localStorage.setItem(destination, saved)
-      localStorage.removeItem(guestKey)
+    // A guest who links an account keeps the seats claimed with that UID.
+    // Entries from an earlier anonymous user stay in the guest book and
+    // never block the rest from moving.
+    if (!account && uid && !broken && !localStorage.getItem(destination)) {
+      const mine = book.filter(e => e.uid === uid)
+      const draft = joining?.uid === uid ? joining : null
+      if (mine.length || draft) {
+        const rest = book.filter(e => e.uid !== uid)
+        const other = draft ? null : joining
+        localStorage.setItem(destination, stored(mine, draft))
+        if (rest.length || other) localStorage.setItem(guestKey, stored(rest, other))
+        else localStorage.removeItem(guestKey)
+      }
     }
     account = uid
     key = destination
@@ -329,7 +343,7 @@ const OnlineSync = (() => {
   }
 
   return {
-    setup, useAccount, restore, listen, byToken, preview, enter, play, watch, leave, refresh, errorText,
+    setup, useAccount, restore, listen, byToken, preview, enter, play, watch, leave, refresh, errorText, seats,
     rooms: () => book, problem: id => problems.get(id),
     hasReservation: () => !!joining || reserving || !!recovery || sends.size > 0 || broken,
     configured: () => configured, enabled: () => configured || book.length > 0,

@@ -49,6 +49,40 @@ const MemberView = (() => {
       ? '<button class="member-sub" data-do="memberSwitch">다른 계정으로 로그인</button>'
       : '<small>진행 중인 온라인 대결과 점수 전송을 마치면 계정을 바꿀 수 있어요.</small>'
   }
+  // Logging in to an existing account replaces this browser's anonymous user.
+  // Its unfinished online matches cannot follow, so the guest decides first.
+  const guestSeats = uid => OnlineSync.seats(uid) > 0
+  const seatsNote = uid => `게스트로 진행 중인 온라인 경기 ${OnlineSync.seats(uid)}개는 이 기기에서 더 이어갈 수 없어요. ` +
+    '남은 홀과 보내지 못한 점수는 친구 경기에 반영되지 않아요.'
+  function seatsWarned() { usage.record('guest_match_warning_viewed') }
+  function seatsLeft() { usage.record('guest_match_login_continued') }
+  function leaveSeats(uid) {
+    panel(`<div id="guest-seats" role="alert"><h3>게스트 경기를 두고 로그인할까요?</h3>
+        <p>이미 가입한 계정이에요. 로그인하면 ${seatsNote(uid)}</p></div>
+      <small>경기를 마치고 점수를 보낸 뒤 로그인하면 친구 경기에 빈자리가 남지 않아요.</small>
+      <button class="primary" data-do="memberKeepGuest">게스트로 경기 계속하기</button>
+      <button class="member-sub" data-do="memberLeaveGuest">경기를 두고 로그인</button>`)
+    // The Google window may still cover this tab when its answer arrives.
+    const warning = $('guest-seats')
+    observeMilestone(warning, warning, seatsWarned)
+  }
+  async function leaveGuest() {
+    if (busy || !service || !$('guest-seats')) return
+    busy = true
+    try {
+      seatsLeft()
+      stage('기존 계정으로 로그인하고 있어요…')
+      user = await service.continueLogin()
+      await fetchAccount()
+    } catch (err) { if (onScreen()) problem(err) }
+    finally { busy = false }
+  }
+  function keepGuest() {
+    if (busy) return
+    service?.cancelLogin()
+    usage.record('guest_match_login_cancelled')
+    popup.close()
+  }
   function problem(err) {
     const setup = service?.setupIssue?.(err)
     panel(`<p role="alert">${message(err)}</p>
@@ -191,7 +225,8 @@ const MemberView = (() => {
         <button class="member-sub" data-do="emailReset">비밀번호 재설정</button>
         <button class="member-sub" data-do="member">다른 로그인 방법</button>`}`)
     const form = $('member-credentials'), email = $('auth-email'), password = $('auth-password')
-    const submit = form.querySelector('[type=submit]'), label = submit.textContent
+    const submit = form.querySelector('[type=submit]')
+    let label = submit.textContent, warned = false, left = false
     email.value = previous
     if (password) $('auth-reveal').onclick = function () {
       const reveal = password.type === 'password'
@@ -203,6 +238,23 @@ const MemberView = (() => {
       event.preventDefault()
       if (busy || !form.isConnected) return
       if (staleSeason()) return location.reload()
+      // Joining links the guest and keeps every seat. Logging in replaces it.
+      const guest = !create && !reset && service.guest()
+      if (guest && !warned && guestSeats(guest)) {
+        warned = true
+        // As in the Google choice, keeping the match is the main action.
+        label = submit.textContent = '경기를 두고 로그인'
+        submit.className = 'secondary full'
+        $('auth-notice').textContent = '기존 계정으로 로그인하면 ' + seatsNote(guest)
+        submit.insertAdjacentHTML('beforebegin',
+          '<button type="button" class="primary" data-do="memberKeepGuest">게스트로 경기 계속하기</button>')
+        seatsWarned()
+        return
+      }
+      if (warned && !left) {
+        left = true
+        seatsLeft()
+      }
       busy = true
       const controls = $('membership').querySelectorAll('input,button')
       controls.forEach(control => { control.disabled = true })
@@ -395,11 +447,15 @@ const MemberView = (() => {
     busy = true
     try {
       authStarted()
-      const handshake = service.login()
+      const handshake = service.login(guestSeats)
       stage('Google 로그인을 기다리고 있어요…')
       user = await handshake
       await fetchAccount()
-    } catch (err) { if (onScreen()) problem(err) }
+    } catch (err) {
+      if (err.message !== 'guest-seats') { if (onScreen()) problem(err) }
+      else if (onScreen()) leaveSeats(service.guest())
+      else service.cancelLogin()
+    }
     finally { busy = false }
   }
 
@@ -566,6 +622,7 @@ const MemberView = (() => {
       emailReset: () => emailForm('reset'), emailSubmit: () => {},
       emailResend: () => verify(true), emailVerify: () => verify(false),
       memberRetry: open, memberSwitch: switchAccount,
+      memberLeaveGuest: leaveGuest, memberKeepGuest: keepGuest,
       memberRename: () => editor(true), memberRegister: () => {},
       memberKeep: () => resolve(false), memberRestore: () => resolve(true),
       memberToggle: async () => {

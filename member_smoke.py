@@ -303,6 +303,24 @@ def shot(page, hole, pick):
     page.locator(f"#online-room[data-hole='{hole + 1}']").wait_for()
 
 
+GUEST_BOOK = """(() => {
+    const data = JSON.parse(localStorage.getItem('golfer-maker-online-1'))
+    return (Array.isArray(data) ? data : data.rooms).map(e => e.uid)
+})()"""
+
+
+def guest_match(page):
+    # Opening an online room gives the guest's anonymous user a seat in it.
+    page.tap(HOME)
+    tap(page, "online")
+    tap(page, "onlineCreate")
+    page.locator("#online-room .online-seat[data-id='1'][data-holes='0']").wait_for()
+    uid = page.evaluate("import('./assets/firebase-transport.js').then(async m => (await m.connect()).uid)")
+    assert page.evaluate("uid => OnlineSync.seats(uid)", uid) == 1
+    page.tap(CLOSE)
+    return uid
+
+
 def confirm_demo_mail(page, email, new_password=None):
     # Redeem the one-time code directly on loopback. Do not follow a link from
     # the message or send a test credential to any configured external domain.
@@ -378,6 +396,26 @@ def check_email_member(browser, suffix):
     assert restore.evaluate("state.player") == golf["player"]
     restore.close()
 
+    # Logging in replaces a guest who holds a seat. The guest decides first,
+    # and the open room stays with the guest instead of joining the account.
+    other = phone(browser, errors, "other" + suffix)
+    create(other, "저녁산책")
+    seat = guest_match(other)
+    settings(other)
+    tap(other, "memberEmail")
+    other.fill("#auth-email", email)
+    other.fill("#auth-password", password)
+    tap(other, "emailSubmit")
+    other.locator("#auth-notice").filter(has_text="온라인 경기 1개").wait_for()
+    other.locator("dialog [data-do=memberKeepGuest]").wait_for()
+    assert other.evaluate("MemberView.api().guest()") == seat
+    assert other.evaluate("localStorage.getItem('gm-session')") is None
+    tap(other, "emailSubmit")
+    other.locator("dialog [data-do=memberRestore]").wait_for()
+    assert other.evaluate("MemberView.profile()") == profile
+    assert other.evaluate(GUEST_BOOK) == [seat]
+    other.close()
+
     # If the game was closed while reading the mail, Auth can load the
     # verified profile with an old token. The first Firestore read must work.
     fresh = phone(browser, errors, "fresh" + suffix)
@@ -391,6 +429,31 @@ def check_email_member(browser, suffix):
     assert not errors, errors
     fresh.close()
     print("PASS guest UID, verified email signup, password reset and fresh device restore", flush=True)
+    print("PASS email login warns a guest with an open online match before replacing it", flush=True)
+
+
+def check_guest_seats(browser, errors, identity, number):
+    # The same Google account was registered in another browser.
+    page = phone(browser, errors, identity, large=True)
+    create(page, "새벽연습")
+    seat = guest_match(page)
+    settings(page)
+    tap(page, "memberLogin")
+    page.locator("#guest-seats").filter(has_text="온라인 경기 1개").wait_for()
+    tap(page, "memberKeepGuest")
+    page.wait_for_function("!popup.open")
+    assert page.evaluate("MemberView.api().guest()") == seat
+    assert page.evaluate("localStorage.getItem('gm-session')") is None
+    assert page.evaluate("uid => OnlineSync.seats(uid)", seat) == 1
+    settings(page)
+    tap(page, "memberLogin")
+    page.locator("#guest-seats").wait_for()
+    tap(page, "memberLeaveGuest")
+    page.locator("dialog [data-do=memberRestore]").wait_for()
+    assert page.evaluate("MemberView.profile().number") == number
+    assert page.evaluate(GUEST_BOOK) == [seat]
+    page.close()
+    print("PASS Google login asks a guest with an open online match, keeps or leaves it", flush=True)
 
 
 def check_members(browser):
@@ -405,6 +468,7 @@ def check_members(browser):
     golf = create(host, "해오름")
     shared_uid = companion_login(host)
     number = register(host, name, shared_uid=shared_uid)
+    check_guest_seats(browser, errors, host_id, number)
     guest = phone(browser, errors, "bob" + suffix, large=True)
     create(guest, "한강주말골퍼")
     assert register(guest, friend, duplicate=name, email="bob" + suffix + "@example.test") != number

@@ -369,6 +369,22 @@
       "unkeyed:a": {
         "count": 2,
         "exclude": "가입 시 이용약관과 개인정보 처리방침을 읽은 사실은 제외"
+      },
+      "do:memberKeepGuest": {
+        "count": 2,
+        "event": "guest_match_login_cancelled",
+        "serve": {
+          "assets/members-api.js": "analytics/stages/members-api.js"
+        },
+        "stage": "analytics/stages/guest-seats.js"
+      },
+      "do:memberLeaveGuest": {
+        "count": 1,
+        "event": "guest_match_login_continued",
+        "serve": {
+          "assets/members-api.js": "analytics/stages/members-api.js"
+        },
+        "stage": "analytics/stages/guest-seats.js"
       }
     },
     "assets/field.js": {

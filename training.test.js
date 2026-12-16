@@ -324,6 +324,81 @@ test('one timer per skill, with simultaneous and out-of-order results and indepe
   assert.deepEqual(training.rhythm(saved, day), { count: 1, bonus: 0, discount: 0 })
 })
 
+test('a clock set back cannot start a session that ends earlier or fill earlier practice days', () => {
+  const s = game.create()
+  const now = learn(s, [4])
+  const hour = 3600000
+  // Set the phone eight hours back, then forward again: no early result.
+  const back = now - 8 * hour
+  const before = structuredClone(s)
+  const late = training.read(s, back)
+  assert.equal(late.behind, true)
+  // It starts again by itself ten minutes before the latest record.
+  assert.equal(late.resume, now - 10 * minute)
+  assert.equal(training.read(s, late.resume - 1).behind, true)
+  assert.equal(training.read(s, late.resume).behind, false)
+  assert.equal(training.read(s, now).resume, 0)
+  assert.equal(late.startCount, 0)
+  assert.equal(late.rows[0].canStart, false)
+  assert.equal(training.start(s, 0, back), false)
+  assert.equal(training.practice(s, back), false)
+  assert.equal(training.maintain(s, 'balance', back), -1)
+  assert.deepEqual(s, before)
+  assert.ok(training.start(s, 0, now))
+  assert.equal(training.read(s, now).jobs[0].end, now + durations[4])
+  assert.equal(training.claim(s, now + durations[4] - 1), false)
+  // A small network time correction still starts from the latest time.
+  const copy = structuredClone(before)
+  const drift = now - 5 * minute
+  assert.equal(training.read(copy, drift).behind, false)
+  assert.ok(training.start(copy, 1, drift))
+  assert.equal(training.read(copy, drift).jobs[0].end, now + durations[0])
+  // Earlier days of the rolling week cannot be filled in afterwards.
+  const week = game.create()
+  assert.ok(training.practice(week, date(6)))
+  for (let i = 0; i < 6; i++) assert.equal(training.practice(week, date(i)), false)
+  assert.equal(training.rhythm(week, day + 6).count, 1)
+})
+
+test('a confirmed check-in also marks the latest time, and finished sessions can still be claimed', () => {
+  const s = game.create()
+  assert.ok(game.life.set(s, 0, { slots: ['balance', 'video', 'family'] }))
+  assert.ok(game.life.confirm(s, date(0) + 6 * 3600000))
+  const confirmed = s.checkin.confirmedAt
+  assert.equal(training.read(s, confirmed - 11 * minute).behind, true)
+  assert.equal(training.start(s, 0, confirmed - 11 * minute), false)
+  assert.equal(training.read(s, confirmed - 9 * minute).behind, false)
+  assert.ok(training.start(s, 0, confirmed))
+  assert.ok(training.start(s, 1, confirmed + minute))
+  // A forward jump is not detectable here. It is remembered as the latest time.
+  const ahead = confirmed + 3600000
+  assert.deepEqual(training.claim(s, ahead, 0), { index: 0, level: 1, restore: false })
+  assert.equal(s.journey.training.seen, ahead)
+  // Back at the real time, a new session waits but a finished one is claimable.
+  const real = confirmed + 5 * minute
+  const back = training.read(s, real)
+  assert.deepEqual([back.behind, back.startCount, back.readyCount, back.available], [true, 0, 1, true])
+  assert.equal(training.start(s, 2, real), false)
+  assert.deepEqual(training.claim(s, real, 1), { index: 1, level: 1, restore: false })
+  assert.equal(s.journey.training.seen, ahead)
+  assert.equal(training.read(s, real).available, false)
+  assert.ok(training.start(s, 2, ahead))
+  assert.equal(training.read(s, ahead).jobs[0].end, ahead + durations[0])
+})
+
+test('saves without a recorded time behave as before and accept their first session', () => {
+  const s = game.create()
+  delete s.checkin
+  assert.equal(training.read(s, 0).behind, false)
+  assert.ok(training.start(s, 0, 0))
+  assert.equal(s.journey.training.seen, 0)
+  const legacy = JSON.parse(JSON.stringify(s))
+  delete legacy.journey.training.seen
+  assert.equal(training.read(legacy, 0).behind, false)
+  assert.ok(training.claim(legacy, minute))
+  assert.equal(legacy.journey.training.seen, minute)
+})
+
 test('a v21 timer is preserved on a new start, maintenance and a season change', () => {
   const s = game.create({ name: '진' })
   learn(s, [2, 1])

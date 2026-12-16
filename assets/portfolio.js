@@ -17,11 +17,12 @@ const GolfPortfolio = (() => {
     service: 'golfer-maker', path: '/golfer_maker/',
     events: new Set(`service_opened replay_started session_started session_resumed screen_viewed control_activated
       standalone_opened auth_screen_viewed auth_started member_card_viewed cloud_save_failed cloud_save_started
-      cloud_save_finished restore_finished creator_viewed golfer_option_changed coaching_step_completed
+      cloud_save_finished restore_finished guest_match_warning_viewed guest_match_login_continued
+      guest_match_login_cancelled creator_viewed golfer_option_changed coaching_step_completed
       coaching_plan_chosen golfer_created intro_mission_completed intro_reward_claimed opportunity_selected
       schedule_changed schedule_slot_completed daily_lesson_answered daily_hole_completed daily_series_completed
       training_started training_ready_seen training_claimed skill_level_changed form_recovery_offered
-      form_restored practice_day_credited growth_reviewed practice_started shot_setup_changed shot_played
+      training_clock_blocked form_restored practice_day_credited growth_reviewed practice_started shot_setup_changed shot_played
       shot_result_viewed practice_retried signature_saved signature_used swing_viewed swing_playback_changed
       favorite_changed shop_offer_viewed gear_purchased marker_equipped story_decision_applied focus_selected
       journey_completed tournament_entered hole_completed tournament_completed season_completed

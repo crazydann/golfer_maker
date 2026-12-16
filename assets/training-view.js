@@ -18,6 +18,7 @@ const TrainingView = (() => {
   function teaser(now, session = read(state, now)) {
     const { rows, jobs, available, readyCount, startCount } = session
     if (readyCount) return readyCount === 1 ? skills[jobs[0].index].name + ' · 완료 확인' : `${readyCount}종목 완료 확인`
+    if (session.behind) return '기기 시간 확인 필요'
     if (jobs.length) return startCount ? `진행 중 ${jobs.length} · 시작 가능 ${startCount}` : countdown(now, session)
     const restore = rows.findIndex((row) => row.lost)
     if (restore >= 0) return skills[restore].name + ' · 1분 복습'
@@ -107,12 +108,12 @@ const TrainingView = (() => {
     const seconds = Math.ceil(ms / 1000)
     return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(pad).join(':')
   }
-  function finish(end, now) {
-    const date = day(end) - day(now)
-    const label = date === 0 ? '오늘' : date === 1 ? '내일' : g.life.dateInfo(day(end)).md
-    const time = new Date(end + 9 * 3600000).toISOString().slice(11, 19)
-    return `${label} ${time} 완료 · 한국 시간`
+  function moment(time, now) {
+    const date = day(time) - day(now)
+    const label = date === 0 ? '오늘' : date === 1 ? '내일' : g.life.dateInfo(day(time)).md
+    return label + ' ' + new Date(time + 9 * 3600000).toISOString().slice(11, 19)
   }
+  const finish = (end, now) => moment(end, now) + ' 완료 · 한국 시간'
 
   function action(session, index, now) {
     const { rows, jobs, available } = session
@@ -129,6 +130,11 @@ const TrainingView = (() => {
           ${name} Lv.${level} ${job.restore ? '회복' : '완료'} 확인</button>
         <small>확인하면 실전에 반영돼요.</small>`
     }
+    // A clock set back cannot finish a new session early.
+    if (session.behind)
+      return `<p class="training-hint training-behind" role="status">기기 시간이 마지막 훈련 기록보다 이전이에요.
+        날짜와 시간을 자동 설정으로 맞춰 주세요.</p>
+        <small>시간이 맞다면 ${moment(session.resume, now)}부터 시작할 수 있어요 · 한국 시간</small>`
     if (!row.duration) {
       if (!available && !jobs.length) return '<small>모든 종목에서 최고 레벨을 달성했어요.</small>'
       const next = recommended(session, day(now))
@@ -155,10 +161,14 @@ const TrainingView = (() => {
 
   function watchAction({ job, lost }, index) {
     const log = state.journey?.training
+    const behind = popup.querySelector('.training-behind')
     if (job?.ready) {
       const original = log.jobs?.find(item => item.index === index) ?? log.job
       observeMilestone(popup.querySelector('[data-do=trainClaim]:enabled'), original,
         () => usage.record('training_ready_seen'))
+    } else if (behind) {
+      // Once per opened panel, however often the clock or plan refreshes.
+      observeMilestone(behind, $('training'), () => usage.record('training_clock_blocked'))
     } else if (lost && !job) {
       observeMilestone(popup.querySelector('[data-do=trainStart]'), log.skills[index],
         () => usage.record('form_recovery_offered'))
@@ -171,7 +181,7 @@ const TrainingView = (() => {
     const today = day(now)
     const session = read(state, now)
     const index = selected ?? recommended(session, today)
-    const content = `<div class="training-plan" data-index="${index}" data-day="${today}" data-ready="${session.readyCount}">
+    const content = `<div class="training-plan" data-index="${index}" data-day="${today}" data-ready="${session.readyCount}" data-behind="${session.behind}">
       ${week(today)}
       <div class="training-picks" role="group" aria-label="훈련 종목">${choices(session, index)}</div>
       ${detail(index, session, today, receipt)}
@@ -239,7 +249,8 @@ const TrainingView = (() => {
     if (plan) {
       const index = Number(plan.dataset.index)
       const job = session.rows[index].job
-      if (Number(plan.dataset.day) !== day(now) || Number(plan.dataset.ready) !== session.readyCount)
+      if (Number(plan.dataset.day) !== day(now) || Number(plan.dataset.ready) !== session.readyCount ||
+          plan.dataset.behind !== String(session.behind))
         open(index)
       else if (job && !job.ready) {
         const timer = plan.querySelector('[data-do=trainClaim] span')
@@ -248,7 +259,9 @@ const TrainingView = (() => {
     }
     // An unclaimed result must not stop the other clocks.
     const next = session.jobs[session.readyCount]
-    return next ? (next.end - now) % 1000 || 1000 : Infinity
+    const wait = next ? (next.end - now) % 1000 || 1000 : Infinity
+    // A clock behind the latest record unblocks by itself when it passes it.
+    return session.behind ? Math.min(wait, session.resume - now) : wait
   }
 
   return {

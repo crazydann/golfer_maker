@@ -24,9 +24,22 @@ PROBE = """
 """
 
 
-def local_asset(route):
+def staged(relative):
+    # Synthetic state for controls a fresh page cannot reach. Only the app's
+    # own files under analytics/stages/ can stand in for one of its modules.
+    path = (ROOT / relative).resolve()
+    if not path.is_relative_to(ROOT / "analytics" / "stages") or not path.is_file():
+        raise ValueError(f"{relative} must be a file in analytics/stages/")
+    return path
+
+
+def local_asset(route, serve=None):
     url = urlsplit(route.request.url)
-    path = (ROOT / (unquote(url.path).lstrip("/") or "index.html")).resolve()
+    relative = unquote(url.path).lstrip("/") or "index.html"
+    # A replacement can still import the original with a query string.
+    if serve and not url.query and relative in serve:
+        return route.fulfill(path=staged(serve[relative]))
+    path = (ROOT / relative).resolve()
     if (url.scheme + "://" + url.netloc != ORIGIN or not path.is_relative_to(ROOT)
             or not path.is_file() or ".git" in path.relative_to(ROOT).parts):
         route.abort()
@@ -51,10 +64,13 @@ def exercise(browser, key, binding, *, check_start=False):
     context = browser.new_context(service_workers="block", viewport={"width": 390, "height": 844},
                                   has_touch=True, is_mobile=True, reduced_motion="reduce")
     try:
-        context.route("**/*", local_asset)
+        serve = binding.get("serve", {})
+        context.route("**/*", lambda route: local_asset(route, serve))
         page = context.new_page()
         page.set_default_timeout(5000)
         page.goto(ORIGIN + "/")
+        if "stage" in binding:
+            page.evaluate(staged(binding["stage"]).read_text(encoding="utf-8"))
         for control in binding.get("before", []):
             page.locator(selector(control)).tap()
         page.evaluate("window.qaSignals.length = 0")

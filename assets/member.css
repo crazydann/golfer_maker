@@ -84,8 +84,8 @@
 #membership #member-error { color: #ffb2a4; }
 #membership #member-check, .member-line b { color: var(--green); }
 #membership .primary:disabled { opacity: .55; }
-#membership .primary[aria-busy=true] { opacity: 1; }
-#membership .primary[aria-busy=true]::before {
+#membership :is(.primary, .secondary)[aria-busy=true] { opacity: 1; }
+#membership :is(.primary, .secondary)[aria-busy=true]::before {
   content: '';
   width: 1em;
   height: 1em;
@@ -96,7 +96,7 @@
 }
 @keyframes issue-member-number { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
-  #membership .primary[aria-busy=true]::before { display: none; }
+  #membership :is(.primary, .secondary)[aria-busy=true]::before { display: none; }
 }
 @media (max-width: 370px) {
   #membership:has(#member-credentials, .member-methods) { gap: 8px; }

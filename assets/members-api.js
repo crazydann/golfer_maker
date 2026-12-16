@@ -28,14 +28,42 @@ export async function ready() {
   return account
 }
 
+// A Google account that already exists, kept in memory only while a guest
+// decides whether to leave unfinished matches behind.
+let held = null
+
 // Call directly from the click handler, after ready() has initialized the SDK.
-export async function login() {
+// guestSeats(uid) reports seats the anonymous user would leave behind.
+export async function login(guestSeats = () => false) {
   const { auth } = service()
-  account = await signInGoogle(auth)
+  held = null
+  account = await signInGoogle(auth, guestSeats)
   return account
 }
 
-async function signInGoogle(auth) {
+// The guest chose to leave their matches. Never use the credential after
+// another tab or sign-in has replaced the anonymous user it was meant for.
+export async function continueLogin() {
+  const { auth } = service()
+  const pending = held
+  held = null
+  const user = auth.currentUser
+  if (!pending || !user?.isAnonymous || user.uid !== pending.uid) throw Error('identity')
+  account = (await signInWithCredential(auth, pending.credential)).user.uid
+  return account
+}
+
+export function cancelLogin() {
+  held = null
+}
+
+// The anonymous user that holds this browser's online seats, if any.
+export function guest() {
+  const user = service().auth.currentUser
+  return user?.isAnonymous ? user.uid : null
+}
+
+async function signInGoogle(auth, guestSeats) {
   const user = auth.currentUser
   if (user && !user.isAnonymous) throw Error('identity')
   let demo
@@ -61,6 +89,12 @@ async function signInGoogle(auth) {
     // migrate this device's guest data into that account without consent.
     const credential = demo || GoogleAuthProvider.credentialFromError(error)
     if (!credential) throw error
+    // Signing in replaces the anonymous user, and its unfinished matches
+    // cannot follow. Ask first instead of leaving empty seats behind.
+    if (guestSeats(user.uid)) {
+      held = { credential, uid: user.uid }
+      throw Error('guest-seats')
+    }
     return (await signInWithCredential(auth, credential)).user.uid
   }
 }
@@ -461,6 +495,7 @@ export function errorText(error) {
     'auth/network-request-failed': '로그인 중 연결이 끊겼어요. 인터넷 연결을 확인해 주세요.',
     'resource-exhausted': '이용 요청이 많아요. 잠시 후 다시 시도해 주세요.',
     identity: '다른 창에서 로그인 계정이 바뀌었어요. 게임을 다시 열어 주세요.',
+    'guest-seats': '게스트로 진행 중인 온라인 경기가 있어요. 경기를 마친 뒤 다시 로그인해 주세요.',
     login: '먼저 로그인해 주세요.',
     register: '먼저 닉네임을 등록해 주세요.',
     number: '회원번호 여덟 자리를 입력해 주세요.',

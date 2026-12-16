@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import test from 'node:test'
+
+const require = createRequire(import.meta.url)
+const { service, events } = require('../analytics/events.json')
+assert.ok(['golfer-maker', 'baro-align'].includes(service))
+const golf = service === 'golfer-maker'
+const portfolio = require(golf ? '../assets/portfolio.js' : '../vendor/account/portfolio.js')
+const uid = 'demoSharedMember01'
+const userId = '8b23d8c5374605f8229100d40884c5d040b3440fba42b298965cee27af847fa1'
+const projectKey = 'test-only-' + service
+
+// Exercise both apps' real senders against the registry, never against a live project.
+for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.amplitude.com']]) {
+  test(`${service} · ${region} · 이벤트 목록과 실제 전송 범위 일치`, async t => {
+    const network = t.mock.method(globalThis, 'fetch', async () => { throw Error('unexpected network') })
+    const calls = []
+    const values = new Map(golf ? [['gm-session', uid]] : [])
+    const display = region === 'US' ? 'browser' : 'standalone'
+    const location = {
+      origin: 'https://crazydann.github.io', pathname: golf ? '/golfer_maker/' : '/baro-align/',
+      hash: '#match=private-invite', search: '?code=private-code',
+    }
+    const client = portfolio.create({ projectKey, region }, () => uid, {
+      location, navigator: { onLine: true, standalone: display === 'standalone' },
+      matchMedia: () => ({ matches: false }),
+      localStorage: {
+        getItem: key => values.get(key) ?? null,
+        setItem: (key, value) => values.set(key, value),
+        removeItem: key => values.delete(key),
+      },
+      fetch: async (url, request) => { calls.push({ url, request }); return { ok: true } },
+    })
+    const defined = events.filter(e => e.status === 'defined').map(e => e.name)
+    assert.ok(defined.includes('service_opened'))
+    for (const name of defined) assert.equal(await client.record(name), false, name)
+    assert.equal(client.setConsent(true), true)
+    const ids = new Set()
+    for (const name of defined) {
+      assert.equal(await client.record(name, { uid, email: 'private@example.test', ...location }), true, name)
+      assert.equal(calls.length, ids.size + 1, name)
+      const { url, request } = calls.at(-1)
+      assert.equal(url, 'https://' + host + '/2/httpapi')
+      assert.equal(request.credentials, 'omit')
+      assert.equal(request.referrerPolicy, 'no-referrer')
+      assert.doesNotMatch(JSON.stringify(request), /demoSharedMember01|private-|private@|github\.io/)
+      const body = JSON.parse(request.body)
+      const { time, insert_id } = body.events[0]
+      assert.ok(Number.isSafeInteger(time) && time > 0)
+      assert.match(insert_id, /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/)
+      ids.add(insert_id)
+      assert.deepEqual(body, { api_key: projectKey, events: [{
+        event_type: name, user_id: userId, time, insert_id,
+        event_properties: { service, schema_version: 1, display_mode: display },
+      }] })
+    }
+    for (const { name, status } of events) {
+      if (status !== 'defined') assert.equal(await client.record(name), false, name)
+    }
+    assert.equal(await client.record('unknown_event'), false)
+    assert.equal(client.setConsent(false), true)
+    for (const name of defined) assert.equal(await client.record(name), false, name)
+    assert.equal(ids.size, defined.length)
+    assert.equal(calls.length, defined.length)
+    assert.equal(network.mock.callCount(), 0)
+  })
+}

@@ -1,0 +1,33 @@
+name: Product standards
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  analytics:
+    name: Analytics QA
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Check UI inventory, event declarations and change review
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ -n "$BASE" && "$BASE" != 0000000000000000000000000000000000000000 ]]; then
+            node product-standards/check.mjs --base "$BASE" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            node product-standards/check.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+        shell: bash
+      - name: Exercise sender, privacy, controls and negative cases
+        run: node --test product-standards/*.test.mjs

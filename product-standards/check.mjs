@@ -1,0 +1,124 @@
+// Run at the product repository root. Reads source only, never runs application code.
+import { execFileSync } from 'node:child_process'
+import { existsSync, readFileSync, lstatSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
+import { scanControls } from './control-scan.mjs'
+
+const read = path => readFileSync(path, 'utf8')
+const json = path => JSON.parse(read(path))
+const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
+const paths = (...args) => git(...args).split('\0').filter(Boolean)
+const isProduct = path => !/^(?:product-standards|tools|tests?|preview|docs|analytics|\.github|node_modules)\//.test(path)
+  && !/\.(test|spec)\.[cm]?[jt]sx?$/.test(path) && /\.(?:[cm]?[jt]sx?|html?|css|webmanifest|vue|svelte|rules)$/.test(path)
+const eventPattern = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/
+const sensitive = /(?:^|_)(?:uid|email|phone|password|address|token|secret|url|href|referrer|nickname|name|text|query(?!_type$)|cookie|ip|camera|image|audio|pose|health|latitude|longitude|coordinates|birthdate|age|gender|body|raw)(?:_|$)/
+const narrative = x => typeof x === 'string' && x.trim().length >= 4
+
+// Source counts are for detecting changes, never estimates of users or interactions.
+export function inventory(files) {
+  const controls = {}, calls = new Map(), problems = []
+  for (const [file, source] of Object.entries(files)) {
+    if (!isProduct(file) || /(?:^|\/)firebase-sdk\.js$|^vendor\/mediapipe\/|\.(css|webmanifest|rules)$/.test(file)) continue
+    const counts = {}
+    for (const id of scanControls(source)) counts[id] = (counts[id] || 0) + 1
+    if (Object.keys(counts).length) controls[file] = counts
+    for (const hit of source.matchAll(/\busage\s*\.\s*record\s*\(\s*(?:['"]([a-z0-9_]+)['"]\s*\))?/g)) {
+      if (!hit[1]) problems.push(file + ': use a literal event name and a reviewed payload')
+      else calls.set(hit[1], (calls.get(hit[1]) || 0) + 1)
+    }
+    if (/\b(?:amplitude|analytics)\s*\.\s*(?:track|identify|logEvent|setUserId)\s*\(/.test(source))
+      problems.push(file + ': keep telemetry in the approved adapter and test its payload')
+  }
+  return {controls, calls, problems}
+}
+
+export function validate({events, properties, components, actual, baseline, changes, reviews}) {
+  const errors = [...actual.problems]
+  const check = (ok, message) => { if (!ok) errors.push(message) }
+  const {service, project} = events
+  check(['golfer-maker','baro-align'].includes(service) && project === 'mk-demo-' + service, 'Wrong destination')
+  const defined = properties.defined
+  check(defined.service === service && defined.schema_version === 1 &&
+    Object.keys(defined).sort().join() === 'display_mode,schema_version,service' &&
+    JSON.stringify(defined.display_mode) === '["browser","standalone"]', 'Update the runtime property contract and payload tests')
+  const propSet = new Set(Object.keys(defined))
+  for (const prop of properties.planned) {
+    check(eventPattern.test(prop) && !sensitive.test(prop) && !propSet.has(prop), 'Unsafe or duplicate property: ' + prop)
+    propSet.add(prop)
+  }
+
+  const names = new Set(), active = new Set()
+  for (const item of events.events) {
+    const {name, status, proposedProperties: props} = item
+    check(eventPattern.test(name) && !names.has(name), 'Invalid or duplicate event: ' + name)
+    names.add(name)
+    check(narrative(item.trigger) && narrative(item.guard) && ['defined','planned'].includes(status), 'Missing event contract: ' + name)
+    check(new Set(props).size === props.length && props.every(p => propSet.has(p)), 'Unknown or duplicate property on ' + name)
+    if (status === 'defined') {
+      active.add(name)
+      check(actual.calls.get(name) === 1, 'Expected exactly one delivery site for ' + name)
+    }
+  }
+  for (const name of actual.calls.keys()) check(active.has(name), 'Undeclared delivery: ' + name)
+
+  const {existing, reviewed} = components
+  const all = new Set([...Object.keys(existing), ...Object.keys(reviewed), ...Object.keys(actual.controls)])
+  for (const path of all) {
+    const old = existing[path] || {}, mapped = reviewed[path] || {}, found = actual.controls[path] || {}
+    for (const key of new Set([...Object.keys(old), ...Object.keys(mapped), ...Object.keys(found)])) {
+      const id = path + ' ' + key
+      const n = old[key] ?? 0, entry = mapped[key]
+      check(Number.isInteger(n) && n >= 0, id + ' invalid count')
+      if (baseline) check(n <= (baseline.existing[path]?.[key] ?? 0), id + ' cannot be grandfathered')
+      if (entry !== undefined) {
+        const tracked = active.has(entry.event) && !key.startsWith('unkeyed:') && !('exclude' in entry)
+        const excluded = narrative(entry.exclude) && !('event' in entry)
+        check(Number.isInteger(entry.count) && entry.count > 0 && (tracked || excluded),
+          id + ' requires a defined event or an explicit exclusion reason')
+      }
+      check(n + (entry?.count ?? 0) === found[key], id + ' inventory changed, update analytics/components.json')
+    }
+  }
+  if (changes.some(p => isProduct(p) || /^analytics\/(events|properties|components)\.json$/.test(p)) && baseline) {
+    check(reviews.length > 0, 'Add a change review in analytics/reviews/ using product-standards/review-template.md')
+    for (const review of reviews) {
+      for (const key of ['목표','계측','보호','실험','검증']) {
+        const line = review.split('\n').find(l => l.startsWith('- ' + key + ' '))
+        check(line && narrative(line.slice(key.length + 3)) && !line.includes('TODO'), 'Incomplete review: ' + key)
+      }
+    }
+  }
+  return errors
+}
+
+function run(args) {
+  const untracked = paths('ls-files','--others','--exclude-standard','-z')
+  const sources = [...paths('ls-files','--cached','-z'), ...untracked].filter(p => isProduct(p) && existsSync(p) && lstatSync(p).isFile()).sort()
+  const actual = inventory(Object.fromEntries(sources.map(p => [p, read(p)])))
+  if (args[0] === '--inventory') return console.log(JSON.stringify(actual.controls, null, 2))
+  if (args.length && (args[0] !== '--base' || args.length !== 2)) throw Error('Usage: node product-standards/check.mjs [--base REF | --inventory]')
+  const events = json('analytics/events.json'), properties = json('analytics/properties.json'), components = json('analytics/components.json')
+  let changes = [], reviews = [], baseline
+  if (args[1]) {
+    const base = git('rev-parse', '--verify', '--end-of-options', args[1] + '^{commit}').trim()
+    changes = [...paths('diff','--no-renames','--name-only','-z',base,'--'), ...untracked]
+    if (git('ls-tree',base,'--','analytics/components.json')) {
+      baseline = JSON.parse(git('show',base+':analytics/components.json'))
+      reviews = changes.filter(p => /^analytics\/reviews\/(?!README\.md$)[\w.-]+\.md$/.test(p) && existsSync(p)).map(read)
+    }
+  }
+  for (const [file, expected] of [['AGENTS.md', 'product-standards/POLICY.md'], ['CLAUDE.md','@AGENTS.md'], ['CLAUDE.md','@product-standards/POLICY.md']]) {
+    if (!read(file).includes(expected)) throw Error('Missing policy import: ' + file)
+  }
+  for (const file of ['product-standards/POLICY.md','product-standards/review-template.md','docs/tracking-plan.md']) {
+    if (!narrative(read(file))) throw Error('Missing policy: ' + file)
+  }
+  const errors = validate({events, properties, components, actual, baseline, changes, reviews})
+  const summary = [events.service, actual.calls.size + ' defined events', Object.keys(actual.controls).length + ' UI sources',
+    args[1] ? changes.filter(isProduct).length + ' changed product files' : 'snapshot only', reviews.length + ' review notes']
+  console.log(summary.join(' · '))
+  for (const message of errors.slice(0,30)) console.error('- ' + message)
+  if (errors.length) throw Error(errors.length + ' analytics checks failed')
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) run(process.argv.slice(2))

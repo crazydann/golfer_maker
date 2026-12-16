@@ -382,6 +382,17 @@ const ProductUsage = (() => {
       } catch {}
     }
     const standalone = () => !!(env.navigator.standalone || env.matchMedia?.('(display-mode: standalone)').matches)
+    // Evaluate only on an authorized session. Consume the fixed public launch
+    // route once, without persisting a source, referrer, or recipient identifier.
+    function entryType() {
+      const loc = env.location
+      if (loc.search !== '?via=sms' || loc.hash || ![path, path + 'index.html'].includes(loc.pathname)) return 'unmarked'
+      try {
+        // The replay and engagement SDKs may only start on a clean route.
+        env.history.replaceState(env.history.state, '', loc.pathname)
+        return 'sms_link'
+      } catch { return 'unmarked' }
+    }
     function ensureSession(uid, now) {
       const link = linked(uid)
       if (session && (uid !== session.uid || link !== session.link || now - session.last >= 1800000 || now < session.last)) {
@@ -389,7 +400,10 @@ const ProductUsage = (() => {
         reset()
         if (samePage) opened = uid
       }
-      if (!session) session = { uid, link, scope: link ? 'linked:v3' : 'app:v3:' + service, device: (env.crypto || globalThis.crypto).randomUUID(), id: now }
+      if (!session) session = {
+        uid, link, scope: link ? 'linked:v3' : 'app:v3:' + service,
+        device: (env.crypto || globalThis.crypto).randomUUID(), id: now, entry: entryType(),
+      }
       session.last = now
       return session
     }
@@ -429,6 +443,9 @@ const ProductUsage = (() => {
           // Never echo an SDK event, a private screen or a Replay identifier.
           destination.sdk.forward({ event_type: name, event_properties: { ...props } })
         }
+        // Keep the classification local to the HTTP V2 event, out of targeting.
+        props.entry_type = s.entry
+        props.visitor_type = uid === guest ? 'guest' : 'member'
         const link = replayProperty(s)
         if (link) props[replayID] = link
         if (name === 'replay_started' && !link) return false

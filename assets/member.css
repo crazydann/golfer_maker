@@ -71,6 +71,29 @@
   color: var(--ink);
 }
 .usage-invite button:first-child { background: var(--mint); color: var(--green); }
+#creator .usage-invite {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 5px 3px 12px;
+}
+#creator .usage-invite strong { flex: 1; margin: 0; font-size: .94rem; }
+#creator .usage-invite small { color: var(--gold); font-size: .8rem; font-weight: 500; margin-left: 3px; }
+#creator .usage-invite > div { flex: 0 0 58%; margin: 0; gap: 4px; }
+#creator .usage-invite button { flex-basis: 0; font-size: .88rem; }
+@media (max-width: 900px) {
+  #creator:has(.usage-invite) .scouting { padding-bottom: 7px; }
+  #creator .builder:has(.usage-invite) { gap: 6px; }
+  #creator .builder:has(.usage-invite) .first-week { margin-top: -6px; }
+  #creator .usage-invite-slot:not(:empty) + #member-intro { padding-bottom: 4px; }
+}
+@media (min-width: 380px) {
+  html:not(.large) #creator .usage-invite-slot:not(:empty) + #member-intro {
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    column-gap: 5px;
+  }
+}
 .member-sub, #member-suggestions button { color: var(--green); min-height: 44px; }
 .member-methods, #member-credentials, #email-verification {
   display: grid;

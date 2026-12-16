@@ -105,3 +105,46 @@ test('forged SDK actions cannot use the public event method', async () => {
   }
   assert.deepEqual(calls, [])
 })
+
+test('SMS route is consumed only in a consenting session and does not cross login', async () => {
+  const { client, calls, env, login } = fixture()
+  env.location.search = '?via=sms'
+  const state = { fromApp: true }
+  env.history = { state, replaceState(saved, title, path) {
+    assert.equal(saved, state)
+    assert.equal(path, env.location.pathname)
+    env.location.search = ''
+  } }
+  client.activate()
+  assert.equal(calls.length, 0)
+  assert.equal(env.location.search, '?via=sms')
+  client.setConsent(true)
+  client.activate()
+  client.activate()
+  assert.equal(env.location.search, '')
+  await Promise.resolve()
+  assert.equal(calls.filter(e => e.event_type === 'service_opened').length, 1)
+  assert.equal(await client.record('client_error_observed'), true)
+  assert.ok(calls.every(e => e.event_properties.entry_type === 'sms_link' &&
+    e.event_properties.visitor_type === 'guest' && !('user_id' in e)))
+  login()
+  client.setConsent(true)
+  assert.equal(await client.record('service_opened'), true)
+  assert.equal(calls.at(-1).event_properties.entry_type, 'unmarked')
+  assert.equal(calls.at(-1).event_properties.visitor_type, 'member')
+})
+
+test('do not consume invitations, unrelated queries, duplicate parameters or private tokens', async () => {
+  for (const [search, hash] of [['?via=sms', '#match=secret'], ['?via=sms&token=secret', ''],
+    ['?via=sms&via=sms', ''], ['?via=secret', ''], ['?via=sms', '']]) {
+    const { client, calls, env } = fixture()
+    Object.assign(env.location, { search, hash })
+    let tried = false
+    env.history = { replaceState() { tried = true; throw Error('history unavailable') } }
+    client.setConsent(true)
+    assert.equal(await client.record('service_opened'), true)
+    assert.equal(tried, !hash && search === '?via=sms')
+    assert.equal(calls[0].event_properties.entry_type, 'unmarked')
+    assert.doesNotMatch(JSON.stringify(calls), /secret|via=|#match/)
+  }
+})

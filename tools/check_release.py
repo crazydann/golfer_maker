@@ -54,10 +54,11 @@ def check(browser):
             assert digest(path) == actual, ("Stale published asset", path)
         for url in page.eval_on_selector_all("script[src], link[rel=stylesheet]", "els => els.map(e => e.src || e.href)"):
             assert url in hashes, ("Missing offline dependency", url)
-        page.tap('[data-do=begin]')
         if SITE == "https://crazydann.github.io/golfer_maker/":
             # Verify the published consent flow without authorizing a real transmission.
-            page.tap('[data-do=usageSetup]')
+            launch = page.locator('#creator [data-do=usageSetup]')
+            assert launch.evaluate('el => el.getBoundingClientRect().bottom <= innerHeight')
+            launch.tap()
             dialog = page.locator('#consent-center')
             assert not dialog.locator('input:checked').count()
             dialog.locator('[data-consent=all]').tap()
@@ -68,6 +69,7 @@ def check(browser):
             assert not page.locator('.usage-invite').count()
             assert not page.evaluate("usage.consent()")
             print("PASS published guest consent review and decline")
+        page.tap('[data-do=begin]')
         page.tap('[data-do=step]')
         before = page.evaluate("localStorage.getItem(saveKey)")
         assert before and page.evaluate("!!state.checkin")

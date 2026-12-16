@@ -2,7 +2,7 @@
   "service": "golfer-maker",
   "project": "mk-demo-golfer-maker",
   "events": [
-    {"name": "service_opened", "status": "defined", "group": "공통", "trigger": "새 페이지를 열고 분석 가능한 상태가 됨", "proposedProperties": ["entry_type"], "guard": "새로고침과 다음날 재방문은 별도 분석"},
+    {"name": "service_opened", "status": "defined", "group": "공통", "trigger": "새 페이지를 열고 분석 가능한 상태가 됨", "proposedProperties": ["entry_type", "visitor_type"], "guard": "동의한 실행만 집계. 문자용 링크 실행과 전체 문자 클릭을 구분"},
     {"name": "replay_started", "status": "defined", "group": "공통", "trigger": "별도 동의와 SDK 초기화 후 세션 ID 연결 확인", "proposedProperties": [], "guard": "재생 가능 여부와 업로드 완료는 별도 확인"},
     {"name": "session_started", "status": "defined", "group": "공통", "trigger": "첫 활동 또는 비활성 기준을 넘겨 복귀", "proposedProperties": ["entry_type", "launch_mode", "replay_eligible"], "guard": "SDK 세션과 중복 생성하지 않기"},
     {"name": "session_resumed", "status": "defined", "group": "공통", "trigger": "짧은 백그라운드 후 같은 세션에 복귀", "proposedProperties": ["away_bucket"], "guard": "페이지 초기 실행과 분리"},

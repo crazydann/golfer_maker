@@ -72,7 +72,8 @@ test('one destination, one foreground event and only allowlisted non-personal pr
   const event = delivery.body.events[0]
   assert.equal(event.user_id, unlinked)
   assert.equal(event.event_type, 'training_claimed')
-  assert.deepEqual(event.event_properties, { service: 'golfer-maker', schema_version: 1, display_mode: 'standalone' })
+  assert.deepEqual(event.event_properties, { service: 'golfer-maker', schema_version: 1, display_mode: 'standalone',
+    entry_type: 'unmarked', visitor_type: 'member' })
   assert.notEqual(event.insert_id, sent[0].body.events[0].insert_id)
   assert.match(event.device_id, /^[a-f0-9-]{36}$/)
   assert.equal(event.device_id, sent[0].body.events[0].device_id)

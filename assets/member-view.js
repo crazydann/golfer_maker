@@ -16,11 +16,11 @@ const MemberView = (() => {
   }
   const label = () => member ? member.nickname + ' · 내 멤버십' : '회원 가입 · 내 골퍼 불러오기'
   const legal = (signup = false) => `<div class="member-legal amp-private">
-    ${signup ? '<span>가입하면 이용약관에 동의하게 돼요. 이용 통계 공유는 별도로 선택할 수 있어요.</span>' : ''}
+    ${signup ? '<span>가입 후에는 회원으로 시범 서비스 참여를 확인해 주세요.</span>' : ''}
     ${window.ConsentCenter?.links() || '<a href="vendor/amplitude/privacy.html#terms" target="_blank" rel="noopener">이용약관</a> <a href="vendor/amplitude/privacy.html#privacy" target="_blank" rel="noopener">개인정보 처리방침</a>'}
   </div>`
   const usageLink = (style) => usage.available() && window.ConsentCenter
-    ? `<button class="${style} amp-private" data-do="usageInfo" aria-haspopup="dialog">이용 통계 공유
+    ? `<button class="${style} amp-private" data-do="usageInfo" aria-haspopup="dialog">시범 서비스 참여 설정
       <b>${usage.consent() ? '켜짐' : '꺼짐'}</b></button>`
     : ''
   const link = () => `<button class="secondary full" data-do="member">${icon('golf', 20)}${label()}</button>
@@ -284,7 +284,6 @@ const MemberView = (() => {
       <p id="sync-state" role="status">${note}</p>
       ${creating ? '<button class="primary" data-do="close">골퍼 만들기</button>' :
         `<button class="primary" data-do="social" data-task="${SocialView.pending() ? 'friends' : 'none'}">내 친구 · 초대하기 ${icon('pair',21)}</button>`}
-      ${invitation()}
       <button class="member-line" data-do="memberBackup">지금 저장하기 ${icon('chevron',18)}</button>
       ${p.changes ? '' : '<button class="member-line" data-do="memberRename">닉네임 변경 <small>1회 가능</small></button>'}
       <button class="member-line" data-do="memberToggle" aria-pressed="${p.accepts}">친구 신청과 대결 초대 <b>${p.accepts ? '받기' : '받지 않기'}</b></button>
@@ -292,27 +291,10 @@ const MemberView = (() => {
       <button class="member-sub" data-do="memberLogout">골퍼 메이커에서 로그아웃</button>`)
   }
 
-  function inviteBody(compact) {
-    if (!window.ConsentCenter?.pending(usage)) return ''
-    return `<section class="usage-invite amp-private" aria-label="이용 통계 공유 안내">
-      ${compact ? '<strong>이용 통계 <small>선택</small></strong>' :
-        `<strong>골퍼 메이커 개선에 참여할까요?</strong>
-        <span>이용 통계 공유는 선택이에요. 설정에서 언제든 바꿀 수 있어요.</span>`}
-      <div>
-        <button data-do="usageSetup" aria-haspopup="dialog">참여 설정</button>
-        <button data-do="usageDecline">공유 안 함</button>
-      </div>
-    </section>`
-  }
-  const invitation = (compact = false) => `<div class="usage-invite-slot">${inviteBody(compact)}</div>`
   function usageInfo() {
     if (usage.available()) window.ConsentCenter?.open(usage)
   }
   function paintUsage() {
-    const pending = !!window.ConsentCenter?.pending(usage)
-    for (const slot of document.querySelectorAll('.usage-invite-slot')) {
-      if (slot.hasChildNodes() !== pending) slot.innerHTML = inviteBody(!!slot.closest('#creator'))
-    }
     for (const status of document.querySelectorAll('[data-do="usageInfo"] b')) {
       status.textContent = usage.consent() ? '켜짐' : '꺼짐'
     }
@@ -576,10 +558,9 @@ const MemberView = (() => {
   }
   return {
     profile: () => member, api: () => service, isGuest: () => !member && !user,
-    creator, changed, open, link, listen, invitation,
+    creator, changed, open, link, listen,
     actions: {
-      usageInfo, usageSetup: usageInfo,
-      usageDecline: () => window.ConsentCenter?.decline(usage),
+      usageInfo,
       member: open, memberLogin: login,
       memberEmail: () => emailForm('login'), emailJoin: () => emailForm('join'),
       emailReset: () => emailForm('reset'), emailSubmit: () => {},

@@ -1,13 +1,39 @@
-"""Isolate gameplay checks from the first-visit flow covered by check_release.py."""
+"""Disposable Playwright guests. No real analytics or replay for test games."""
+
+
+def isolate_analytics(page):
+    """Use the real consent dialog while keeping test traffic in this browser."""
+    page.route("**/*.amplitude.com/**", lambda route: route.abort())
+    page.add_init_script("""
+        // The app can be controlled by its service worker after a PWA reload.
+        // Stub the SDKs and stop external fetches before they reach the worker.
+        if (window === window.top && location.origin === 'https://crazydann.github.io') {
+            window.ProductReplay = {start: async () => false, stop() {}}
+            window.ProductEngagement = {start: () => ({forward() {}, visible() {}})}
+            const original = window.fetch.bind(window)
+            window.fetch = async (resource, options) => {
+                const url = new URL(resource?.url || resource, location.href)
+                if (url.origin !== location.origin) throw Error('External request blocked by QA')
+                return original(resource, options)
+            }
+        }
+    """)
 
 
 def guest_page(browser, **options):
-    """Start a fresh profile that declined analytics on the public game only."""
+    """Isolate gameplay from participation without granting any permissions."""
     page = browser.new_page(**options)
+    page.route("**/*.amplitude.com/**", lambda route: route.abort())
     page.add_init_script("""
         if (window === window.top && location.origin === 'https://crazydann.github.io' &&
             ['/golfer_maker/', '/golfer_maker/index.html'].includes(location.pathname)) {
-            localStorage.setItem('golfer-maker.analytics.v3.declined', '20261216')
+            // These games advance the clock by days. Do not fabricate or
+            // renew a 24h opt-in. Release and onboarding test the real dialog.
+            let center
+            Object.defineProperty(window, 'ConsentCenter', {
+                get: () => center,
+                set: api => { center = {...api, pending: () => false, open() {}} }
+            })
         }
     """)
     return page

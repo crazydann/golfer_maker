@@ -15,10 +15,12 @@ SERVICE = json.loads((ROOT / "analytics/events.json").read_text())["service"]
 GOLF = SERVICE == "golfer-maker"
 ORIGIN = "https://crazydann.github.io"
 SCOPE = "/golfer_maker/" if GOLF else "/baro-align/"
+APP, PEER = ("golf", "baro") if GOLF else ("baro", "golf")
 KEY_DIGEST = {
     "golfer-maker": "04d54b62ca8afb931fedc51d279153190b327c0361378e930abbe062c15c4f15",
     "baro-align": "235ef2d8549c0e275d8750226e0e5fa2815990f5ba4c5357d6a446aa41dcb9f1",
 }[SERVICE]
+PEER_PROJECT = re.search(r"\b" + PEER + r": '(US:[a-f0-9]{32})'", (ROOT / "vendor/amplitude/client.js").read_text())[1]
 MEMBER = "demoSharedMember01"
 PSEUDONYM = sha256(f"app:v3:{SERVICE}:{MEMBER}".encode()).hexdigest()
 REPLAY_ID = "[Amplitude] Session Replay ID"
@@ -57,8 +59,9 @@ def check_key(value):
 
 
 class Receiver:
-    def __init__(self, *, guest=False):
+    def __init__(self, *, guest=False, linked=False):
         self.guest = guest
+        self.scope = ("guest" if guest else "member") + ("_linked" if linked else "_app")
         self.events = []
         self.frames = []
         self.calls = []
@@ -91,6 +94,16 @@ class Receiver:
         wire = unquote(request.url) + json.dumps(request.headers) + json.dumps(payload)
         assert PRIVATE not in wire and MEMBER not in wire, "Private text or source UID in request"
         result = {}
+        if url.hostname == "cdn.amplitude.com":
+            # All pilot purposes start together. Keep external SDK scripts inert
+            # in this replay test and check their full life cycle in engagement.py.
+            assert request.resource_type == "script" and request.method == "GET"
+            match = re.fullmatch(r"/script/([a-f0-9]{32})\.experiment\.js", url.path)
+            if match:
+                check_key(match.group(1))
+            else:
+                assert url.path == "/engagement-browser/prod/index.min.js.gz"
+            return route.fulfill(body="/* isolated */", content_type="text/javascript", headers=headers)
         if request.url.startswith(CONFIG):
             assert request.method == "GET"
             check_key(url.path.split("/")[-1])
@@ -106,7 +119,7 @@ class Receiver:
                 else:
                     assert event["user_id"] == PSEUDONYM
                 assert event["event_properties"]["service"] == SERVICE
-                assert event["event_properties"]["identity_scope"] == ("guest_app" if self.guest else "member_app")
+                assert event["event_properties"]["identity_scope"] == self.scope
                 assert event["session_id"] > 0 and event["device_id"]
                 self.events.append(event)
             result = {"code": 200, "events_ingested": len(payload["events"])}
@@ -139,21 +152,20 @@ def until(page, condition, reason):
         page.wait_for_timeout(50)
 
 
-class GuestConsent:
-    """Drive the actual guest controls without granting permission from a test hook."""
+class ConsentForm:
+    """Drive the real guest or member form without granting permission from a test hook."""
 
     def __init__(self, page):
         self.page = page
         self.dialog = page.locator('#consent-center[open]')
         self.settings = page.locator('[data-do="settings"]' if GOLF else '#settingsLink')
         self.launcher = page.locator('[data-do="usageInfo"]' if GOLF else '#baroUsage')
-        self.both = self.dialog.locator('[data-choice="both"]')
-        self.link = self.dialog.locator('[data-choice="link"]')
-        app = "golf" if GOLF else "baro"
-        self.stats, self.replay, self.engage = (
-            self.dialog.locator(f'[data-choice="{app}:{purpose}"]')
-            for purpose in ("stats", "replay", "engage")
+        self.all = self.dialog.locator('[data-choice="all"]')
+        self.stats, self.replay, self.engage, self.marketing, self.link = (
+            self.dialog.locator(f'[data-choice="{purpose}"]')
+            for purpose in ("stats", "replay", "engage", "marketing", "link")
         )
+        self.required = [self.step("terms"), self.stats, self.replay, self.engage, self.marketing, self.link]
 
     def step(self, name):
         return self.dialog.locator(f'[data-consent="{name}"]')
@@ -176,31 +188,52 @@ class GuestConsent:
 
     def check_unselected(self):
         self.check_dialog()
-        assert self.stats.is_visible() and self.both.is_visible()
-        assert self.link.is_disabled() and not self.dialog.locator('input:checked').count()
-        assert self.step("accept").is_disabled()
+        assert all(item.is_visible() for item in self.required)
+        assert self.all.is_visible() and not self.dialog.locator('input:checked').count()
+        assert not self.dialog.locator('[data-choice="both"],[data-choice*=":"]').count()
+        assert self.step("accept").is_disabled() and self.step("decline").is_enabled()
         assert self.step("age").is_visible() and self.step("overseas").is_visible()
         text = self.dialog.inner_text()
-        assert all(item in text for item in ["미국", "Amplitude", "14세", "1년", "30일"])
+        assert all(item in text for item in ["시범 서비스", "미국", "Amplitude", "14세", "1년", "30일", "가상 광고", "팝업"])
+        self.check_blocked()
 
-    def options(self):
-        if not self.replay.is_visible():
-            self.step("options").tap()
-        self.replay.wait_for()
-        self.engage.wait_for()
-        self.check_width()
+    def check_blocked(self):
+        assert not self.step("close").is_visible()
+        self.page.keyboard.press("Escape")
+        assert self.dialog.is_visible() and self.dialog.evaluate("el => el.matches(':modal')")
+
+    def decline(self):
+        self.step("decline").tap()
+        self.step("back").wait_for()
+        assert not self.step("accept").is_visible() and not self.dialog.locator('[role="alert"]:visible').count()
+        self.check_blocked()
+
+    def back(self):
+        self.step("back").tap()
+        self.check_unselected()
+
+    def check_settings(self):
+        self.check_dialog()
+        for item in self.required + [self.step("age"), self.step("overseas")]:
+            assert item.is_checked() and item.is_disabled()
+        assert self.step("close").is_visible() and self.step("decline").is_enabled()
 
     def check_width(self):
         assert self.dialog.evaluate("""el => el.scrollWidth <= el.clientWidth &&
             document.documentElement.scrollWidth <= innerWidth""")
 
-    def save(self):
+    def prepare(self):
+        self.all.tap()
+        assert all(item.is_checked() for item in self.required)
         assert not self.step("overseas").is_checked() and not self.step("age").is_checked()
         assert self.step("accept").is_disabled()
         self.step("age").tap()
         assert self.step("accept").is_disabled()
         self.step("overseas").tap()
         assert self.step("accept").is_enabled()
+
+    def save(self):
+        self.prepare()
         self.finish("accept")
 
     def finish(self, action):
@@ -223,12 +256,27 @@ def exercise(browser):
     page.on("pageerror", lambda error: receiver.errors.append(str(error)))
     page.goto(ORIGIN + SCOPE)
     page.evaluate("document.fonts.ready")
-    page.evaluate("""uid => {
+    # Restore a member who had allowed all previously available purposes.
+    # Returning members must also see the pilot terms without any auto-grant.
+    page.evaluate("""([uid, peer, project]) => {
         window.__member = uid
-        if (typeof GolfPortfolio !== 'undefined') localStorage.setItem('gm-session', uid)
+        localStorage.setItem('portfolio.joined.v3.' + peer + '.' + uid, project)
+        const golf = typeof GolfPortfolio !== 'undefined'
+        if (golf) localStorage.setItem('gm-session', uid)
+        const app = golf ? 'golf' : 'baro'
+        const config = golf ? GolfPortfolio.config : window.BaroConfig.amplitude
+        localStorage.setItem('portfolio.choice.v3.' + uid, JSON.stringify({
+            golf: 0, baro: 0, link: false, [app]: 7, projects: {[app]: 'US:' + config.projectKey},
+            time: Date.now(), version: '20261216', revision: 0, dirty: false, age: true, overseas: true
+        }))
         __client.activate()
-    }""", MEMBER)
-    assert not page.locator('#consent-center[open]').count(), "Guest prompt shown for a member"
+    }""", [MEMBER, PEER, PEER_PROJECT])
+    ui = ConsentForm(page)
+    ui.check_unselected()
+    assert page.evaluate("__client.choice().pending && __client.choice().paired && !__client.choice().guest")
+    ui.decline()
+    assert page.evaluate("__client.choice().pending && !__client.consent()")
+    ui.back()
     button = page.locator('[data-do="induction"]' if GOLF else '#settingsLink')
     close = page.locator('.induction-tools [data-do="close"]' if GOLF else '#settingsLink')
     action = "do:induction" if GOLF else "id:settingsLink"
@@ -251,17 +299,15 @@ def exercise(browser):
         close.tap()
         page.locator('.induction-tools' if GOLF else '#settingsPanel').wait_for(state="hidden")
 
-    def grant(level):
-        assert page.evaluate("""level => {
-            const draft = __client.choice()
-            return draft.save({golf: 0, baro: 0, link: false, [draft.here]: level}, !!level)
-        }""", level)
-
-    open_panel()
-    close_panel()
+    page.evaluate(INSERT, PRIVATE)
     assert not receiver.calls, "Network traffic before consent"
-    grant(1)
+    ui.save()
+    assert page.evaluate("app => __client.choice()[app] === 15 && !__client.choice().link", APP)
+    assert page.evaluate("peer => __client.choice()[peer] === 0", PEER)
     check_path(screen)
+    # The first settings transition can hide a protected screen before the
+    # local Replay SDK has initialized. Wait for actual capture on the home view.
+    until(page, lambda: any(t == 2 for _, t in receiver.frames), "SDK did not upload a full snapshot")
     open_panel()
     check_path(screen, panel)
     until(page, lambda: receiver.properties("control_activated"), "Missing tap event")
@@ -270,12 +316,6 @@ def exercise(browser):
     assert len(taps) == 1 and taps[0]["action_id"] == action and taps[0]["screen_id"] == screen
     close_panel()
     check_path(screen, panel, screen)
-    assert set(receiver.calls) == {"api2.amplitude.com"}, "Replay network traffic before replay consent"
-    assert all(REPLAY_ID not in e["event_properties"] for e in receiver.events)
-
-    page.evaluate(INSERT, PRIVATE)
-    grant(3)
-    until(page, lambda: any(t == 2 for _, t in receiver.frames), "SDK did not upload a full snapshot")
     page.evaluate(INSERT, PRIVATE)
     open_panel()
     check_path(screen, panel, screen, panel)
@@ -286,7 +326,7 @@ def exercise(browser):
     until(page, lambda: any(t == 3 for _, t in receiver.frames), "SDK did not upload incremental events")
     links = {key for key, _ in receiver.frames}
     assert len(links) == 1 and len(receiver.properties("replay_started")) == 1
-    assert len(receiver.properties("service_opened")) == 1, "Upgrading consent reopened the page"
+    assert len(receiver.properties("service_opened")) == 1, "Duplicate page launch"
     for event in receiver.events:
         props = event["event_properties"]
         if REPLAY_ID in props:
@@ -294,16 +334,17 @@ def exercise(browser):
             assert props[REPLAY_ID] == f'{event["device_id"]}/{event["session_id"]}'
     assert len({e["insert_id"] for e in receiver.events}) == len(receiver.events)
 
-    grant(0)
-    count = len(receiver.calls)
     close_panel()
+    assert page.evaluate("__client.choice().save({golf: 0, baro: 0, link: false})")
+    ui.check_unselected()
+    count = len(receiver.calls)
     assert not page.evaluate("__client.record('service_opened')")
     page.wait_for_timeout(350)
     assert len(receiver.calls) == count, "Traffic after withdrawal"
     assert page.evaluate("typeof ProductReplay === 'object' && !Object.keys(ProductReplay.properties()).length")
 
     page.evaluate("marker => history.replaceState(null, '', '?invite=' + marker + '#match=' + marker)", PRIVATE)
-    grant(3)
+    ui.save()
     open_panel()
     until(page, lambda: len(receiver.calls) > count, "Expected a sanitized event at a private URL")
     page.wait_for_timeout(350)
@@ -326,44 +367,62 @@ def guest_entry(browser, query=""):
     # hooks, and the receiver terminates every request locally.
     context = browser.new_context(service_workers="block", viewport={"width": 390, "height": 844},
                                   has_touch=True, is_mobile=True, reduced_motion="reduce")
+    sms = query == "?via=sms"
+    private = bool(query and not sms)
     receiver = Receiver(guest=True)
     context.route("**/*", receiver.intercept)
     context.route_web_socket("**/*", lambda socket: socket.close())
     page = context.new_page()
     page.on("pageerror", lambda error: receiver.errors.append(str(error)))
     base = ORIGIN + SCOPE
+    if private:
+        page.add_init_script(f"localStorage.setItem('{SERVICE}.analytics.v3.declined', '20261216')")
+    elif sms:
+        config = ROOT / ("assets/portfolio.js" if GOLF else "vendor/account/config.js")
+        key = re.search(r"projectKey: '([a-f0-9]{32})', region: 'US'", config.read_text())[1]
+        check_key(key)
+        app = "golf" if GOLF else "baro"
+        page.add_init_script(f"""localStorage.setItem('portfolio.guest.v4', JSON.stringify({{
+            golf: 0, baro: 0, link: false, ['{app}']: 7, projects: {{'{app}': 'US:{key}'}},
+            time: Date.now(), version: 'guest-20261216-v4', age: true, overseas: true,
+            until: {{'{app}': Date.now() + 7200000}}
+        }}))""")
     page.goto(base + query)
     page.evaluate("document.fonts.ready")
-    ui = GuestConsent(page)
-    sms = query == "?via=sms"
-    if query and not sms:
-        # A private or unrecognised route keeps the inline invitation only.
-        launch = page.locator('#creator [data-do=usageSetup]' if GOLF else '#baroInviteSetup')
-        launch.wait_for()
-        assert not ui.dialog.count() and page.url == base + query
-        assert launch.evaluate("""button => {
-            const b = button.getBoundingClientRect()
-            return b.top >= 0 && b.bottom <= innerHeight &&
-                button.contains(document.elementFromPoint(b.x + b.width/2, b.y + b.height/2))
-        }"""), "Inline opt-in is hidden or covered"
-        launch.tap()
-        ui.check_unselected()
-        ui.finish("close")
-        assert not receiver.calls and not receiver.errors
-        context.close()
-        return
+    ui = ConsentForm(page)
     ui.check_unselected()
-    assert ui.stats.evaluate("""input => {
+    assert not receiver.calls and page.url == base + query
+    assert ui.all.evaluate("""input => {
         const target = input.closest('label') || input
         const b = target.getBoundingClientRect()
         return b.top >= 0 && b.bottom <= innerHeight &&
             target.contains(document.elementFromPoint(b.x + b.width/2, b.y + b.height/2))
     }"""), "First opt-in is hidden or covered"
-    ui.stats.tap()
-    assert ui.stats.is_checked() and not ui.both.is_checked() and ui.link.is_disabled()
-    assert not ui.replay.is_checked() and not ui.engage.is_checked()
+    ui.prepare()
+    if private:
+        # A local prompt still runs on a private address. Preserve the link and
+        # never start Replay or engagement on that URL, even with full consent.
+        for item in ui.required + [ui.step("age"), ui.step("overseas")]:
+            item.tap()
+            assert ui.step("accept").is_disabled()
+            if item in ui.required:
+                assert not ui.all.is_checked()
+            item.tap()
+            assert ui.step("accept").is_enabled()
     assert not receiver.calls, "Traffic while only drafting consent"
-    ui.save()
+    ui.finish("accept")
+    choice = page.evaluate("JSON.parse(localStorage.getItem('portfolio.guest.v4'))")
+    assert choice["version"] == "guest-20261216-v5" and choice[APP] == 15
+    assert choice[PEER] == 0 and not choice["link"] and "device" not in choice
+    assert PEER not in choice["projects"] and PEER not in choice["until"]
+    if private:
+        until(page, lambda: receiver.properties("screen_viewed"), "Missing sanitized event")
+        page.wait_for_timeout(350)
+        assert page.url == base + query
+        assert set(receiver.calls) == {"api2.amplitude.com"} and not receiver.errors
+        assert all(event["event_properties"]["entry_type"] == "unmarked" for event in receiver.events)
+        context.close()
+        return
     until(page, lambda: receiver.properties("screen_viewed"), "Missing first guest screen")
     assert page.url == base
     assert receiver.properties("screen_viewed")[0]["screen_id"] == ("creator" if GOLF else "home")
@@ -378,9 +437,9 @@ def guest_entry(browser, query=""):
         props = event["event_properties"]
         assert props["visitor_type"] == "guest" and props["entry_type"] == ("sms_link" if sms else "unmarked")
         assert "user_id" not in event and "via=" not in json.dumps(event)
-    assert not receiver.errors and set(receiver.calls) == {"api2.amplitude.com"}, receiver.errors
+    assert not receiver.errors, receiver.errors
     context.close()
-    print(SERVICE, "verified voluntary guest entry and first action", "SMS" if sms else "plain")
+    print(SERVICE, "verified pilot guest entry and first action", "SMS" if sms else "plain")
 
 
 def guest_controls(browser, legacy):
@@ -388,7 +447,7 @@ def guest_controls(browser, legacy):
     # controls. The mock project disables Replay despite opting in on this device.
     context = browser.new_context(service_workers="block", viewport={"width": 320, "height": 568},
                                   has_touch=True, is_mobile=True, reduced_motion="reduce")
-    receiver = Receiver(guest=True)
+    receiver = Receiver(guest=True, linked=legacy == 3)
     context.route("**/*", receiver.intercept)
     context.route_web_socket("**/*", lambda socket: socket.close())
     page = context.new_page()
@@ -408,69 +467,59 @@ def guest_controls(browser, legacy):
             golf: 0, baro: 0, link: false, ['{app}']: 7, projects: {{'{app}': 'US:{key}'}},
             time: Date.now(), version: '20261216', revision: 0, dirty: false, age: true, overseas: true
         }})"""
+        # A valid, independent grant exists already on the other app.
+        # The real UI in this app must not expand, renew or remove it.
+        page.add_init_script(f"""localStorage.setItem('portfolio.guest.v4', JSON.stringify({{
+            golf: 0, baro: 0, link: false, ['{PEER}']: 15, projects: {{'{PEER}': '{PEER_PROJECT}'}},
+            time: Date.now(), version: 'guest-20261216-v5', age: true, overseas: true,
+            until: {{'{PEER}': Date.now() + 7200000}}
+        }}))""")
     page.add_init_script(f"sessionStorage.setItem('{SERVICE}.analytics.v{legacy}.visit', {old})")
     page.goto(ORIGIN + SCOPE)
-    ui = GuestConsent(page)
+    ui = ConsentForm(page)
     ui.check_unselected()
     assert not receiver.calls, "Legacy consent was reused"
     if legacy == 2:
-        ui.finish("decline")
+        ui.decline()
         page.reload()
-        page.evaluate("document.fonts.ready")
-        assert not ui.dialog.count(), "A declined invitation reappeared on reload"
-        ui.open_settings()
         ui.check_unselected()
         assert not receiver.calls and not receiver.errors
         context.close()
         return
-    ui.both.tap()
-    assert ui.link.is_enabled() and not ui.link.is_checked()
-    ui.link.tap()
-    ui.stats.tap()
-    assert ui.link.is_disabled() and not ui.link.is_checked()
-    ui.options()
-    ui.replay.tap()
-    ui.engage.tap()
-    assert ui.stats.is_checked() and ui.replay.is_checked() and ui.engage.is_checked()
-    ui.step("overseas").tap()
-    assert ui.step("accept").is_disabled(), "Transfer alone must not enable collection"
-    ui.step("age").tap()
-    assert ui.step("accept").is_enabled()
-    assert not receiver.calls, "Traffic before saving"
-    ui.finish("close")
-    ui.open_settings()
-    ui.check_unselected()
-    ui.finish("decline")
-    ui.open()
-    assert not receiver.calls and not receiver.errors, "Traffic before explicit acceptance"
-    assert not ui.stats.is_checked() and ui.replay.is_disabled() and ui.engage.is_disabled()
-    ui.stats.tap()
+    def choice():
+        return page.evaluate("JSON.parse(localStorage.getItem('portfolio.guest.v4'))")
+
+    expires = choice()["until"][PEER]
+    ui.decline()
+    assert choice()[PEER] == 15 and not choice()["link"]
+    ui.back()
     ui.save()
+    shared = choice()
+    assert shared["link"] and shared[APP] == shared[PEER] == 15
+    assert shared["until"][PEER] == expires
     until(page, lambda: receiver.properties("service_opened"), "Guest could not enable analytics")
-    assert set(receiver.calls) == {"api2.amplitude.com"}
-    ui.open()
-    ui.options()
-    assert ui.stats.is_checked() and not ui.replay.is_checked()
-    ui.replay.tap()
-    assert set(receiver.calls) == {"api2.amplitude.com"}
-    ui.save()
     until(page, lambda: "sr-client-cfg.amplitude.com" in receiver.calls, "Guest could not enable replay")
     page.wait_for_timeout(450)
     assert not receiver.properties("replay_started") and not receiver.frames
     assert len(receiver.properties("service_opened")) == 1
+    assert {e["device_id"] for e in receiver.events} == {shared["device"]}
     assert len({(e["device_id"], e["session_id"]) for e in receiver.events}) == 1
     assert not receiver.properties("control_activated"), "Changes in consent controls were tracked"
     assert all(REPLAY_ID not in e["event_properties"] for e in receiver.events)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    ui.open()
-    ui.options()
-    assert ui.replay.is_checked() and not ui.engage.is_checked()
-    ui.finish("decline")
-    count = len(receiver.calls)
-    ui.open()
-    assert not ui.stats.is_checked() and ui.replay.is_disabled() and ui.engage.is_disabled()
+    if GOLF:
+        page.locator('[data-do="begin"]').tap()
+    ui.open_settings()
+    ui.check_settings()
     ui.finish("close")
-    ui.leave_settings()
+    ui.open()
+    ui.check_settings()
+    ui.decline()
+    count = len(receiver.calls)
+    ui.back()
+    after = choice()
+    assert after[APP] == 0 and after[PEER] == 15 and not after["link"] and "device" not in after
+    assert after["until"] == {PEER: expires} and after["projects"] == {PEER: PEER_PROJECT}
     page.wait_for_timeout(250)
     assert len(receiver.calls) == count and not receiver.errors, receiver.errors
     context.close()

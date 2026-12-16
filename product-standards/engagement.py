@@ -15,7 +15,7 @@ from urllib.parse import unquote, urlsplit
 from playwright.sync_api import sync_playwright
 
 sys.dont_write_bytecode = True
-from capture import ENDPOINT, GOLF, ORIGIN, PRIVATE, SCOPE, SERVICE, GuestConsent, Receiver, check_key, until
+from capture import CONFIG, ENDPOINT, GOLF, ORIGIN, PRIVATE, SCOPE, SERVICE, ConsentForm, Receiver, check_key, until
 
 SDK_DIR = os.environ.get("AMPLITUDE_SDK_DIR")
 WEB = re.compile(r"https://cdn\.amplitude\.com/script/([a-f0-9]{32})\.experiment\.js")
@@ -110,7 +110,7 @@ class EngagementReceiver(Receiver):
         url = urlsplit(req.url)
         if req.resource_type == "document":
             self.documents += 1
-        if req.url.startswith(ORIGIN + SCOPE) or req.url == ENDPOINT:
+        if req.url.startswith((ORIGIN + SCOPE, CONFIG)) or req.url == ENDPOINT:
             return super().intercept(route)
         assert PRIVATE not in unquote(req.url) + json.dumps(req.headers)
         headers = {"Access-Control-Allow-Origin": ORIGIN, "Access-Control-Allow-Methods": "GET",
@@ -153,39 +153,33 @@ def exercise(browser, receiver):
     page.add_init_script("window.engagementTest = {starts:0, reverts:0, boots:0, stops:0, forwarded:[], views:[]}")
     if GOLF:
         page.add_init_script("localStorage.setItem('golfer-maker-large-text', 'on')")
-    ui = GuestConsent(page)
+    ui = ConsentForm(page)
 
     def home():
         ui.leave_settings()
         page.locator('.club-main' if GOLF else '#view[data-r="home"]').wait_for()
 
-    receiver.phase = "guest settings"
+    receiver.phase = "guest pilot"
     page.goto(ORIGIN + SCOPE)
     page.evaluate("document.fonts.ready")
     ui.check_unselected()
-    ui.finish("decline")
-    if GOLF:
-        page.locator('[data-do="begin"]').tap()
-    ui.open_settings()
-    assert not ui.stats.is_checked() and ui.engage.is_disabled() and not receiver.calls
-    assert not receiver.scripts and not receiver.resources
-    receiver.phase = "independent consent"
-    ui.stats.tap()
-    ui.save()
-    until(page, lambda: receiver.properties("service_opened"), "Missing guest event")
-    ui.open()
-    ui.options()
-    assert not ui.engage.is_checked() and not ui.engage.is_disabled()
-    assert not receiver.scripts and not receiver.resources
-    ui.engage.tap()
-    assert ui.engage.is_checked() and ui.stats.is_checked() and not ui.replay.is_checked()
-    ui.save()
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    ui.decline()
+    ui.back()
+    ui.prepare()
+    ui.marketing.tap()
+    assert ui.step("accept").is_disabled()
     page.wait_for_timeout(300)
-    assert not receiver.scripts and not receiver.resources, "Engagement started on a private screen"
-
+    assert not receiver.scripts and not receiver.resources and not receiver.calls
+    ui.marketing.tap()
+    assert ui.step("accept").is_enabled()
+    ui.finish("accept")
+    until(page, lambda: receiver.properties("service_opened"), "Missing guest event")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    if GOLF:
+        page.wait_for_timeout(300)
+        assert not receiver.scripts and not receiver.resources, "Engagement started on a private screen"
+        page.locator('[data-do="begin"]').tap()
     receiver.phase = "safe screen SDK load"
-    home()
     until(page, lambda: len(receiver.scripts) >= 2, "Missing SDK scripts")
     assert sorted(receiver.scripts) == ["gs", "web"]
     receiver.phase = "Web Experiment grant"
@@ -221,8 +215,7 @@ def exercise(browser, receiver):
     assert sorted(receiver.scripts) == ["gs", "web"] and not receiver.errors
     receiver.phase = "revoke engagement"
     ui.open_settings()
-    ui.options()
-    assert ui.engage.is_checked()
+    ui.check_settings()
     if not SDK_DIR:
         # Test retained callbacks before withdrawal, on the protected settings screen.
         page.evaluate("engagementTest.impression('C'); engagementTest.guide()")
@@ -234,15 +227,13 @@ def exercise(browser, receiver):
         page.wait_for_timeout(350)
         assert page.evaluate("engagementTest.views.filter(Boolean).every(v => ['home','daily','weekly','exercises'].includes(v))")
         ui.open_settings()
-        ui.options()
+        ui.check_settings()
     receiver.phase = "engagement withdrawal"
-    ui.engage.tap()
-    ui.finish("accept")  # Reducing permissions needs no additional opt-in.
+    ui.decline()
     page.wait_for_timeout(300)
     if receiver.documents == 1:
-        ui.open()
-        ui.options()
-        assert not ui.engage.is_checked() and ui.stats.is_checked()
+        sent = len(receiver.calls)
+        ui.back()
         if not SDK_DIR:
             assert page.evaluate("""engagementTest.status === 'denied' && engagementTest.stops > 0
                                   && engagementTest.reverts > 0""")
@@ -250,30 +241,28 @@ def exercise(browser, receiver):
             page.evaluate("engagementTest.impression('D'); engagementTest.guide()")
             page.wait_for_timeout(250)
             assert len(receiver.properties(IMPRESSION)) == len(receiver.properties(VIEW)) == 1
+            assert len(receiver.calls) == sent
             receiver.phase = "rejoin without reviving old assignments"
-            ui.engage.tap()
             ui.save()
             ui.open()
             assert ui.step("reload").is_visible()
+            ui.check_settings()
+            page.wait_for_timeout(250)
+            assert page.evaluate("engagementTest.boots === 1"), "Engagement restarted on a private screen"
             ui.finish("close")
             home()
             page.wait_for_function("engagementTest.boots === 2 && engagementTest.disabled === false")
             assert page.evaluate("engagementTest.starts === 1 && engagementTest.status === 'denied'")
             ui.open_settings()
-        receiver.phase = "revoke analytics"
-        ui.finish("decline")
-        sent = len(receiver.calls)
-        ui.open()
-        assert not ui.stats.is_checked() and ui.engage.is_disabled() and not ui.engage.is_checked()
-        ui.finish("close")
-        home()
+            receiver.phase = "revoke analytics"
+            ui.decline()
+            sent = len(receiver.calls)
         page.wait_for_timeout(250)
         assert len(receiver.calls) == sent
     else:
         # Reloading disposes all callbacks. The page must not restart the SDKs.
         page.wait_for_load_state()
-        ui.open_settings()
-        assert not ui.engage.is_checked()
+        ui.check_unselected()
     assert sorted(receiver.scripts) == ["gs", "web"] and not receiver.errors
     context.close()
 

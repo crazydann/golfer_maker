@@ -23,7 +23,8 @@ service cloud.firestore {
     }
 
     // Only the member can synchronize their choices across the two services.
-    // Bit 1 includes the age and transfer confirmations, 2 replay, 4 engagement.
+    // Each service has a separate pilot choice. Zero means no participation.
+    // A grant covers stats (1), replay (2), engagement (4) and promotions (8).
     match /analyticsConsents/{uid} {
       function golfMember() {
         return exists(/databases/$(database)/documents/services/golfer-maker/members/$(uid));
@@ -38,17 +39,17 @@ service cloud.firestore {
       }
 
       function validChoice(level) {
-        return level is int && level in [0, 1, 3, 5, 7];
+        return level is int && level in [0, 15];
       }
 
       function validChange(p, expected) {
         let receipt = /databases/$(database)/documents/analyticsConsents/$(uid)/receipts/$(string(expected));
         return p.keys().hasOnly(['version', 'revision', 'updatedAt', 'golf', 'baro', 'link'])
-          && p.version == '20261216' && p.updatedAt == request.time
+          && p.version == '20261216-pilot-v1' && p.updatedAt == request.time
           && p.revision is int && p.revision == expected
           && validChoice(p.golf) && (p.golf == 0 || golfMember())
           && validChoice(p.baro) && (p.baro == 0 || baroMember())
-          && p.link is bool && (!p.link || (p.golf > 0 && p.baro > 0))
+          && p.link is bool && (!p.link || (p.golf == 15 && p.baro == 15))
           && !exists(receipt) && getAfter(receipt).data == p;
       }
 

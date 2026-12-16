@@ -11,6 +11,11 @@ from urllib.parse import urljoin
 
 from playwright.sync_api import sync_playwright, Error
 
+if __package__:
+    from .guest_fixture import isolate_analytics
+else:
+    from guest_fixture import isolate_analytics
+
 ROOT = Path(__file__).resolve().parent.parent
 SITE = os.environ.get("GOLFER_URL", "https://crazydann.github.io/golfer_maker/").rstrip("/") + "/"
 VERSION = re.search(r"const version = (\d+)", (ROOT / "sw.js").read_text())[1]
@@ -21,45 +26,87 @@ def digest(path):
 
 
 def review_guest_consent(page):
-    """Exercise the live first-visit dialog without approving any analytics."""
+    """Exercise entry, withdrawal and re-entry with all external calls blocked."""
     dialog = page.locator("#consent-center[open]")
-    own = dialog.locator('[data-choice="golf:stats"]')
-    both = dialog.locator('[data-choice="both"]')
-    link = dialog.locator('[data-choice="link"]')
+    all_options = dialog.locator('[data-choice="all"]')
+    terms = dialog.locator('[data-consent=terms]')
+    decline = dialog.locator('[data-consent=decline]')
     accept = dialog.locator('[data-consent=accept]')
+    age = dialog.locator('[data-consent=age]')
+    overseas = dialog.locator('[data-consent=overseas]')
+    back = dialog.locator('[data-consent=back]')
+
+    def paused():
+        back.wait_for()
+        page.keyboard.press("Escape")
+        assert dialog.is_visible() and not dialog.locator("[data-consent=close]").count()
+        assert page.evaluate("!usage.consent() && !usage.marketingEnabled()")
+
+    def participate():
+        assert not dialog.locator("input:checked").count()
+        all_options.tap()
+        assert all_options.is_checked() and terms.is_checked()
+        assert not age.is_checked() and not overseas.is_checked()
+        assert accept.is_disabled()
+        age.tap()
+        assert accept.is_disabled(), "Transfer permission is required"
+        overseas.tap()
+        assert accept.is_enabled()
+        age.tap()
+        assert accept.is_disabled(), "Age confirmation is required"
+        age.tap()
+        for purpose in ("stats", "replay", "engage", "marketing", "link"):
+            item = dialog.locator(f'[data-choice="{purpose}"]')
+            assert item.is_checked()
+            item.tap()
+            assert not item.is_checked() and not all_options.is_checked() and accept.is_disabled()
+            all_options.tap()
+            assert accept.is_enabled()
+        terms.tap()
+        assert accept.is_disabled()
+        terms.tap()
+        assert accept.is_enabled() and not page.evaluate("usage.consent()")
+        accept.tap()
+        dialog.wait_for(state="hidden")
+        assert page.evaluate("""() => {
+            const choice = usage.choice()
+            return !choice.pending && choice.golf === 15 && !choice.baro && !choice.link &&
+                   usage.consent() && usage.marketingEnabled()
+        }"""), "The participant must only grant permission for this app"
+
     dialog.wait_for()
+    assert not page.locator(".usage-invite, .usage-invite-slot, [data-do=usageSetup], [data-do=usageDecline]").count()
     assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth")
+    assert dialog.locator(".cc-wrap").evaluate("el => el.scrollWidth <= el.clientWidth")
+    assert "시범 서비스 테스트 참여" in dialog.inner_text()
+    intro = dialog.locator("#cc-intro").inner_text()
+    assert "Amplitude" in intro and "가상 서비스" in intro and "실제 이용 행동" in intro
+    ad_test = dialog.locator('label:has([data-choice="marketing"])').inner_text()
+    assert "가상 광고·팝업 반응 테스트" in ad_test
+    assert "실제 구매나 마케팅 수신 신청은 없어요" in ad_test
+    assert "미국" in dialog.text_content() and "30일" in dialog.text_content()
     assert not dialog.locator("input:checked").count()
-    assert "미국" in dialog.inner_text() and "30일" in dialog.inner_text()
-    assert accept.is_disabled()
-    own.tap()
-    assert own.is_checked() and not both.is_checked() and link.is_disabled()
-    both.tap()
-    assert both.is_checked() and not own.is_checked()
-    assert link.is_enabled() and not link.is_checked()
-    link.tap()
-    assert link.is_checked()
-    own.tap()
-    assert not link.is_checked() and link.is_disabled()
+    assert accept.is_disabled() and decline.is_enabled()
+    page.keyboard.press("Escape")
+    assert dialog.is_visible() and not dialog.locator("[data-consent=close]").count()
+    decline.tap()
+    paused()
+    back.tap()
+    participate()
+    page.tap('[data-do=settings]')
+    page.tap('#popup [data-do=usageInfo]')
+    dialog.wait_for()
     dialog.locator('[data-consent=close]').tap()
     dialog.wait_for(state="hidden")
-    launch = page.locator('#creator [data-do=usageSetup]')
-    assert launch.evaluate('el => el.getBoundingClientRect().bottom <= innerHeight')
-    launch.tap()
-    dialog.wait_for()
-    assert not dialog.locator("input:checked").count()
-    both.tap()
-    dialog.locator('[data-consent=age]').tap()
-    assert accept.is_disabled(), "Transfer permission is required"
-    dialog.locator('[data-consent=overseas]').tap()
-    assert accept.is_enabled() and not link.is_checked(), "Cross-app linking must remain optional"
-    dialog.locator('[data-consent=age]').tap()
-    assert accept.is_disabled(), "Age confirmation is required"
-    dialog.locator('[data-consent=decline]').tap()
-    dialog.wait_for(state="hidden")
-    assert not page.locator(".usage-invite").count()
+    assert page.evaluate("usage.marketingEnabled()")
+    page.tap('#popup [data-do=usageInfo]')
+    decline.tap()
+    paused()
+    page.reload()
+    all_options.wait_for()
     assert not page.evaluate("usage.consent()")
-    print("PASS published guest auto-open, optional linking, age, transfer review and decline")
+    participate()
+    print("PASS pilot participation, required choices, per-app isolation, withdrawal and re-entry")
 
 
 def check(browser):
@@ -67,6 +114,7 @@ def check(browser):
                                   is_mobile=True, reduced_motion="reduce")
     try:
         page = context.new_page()
+        isolate_analytics(page)
         page.set_default_timeout(30000)
         errors = []
 
@@ -110,6 +158,7 @@ def check(browser):
         else:
             assert not page.locator("#consent-center").is_visible()
         page.tap('[data-do=begin]')
+        assert not page.locator(".usage-invite, .usage-invite-slot").count()
         page.tap('[data-do=step]')
         before = page.evaluate("localStorage.getItem(saveKey)")
         assert before and page.evaluate("!!state.checkin")

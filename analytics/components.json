@@ -366,14 +366,6 @@
         "count": 1,
         "exclude": "설정과 멤버십에서 분석 참여 설정을 여는 행동은 제외"
       },
-      "do:usageSetup": {
-        "count": 1,
-        "exclude": "첫 안내에서 분석 참여 설정을 여는 행동은 제외"
-      },
-      "do:usageDecline": {
-        "count": 1,
-        "exclude": "첫 안내에서 공유를 거절한 사실은 전송하지 않음"
-      },
       "unkeyed:a": {
         "count": 2,
         "exclude": "가입 시 이용약관과 개인정보 처리방침을 읽은 사실은 제외"
@@ -387,28 +379,36 @@
     },
     "vendor/amplitude/consent.js": {
       "data:choice": {
-        "count": 3,
-        "exclude": "앱별 분석 항목과 이용 기록 연결 여부는 전송하지 않음"
+        "count": 2,
+        "exclude": "참여 목적별 체크와 일괄 선택은 참여 화면 안에서만 처리"
       },
       "data:consent": {
         "count": 5,
-        "exclude": "연령 확인과 국외 이전 동의, 설정 창 조작은 제외"
+        "exclude": "약관·연령·국외 이전 확인과 참여 설정 조작은 분석에서 제외"
       },
       "handler:change": {
         "count": 1,
         "exclude": "선택 변경과 확인란 입력은 동의 절차 안에서만 처리"
       },
       "handler:click": {
-        "count": 3,
-        "exclude": "선택 저장, 공유 거절 또는 철회, 창 닫기는 분석에서 제외"
+        "count": 4,
+        "exclude": "참여, 거절, 철회, 다시 보기와 닫기는 전송하지 않음"
       },
       "unkeyed:a": {
-        "count": 1,
-        "exclude": "약관과 국외 이전 안내를 열어 본 사실은 제외"
+        "count": 2,
+        "exclude": "약관 열람과 개인정보 문의 경로는 전송하지 않음"
       },
       "unkeyed:summary": {
         "count": 1,
         "exclude": "전송 항목과 철회 방법을 펼쳐 읽은 사실은 제외"
+      },
+      "handler:cancel": {
+        "count": 1,
+        "exclude": "참여 결정 전 닫기 방지 동작은 전송하지 않음"
+      },
+      "handler:keydown": {
+        "count": 1,
+        "exclude": "키보드로 참여 화면의 닫기 동작을 제어하며 입력은 전송하지 않음"
       }
     },
     "vendor/amplitude/privacy.html": {

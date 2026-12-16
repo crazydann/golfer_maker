@@ -16,8 +16,9 @@ assert.ok(region === 'US' && pins.size === 2 && pins.has(ownKey), 'Expected both
 const peerKey = [...pins].find(key => key !== ownKey)
 const keys = golf ? { golf: ownKey, baro: peerKey } : { baro: ownKey, golf: peerKey }
 const off = { golf: 0, baro: 0, link: false }
-const separate = { golf: 3, baro: 5, link: false }
-const linked = { ...separate, link: true }
+const golfOnly = { ...off, golf: 15 }
+const baroOnly = { ...off, baro: 15 }
+const linked = { golf: 15, baro: 15, link: true }
 const member = 'sharedTestAccount01'
 
 function storage(data, change = () => {}) {
@@ -33,8 +34,8 @@ function storage(data, change = () => {}) {
 
 // The browser updates storage synchronously but dispatches events later, to
 // other tabs only. Each tab has its own session storage and mocked transport.
-function browser(t) {
-  const data = new Map(), tabs = [], events = [], timers = new Set()
+function browser(t, data = new Map()) {
+  const tabs = [], events = [], timers = new Set()
   let random = 0, cloud = 0
   t.after(() => assert.equal(cloud, 0, 'Guests must not use the member API'))
   function open(app, legacy = false) {
@@ -115,7 +116,7 @@ for (const [first, second] of [['golf', 'baro'], ['baro', 'golf']]) {
   test(first + ' guest approval is scoped, linking requires confirmation and stops on withdrawal', async t => {
     const b = browser(t), a = b.open(first, true), peer = b.open(second, true)
     b.tick()
-    const only = { ...off, [first]: 1 }
+    const only = { ...off, [first]: 15 }
     for (const tab of [a, peer]) {
       const view = tab.client.choice()
       assert.ok(view.guest && view.paired && view.pending)
@@ -123,6 +124,7 @@ for (const [first, second] of [['golf', 'baro'], ['baro', 'golf']]) {
       assert.equal(view.golf, 0)
       assert.equal(view.baro, 0)
       assert.equal(view.link, false)
+      assert.equal(view.save(linked, true), false)
       assert.equal(view.save(only), false)
       assert.equal(view.save({ ...only, link: true }, true), false)
       assert.equal(await tab.send(), false)
@@ -134,32 +136,35 @@ for (const [first, second] of [['golf', 'baro'], ['baro', 'golf']]) {
     assert.equal(old.save(linked, true), false)
     b.flush()
     assert.ok(peer.changes() > changes)
-    await record(a, 'guest_app')
+    const one = await record(a, 'guest_app')
     assert.equal(await peer.send(), false)
     assert.equal(peer.sent.length, 0)
-    assert.equal(peer.client.choice().save(separate), false)
-    assert.equal(peer.client.choice().save(separate, true), true)
-    b.flush()
-    const one = await record(a, 'guest_app'), two = await record(peer, 'guest_app')
-    assert.notEqual(one.device_id, two.device_id)
-    assert.equal(a.client.choice().save(linked), false)
-    assert.equal(a.client.choice().save(linked, true), true)
+    assert.ok(peer.client.choice().pending)
+    assert.equal(peer.client.choice().save(off), false)
+    assert.equal(peer.client.choice().save(only), true)
+    assert.ok(peer.client.choice().pending && !a.client.choice().pending)
+    assert.equal((await record(a, 'guest_app')).device_id, one.device_id)
+    assert.equal(peer.client.choice().save(linked), false)
+    assert.equal(peer.client.choice().save({ ...linked, link: false }, true), false)
+    assert.equal(peer.client.choice().save(linked, true), true)
     b.flush()
     const shared = (await record(peer, 'guest_linked')).device_id
     assert.equal((await record(a, 'guest_linked')).device_id, shared)
-    assert.ok(![one.device_id, two.device_id].includes(shared))
+    assert.notEqual(one.device_id, shared)
     assert.equal((await record(b.open(second), 'guest_linked')).device_id, shared)
 
-    const stale = peer.client.choice()
+    const stale = a.client.choice()
     const pending = peer.send()
-    assert.equal(a.client.choice().save(only), true)
+    assert.equal(a.client.choice().save(only), false)
+    assert.equal(peer.client.choice().save(only), true)
     assert.equal(await pending, false)
     assert.equal(stale.save(linked, true), false)
     b.flush()
     assert.equal(await peer.send(), false)
     assert.notEqual((await record(a, 'guest_app')).device_id, shared)
-    assert.equal(a.client.replayEnabled() || a.client.engagementEnabled(), false)
-    assert.equal(peer.client.choice().save(off), true)
+    assert.ok(peer.client.choice().pending && !peer.client.marketingEnabled())
+    assert.ok(a.client.replayEnabled() && a.client.engagementEnabled() && a.client.marketingEnabled())
+    assert.equal(a.client.choice().save(off), true)
     b.flush()
     assert.equal(await a.send(), false)
     assert.equal(await peer.send(), false)
@@ -170,7 +175,7 @@ for (const [first, second] of [['golf', 'baro'], ['baro', 'golf']]) {
     t.mock.method(Date, 'now', () => now)
     const b = browser(t), a = b.open(first), peer = b.open(second)
     b.tick()
-    assert.equal(a.client.choice().save({ ...off, [first]: 1 }, true), true)
+    assert.equal(a.client.choice().save({ ...off, [first]: 15 }, true), true)
     const firstEnd = now + 86400000
     now += 3600000
     const secondEnd = now + 86400000
@@ -196,11 +201,12 @@ for (const [first, second] of [['golf', 'baro'], ['baro', 'golf']]) {
 
 test('unlink and re-link replace the guest ID even before the other tab receives either event', async t => {
   const b = browser(t), a = b.open('golf'), peer = b.open('baro')
-  assert.equal(a.client.choice().save(linked, true), true)
+  assert.ok(a.client.choice().save(golfOnly, true))
+  assert.ok(peer.client.choice().save(linked, true))
   b.flush()
   const old = (await record(peer, 'guest_linked')).device_id
   const pending = peer.send(), stale = peer.client.choice()
-  assert.equal(a.client.choice().save(separate), true)
+  assert.equal(a.client.choice().save(baroOnly), true)
   assert.equal(a.client.choice().save(linked, true), true)
   assert.equal(await pending, false)
   assert.equal(stale.save(off), false)
@@ -209,41 +215,86 @@ test('unlink and re-link replace the guest ID even before the other tab receives
   assert.equal((await record(peer, 'guest_linked')).device_id, replacement)
   b.flush()
   assert.equal((await record(peer, 'guest_linked')).device_id, replacement)
-  assert.equal(peer.client.choice().save(separate), true)
+  assert.equal(peer.client.choice().save(golfOnly), true)
   b.flush()
-  const one = await record(a, 'guest_app'), two = await record(peer, 'guest_app')
-  assert.equal(new Set([old, replacement, one.device_id, two.device_id]).size, 4)
+  const one = await record(a, 'guest_app')
+  assert.equal(await peer.send(), false)
+  assert.equal(new Set([old, replacement, one.device_id]).size, 3)
 })
 
 test('guest choice expires after 24 hours, including on an open tab and after a new session', async t => {
   let now = 1700000000000
   t.mock.method(Date, 'now', () => now)
-  const b = browser(t), a = b.open('golf')
-  a.client.choice().save(linked, true)
+  const b = browser(t), a = b.open('golf'), peer = b.open('baro')
+  assert.ok(a.client.choice().save(golfOnly, true))
+  assert.ok(peer.client.choice().save(linked, true))
   const prior = a.client.choice()
   assert.equal(prior.time, now)
   assert.equal(prior.expiresAt, now + 86400000)
   const original = (await record(a, 'guest_linked')).device_id
   now = prior.expiresAt - 1
-  const peer = b.open('baro')
-  assert.equal((await record(peer, 'guest_linked')).device_id, original)
+  assert.equal((await record(b.open('baro'), 'guest_linked')).device_id, original)
   now++
   assert.equal(await peer.send(), false)
   assert.equal(await a.send(), false)
   assert.equal(a.client.choice().pending, true)
   assert.equal(prior.save(linked, true), false)
   assert.equal(b.open('golf').client.consent(), false)
-  assert.equal(peer.client.choice().save(linked, true), true)
+  assert.ok(peer.client.choice().save(baroOnly, true))
+  assert.ok(a.client.choice().save(linked, true))
   assert.notEqual((await record(peer, 'guest_linked')).device_id, original)
+})
+
+test('prior guest grants and declines require a new decision before any analytics', async t => {
+  const now = Date.now()
+  const receipt = JSON.stringify({
+    ...off, golf: 7, version: 'guest-20261216-v4', age: true, overseas: true,
+    projects: { golf: region + ':' + keys.golf }, time: now, until: { golf: now + 86400000 },
+  })
+  for (const entry of [['portfolio.guest.v4', receipt], ['golfer-maker.analytics.v3.declined', '20261216']]) {
+    const b = browser(t, new Map([entry]))
+    const tab = b.open('golf')
+    const form = tab.client.choice()
+    assert.ok(form.guest && form.pending)
+    assert.equal(form.golf, 0)
+    assert.equal(tab.client.marketingEnabled(), false)
+    assert.equal(await tab.send(), false)
+    assert.equal(tab.sent.length, 0)
+    assert.equal(b.random(), 0)
+    assert.ok(form.save(off))
+    assert.equal(b.open('golf').client.choice().pending, true)
+  }
+})
+
+test('guest marketing stops across tabs when revoked, on login and at expiry', t => {
+  let now = 1700000000000
+  t.mock.method(Date, 'now', () => now)
+  const b = browser(t), a = b.open('baro'), peer = b.open('baro')
+  assert.ok(a.client.choice().save(baroOnly, true))
+  b.flush()
+  assert.ok(peer.client.marketingEnabled())
+  assert.ok(a.client.choice().save(off))
+  assert.equal(peer.client.marketingEnabled(), false)
+  b.flush()
+  assert.ok(peer.client.choice().pending && !peer.client.engagementEnabled())
+  assert.ok(peer.client.choice().save(baroOnly, true))
+  now += 86400000
+  b.tick()
+  assert.equal(a.client.marketingEnabled(), false)
+  assert.ok(a.client.choice().save(baroOnly, true))
+  a.login()
+  b.flush()
+  assert.equal(peer.client.marketingEnabled(), false)
+  assert.equal(a.client.marketingEnabled(), false)
 })
 
 test('declines and invalid or unconfirmed grants never create guest IDs or send events', async t => {
   const b = browser(t), a = b.open('golf'), peer = b.open('baro')
   const choice = a.client.choice()
-  for (const golf of [-1, 2, 4, 6, 8, '1']) {
+  for (const golf of [-1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, '15']) {
     assert.equal(choice.save({ ...off, golf }, true), false)
   }
-  assert.equal(choice.save(linked, 1), false)
+  assert.equal(choice.save(golfOnly, 1), false)
   assert.equal(choice.save(off), true)
   b.flush()
   for (const tab of [a, peer]) {
@@ -255,7 +306,8 @@ test('declines and invalid or unconfirmed grants never create guest IDs or send 
 
 test('login ends guest sharing everywhere and keeps member scopes independent', async t => {
   const b = browser(t), a = b.open('golf'), peer = b.open('baro')
-  a.client.choice().save(linked, true)
+  assert.ok(a.client.choice().save(golfOnly, true))
+  assert.ok(peer.client.choice().save(linked, true))
   b.flush()
   const guestId = (await record(peer, 'guest_linked')).device_id
   const stale = a.client.choice()
@@ -265,35 +317,34 @@ test('login ends guest sharing everywhere and keeps member scopes independent', 
   assert.equal(await a.send(), false)
   assert.equal(await peer.send(), false)
   peer.login()
-  assert.equal(a.client.choice().save(separate, true), true)
+  assert.ok(a.client.choice().save(golfOnly, true))
   b.flush()
-  const golf = await record(a, 'member_app'), baro = await record(peer, 'member_app')
-  assert.notEqual(golf.user_id, baro.user_id)
-  assert.ok(![golf.device_id, baro.device_id].includes(guestId))
+  const golf = await record(a, 'member_app')
+  assert.notEqual(golf.device_id, guestId)
+  assert.equal(await peer.send(), false)
+  assert.ok(peer.client.choice().pending)
   assert.equal(peer.client.choice().save(linked, true), true)
   b.flush()
   const first = await record(a, 'member_linked'), second = await record(peer, 'member_linked')
   assert.equal(first.user_id, second.user_id)
-  assert.ok(![golf.user_id, baro.user_id].includes(first.user_id))
+  assert.notEqual(golf.user_id, first.user_id)
+  assert.ok(![first.device_id, second.device_id].includes(guestId))
   const guest = b.open('baro')
   assert.equal(await guest.send(), false)
   assert.equal(guest.client.choice().save(off), true)
   assert.equal((await record(a, 'member_linked')).user_id, first.user_id)
 })
 
-test('changing optional features on a linked peer does not count another launch', async t => {
+test('saving unchanged pilot consent does not count another launch on the peer', async t => {
   const b = browser(t), golf = b.open('golf'), baro = b.open('baro')
-  const stats = { golf: 1, baro: 1, link: true }
-  assert.ok(golf.client.choice().save(stats, true))
+  assert.ok(golf.client.choice().save(golfOnly, true))
+  assert.ok(baro.client.choice().save(linked, true))
   b.flush()
   const first = await record(baro, 'guest_linked')
   assert.ok(golf.client.choice().save(linked, true))
   b.flush()
-  assert.equal(baro.client.engagementEnabled(), true)
-  assert.ok(golf.client.choice().save(stats))
-  b.flush()
   const after = await record(baro, 'guest_linked')
-  assert.equal(baro.client.engagementEnabled(), false)
+  assert.ok(baro.client.engagementEnabled() && baro.client.marketingEnabled())
   assert.equal(first.device_id, after.device_id)
   assert.equal(first.session_id, after.session_id)
   assert.equal(baro.sent.filter(e => e.event_type === 'service_opened').length, 1)

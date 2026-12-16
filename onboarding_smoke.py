@@ -5,21 +5,28 @@ from shutil import which
 
 from playwright.sync_api import sync_playwright
 
-from tools.guest_fixture import guest_page
+from tools.guest_fixture import guest_page, isolate_analytics
 
 
 def check_onboarding(browser):
-    # This scenario exercises a deferred decision. A profile which already
-    # declined would correctly have no participation card on the home screen.
+    # Review the previous release's opt-out, then verify that the new decision
+    # survives the first golfer save and reload.
     page = browser.new_page(
         viewport={"width": 390, "height": 844}, has_touch=True, reduced_motion="reduce"
     )
+    isolate_analytics(page)
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("response", lambda r: errors.append((r.status, r.url)) if r.status >= 400 else None)
     page.set_default_timeout(5000)
     # 09:30 KST on the first day. Keep the same clock across a reload.
     page.add_init_script("""Date.now = () => Number(sessionStorage.getItem('now')) || Date.UTC(2026,11,14,0,30)""")
+    page.add_init_script("""
+        if (location.origin === 'https://crazydann.github.io' &&
+            !localStorage.getItem('golfer-maker.analytics.v3.declined')) {
+            localStorage.setItem('golfer-maker.analytics.v3.declined', '20261216')
+        }
+    """)
     page.goto(getenv("GOLFER_URL", "http://127.0.0.1:8000/"))
     page.evaluate("document.fonts.ready")
     popup = page.locator("dialog#popup")
@@ -66,14 +73,22 @@ def check_onboarding(browser):
 
     customize = page.locator("#creator details.customize")
     assert customize.is_visible() and not customize.evaluate("el => el.open")
-    if page.evaluate("usage.configured"):
-        page.locator('#consent-center[open] [data-consent="close"]').click()
+    banner = page.locator(".usage-invite, .usage-invite-slot, [data-do=usageSetup], [data-do=usageDecline]")
+    assert not banner.count(), "Participation must not add a creator banner"
+    configured = page.evaluate("usage.configured")
+    if configured:
+        notice = page.locator("#consent-center[open]")
+        notice.wait_for()
         assert page.evaluate("usage.choice().pending && !usage.consent()")
-    else:
-        # The local build has no analytics. Still exercise the card layout.
-        page.evaluate("ConsentCenter.pending = () => true")
+        assert not notice.locator("input:checked").count()
+        notice.locator("[data-choice=all]").click()
+        notice.locator("[data-consent=age]").click()
+        notice.locator("[data-consent=overseas]").click()
+        notice.locator("[data-consent=accept]").click()
+        notice.wait_for(state="hidden")
+        assert page.evaluate("!usage.choice().pending && usage.marketingEnabled()")
     click("begin")
-    assert page.locator(".club-details .usage-invite").is_visible()
+    assert not banner.count(), "Participation must not add a daily action banner"
     initial = saved()
     assert initial["player"]["gender"] == "male" and initial["player"]["age"] == 45
     assert page.locator("nav [aria-current=page]").inner_text() == "홈"
@@ -83,10 +98,9 @@ def check_onboarding(browser):
     assert page.locator(".ratings:visible b").all_text_contents() == [str(n) for n in initial["stats"]]
     assert page.evaluate("""() => {
         const rows = [...document.querySelectorAll('.club-row')]
-        const card = document.querySelector('.club-details .usage-invite')
-        const limit = Math.min(card.getBoundingClientRect().top, document.getElementById('nav').getBoundingClientRect().top)
+        const limit = document.getElementById('nav').getBoundingClientRect().top
         return rows.length > 0 && rows.every(row => row.getBoundingClientRect().bottom <= limit)
-    }"""), "The participation card or navigation covers a daily action"
+    }"""), "Navigation covers a daily action"
     assert not page.locator(".timeline:visible").count()
     for action in ("near", "step", "lesson", "putt"):
         badge(action)
@@ -136,10 +150,10 @@ def check_onboarding(browser):
     equipped = saved()
     assert equipped["marker"] == 1 and equipped["money"] == paid["money"]
     page.reload()
-    if page.evaluate("usage.configured"):
-        page.locator('#consent-center[open] [data-consent="decline"]').click()
-        assert page.evaluate("!usage.choice().pending && !usage.consent()")
-        assert not page.locator(".club-details .usage-invite").count()
+    assert not banner.count()
+    if configured:
+        assert not page.locator('#consent-center[open]').count()
+        assert page.evaluate("!usage.choice().pending && usage.marketingEnabled()")
     assert saved() == equipped
     for action in ("near", "step", "lesson"):
         badge(action, action == "lesson")

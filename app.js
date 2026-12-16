@@ -1126,7 +1126,6 @@ function refresh() {
 function renderCareer() {
   document.body.classList.remove('creating')
   $('creator').hidden = true
-  $('creator').querySelector('.usage-invite-slot')?.remove()
   $('career').hidden = false
   render()
   if (state.phase === 'plan') {
@@ -1567,7 +1566,6 @@ function openCreator(mode) {
     </div>
     <section class="panel builder">
       ${welcome}
-      ${mode === 'new' && !invited ? MemberView.invitation(true) : ''}
       ${mode === 'new' ? MemberView.creator() : ''}
       <div class="section-top">
         <span class="draft-preview" aria-hidden="true"><img id="draft-portrait" alt=""></span>

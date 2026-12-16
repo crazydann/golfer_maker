@@ -42,13 +42,18 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
     }
     const defined = events.filter(e => e.status === 'defined').map(e => e.name)
     assert.ok(defined.includes('service_opened'))
+    // Real replay/transition state is exercised in capture.py. Baro verifies
+    // first-login marketing consent and delivery through tests/e2e/usage.js.
+    const restricted = new Set(['replay_started', 'screen_exited'])
+    if (!golf) restricted.add('pilot_first_login_home_viewed')
+    for (const name of restricted) assert.ok(defined.includes(name), name)
     for (const name of defined) assert.equal(await client.record(name), false, name)
     assert.equal(client.setConsent(true), true)
+    assert.equal(await client.record('first_login_home_viewed'), false)
     const ids = new Set()
     for (const name of defined) {
       const privateData = { uid, email: 'private@example.test', ...location }
-      if (name === 'replay_started' || name === 'screen_exited') {
-        // Positive case requires real SDK identifiers and is exercised in capture.py.
+      if (restricted.has(name)) {
         assert.equal(await client.record(name, privateData), false)
         continue
       }
@@ -82,8 +87,8 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
     assert.equal(await client.record('unknown_event'), false)
     assert.equal(client.setConsent(false), true)
     for (const name of defined) assert.equal(await client.record(name), false, name)
-    assert.equal(ids.size, defined.length - 2)
-    assert.equal(calls.length, defined.length - 2)
+    assert.equal(ids.size, defined.length - restricted.size)
+    assert.equal(calls.length, defined.length - restricted.size)
     assert.equal(network.mock.callCount(), 0)
   })
 }

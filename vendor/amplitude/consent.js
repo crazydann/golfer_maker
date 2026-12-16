@@ -1,172 +1,183 @@
-// Keep the draft private. A new grant needs deliberate purpose, age and transfer
-// choices. A withdrawal never waits for the account read or grants another app.
+// The pilot requires an explicit, complete decision in this service. The
+// checkbox for related services never grants permission to another service.
 'use strict'
 window.ConsentCenter = (() => {
   const names = { golf: '골퍼 메이커', baro: '바로얼라인' }
-  const options = [
-    ['replay', 2, '세션 리플레이', '선택한 앱의 모든 대상 세션에서 글자를 가린 화면 배치와 터치 흐름을 재현해 불편한 점을 찾아요.'],
-    ['engage', 4, '실험·가이드·설문', '실험 버전, 안내 이용과 선택형 답변으로 화면과 안내 효과를 비교해요.'],
-  ]
   const anchor = (part, title) => `<a href="vendor/amplitude/privacy.html#${part}" target="_blank" rel="noopener noreferrer">${title}</a>`
-  const links = () => `<span class="cc-links amp-private">${anchor('terms','이용약관')} · ${anchor('privacy','개인정보 처리방침')}</span>`
+  const links = () => `<span class="cc-links">${anchor('terms','이용약관')} · ${anchor('privacy','개인정보 처리방침')}</span>`
   const pending = usage => !!usage?.choice?.()?.pending
   const button = (id, label) => `<button type="button" data-consent="${id}">${label}</button>`
-  const currentOff = view => ({ golf: view.golf, baro: view.baro, [view.here]: 0, link: false })
+  const check = (key, label, hint = '', link = '') => `<div class="cc-row">
+    <label><input type="checkbox" data-choice="${key}"><span>${label}${hint ? `<small>${hint}</small>` : ''}</span></label>${link}
+  </div>`
   let modal
 
   function decline(usage) {
-    const view = usage?.choice?.()
-    return !!view && view.save(currentOff(view), false)
+    open(usage)
+    const action = modal?.querySelector('[data-consent="decline"]')
+    action?.click()
+    return !!action
   }
 
   function open(usage) {
     if (modal?.open) return
-    const view = usage?.choice?.()
-    if (!view) return
-    const { here, guest, paired } = view
-    const peer = here === 'golf' ? 'baro' : 'golf'
-    const apps = paired ? [here, peer] : [here]
-    const fresh = guest && view.pending
-    // Binary scope shortcuts only apply to an empty draft. With an existing
-    // grant, each app is independent, including when opening the second app.
-    const shortcuts = guest && paired && !view.golf && !view.baro
-    const draft = { golf: view.golf, baro: view.baro, link: view.link }
-    const canLink = () => paired && !!(draft.golf && draft.baro)
-    const extendsScope = () => apps.some(a => draft[a] & ~view[a]) || (draft.link && !view.link)
-    const changed = () => apps.some(a => draft[a] !== view[a]) || draft.link !== view.link
-    const ready = Promise.race([view.prepare?.(), new Promise(resolve => setTimeout(resolve, 3500))])
+    const initial = usage?.choice?.()
+    if (!initial) return
+    const name = names[initial.here]
     const el = modal = document.createElement('dialog')
     el.id = 'consent-center'
-    if (fresh) el.dataset.firstVisit = ''
-    el.className = 'amp-private cc-' + here
+    el.className = 'amp-private cc-' + initial.here
     el.setAttribute('aria-labelledby', 'cc-title')
-
-    const title = fresh ? '가입 없이 바로 시작해요' : '이용 통계 공유'
-    const intro = fresh && view[peer] ? `${names[peer]}에서는 이미 공유 중이에요. ${names[here]}도 추가할 수 있어요.` :
-      shortcuts ? `골퍼 메이커와 바로얼라인의 개선을 도와주세요. 공유하지 않아도 이용할 수 있어요.` :
-      '앱별로 공유 항목을 선택하세요. 공유하지 않아도 이용할 수 있어요.'
-    const saved = !guest && !view.pending && view.time ? `<p class="cc-state">${new Date(view.time).toLocaleDateString('ko-KR')} 선택 · ${view.cloud ? '계정 동기화됨' : '이 기기에 적용 · 계정 동기화 대기'}</p>` : ''
-    const expiry = guest && view.expiresAt ? new Date(view.expiresAt).toLocaleString('ko-KR', {
-      month:'numeric', day:'numeric', hour:'numeric', minute:'2-digit',
-    }) + '까지' : '최대 24시간'
-    const appChoice = (key, title) => `<label>
-      <input type="${shortcuts ? 'radio' : 'checkbox'}" name="cc-scope" data-choice="${key}">${title}
-    </label>`
-    const linkTip = guest ? '공통 임시 ID로 두 앱의 이용 흐름을 함께 봐요.' :
-      '공통 분석 ID로 이후 두 앱의 이용 흐름을 함께 봐요.'
-    const skip = view[here] ? '이 앱 공유 끄기' : fresh ? '공유 없이 시작' : '이 앱 공유 안 함'
-    el.innerHTML = `<div class="cc-wrap">
-      <div class="cc-top"><h2 id="cc-title">${title}</h2><button type="button" data-consent="close" aria-label="참여 설정 닫기" autofocus>×</button></div>
-      <p>${intro}</p>
-      ${view.legacy ? '<p class="cc-state">이전 버전의 공유 설정은 적용되지 않아요. 원하는 항목을 새로 선택해 주세요.</p>' : saved}
-      ${view.stoppedOnSync ? '<p class="cc-state">계정과 동기화하면서 공유가 꺼졌어요. 다시 참여하려면 항목을 선택해 주세요.</p>' : ''}
-      ${view.delivered == null ? '' : `<p class="cc-state" data-consent="delivery">최근 이벤트 전송 · ${view.delivered ? '서버 응답 성공' : '응답 확인 실패'}</p>`}
-      ${usage.experimentNeedsReload?.() ? '<p class="cc-state" data-consent="reload">웹 실험을 다시 적용하려면 새로고침해 주세요.</p>' : ''}
-      <fieldset>
-        <legend>통계를 공유할 앱 <small>선택</small></legend>
-        <div class="cc-pair">${shortcuts ? appChoice(here + ':stats','이 앱만') + appChoice('both','두 앱 모두') :
-          apps.map(a => appChoice(a + ':stats', names[a])).join('')}</div>
-        ${paired ? `<label class="cc-line"><input type="checkbox" data-choice="link"><span>두 앱의 이용 기록 연결<small data-hint></small></span></label>` : ''}
-        <details class="cc-options"${(view.golf | view.baro) & 6 ? ' open' : ''}>
-          <summary data-consent="options">리플레이·실험·설문 선택</summary>
-          <p>앱을 선택하면 추가로 켤 수 있어요. 통계를 끄면 해당 앱의 추가 항목과 기록 연결도 꺼져요.</p>
-          ${options.map(([code,,label,desc]) => `<strong>${label}</strong><p>${desc}</p>
-            <div class="cc-pair">${apps.map(a => `<label><input type="checkbox" data-choice="${a}:${code}" aria-label="${names[a]} ${label}">${names[a]}</label>`).join('')}</div>`).join('')}
-        </details>
-      </fieldset>
-      <section class="cc-transfer">
-        <strong>미국 Amplitude, Inc.에 전송</strong>
-        <p>화면 이동·조작·활동 결과와 ${guest ? '임시 ID' : '분석용 회원 ID'}로 불편한 점을 찾아요. 동의 후 이용 중 암호화해 보내요.</p>
-        <p data-duration>이용 통계 최대 1년 · 리플레이 최대 30일</p>
-        <details><summary>전송 항목과 철회 방법</summary>
-          <p>선택한 앱, 회원 여부와 두 앱의 연결 여부, 실행 방식(문자 링크 구분 포함), 기기·세션 ID, 시각, 화면과 버튼, 훈련·운동의 진행과 결과를 보내요. 서버에 접속 IP와 브라우저 정보가 전달될 수 있어요.</p>
-          <p>${guest ? '비회원의 선택은 같은 브라우저에서 최대 24시간 적용돼요. 로그인하면 비회원 공유가 끝나요.' : '공유 항목은 현재 계정에 적용돼요.'} 이미 보낸 기록의 보관 기간은 별개예요.</p>
-          <p>설정에서 언제든 철회할 수 있어요. 거절하거나 철회해도 기능 이용에 제한이 없어요. 이전 문의는 privacy@amplitude.com으로 보내 주세요.</p>
-          ${anchor('transfer','국외 이전 약관과 문의처')}
-          ${links()}
-        </details>
-      </section>
-      <div class="cc-confirm">
-        <label class="cc-line"><input type="checkbox" data-consent="age"><span>만 14세 이상입니다.</span></label>
-        <label class="cc-line"><input type="checkbox" data-consent="overseas"><span>위 정보의 미국 이전에 동의합니다.<small>공유를 새로 허용할 때만 필요해요.</small></span></label>
-      </div>
-      <p class="cc-error" role="alert" hidden></p>
-      <div class="cc-actions">
-        <div class="cc-pair">${button('decline', skip)}${button('accept', '선택 항목 동의')}</div>
-        <p>${guest ? '이 브라우저에서 ' + expiry + ' · ' : ''}설정에서 철회 가능</p>
-      </div>
-    </div>`
+    el.setAttribute('aria-describedby', 'cc-intro')
+    el.oncancel = event => {
+      if (el.hasAttribute('data-first-visit') || pending(usage)) event.preventDefault()
+    }
+    el.onkeydown = event => {
+      if (event.key !== 'Escape') return
+      event.stopPropagation()
+      if (el.hasAttribute('data-first-visit') || pending(usage)) event.preventDefault()
+    }
     const get = id => el.querySelector('[data-consent="' + id + '"]')
-    const tick = key => el.querySelector('[data-choice="' + key + '"]')
-    const accept = get('accept')
-    const confirmed = () => get('age').checked && get('overseas').checked
-    let saving = false
-
-    function paint() {
-      if (!canLink()) draft.link = false
-      if (paired) {
-        tick('link').checked = draft.link
-        tick('link').disabled = !canLink()
-        el.querySelector('[data-hint]').textContent = canLink() ? linkTip : '두 앱을 모두 선택한 뒤 따로 허용할 수 있어요.'
-      }
-      for (const a of apps) {
-        if (!shortcuts) tick(a + ':stats').checked = !!draft[a]
-        for (const [code, flag] of options) {
-          const box = tick(a + ':' + code)
-          box.checked = !!(draft[a] & flag)
-          box.disabled = !draft[a]
-        }
-      }
-      const reduction = changed() && !extendsScope()
-      el.querySelector('.cc-confirm').hidden = reduction
-      accept.disabled = saving || !changed() || (!reduction && !confirmed())
-      accept.textContent = saving ? '설정 확인 중…' : reduction ? '변경 저장' : fresh ? '동의하고 시작' : '선택 항목 동의'
+    function focusTitle() {
+      if (el.open) el.querySelector('#cc-title').focus()
     }
 
-    function submit(value, confirmed) {
-      if (view.save(value, confirmed)) return el.close()
+    // Stay inside the same modal throughout refusal and re-entry. A retry
+    // reads a fresh snapshot, including any changes made in other tabs.
+    function pause(withdrawn, saved) {
+      el.dataset.firstVisit = ''
+      el.setAttribute('closedby', 'none')
+      const title = !saved ? '시범 참여를 중단했어요' : withdrawn ? '시범 참여를 철회했어요' : '시범 서비스에 참여하지 않았어요'
+      el.innerHTML = `<div class="cc-wrap">
+        <strong class="cc-service">${name}</strong>
+        <h2 id="cc-title" tabindex="-1" autofocus>${title}</h2>
+        <p id="cc-intro">이 앱의 테스트를 시작하려면 참여 안내를 다시 확인하고 모든 항목에 동의해 주세요.</p>
+        ${saved ? '' : '<p class="cc-error" role="alert">결정을 저장하지 못했어요. 저장 공간과 계정을 확인하고 다시 시도해 주세요.</p>'}
+        <section class="cc-transfer">
+          <strong>내 정보 관리</strong>
+          <p>기존 기록 열람·삭제나 탈퇴는 운영자에게 요청할 수 있어요.</p>
+          <a href="mailto:dannyhos@naver.com">dannyhos@naver.com</a>
+          <p>${anchor('rights','정보 관리와 문의 방법')}</p>
+        </section>
+        ${links()}
+      </div>
+      <div class="cc-actions">${button('back','참여 안내 다시 보기')}</div>`
+      get('back').onclick = () => {
+        const latest = usage.choice()
+        if (latest) render(latest)
+      }
+      focusTitle()
+    }
+
+    function render(view) {
+      const { here, guest, pending: fresh } = view
+      const peer = here === 'golf' ? 'baro' : 'golf'
+      const ready = fresh && Promise.race([view.prepare?.(), new Promise(resolve => setTimeout(resolve, 3500))])
+      el.toggleAttribute('data-first-visit', fresh)
+      el.setAttribute('closedby', fresh ? 'none' : 'closerequest')
+      const expiry = guest && view.expiresAt ? new Date(view.expiresAt).toLocaleString('ko-KR', {
+        month:'numeric', day:'numeric', hour:'numeric', minute:'2-digit',
+      }) + '까지' : '최대 24시간'
+      const receipt = !fresh && !guest && view.time ? `<p class="cc-state">${new Date(view.time).toLocaleDateString('ko-KR')} 참여 · ${view.cloud ? '계정 동기화됨' : '이 기기에 적용 · 계정 동기화 대기'}</p>` : ''
+      el.innerHTML = `<div class="cc-wrap">
+        <div class="cc-top">
+          <strong class="cc-service">${name}</strong>
+          ${fresh ? '' : '<button type="button" data-consent="close" aria-label="참여 설정 닫기">×</button>'}
+        </div>
+        <h2 id="cc-title" tabindex="-1" autofocus>${fresh ? '시범 서비스 테스트 참여' : '시범 서비스 참여 설정'}</h2>
+        <p id="cc-intro">${fresh ? 'Amplitude 기능을 체험하는 가상 서비스입니다. 실제 이용 행동과 가상 광고에 대한 반응을 분석해요. 모든 항목에 동의해야 참여할 수 있어요.' : '아래 항목에 동의해 이 앱의 테스트에 참여 중이에요. 철회하면 이 앱의 이용과 새 정보 전송이 중단돼요.'}</p>
+        ${receipt}
+        ${view.legacy || view.stoppedOnSync ? '<p class="cc-state">계속 참여하려면 새 안내를 확인하고 다시 동의해 주세요.</p>' : ''}
+        ${view.delivered == null ? '' : `<p class="cc-state" data-consent="delivery">최근 이벤트 전송 · ${view.delivered ? '서버 응답 성공' : '응답 확인 실패'}</p>`}
+        ${usage.experimentNeedsReload?.() ? '<p class="cc-state" data-consent="reload">웹 실험을 다시 적용하려면 새로고침해 주세요.</p>' : ''}
+        <fieldset>
+          <legend>시범 참여 필수</legend>
+          ${fresh ? `<label class="cc-all"><input type="checkbox" data-choice="all">
+            <span>이 앱의 약관과 분석 항목 전체 동의<small>나이와 미국 이전은 따로 확인해 주세요.</small></span></label>` : ''}
+          <div class="cc-row">
+            <label><input type="checkbox" data-consent="terms">이용약관 동의</label>
+            ${anchor('terms','약관 보기')}
+          </div>
+          ${check('stats','이용 통계 및 행동 분석', '', anchor('privacy','처리방침'))}
+          ${check('replay','세션 리플레이','글자와 입력값을 가린 화면 배치와 터치 흐름을 재현해요.')}
+          ${check('engage','실험·가이드·설문','화면 실험, 안내에 대한 반응과 설문 응답을 분석해요.')}
+          ${check('marketing','가상 광고·팝업 반응 테스트','열기·닫기와 버튼 선택을 분석해요. 실제 구매나 마케팅 수신 신청은 없어요.', anchor('marketing','상세 보기'))}
+          ${check('link','서비스 간 이용 분석',`관련 서비스에 별도로 참여한 경우에만 ${guest ? '이 브라우저의 임시 ID' : '공통 가명 ID'}로 이용 흐름을 연결해요. 이 동의는 다른 서비스에 적용되지 않아요.`)}
+          <section class="cc-transfer">
+            <strong>미국 Amplitude, Inc.에 전송</strong>
+            <p>동의 후 이용 중에 ${guest ? '임시 ID' : '분석용 회원 ID'}, 화면 이동과 활동 결과를 암호화해 보내요.</p>
+            <p data-duration>이용 통계 최대 1년 · 리플레이 최대 30일</p>
+            <details><summary>전송 항목과 철회 방법</summary>
+              <p>앱, 회원 여부와 서비스 연결 여부, 실행 방식(문자 링크 구분 포함), 기기·세션 ID, 시각, 화면과 버튼, 훈련·운동의 진행과 결과를 보내요. 서버에 접속 IP와 브라우저 정보가 전달될 수 있어요.</p>
+              <p>${guest ? '비회원의 동의는 같은 브라우저에서 최대 24시간 적용돼요. 로그인하면 비회원 공유가 끝나요.' : '참여 동의는 현재 계정에 적용돼요.'} 이미 보낸 기록의 보관 기간은 별개예요.</p>
+              <p>설정에서 언제든 이 앱의 참여를 철회할 수 있어요. 이전 문의는 privacy@amplitude.com으로 보내 주세요.</p>
+              ${anchor('transfer','국외 이전 약관과 문의처')}
+            </details>
+          </section>
+          <label><input type="checkbox" data-consent="age">만 14세 이상입니다.</label>
+          <label><input type="checkbox" data-consent="overseas">위 정보의 미국 이전에 동의합니다.</label>
+        </fieldset>
+        ${links()}
+      </div>
+      <div class="cc-actions">
+        <p class="cc-error" role="alert" hidden></p>
+        <div class="cc-pair">${button('decline',fresh ? '참여하지 않기' : '참여 철회')}${fresh ? button('accept','동의하고 참여하기') : ''}</div>
+        <p data-note>${guest ? '이 브라우저에서 ' + expiry + ' · ' : ''}설정에서 철회 가능</p>
+      </div>`
+
       const warning = el.querySelector('.cc-error')
-      warning.hidden = false
-      warning.textContent = '계정이나 설정이 바뀌었거나 저장할 수 없어요. 닫은 뒤 다시 확인해 주세요.'
-      warning.scrollIntoView({block:'center'})
-    }
+      const error = () => {
+        warning.hidden = false
+        warning.textContent = '저장하지 못했어요. 계정과 저장 공간을 확인한 뒤 다시 시도해 주세요.'
+      }
+      get('decline').onclick = () => {
+        const saved = view.save({ golf:view.golf, baro:view.baro, [here]:0, link:false }, false)
+        if (!saved && !pending(usage)) return error()
+        pause(!fresh, saved)
+      }
+      if (!fresh) {
+        for (const box of el.querySelectorAll('input')) box.checked = box.disabled = true
+        get('close').onclick = () => el.close()
+        focusTitle()
+        return
+      }
 
-    el.onchange = event => {
-      const { choice } = event.target.dataset
-      if (choice === 'link') draft.link = canLink() && event.target.checked
-      else if (choice && shortcuts && event.target.type === 'radio') {
-        draft[here] |= 1
-        draft[peer] = choice === 'both' ? 1 : 0
-      } else if (choice) {
-        const [app, code] = choice.split(':')
-        const flag = options.find(([key]) => code === key)?.[1] || 1
-        if (event.target.checked) draft[app] |= flag
-        else if (flag === 1) draft[app] = 0
-        else draft[app] &= ~flag
+      const all = el.querySelector('[data-choice=all]')
+      const purposes = [get('terms'), ...el.querySelectorAll('[data-choice]:not([data-choice=all])')]
+      const accept = get('accept')
+      const complete = () => purposes.every(box => box.checked) && get('age').checked && get('overseas').checked
+      let saving = false
+      function paint() {
+        all.checked = purposes.every(box => box.checked)
+        accept.disabled = saving || !complete()
+        accept.textContent = saving ? '설정 확인 중…' : '동의하고 참여하기'
+      }
+      el.onchange = event => {
+        if (event.target === all) for (const box of purposes) box.checked = all.checked
+        paint()
+      }
+      accept.onclick = async () => {
+        if (saving || !complete()) return
+        saving = true
+        paint()
+        await ready
+        if (!el.open || !el.contains(accept)) return
+        saving = false
+        paint()
+        if (!complete()) return
+        if (view.save({ golf:view.golf, baro:view.baro, [here]:15, link:!!view[peer] }, true)) el.close()
+        else error()
       }
       paint()
+      focusTitle()
     }
-    accept.onclick = async () => {
-      if (saving || !changed()) return
-      if (!extendsScope()) return submit({ ...draft }, false)
-      if (!confirmed()) return
-      const decision = { ...draft }
-      saving = true
-      paint()
-      await ready
-      if (!el.open) return
-      saving = false
-      paint()
-      if (confirmed() && JSON.stringify(decision) === JSON.stringify(draft)) submit(decision, true)
-    }
-    get('decline').onclick = () => submit(currentOff(view), false)
-    get('close').onclick = () => el.close()
+
     el.addEventListener('close', () => {
       el.remove()
       if (modal === el) modal = null
       usage.activate()
     }, {once:true})
-    paint()
+    render(initial)
     document.body.append(el)
     el.showModal()
   }

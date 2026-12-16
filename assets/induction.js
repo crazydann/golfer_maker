@@ -52,6 +52,7 @@ const Induction = (() => {
   }
   function assign(value) {
     confirmed = value
+    usage.record('coaching_plan_chosen')
     const choice = value && result(value)
     $('first-week-label').textContent = choice ? focusLabels[choice.focus] + ' 집중' : '첫 주 코칭'
     if (!draftGoal) $('dream-label').textContent = Journey.path(choice?.path)?.short || '나의 골프'
@@ -133,6 +134,7 @@ const Induction = (() => {
       induction: open,
       inductionPick: (i) => {
         answers[step] = i
+        usage.record('coaching_step_completed')
         page(step + 1)
       },
       inductionBack: () => page(step - 1),

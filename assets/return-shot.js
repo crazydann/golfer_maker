@@ -385,6 +385,7 @@ const ReturnShot = (() => {
             ok,
           )
         }
+        shotResultViewed()
         if (ok) playCue(i === 2 ? 'cup' : 'birdie')
         else if (coached) playCue('confirm')
         if (coached && !ok) {
@@ -394,9 +395,16 @@ const ReturnShot = (() => {
         strike.textContent = ok ? '다른 장면 고르기' : '다시 조준하기'
       }
       range.oninput = () => aim(range.value)
-      less.onclick = () => aim(range.valueAsNumber - 1)
-      more.onclick = () => aim(range.valueAsNumber + 1)
+      function nudge(by) {
+        if (busy) return
+        aim(range.valueAsNumber + by)
+        shotSetupChanged()
+      }
+      less.onclick = () => nudge(-1)
+      more.onclick = () => nudge(1)
       aim(range.value)
+      practiceStarted()
+      let played = false
       strike.onclick = () => {
         if (!present() || busy) return
         if (staleSeason()) return location.reload()
@@ -410,9 +418,13 @@ const ReturnShot = (() => {
         coached = coaching
         const shot = play(state, i, range.valueAsNumber, coached)
         if (!shot) return
+        if (played) practiceStarted(true)
+        played = true
+        shotPlayed()
+        const milestones = activityMilestones()
         if (coached) Training.practice(state, Date.now())
         coaching = false
-        save()
+        if (save()) milestones()
         render()
         if (!reducedMotion.matches || !won(i, shot.error))
           swingSound(0, ['driver', 'iron', 'putt'][i])

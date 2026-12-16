@@ -76,15 +76,119 @@ function save() {
   if (staleSeason()) return location.reload()
   try {
     const snapshot = JSON.stringify({ game: state, sound, graduates })
+    const changed = snapshot !== savedSnapshot
     localStorage.setItem(saveKey, snapshot)
     savedSnapshot = snapshot
     $('save-status').textContent = ''
     MemberView.changed()
+    return changed
   } catch {
     $('save-status').textContent =
       '자동 저장을 사용할 수 없어요. 새로고침하면 진행 상황을 잃습니다.'
+    usage.record('season_save_failed')
+    return false
   }
 }
+
+// Compare only this action's local milestones. Restoring a save, rerendering
+// or reopening a completed lesson never replays a previously earned reward.
+function activityMilestones() {
+  const tasks = Club.tasks(state)
+  const paid = state.introPaid
+  const lastDay = state.journey?.training?.days?.at(-1)
+  const today = Training.day(Date.now())
+  const lost = Training.skills.map((_, i) => Training.form(state, i, today).lost)
+  return () => {
+    if (Club.tasks(state).some((done, i) => done && !tasks[i])) usage.record('intro_mission_completed')
+    if (state.introPaid && !paid) usage.record('intro_reward_claimed')
+    if (state.journey?.training?.days?.at(-1) !== lastDay) usage.record('practice_day_credited')
+    if (lost.some((n, i) => n > Training.form(state, i, today).lost)) usage.record('form_restored')
+  }
+}
+function saveSchedule() {
+  if (save()) usage.record('schedule_changed')
+}
+function practiceStarted(retry = false) {
+  if (retry) usage.record('practice_retried')
+  else usage.record('practice_started')
+}
+function shotSetupChanged() {
+  usage.record('shot_setup_changed')
+}
+function shotPlayed() {
+  usage.record('shot_played')
+}
+function shotResultViewed() {
+  if (!document.hidden) usage.record('shot_result_viewed')
+}
+function matchHolePlayed() {
+  usage.record('match_hole_played')
+}
+// Do not assign the result of an asynchronous action to a later account.
+function sameAudience() {
+  const member = MemberView.profile()?.uid
+  const allowed = usage.consent()
+  return () => allowed && member === MemberView.profile()?.uid
+}
+function shareOutcome() {
+  const current = sameAudience()
+  return (status) => {
+    if (!current()) return
+    if (status === 'success') usage.record('share_finished')
+    else if (status === 'AbortError') usage.record('share_cancelled')
+    else usage.record('share_failed')
+  }
+}
+function inviteOpened() {
+  usage.record('invite_opened')
+}
+function matchInviteViewed() {
+  if (!document.hidden) usage.record('match_invite_viewed')
+}
+
+// A modal has at most one of these milestones in view. Key on the job
+// or the dialog itself so a clock tick or live score refresh cannot repeat it.
+const seenMilestones = new WeakSet()
+let visibleMilestone
+function observeMilestone(element, key, report) {
+  visibleMilestone?.disconnect()
+  if (!element || !key || seenMilestones.has(key) || !window.IntersectionObserver) return
+  const observer = new IntersectionObserver(entries => {
+    if (document.hidden || !popup.open || !element.isConnected || observer !== visibleMilestone) return
+    if (!entries.some(entry => entry.intersectionRatio >= 0.5)) return
+    observer.disconnect()
+    seenMilestones.add(key)
+    report()
+  }, { threshold: 0.5 })
+  visibleMilestone = observer
+  observer.observe(element)
+}
+function watchLeaderboard() {
+  observeMilestone(popup.querySelector('.friend-table .friend-standing:nth-child(2)'),
+    $('friendly'), () => usage.record('leaderboard_viewed'))
+}
+
+function nextSeasonStarted() {
+  usage.record('next_season_started')
+}
+function golferOptionChanged() {
+  usage.record('golfer_option_changed')
+}
+function swingViewed() {
+  if (!document.hidden) usage.record('swing_viewed')
+}
+function swingPlaybackChanged() {
+  usage.record('swing_playback_changed')
+}
+
+// A drag fires many input events. Record only the final control change,
+// without reading the selected value or collecting the player's name.
+document.addEventListener('change', ({ target }) => {
+  if (target.id === 'golfer-look') golferOptionChanged()
+  else if (target.matches('#swing-time, .studio input[type=range]')) swingPlaybackChanged()
+  else if (target.matches('#shot-aim, #putt-power, #near-aim, #retake-range')) shotSetupChanged()
+})
+
 // Keep sound independent of a season, even before a player is registered.
 // A previous install can still have a v12 service worker during its first load.
 const mixer = typeof CourseAudio === 'undefined' ? null : CourseAudio
@@ -404,11 +508,13 @@ function menuBack() {
 let canClose = true
 popup.addEventListener('close', () => {
   if (!popup.open) {
+    visibleMilestone?.disconnect()
     menuTrail.length = 0
     SwingStudio.stop()
   }
 })
 function show(title, content, dismissible = true) {
+  visibleMilestone?.disconnect()
   OnlineSync.leave()
   SwingStudio.stop()
   canClose = dismissible
@@ -586,6 +692,7 @@ function growth() {
     <button class="secondary full" data-do="shotBook">${icon('wind')}나의 샷 노트 ${icon('chevron', 18)}</button>
     <button class="secondary full" data-do="records">주간 기록 보기 ${icon('chevron', 18)}</button>${back()}`,
   )
+  if (!document.hidden) usage.record('growth_reviewed')
 }
 
 function summary() {
@@ -882,21 +989,25 @@ function playSwing(id, result, aggressive = true, stroke, highlight) {
     // Load the first pose before starting the clock, even on a cold renderer.
     draw(0)
     canvas.parentElement.setAttribute('aria-busy', 'false')
+    swingViewed()
     if (review) {
       for (const control of popup.querySelectorAll(':disabled')) control.disabled = false
       if (toggle)
         toggle.onclick = () => {
           showBasic = !showBasic
+          swingPlaybackChanged()
           loadSwing()
           // Compare exactly the same position when paused, otherwise replay.
           if (play.hasAttribute('data-playing') || at >= Swing.duration) currentSwing.replay()
           else draw(at)
         }
       play.onclick = () => {
+        swingPlaybackChanged()
         if (at >= Swing.duration) draw(0)
         run(!play.hasAttribute('data-playing'))
       }
       slow.onclick = () => {
+        swingPlaybackChanged()
         rate = rate === 1 ? 0.4 : 1
         slow.setAttribute('aria-pressed', rate < 1)
         slow.textContent = rate < 1 ? '0.4배속' : '느리게'
@@ -909,7 +1020,10 @@ function playSwing(id, result, aggressive = true, stroke, highlight) {
       seek.onpointerdown = () => run(false)
       seek.oninput = () => pauseAt(seek.valueAsNumber)
       stops.forEach((button, i) => {
-        button.onclick = () => pauseAt(moments[i][1])
+        button.onclick = () => {
+          swingPlaybackChanged()
+          pauseAt(moments[i][1])
+        }
       })
     }
     run(true)
@@ -1004,8 +1118,9 @@ function end() {
   )
 }
 function refresh() {
-  save()
+  const changed = save()
   renderCareer()
+  return changed
 }
 function renderCareer() {
   document.body.classList.remove('creating')
@@ -1073,7 +1188,7 @@ function newYear() {
   state = next
   Routine.reset(true)
   line = 0
-  refresh()
+  if (refresh()) nextSeasonStarted()
   scrollToStart()
 }
 const actions = {
@@ -1147,9 +1262,10 @@ const actions = {
         const unlocked = holed && !Club.owned(state).includes(3)
         const reward = g.awardPractice(state, holed)
         if (unlocked && !reward) state.puttHoled = true
+        const milestones = activityMilestones()
         const practised = Training.practice(state, Date.now())
         if (reward || unlocked || practised) {
-          save()
+          if (save()) milestones()
           render()
         }
         return { reward, unlocked }
@@ -1158,7 +1274,7 @@ const actions = {
   },
   auto: (n) => {
     state.plan = g.recommend(state, n)
-    save()
+    saveSchedule()
     schedule()
     $('schedule').querySelector(`.focus [data-n="${n}"]`)?.focus({ preventScroll: true })
     if (
@@ -1170,26 +1286,28 @@ const actions = {
   },
   clear: () => {
     state.plan.fill(null, g.life.start(state))
-    save()
+    saveSchedule()
     schedule()
   },
   set: (n, d) => {
     if (d < g.life.start(state)) return
     state.plan[d] = n
     popup.close()
-    save()
+    saveSchedule()
     schedule()
     $('schedule').querySelectorAll('.day')[d]?.focus({ preventScroll: true })
   },
-  buy: (n) =>
+  buy: (n) => {
     show(
       '장비 구입',
       `<p><b>${g.gear[n].name}</b><br>${money(g.gear[n].price)}에 구입할까요?</p>
     <button data-do="confirm" data-n="${n}" class="primary">구입하기</button>` + back('shop'),
-    ),
+    )
+    if (!document.hidden) usage.record('shop_offer_viewed')
+  },
   confirm: (n) => {
     if (g.buy(state, n)) {
-      save()
+      if (save()) usage.record('gear_purchased')
       render()
       shop()
     }
@@ -1198,19 +1316,26 @@ const actions = {
     Routine.reset()
     g.proceed(state)
     line = 0
-    refresh()
+    if (refresh()) {
+      if (state.phase === 'round') usage.record('tournament_entered')
+      if (state.phase === 'end') usage.record('season_completed')
+    }
   },
   choice: (n) => {
     g.choose(state, n)
     line = 0
-    refresh()
+    if (refresh()) usage.record('story_decision_applied')
   },
   shot: (n) => {
     if (state.phase !== 'round' || !g.odds(state, n)) return
     const hole = g.holeId(state)
     const shape = n === 2 ? state.signature.active : undefined
     g.play(state, n)
-    save()
+    if (save()) {
+      if (n === 2) usage.record('signature_used')
+      usage.record('hole_completed')
+      if (state.phase === 'podium') usage.record('tournament_completed')
+    }
     if (autoSwing && !reducedMotion.matches) playSwing(hole, state.round.at(-1), Boolean(n), shape)
     else renderCareer()
   },
@@ -1243,6 +1368,7 @@ const actions = {
   },
   restart: () => openCreator('replace'),
   abandon: () => {
+    if (creating) usage.record('golfer_creation_cancelled')
     creating = null
     renderCareer()
   },
@@ -1264,8 +1390,10 @@ document.addEventListener('click', (e) => {
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
       popup.close()
   }
-  const b = e.target.closest('button[data-do]')
+  const b = e.target.closest('button[data-do], button[data-task]')
   if (!b || b.disabled) return
+  if (e.isTrusted && b.querySelector('i.bang')) usage.record('opportunity_selected')
+  if (!b.dataset.do) return
   if (staleSeason()) return location.reload()
   const { do: action, n, day, field } = b.dataset
   rememberMenu(b, action)
@@ -1356,7 +1484,10 @@ function bindLook(id, player, image) {
     if (id === 'golfer-look') $('draft-portrait').src = portrait(player)
   }
   slider.oninput = () => select(slider.valueAsNumber)
-  labels.forEach((button, i) => (button.onclick = () => select(i)))
+  labels.forEach((button, i) => (button.onclick = () => {
+    if (id === 'golfer-look' && player.look !== i) golferOptionChanged()
+    select(i)
+  }))
   select(g.lookOf(player))
 }
 
@@ -1480,12 +1611,14 @@ function openCreator(mode) {
     $('preview-name').textContent = draft.name.trim() || '새 선수'
   })
   $('golfer-age').addEventListener('change', (e) => {
+    golferOptionChanged()
     draft.age = Number(e.target.value)
     drawPlayer()
   })
   Induction.prefill(MemberView.profile()?.nickname)
   drawPlayer()
   scrollToStart()
+  if (!document.hidden) usage.record('creator_viewed')
 }
 
 function drawPlayer() {
@@ -1517,6 +1650,7 @@ function drawPlayer() {
 }
 
 function rollPlayer() {
+  golferOptionChanged()
   customName = false
   const random = (n) => Math.floor(Math.random() * n)
   const gender = genders[random(2)]
@@ -1533,11 +1667,14 @@ function rollPlayer() {
 }
 
 function stepAge(by) {
-  draft.age = Math.max(18, Math.min(80, draft.age + by))
+  const age = Math.max(18, Math.min(80, draft.age + by))
+  if (age !== draft.age) golferOptionChanged()
+  draft.age = age
   drawPlayer()
 }
 
 function selectOption(index, day, field) {
+  if (draft[field] !== (field === 'gender' ? genders[index] : index)) golferOptionChanged()
   if (field === 'gender') {
     if (!customName && namePool[draft.gender].includes(draft.name)) {
       draft.name = namePool[genders[index]][namePool[draft.gender].indexOf(draft.name)]
@@ -1563,6 +1700,7 @@ function requestStart() {
 }
 
 function startSeason() {
+  const nextYear = state.phase === 'end' && creating === 'replace'
   Routine.reset(true)
   if (creating === 'legacy') {
     state.player = g.normalizePlayer(draft)
@@ -1581,7 +1719,7 @@ function startSeason() {
   creating = null
   hasSeason = true
   line = 0
-  refresh()
+  if (refresh() && nextYear) nextSeasonStarted()
   scrollToStart()
 }
 

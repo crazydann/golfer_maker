@@ -350,7 +350,7 @@ const Routine = (() => {
   function changed(success) {
     if (!success) return
     popup.close()
-    save()
+    saveSchedule()
     schedule()
   }
   function switchView(nextView, d = null) {

@@ -15,7 +15,8 @@ const MemberView = (() => {
     if ($('sync-state')) $('sync-state').textContent = text
   }
   const label = () => member ? member.nickname + ' · 내 멤버십' : '회원 가입 · 내 골퍼 불러오기'
-  const link = () => `<button class="secondary full" data-do="member">${icon('golf', 20)}${label()}</button>`
+  const link = () => `<button class="secondary full" data-do="member">${icon('golf', 20)}${label()}</button>
+    ${usage.available() ? `<button class="secondary full" data-do="usageInfo">이용 통계 공유 · ${usage.consent() ? '켜짐' : '꺼짐'}</button>` : ''}`
   const creator = () => `<div id="member-intro"><button data-do="member">${icon('golf', 19)}
     <span>${member ? member.nickname + ' · 내 멤버십' : '로그인 · 기존 골퍼 불러오기'}</span>${icon('chevron', 16)}</button>
     ${member ? '' : InviteGate.pendingFriend() ? '<small>골퍼를 먼저 만들고 로그인해도 돼요.</small>' : '<small>아래에서 가입 없이 바로 시작해도 돼요.</small>'}</div>`
@@ -75,8 +76,13 @@ const MemberView = (() => {
         const data = snapshot()
         if (!data || lastData === data) return
         showNote('계정에 저장하는 중…')
-        const next = await service.writeSave(data, rev)
+        usage.record('cloud_save_started')
+        const next = await service.writeSave(data, rev).catch(error => {
+          if (owner === member?.uid) usage.record('cloud_save_failed')
+          throw error
+        })
         if (owner !== member?.uid || prefers() !== owner) return
+        usage.record('cloud_save_finished')
         baseline(next, data)
         if (snapshot() !== data) {
           showNote('기기에 저장됨 · 다음 변경사항 동기화 중…')
@@ -104,6 +110,7 @@ const MemberView = (() => {
     localStorage.setItem(saveKey, json)
     savedSnapshot = json
     baseline(cloud.rev, cloud.data)
+    usage.record('restore_finished')
     location.reload()
   }
   function choose(remote) {
@@ -134,7 +141,9 @@ const MemberView = (() => {
     finally { busy = false }
   }
 
+  function authStarted() { usage.record('auth_started') }
   function signedOut() {
+    if (!document.hidden) usage.record('auth_screen_viewed')
     panel(`<div class="member-cover"><small>GOLFER MAKER</small><h3>어디서든 내 골퍼로</h3>
       <p>키우던 선수를 불러오고 친구와 라운드를 즐겨보세요.</p></div>
       ${InviteGate.inApp() ? InviteGate.guide() : `<div class="member-methods">
@@ -197,6 +206,7 @@ const MemberView = (() => {
             <button class="primary" data-do="memberEmail">이메일 로그인</button>`)
           return
         }
+        authStarted()
         user = await service.emailLogin(email.value.trim(), password.value, create)
         if (onScreen()) stage(create ? '인증 메일을 보내고 있어요…' : '골퍼를 확인하고 있어요…')
         await fetchAccount(create)
@@ -253,6 +263,7 @@ const MemberView = (() => {
   function card() {
     const p = member
     if (!p) return
+    if (!document.hidden && (!popup.open || !popup.querySelector('#member-card'))) usage.record('member_card_viewed')
     const player = state.player || (creating && draft)
     panel(`<div id="member-card">
         <small>GOLFER MAKER &nbsp; / &nbsp; MEMBER</small>
@@ -270,14 +281,25 @@ const MemberView = (() => {
   }
 
   function usageInfo() {
-    if (!usage.available()) return card()
-    const enabled = usage.consent()
+    if (!usage.available()) return popup.close()
+    const enabled = usage.consent(), replay = usage.replayEnabled()
     panel(`<h3>이용 통계 공유 · 선택</h3>
-      <p>게임을 개선하기 위해 이 기기에서 게임 접속, 선수 생성, 훈련 완료, 친구 수락, 대결 초대와 완주 여부를 Amplitude에 전송해요.</p>
-      <p>같은 계정으로 통계 공유에 동의한 다른 서비스와 이용 흐름을 함께 분석할 수 있도록 공통 가명 ID를 사용해요.</p>
-      <small>이름, 이메일, 초대 주소는 전송하지 않아요. 거절해도 모든 기능을 이용할 수 있고, 언제든 이 설정에서 중단할 수 있어요.</small>
-      <button class="primary" data-do="usageConsent" data-n="${enabled ? 0 : 1}">${enabled ? '공유 중단하기' : '동의하고 공유하기'}</button>
-      <button class="member-sub" data-do="member">${enabled ? '돌아가기' : '공유하지 않기'}</button>`)
+      <p>게임을 개선하기 위해 화면 이동, 버튼 조작, 훈련과 대결 진행 상황을 세션 ID와 함께 Amplitude(미국)에 보내요.</p>
+      <p>${usage.isGuest() ? '이 탭에서만 적용돼요. 로그인하거나 탭을 닫으면 비회원 공유가 끝나요.' :
+        '이 기기에서 이 계정에 적용돼요. 바로얼라인에서도 별도로 동의하면 공통 가명 ID로 두 앱의 이용 흐름을 함께 분석해요.'}</p>
+      <small>이름, 이메일, 초대 주소, 입력 내용은 보내지 않아요. 공유하지 않아도 모든 기능을 이용할 수 있고 언제든 여기서 끌 수 있어요.</small>
+      <button class="member-line" data-do="usageConsent" aria-pressed="${enabled}" data-n="${enabled ? 0 : 1}">이용 통계 공유 <b>${enabled ? '켜짐' : '꺼짐'}</b></button>
+      <button class="member-line" data-do="usageReplay" aria-pressed="${replay}" data-n="${replay ? 0 : 1}" ${enabled ? '' : 'disabled'}>세션 리플레이 공유 <b>${replay ? '켜짐' : '꺼짐'}</b></button>
+      <small>통계를 켠 뒤 따로 선택할 수 있어요. 켜면 모든 대상 세션의 화면 배치와 터치 흐름을 Amplitude로 보내요. 글자와 계정 화면은 가려요.</small>
+      <button class="primary" data-do="close">닫기</button>`)
+  }
+  function updateUsage(value, replay = false) {
+    if (!(replay ? usage.setReplay(value === 1) : usage.setConsent(value === 1))) {
+      return toast('설정을 저장하지 못했어요.')
+    }
+    usage.activate()
+    usageInfo()
+    popup.querySelector(replay ? '[data-do=usageReplay]' : '[data-do=usageConsent]')?.focus()
   }
 
   async function reconcile(interactive, created) {
@@ -311,17 +333,19 @@ const MemberView = (() => {
     }
   }
   async function activate(profile, interactive, created = false) {
+    if (!member || member.uid !== profile.uid) usage.clearGuest()
     member = profile
     connected = false
     localStorage.setItem(session, user)
     OnlineSync.useAccount(user)
-    usage.record('service_opened')
+    usage.activate()
     paint()
     SocialView.start()
     await reconcile(interactive, created)
     OnlineSync.refresh(true)
   }
   async function fetchAccount(send = false) {
+    if (user && !member) usage.clearGuest()
     const pending = service.pendingEmail?.()
     if (pending) {
       let warning = ''
@@ -369,6 +393,7 @@ const MemberView = (() => {
     if (busy || !service) return
     busy = true
     try {
+      authStarted()
       const handshake = service.login()
       stage('Google 로그인을 기다리고 있어요…')
       user = await handshake
@@ -511,12 +536,13 @@ const MemberView = (() => {
   }
   function listen() {
     if (prefers()) initialize()
+    else usage.activate()
     popup.addEventListener('close', () => {
       if (!popup.open && $('auth-password')) $('auth-password').value = ''
     })
     window.addEventListener('storage', event => {
       if (event.key === session) {
-        usage.reset()
+        usage.clearGuest()
         location.reload()
       }
     })
@@ -527,14 +553,12 @@ const MemberView = (() => {
     document.addEventListener('visibilitychange', () => { if (document.hidden) flush() })
   }
   return {
-    profile: () => member, api: () => service,
+    profile: () => member, api: () => service, isGuest: () => !member && !user,
     creator, changed, open, link, listen,
     actions: {
       usageInfo,
-      usageConsent: value => {
-        if (!usage.setConsent(value === 1)) return toast('설정을 저장하지 못했어요.')
-        card()
-      },
+      usageConsent: value => updateUsage(value),
+      usageReplay: value => updateUsage(value, true),
       member: open, memberLogin: login,
       memberEmail: () => emailForm('login'), emailJoin: () => emailForm('join'),
       emailReset: () => emailForm('reset'), emailSubmit: () => {},

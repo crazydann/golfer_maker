@@ -1,95 +1,87 @@
 'use strict'
-
-// Only the game project's public ingestion key belongs here. Unset until
-// the Amplitude projects, residency and member opt-in text are approved.
 const GolfPortfolio = (() => {
-  const config = { projectKey: '', region: '' }
-  const endpoints = {
-    US: 'https://api2.amplitude.com/2/httpapi',
-    EU: 'https://api.eu.amplitude.com/2/httpapi',
+  const client = typeof module === 'undefined' ? ProductUsage : require('../vendor/amplitude/client.js')
+  // Public SDK ingestion key, mk-demo-golfer-maker (934186).
+  const config = { projectKey: 'da419d99c2ebd6c415ee694048de5b20', region: 'US' }
+  const menus = {
+    '#membership': 'membership', '#social': 'social', '#online-room': 'online_round',
+    '#friendly': 'friends', '#training': 'training', '.induction': 'induction',
+    '#today-tasks': 'tasks', '.record-menu': 'records', '.growth-heading': 'growth',
+    '.bio': 'player', '.preferences': 'settings', '.pin-grid': 'markers',
+    '.game-guide': 'guide', '#shot-hit': 'shot', '#putt-hit': 'putt',
+    '#near-hit': 'near', '#swing-play': 'swing', '[data-do=buy]': 'shop',
+    '[data-do=roll]': 'tournament', '[data-do=choice]': 'choice',
+    '[data-do=pickLife]': 'activity', '[data-do=storyPage]': 'story',
   }
-  const allowed = new Set([
-    'service_opened', 'golfer_created', 'training_claimed', 'friend_accepted',
-    'match_invitation_sent', 'link_round_completed', 'online_round_completed',
-  ])
-
-  // Same UTF-8 bytes in both services. No product name, case folding or
-  // browser/device identifier. This is a pseudonym, not authentication.
-  async function userId(uid) {
-    if (typeof uid !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(uid)) throw Error('identity')
-    const input = new TextEncoder().encode('portfolio:v1:golfer-maker-mvp:' + uid)
-    const hash = await crypto.subtle.digest('SHA-256', input)
-    return Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, '0')).join('')
+  const product = {
+    service: 'golfer-maker', path: '/golfer_maker/',
+    events: new Set(`service_opened replay_started session_started session_resumed screen_viewed control_activated
+      standalone_opened auth_screen_viewed auth_started member_card_viewed cloud_save_failed cloud_save_started
+      cloud_save_finished restore_finished creator_viewed golfer_option_changed coaching_step_completed
+      coaching_plan_chosen golfer_created intro_mission_completed intro_reward_claimed opportunity_selected
+      schedule_changed schedule_slot_completed daily_lesson_answered daily_hole_completed daily_series_completed
+      training_started training_ready_seen training_claimed skill_level_changed form_recovery_offered
+      form_restored practice_day_credited growth_reviewed practice_started shot_setup_changed shot_played
+      shot_result_viewed practice_retried signature_saved signature_used swing_viewed swing_playback_changed
+      favorite_changed shop_offer_viewed gear_purchased marker_equipped story_decision_applied focus_selected
+      journey_completed tournament_entered hole_completed tournament_completed season_completed
+      next_season_started friend_link_prepared share_finished invite_opened friend_search_finished
+      friend_request_sent friend_request_seen friend_accepted friendship_confirmed friend_relation_changed
+      match_created match_invitation_sent match_invite_viewed match_joined match_hole_played link_round_completed
+      online_round_completed score_sync_finished leaderboard_viewed golfer_creation_cancelled season_save_failed
+      practice_load_failed share_cancelled share_failed friend_relation_failed link_round_created
+      link_round_joined match_entry_failed match_invitation_failed score_sync_failed screen_exited
+      client_error_observed`.split(/\s+/)),
+    actions: new Set(`data:aim data:club data:retake data:shape do:abandon do:album do:answer do:applyPreset do:auto do:autoSwing
+      do:begin do:bestShot do:buy do:checkInfo do:choice do:choosePreset do:clear do:close do:coach do:conclude
+      do:confirm do:dayReport do:dayTab do:dreams do:edit do:editFavorite do:equip do:filmYear do:friendCopy
+      do:friendDelete do:friendFocus do:friendJoin do:friendMerge do:friendPaste do:friendPlay do:friendRead
+      do:friendRemove do:friendRoom do:friendSend do:friendShare do:friendStart do:friends do:gateCopy
+      do:gateLater do:growth do:guide do:highlight do:home do:induction do:inductionBack do:inductionClear
+      do:inductionConfirm do:inductionPick do:install do:invite do:invitePlay do:inviteRoster do:journey do:lesson
+      do:lifeDone do:lifeSlot do:lifeStart do:manageLife do:markers do:menuBack do:moveWorkout do:near do:newYear
+      do:older do:online do:onlineCreate do:onlineDelete do:onlineFocus do:onlineInvite do:onlineJoin
+      do:onlinePlay do:onlineReject do:onlineRemove do:onlineRoom do:onlineShare do:pickDream do:pickLife
+      do:player do:practice do:preview do:proceed do:putt do:records do:repairSlot do:replay do:replayFavorite
+      do:reset do:rest do:restart do:roll do:saveLook do:schedule do:select do:selectDay do:set do:settings
+      do:shop do:shot do:shotBook do:signature do:skillPick do:skip do:sleepHours do:social do:socialAccept
+      do:socialAdd do:socialBack do:socialBlock do:socialConfirm do:socialCopy do:socialDecline do:socialDelete
+      do:socialFind do:socialJoin do:socialMore do:socialNative do:socialPass do:socialPlayer do:socialRefresh
+      do:socialRequest do:socialRoom do:socialSend do:socialShare do:socialShareRoom do:sound do:step do:storyPage
+      do:storyPlay do:studio do:talk do:task do:textSize do:todayTab do:todayTasks do:toggleFavorite do:tour
+      do:trainClaim do:trainNext do:trainStart do:training do:travel do:tripShot do:update do:volume do:weekTab
+      do:yearOffer do:younger id:golfer-age id:near-aim id:near-hit id:near-less id:near-mode id:near-more
+      id:near-skip id:putt-aim id:putt-back id:putt-hit id:putt-next id:putt-power id:putt-record id:putt-restart
+      id:putt-retry id:recorded-putt id:retake-range id:shot-again id:shot-aim id:shot-bag id:shot-equip
+      id:shot-hit id:shot-notes id:shot-putt id:shot-ready id:shot-register id:shot-retry id:swing-compare
+      id:swing-play id:swing-slow id:swing-time summary`.split(/\s+/)),
+    screens: new Set([...Object.values(menus), 'dialog', 'home', 'creator', 'daily', 'weekly']),
+    safePage: location => !location.hash,
+    screen(doc) {
+      const modal = doc.querySelector('#popup[open]')
+      if (modal) return menus[Object.keys(menus).find(selector => modal.querySelector(selector))] || 'dialog'
+      if (doc.querySelector('#creator:not([hidden])')) return 'creator'
+      if (doc.querySelector('.schedule-tabs [data-do=dayTab][aria-pressed=true]')) return 'daily'
+      if (doc.querySelector('.schedule-tabs [data-do=weekTab][aria-pressed=true]')) return 'weekly'
+      return 'home'
+    },
+    action(el) {
+      if (el.closest('#membership,#member-intro')) return
+      if (el.dataset.do) return 'do:' + el.dataset.do
+      if (el.id && product.actions.has('id:' + el.id)) return 'id:' + el.id
+      if (el.matches('summary')) return 'summary'
+      return Object.keys(el.dataset).map(k => 'data:' + k).find(k => product.actions.has(k))
+    },
   }
-
-  function create({ projectKey, region }, currentMember, env) {
-    const configured = !!projectKey && Object.hasOwn(endpoints, region) &&
-      env.location.origin === 'https://crazydann.github.io' &&
-      env.location.pathname.startsWith('/golfer_maker/')
-    const consentKey = uid => 'gm-usage-v1-' + uid
-    let opened, generation = 0
-    function account() {
-      if (!configured) return null
-      try {
-        const uid = currentMember()
-        return uid && env.localStorage.getItem('gm-session') === uid ? uid : null
-      } catch { return null }
-    }
-    function permitted(uid) {
-      try { return !!uid && env.localStorage.getItem(consentKey(uid)) === 'yes' }
-      catch { return false }
-    }
-    function reset() {
-      opened = null
-      generation++
-    }
-    function setConsent(allow) {
-      const uid = account()
-      if (!uid) return false
-      reset()
-      try {
-        if (allow === true) env.localStorage.setItem(consentKey(uid), 'yes')
-        else env.localStorage.removeItem(consentKey(uid))
-        return true
-      } catch { return false }
-    }
-
-    // One allowlisted event, one destination. No SDK autocapture or page
-    // context: even the URL fragment may contain a private invitation.
-    async function record(name) {
-      const uid = account()
-      if (!permitted(uid) || !allowed.has(name) || (name === 'service_opened' && opened === uid)) return false
-      const revision = generation
-      try {
-        if (!env.navigator.onLine) return false
-        if (name === 'service_opened') opened = uid
-        const id = await userId(uid)
-        if (revision !== generation || account() !== uid || !permitted(uid)) return false
-        const entry = {
-          user_id: id, event_type: name, time: Date.now(), insert_id: crypto.randomUUID(),
-          event_properties: {
-            service: 'golfer-maker', schema_version: 1,
-            display_mode: env.navigator.standalone || env.matchMedia('(display-mode: standalone)').matches
-              ? 'standalone' : 'browser',
-          },
-        }
-        const result = await env.fetch(endpoints[region], {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
-          body: JSON.stringify({ api_key: projectKey, events: [entry] }),
-        })
-        return result.ok
-      } catch { return false } // Never queue private events across sessions.
-    }
-    return { available: () => !!account(), consent: () => permitted(account()), setConsent, record, reset }
+  function create(settings, currentMember, env, guestReady) {
+    return client.create(product, settings, currentMember, env, guestReady)
   }
-
   function start() {
     return create(config, () => {
       const uid = MemberView.profile()?.uid
       return uid && MemberView.api()?.verifiedMember(uid) ? uid : null
-    }, window)
+    }, window, () => MemberView.isGuest() && !localStorage.getItem('gm-session'))
   }
-  return { start, create, userId }
+  return { start, create, userId: client.userId, config }
 })()
 if (typeof module !== 'undefined') module.exports = GolfPortfolio

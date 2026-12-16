@@ -335,12 +335,16 @@ const Checkin = (() => {
   function step(k, d) {
     if (k !== L.cursor(state) || d !== L.today(state)) return
     const before = g.signature.profile(state)
+    const milestones = activityMilestones()
     const result = L.confirm(state, Date.now())
     if (!result) return update()
     playCue('confirm')
     const bonus = Club.collect(state)
     Routine.reset()
-    refresh()
+    if (refresh()) {
+      usage.record('schedule_slot_completed')
+      milestones()
+    }
     if (state.phase === 'plan') {
       const text = rewardLine(result.gains, result.net, result.energy)
       if (bonus) return toast('입문 미션 완료 · 단풍 마커와 100 G 획득')
@@ -399,10 +403,14 @@ const Checkin = (() => {
   }
   function answer(pick, day) {
     let bonus = false
+    const milestones = activityMilestones()
     if (g.answerLesson(state, day, pick, Date.now())) {
       playCue('confirm')
       bonus = Club.collect(state)
-      save()
+      if (save()) {
+        usage.record('daily_lesson_answered')
+        milestones()
+      }
       render()
     }
     lesson(bonus)

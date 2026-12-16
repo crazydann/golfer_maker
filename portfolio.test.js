@@ -73,7 +73,10 @@ test('one destination, one foreground event and only allowlisted non-personal pr
   assert.equal(event.event_type, 'training_claimed')
   assert.deepEqual(event.event_properties, { service: 'golfer-maker', schema_version: 1, display_mode: 'standalone' })
   assert.notEqual(event.insert_id, sent[0].body.events[0].insert_id)
-  assert.doesNotMatch(JSON.stringify(sent), /demoSharedMember01|x@y|do-not-share|#match|device_id/)
+  assert.match(event.device_id, /^[a-f0-9-]{36}$/)
+  assert.equal(event.device_id, sent[0].body.events[0].device_id)
+  assert.equal(event.session_id, sent[0].body.events[0].time)
+  assert.doesNotMatch(JSON.stringify(sent), /demoSharedMember01|x@y|do-not-share|#match/)
 })
 
 test('revocation, sign-out and account changes cancel pending events without carrying consent', async () => {

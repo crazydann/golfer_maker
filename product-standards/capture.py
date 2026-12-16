@@ -1,0 +1,292 @@
+"""Tap both PWAs with a synthetic member. Never forward a request to a real service."""
+import gzip
+import json
+from hashlib import sha256
+from pathlib import Path
+from shutil import which
+from time import monotonic
+from urllib.parse import parse_qs, unquote, urlsplit
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+SERVICE = json.loads((ROOT / "analytics/events.json").read_text())["service"]
+GOLF = SERVICE == "golfer-maker"
+ORIGIN = "https://crazydann.github.io"
+SCOPE = "/golfer_maker/" if GOLF else "/baro-align/"
+KEY_DIGEST = {
+    "golfer-maker": "04d54b62ca8afb931fedc51d279153190b327c0361378e930abbe062c15c4f15",
+    "baro-align": "235ef2d8549c0e275d8750226e0e5fa2815990f5ba4c5357d6a446aa41dcb9f1",
+}[SERVICE]
+MEMBER = "demoSharedMember01"
+PSEUDONYM = sha256(("portfolio:v1:golfer-maker-mvp:" + MEMBER).encode()).hexdigest()
+REPLAY_ID = "[Amplitude] Session Replay ID"
+ENDPOINT = "https://api2.amplitude.com/2/httpapi"
+CONFIG = "https://sr-client-cfg.amplitude.com/config/"
+UPLOAD = "https://api-sr.amplitude.com/sessions/v2/track?"
+# Use the real production settings, browser client, network stack and SDK.
+# Only replace the Firebase identity provider, in memory in this page.
+PROBE = """
+;(() => {
+  const golf = typeof GolfPortfolio !== 'undefined'
+  const mod = golf ? GolfPortfolio : window.BaroPortfolio
+  const create = mod.create
+  mod[golf ? 'start' : 'create'] = () => {
+    const config = golf ? mod.config : window.BaroConfig.amplitude
+    return window.__client = create(config, () => window.__member, window)
+  }
+})()
+"""
+PRIVATE = "SensitiveMarker391"
+INSERT = """
+marker => {
+  const box = document.createElement('div')
+  box.title = marker
+  box.setAttribute('aria-label', marker)
+  box.dataset.private = marker
+  box.innerHTML = '<div class="amp-private">' + marker + '</div><input value="' + marker + '">'
+  box.append(document.createTextNode(marker))
+  document.body.append(box)
+}
+"""
+
+
+def check_key(value):
+    assert sha256(value.encode()).hexdigest() == KEY_DIGEST, "Wrong Amplitude project"
+
+
+class Receiver:
+    def __init__(self, *, guest=False):
+        self.guest = guest
+        self.events = []
+        self.frames = []
+        self.calls = []
+        self.errors = []
+
+    def intercept(self, route):
+        request = route.request
+        url = urlsplit(request.url)
+        if url.scheme + "://" + url.netloc == ORIGIN and url.path.startswith(SCOPE):
+            path = (ROOT / (unquote(url.path[len(SCOPE):]) or "index.html")).resolve()
+            if not path.is_relative_to(ROOT) or ".git" in path.parts or not path.is_file():
+                route.abort()
+            elif not self.guest and path.name == "portfolio.js":
+                route.fulfill(body=path.read_text() + PROBE, content_type="text/javascript")
+            else:
+                route.fulfill(path=path)
+            return
+
+        # Fail closed. Nothing in this test ever calls route.continue_() or route.fetch().
+        headers = {"Access-Control-Allow-Origin": ORIGIN, "Access-Control-Allow-Methods": "POST, GET",
+                   "Access-Control-Allow-Headers": request.headers.get("access-control-request-headers", "*")}
+        if request.method == "OPTIONS":
+            route.fulfill(status=204, headers=headers)
+            return
+        self.calls.append(url.hostname)
+        data = request.post_data_buffer or b""
+        if request.headers.get("content-encoding") == "gzip":
+            data = gzip.decompress(data)
+        payload = json.loads(data) if data else None
+        wire = unquote(request.url) + json.dumps(request.headers) + json.dumps(payload)
+        assert PRIVATE not in wire and MEMBER not in wire, "Private text or source UID in request"
+        result = {}
+        if request.url.startswith(CONFIG):
+            assert request.method == "GET"
+            check_key(url.path.split("/")[-1])
+            # Leave sample rate at the app default to test the local 100% setting.
+            result = {"configs": {"sessionReplay": {"sr_sampling_config": {"capture_enabled": not self.guest}}}}
+        elif request.url == ENDPOINT:
+            assert request.method == "POST"
+            check_key(payload["api_key"])
+            assert "referer" not in request.headers
+            for event in payload["events"]:
+                if self.guest:
+                    assert "user_id" not in event, "Guest linked to an account"
+                else:
+                    assert event["user_id"] == PSEUDONYM
+                assert event["event_properties"]["service"] == SERVICE
+                assert event["session_id"] > 0 and event["device_id"]
+                self.events.append(event)
+            result = {"code": 200, "events_ingested": len(payload["events"])}
+        elif request.url.startswith(UPLOAD):
+            assert not self.guest, "Replay uploaded despite a remote kill switch"
+            assert "x-client-url" not in request.headers and "referer" not in request.headers
+            assert request.method == "POST"
+            check_key(request.headers["authorization"].removeprefix("Bearer "))
+            assert float(request.headers["x-client-sample-rate"]) == 1
+            params = parse_qs(url.query)
+            link = params["device_id"][0] + "/" + params["session_id"][0]
+            for raw in payload["events"]:
+                frame = json.loads(raw) if isinstance(raw, str) else raw
+                self.frames.append((link, frame["type"]))
+        else:
+            self.errors.append("unexpected host or path " + str(url.hostname))
+            route.abort()
+            return
+        route.fulfill(json=result, headers=headers)
+
+    def properties(self, event_type):
+        return [e["event_properties"] for e in self.events if e["event_type"] == event_type]
+
+
+def until(page, condition, reason):
+    deadline = monotonic() + 30
+    while not condition():
+        if monotonic() > deadline:
+            raise AssertionError(reason)
+        page.wait_for_timeout(50)
+
+
+def exercise(browser):
+    context = browser.new_context(service_workers="block", viewport={"width": 390, "height": 844},
+                                  has_touch=True, is_mobile=True, reduced_motion="reduce")
+    receiver = Receiver()
+    context.route("**/*", receiver.intercept)
+    page = context.new_page()
+    page.set_default_timeout(30000)
+    page.on("pageerror", lambda error: receiver.errors.append(str(error)))
+    page.goto(ORIGIN + SCOPE)
+    page.evaluate("document.fonts.ready")
+    page.evaluate("""uid => {
+        window.__member = uid
+        if (typeof GolfPortfolio !== 'undefined') localStorage.setItem('gm-session', uid)
+        __client.activate()
+    }""", MEMBER)
+    button = page.locator('[data-do="induction"]' if GOLF else '#settingsLink')
+    close = page.locator('.induction-tools [data-do="close"]' if GOLF else '#settingsLink')
+    action = "do:induction" if GOLF else "id:settingsLink"
+    screen = "creator" if GOLF else "home"
+    panel = "induction" if GOLF else "settings"
+
+    def check_path(*views):
+        def screen_ids(name):
+            return [p["screen_id"] for p in receiver.properties(name)]
+        until(page, lambda: len(screen_ids("screen_viewed")) >= len(views)
+              and len(screen_ids("screen_exited")) >= len(views) - 1, "Missing screen transition")
+        assert screen_ids("screen_viewed") == list(views)
+        assert screen_ids("screen_exited") == list(views[:-1]), "Expected the screen that was left"
+
+    def open_panel():
+        button.tap()
+        page.locator('.induction-tools' if GOLF else '#settingsPanel').wait_for()
+
+    def close_panel():
+        close.tap()
+        page.locator('.induction-tools' if GOLF else '#settingsPanel').wait_for(state="hidden")
+
+    open_panel()
+    close_panel()
+    assert not receiver.calls, "Network traffic before consent"
+    assert page.evaluate("__client.setConsent(true)")
+    page.evaluate("__client.activate()")
+    check_path(screen)
+    open_panel()
+    check_path(screen, panel)
+    until(page, lambda: receiver.properties("control_activated"), "Missing tap event")
+    assert len(receiver.properties("service_opened")) == 1
+    taps = receiver.properties("control_activated")
+    assert len(taps) == 1 and taps[0]["action_id"] == action and taps[0]["screen_id"] == screen
+    close_panel()
+    check_path(screen, panel, screen)
+    assert set(receiver.calls) == {"api2.amplitude.com"}, "Replay network traffic before replay consent"
+    assert all(REPLAY_ID not in e["event_properties"] for e in receiver.events)
+
+    page.evaluate(INSERT, PRIVATE)
+    assert page.evaluate("__client.setReplay(true)")
+    page.evaluate("__client.activate()")
+    until(page, lambda: any(t == 2 for _, t in receiver.frames), "SDK did not upload a full snapshot")
+    page.evaluate(INSERT, PRIVATE)
+    open_panel()
+    check_path(screen, panel, screen, panel)
+    until(page, lambda: any(REPLAY_ID in p for p in receiver.properties("control_activated")),
+          "No event linked to replay")
+    # Simulate switching away. The SDK flushes pending mutations on blur.
+    page.evaluate("window.dispatchEvent(new Event('blur'))")
+    until(page, lambda: any(t == 3 for _, t in receiver.frames), "SDK did not upload incremental events")
+    links = {key for key, _ in receiver.frames}
+    assert len(links) == 1 and len(receiver.properties("replay_started")) == 1
+    assert len(receiver.properties("service_opened")) == 1, "Upgrading consent reopened the page"
+    for event in receiver.events:
+        props = event["event_properties"]
+        if REPLAY_ID in props:
+            assert props[REPLAY_ID] in links
+            assert props[REPLAY_ID] == f'{event["device_id"]}/{event["session_id"]}'
+    assert len({e["insert_id"] for e in receiver.events}) == len(receiver.events)
+
+    assert page.evaluate("__client.setConsent(false)")
+    count = len(receiver.calls)
+    close_panel()
+    assert not page.evaluate("__client.record('service_opened')")
+    page.wait_for_timeout(350)
+    assert len(receiver.calls) == count, "Traffic after withdrawal"
+    assert page.evaluate("typeof ProductReplay === 'object' && !Object.keys(ProductReplay.properties()).length")
+
+    page.evaluate("marker => history.replaceState(null, '', '?invite=' + marker + '#match=' + marker)", PRIVATE)
+    assert page.evaluate("__client.setConsent(true)")
+    assert page.evaluate("__client.setReplay(true)")
+    page.evaluate("__client.activate()")
+    open_panel()
+    until(page, lambda: len(receiver.calls) > count, "Expected a sanitized event at a private URL")
+    page.wait_for_timeout(350)
+    assert set(receiver.calls[count:]) == {"api2.amplitude.com"}, "Replay started on a private URL"
+    assert REPLAY_ID not in receiver.events[-1]["event_properties"]
+    assert receiver.events[-1]["device_id"] != receiver.events[0]["device_id"], "Consent reused an old session"
+    page.evaluate("window.__member = null; __client.reset()")
+    count = len(receiver.calls)
+    close_panel()
+    assert not page.evaluate("__client.record('service_opened')")
+    page.wait_for_timeout(200)
+    assert len(receiver.calls) == count, "Traffic after logout"
+    assert not receiver.errors, receiver.errors
+    context.close()
+    print(SERVICE, "verified consent, isolated HTTP V2, screen transitions, taps, masked replay, private URL and logout")
+
+
+def guest_controls(browser):
+    # Keep both the production identity provider and the app's actual preferences
+    # controls. The mock project disables Replay despite opting in on this device.
+    context = browser.new_context(service_workers="block", viewport={"width": 320, "height": 568},
+                                  has_touch=True, is_mobile=True, reduced_motion="reduce")
+    receiver = Receiver(guest=True)
+    context.route("**/*", receiver.intercept)
+    page = context.new_page()
+    page.set_default_timeout(30000)
+    page.on("pageerror", lambda error: receiver.errors.append(str(error)))
+    if GOLF:
+        page.add_init_script("localStorage.setItem('golfer-maker-large-text', 'on')")
+    page.goto(ORIGIN + SCOPE)
+    page.locator('[data-do="settings"]' if GOLF else '#settingsLink').tap()
+    page.locator('[data-do="usageInfo"]' if GOLF else '#accountOpen').tap()
+    if not GOLF:
+        page.locator('#baroEmail').fill(PRIVATE + '@example.test')
+    analytics = page.locator('[data-do="usageConsent"]' if GOLF else '#baroUsage')
+    replay = page.locator('[data-do="usageReplay"]' if GOLF else '#baroReplay')
+    assert replay.is_disabled() and not receiver.calls
+    analytics.tap()
+    until(page, lambda: receiver.properties("service_opened"), "Guest could not enable analytics")
+    assert set(receiver.calls) == {"api2.amplitude.com"}
+    replay.tap()
+    until(page, lambda: "sr-client-cfg.amplitude.com" in receiver.calls, "Guest could not enable replay")
+    page.wait_for_timeout(450)
+    assert not receiver.properties("replay_started") and not receiver.frames
+    assert all(REPLAY_ID not in e["event_properties"] for e in receiver.events)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    analytics.tap()
+    assert replay.is_disabled()
+    count = len(receiver.calls)
+    page.locator('#membership [data-do="close"]' if GOLF else '#sheetBody > .close').tap()
+    page.wait_for_timeout(250)
+    assert len(receiver.calls) == count and not receiver.errors, receiver.errors
+    context.close()
+    print(SERVICE, "verified guest opt-in, remote disable and withdrawal at 320px")
+
+
+if __name__ == "__main__":
+    with sync_playwright() as pw:
+        chromium = pw.chromium.launch(executable_path=which("google-chrome") or which("chromium"),
+                                      args=["--host-resolver-rules=MAP * ~NOTFOUND"])
+        try:
+            guest_controls(chromium)
+            exercise(chromium)
+        finally:
+            chromium.close()

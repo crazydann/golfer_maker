@@ -71,7 +71,7 @@ const Clubhouse = (() => {
   }
   function equip(n) {
     if (!Club.equip(state, n)) return
-    save()
+    if (save()) usage.record('marker_equipped')
     render()
     popup.close()
     toast(Club.markers[n][0] + ' 마커를 달았어요.')
@@ -95,6 +95,7 @@ const Clubhouse = (() => {
       )
       return
     }
+    const retry = popup.open && popup.querySelector('.near-result:not([hidden]), #putt-result:not([hidden])')
     const today = state.near?.day === day ? state.near : null
     const card = trip && Journey.card(state, hole)
     const last = trip ? (card?.last?.duo === trip.duo ? card.last.error : null) : today?.last
@@ -273,14 +274,20 @@ const Clubhouse = (() => {
       setup()
     }
     aim.oninput = () => adjust(aim.valueAsNumber)
-    less.onclick = () => adjust(Club.aimAt(target, Club.errorAt(target, position) - 0.1))
-    more.onclick = () => adjust(Club.aimAt(target, Club.errorAt(target, position) + 0.1))
+    function nudge(by) {
+      adjust(Club.aimAt(target, Club.errorAt(target, position) + by))
+      shotSetupChanged()
+    }
+    less.onclick = () => nudge(-0.1)
+    more.onclick = () => nudge(0.1)
     setup()
+    practiceStarted(!!retry)
     hit.onclick = () => {
       if (fired || !present()) return
       if (staleSeason()) return location.reload()
       const previous = Club.owned(state)
       const previousBest = state.near?.record
+      const milestones = activityMilestones()
       const receipt = trip
         ? Journey.play(state, hole, trip.duo, position)
         : Club.hit(state, day, position, Date.now())
@@ -297,13 +304,17 @@ const Clubhouse = (() => {
         root.classList.add('in-flight')
       }
       fired = true
+      shotPlayed()
       cancelAnimationFrame(frame)
       if (!trip) {
         Training.practice(state, Date.now())
         Journey.remember(state, target, receipt)
         Club.collect(state)
       }
-      save()
+      if (save()) {
+        if (trip) usage.record('journey_completed')
+        else milestones()
+      }
       render()
       const unlocked = newMarkers(previous)
       const { error, best, prize } = receipt
@@ -352,6 +363,7 @@ const Clubhouse = (() => {
             'afterend',
             `<div class="near-distance field-summary">${metres(distance + error)} · ${offset(error)}</div>`,
           )
+        shotResultViewed()
         GolfStory.keepShot(result, target, receipt, !!trip)
         const putt = find('.near-putt')
         if (putt) {

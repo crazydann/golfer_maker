@@ -187,7 +187,7 @@
       "do:emailReset": 1,
       "do:emailSubmit": 1,
       "do:emailVerify": 1,
-      "do:member": 6,
+      "do:member": 5,
       "do:memberBackup": 1,
       "do:memberEmail": 3,
       "do:memberKeep": 1,
@@ -347,6 +347,40 @@
       "do:begin": {
         "count": 1,
         "event": "golfer_created"
+      },
+      "listener:change": {
+        "count": 1,
+        "exclude": "여러 슬라이더의 조작 완료를 구분하는 위임 리스너. 값은 제외"
+      }
+    },
+    "vendor/amplitude/client.js": {
+      "listener:click": {
+        "count": 1,
+        "exclude": "공통 위임 리스너 자체는 조작이 아님. 허용한 control_activated는 capture.py로 확인"
+      },
+      "listener:change": {
+        "count": 1,
+        "exclude": "공통 위임 리스너 자체는 조작이 아님. 허용한 control_activated는 capture.py로 확인"
+      }
+    },
+    "assets/member-view.js": {
+      "do:close": {
+        "count": 1,
+        "exclude": "분석 설정과 동의 선택은 추적하지 않음"
+      },
+      "do:usageInfo": {
+        "count": 1,
+        "exclude": "분석 설정과 동의 선택은 추적하지 않음"
+      },
+      "do:usageReplay": {
+        "count": 1,
+        "exclude": "분석 설정과 동의 선택은 추적하지 않음"
+      }
+    },
+    "assets/field.js": {
+      "handler:pointerup": {
+        "count": 1,
+        "exclude": "조준 완료를 shot_setup_changed로 구분하며 좌표는 제외"
       }
     }
   }

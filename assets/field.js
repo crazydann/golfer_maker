@@ -109,7 +109,8 @@ const Field = (() => {
       }
       frame = requestAnimationFrame(tick)
     }
-    function drag(move) {
+    function drag(move, currentAim) {
+      let startAim
       const point = (e) => {
         const rect = canvas.getBoundingClientRect()
         move(clamp((e.clientX - rect.x) / rect.width), clamp((e.clientY - rect.y) / rect.height))
@@ -117,11 +118,16 @@ const Field = (() => {
       canvas.onpointerdown = (e) => {
         if (!finish && e.isPrimary && e.button === 0) {
           canvas.setPointerCapture(e.pointerId)
+          startAim = currentAim()
           point(e)
         }
       }
       canvas.onpointermove = (e) => {
         if (!finish && canvas.hasPointerCapture(e.pointerId)) point(e)
+      }
+      canvas.onpointerup = (e) => {
+        if (!finish && canvas.hasPointerCapture(e.pointerId) && currentAim() !== startAim)
+          shotSetupChanged()
       }
     }
     function load(name, ready) {
@@ -130,7 +136,10 @@ const Field = (() => {
         if (present()) ready(image)
       }
       image.onerror = () => {
-        if (present()) get('.field-error').hidden = false
+        if (present()) {
+          get('.field-error').hidden = false
+          usage.record('practice_load_failed')
+        }
       }
       image.src = 'assets/field/' + name + '.webp'
     }

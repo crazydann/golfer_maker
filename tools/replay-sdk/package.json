@@ -1,0 +1,14 @@
+{
+  "name": "masked-replay-browser",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@amplitude/session-replay-browser": "1.55.6"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

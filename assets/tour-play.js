@@ -35,10 +35,17 @@ const TourPlay = (() => {
     const track = Array.from({ length: T.length }, (_, i) =>
       `<i class="${i < completed.length ? 'played' : i === index ? 'playing' : ''}"></i>`).join('')
     show(`<span class="tp-hole">${index + 1}<span>/${T.length}홀</span></span> ${title}${tally}`,
-      `<section id="tour-play"${TourView.friendly() ? ' data-friendly' : ''}>
+      `<section id="tour-play" class="tp-${active.phase}"${TourView.friendly() ? ' data-friendly' : ''}>
         <div class="tp-track" aria-hidden="true" data-private>${track}</div>
-        ${headline(course)}${body}
+        ${active.phase === 'read' ? '' : headline(course)}${body}
         <button class="tp-hub" data-do="tourHub">${rest ? '저장하고 쉬기' : '대결 목록으로'}</button></section>`)
+    // A new putt button may land under the preceding strike or read button.
+    // Ignore the second tap of a double-tap without blocking keyboard access.
+    if (active.phase === 'arrival' || active.phase === 'read') {
+      const panel = $('tour-play')
+      panel.classList.add('tp-settling')
+      setTimeout(() => panel.classList.remove('tp-settling'), 300)
+    }
   }
 
   function predictions() {
@@ -80,7 +87,7 @@ const TourPlay = (() => {
       </div>
       <div class="tp-step" role="group" aria-label="조준">
         <button data-do="tourAim" data-n="-2" aria-label="왼쪽으로 2m">${icon('left', 22)}</button>
-        <span aria-live="polite" data-private>조준 · <b id="tp-aim">${direction(setup.aim)}</b></span>
+        <span aria-live="polite" data-private><small>지도를 밀어 조준 · 2m씩</small><b id="tp-aim">${direction(setup.aim)}</b></span>
         <button data-do="tourAim" data-n="2" aria-label="오른쪽으로 2m">${icon('chevron', 22)}</button>
       </div>
       <button class="primary" data-do="tourStrike">${course.par === 3 ? '티샷 치기' : '이 공략으로 그린까지'}</button>
@@ -89,14 +96,27 @@ const TourPlay = (() => {
         <div><b>★ 주특기</b> ${skill.description}</div>
         <div><b>${season.name}</b> ${season.description}</div>
       </div>`)
+    // The map redraws inside this stable target. Changing the course view
+    // while aiming must not detach the element holding pointer capture.
+    active.reportAim = Field.reporter(() => setup.aim, 'aim', true)
+    Field.slide($('tp-forecast'), {
+      report: active.reportAim,
+      get: () => setup.aim,
+      set: n => adjust('aim', n, true),
+      active: () => active.setup === setup && active.phase === 'tee',
+      step: 2, pixels: () => 16, min: -18, max: 18, control: 'aim', tour: true,
+    })
   }
 
   // Keep focus and scroll position when the player compares clubs.
-  function adjust(key, value) {
-    if (active.phase !== 'tee') return
+  function adjust(key, value, sliding = false) {
+    if (active.phase !== 'tee' || (!sliding && Field.busy())) return
     const { setup, round, index } = active
-    if (setup[key] === value) return
+    const previous = setup[key]
+    if (previous === value) return
     setup[key] = value
+    if (!sliding && key === 'aim') active.reportAim(previous, 'button')
+    if (key === 'club' || key === 'shape') Field.adjust(key, 'button', true)
     if (key === 'route') {
       active.course = T.course(round, index, value)
       setup.club = T.bag(round, index, value)[1]
@@ -107,6 +127,11 @@ const TourPlay = (() => {
     }
     $('tp-forecast').innerHTML = predictions()
     $('tp-aim').textContent = direction(setup.aim)
+    if (key === 'aim') {
+      for (const button of $('tour-play').querySelectorAll('[data-do=tourAim]'))
+        button.disabled = Math.abs(setup.aim + Number(button.dataset.n)) > 18
+      return
+    }
     for (const button of $('tour-play').querySelectorAll('[data-do=tourClub]')) {
       const n = Number(button.dataset.n)
       button.setAttribute('aria-pressed', String(setup.club === n))
@@ -114,8 +139,6 @@ const TourPlay = (() => {
     }
     for (const button of $('tour-play').querySelectorAll('[data-do=tourShape]'))
       button.setAttribute('aria-pressed', String(setup.shape === Number(button.dataset.n)))
-    for (const button of $('tour-play').querySelectorAll('[data-do=tourAim]'))
-      button.disabled = Math.abs(setup.aim + Number(button.dataset.n)) > 18
   }
 
   function flight(path, roll) {
@@ -204,7 +227,7 @@ const TourPlay = (() => {
     const slope = drift || grade ? `<g fill="none" stroke="#f8ffe4" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
       ${[42, 298].map(left => `<g transform="translate(${left} 96) rotate(${Math.atan2(grade * 2, drift) * 180 / Math.PI})">
         <circle r="17" fill="#173b2f" fill-opacity=".52" stroke-opacity=".42" stroke-width="1"/>
-        <path d="M-8 0H8M2 -6L8 0L2 6"/></g>`).join('')}
+        <path class="tp-flow" d="M-8 0H8M2 -6L8 0L2 6"/></g>`).join('')}
     </g>` : ''
     return `<svg class="tp-green" viewBox="0 0 340 192" role="img"
       aria-label="${stroke ? '첫 퍼트의 경로' : '조준선과 공이 흐르는 방향'} · ${readText(green)}">
@@ -240,7 +263,8 @@ const TourPlay = (() => {
           ${animate('stroke-dashoffset', (_, i) => lengths.at(-1) - lengths[i])}
         </polyline>`
         : `<path d="M170 170L${target} ${pin}" stroke="white" stroke-width="1.7" stroke-dasharray="4 6"/>
-          <circle cx="${target}" cy="${pin}" r="3.3" stroke="#302916" fill="#ffe4a0" stroke-width="1.1"/>`}
+          <circle cx="${target}" cy="${pin}" r="7" fill="none" stroke="#ffe4a0" stroke-width="1.4"/>
+          <circle cx="${target}" cy="${pin}" r="3" stroke="#302916" fill="#ffe4a0" stroke-width="1.1"/>`}
       ${ball(2, 2.4, '#0829168a') + ball(0, 0, 'url(#tp-cover)')}
     </svg>`
   }
@@ -250,40 +274,87 @@ const TourPlay = (() => {
     if (active.phase !== 'arrival' || !active.hole.green.distance) return
     active.phase = 'read'
     const { green, before } = active.hole
-    active.choice = { aim: 0, power: green.distance }
+    const choice = { aim: 0, power: green.distance }
+    active.choice = choice
+    active.reportAim = Field.reporter(() => choice.aim, 'aim', true)
+    active.reportPower = Field.reporter(() => choice.power, 'power', true)
+    const { lo, hi } = PuttModel.ruler(green.distance)
     panel('그린 읽기', `<div class="tp-target" data-private>
         <div id="tp-read">${greenMap(green, active.choice)}</div>
         <div class="tp-readout"><strong>${name(before + 1)} 퍼트 · ${metres(green.distance)}</strong>
           <span>${readText(green)}</span></div>
       </div>
-      <div class="tp-caption">${green.drift || green.grade ? '화살표는 공이 흐르는 방향이에요. ' : ''}점선은 처음 보낼 방향만 보여 줘요.</div>
+      <div class="tp-caption">점선은 출발 방향${green.drift || green.grade ? ' · 화살표는 경사' : ''}</div>
       <div class="tp-step" role="group" aria-label="퍼트 방향">
         <button data-do="tourLine" data-n="-0.5" aria-label="왼쪽으로 반 컵">${icon('left', 22)}</button>
-        <span data-private aria-live="polite">방향 · <b id="tp-line">홀 중앙</b></span>
+        <span data-private aria-live="polite"><small>그린을 밀어 조준 · 반 컵씩</small><b id="tp-line">홀 중앙</b></span>
         <button data-do="tourLine" data-n="0.5" aria-label="오른쪽으로 반 컵">${icon('chevron', 22)}</button>
       </div>
       <div class="tp-step" role="group" aria-label="평지 기준 퍼트 세기">
         <button data-do="tourPace" data-n="-0.1" aria-label="10cm 짧게">${icon('minus', 20)}</button>
-        <span data-private aria-live="polite">세기 · <b id="tp-power">${metres(green.distance)}</b></span>
+        <div id="tp-ruler" data-private role="slider" tabindex="0" aria-label="평지 기준 거리" aria-valuemin="${lo}" aria-valuemax="${hi}">
+          평지 기준 <b id="tp-power">${metres(green.distance)}</b>
+          <i aria-hidden="true" style="--ticks:${Math.round((hi - lo) * 10)}"></i>
+        </div>
         <button data-do="tourPace" data-n="0.1" aria-label="10cm 길게">${icon('plus', 20)}</button>
+        <output class="tp-sr" data-private aria-live="polite"></output>
       </div>
       <button class="primary" data-do="tourPutt" data-n="1">이대로 퍼트하기</button>${delegate}`)
-    readAdjust('power', 0)
+    const ruler = $('tp-ruler')
+    const ready = () => active.choice === choice && active.phase === 'read'
+    Field.slide($('tp-read'), {
+      report: active.reportAim,
+      get: () => choice.aim,
+      set: n => readAdjust('aim', n, 'drag'),
+      active: ready, control: 'aim', tour: true,
+      min: -2, max: 2, step: 0.5, pixels: () => 24,
+    })
+    Field.slide(ruler, {
+      report: active.reportPower,
+      get: () => choice.power,
+      set: n => readAdjust('power', n, 'drag'),
+      active: ready, control: 'power', method: 'slider', tour: true,
+      min: lo, max: hi, step: 0.1,
+      pixels: () => ruler.querySelector('i').clientWidth / Math.round((hi - lo) * 10),
+    })
+    ruler.onkeydown = e => {
+      const power = { ArrowLeft: choice.power - .1, ArrowRight: choice.power + .1,
+        ArrowDown: choice.power - .1, ArrowUp: choice.power + .1, Home: lo, End: hi }
+      if (!Object.hasOwn(power, e.key) || !ready()) return
+      e.preventDefault()
+      readAdjust('power', power[e.key], 'keyboard')
+    }
+    readAdjust('power', choice.power, 'init')
     usage.record('tour_read_opened')
   }
 
-  function readAdjust(key, step) {
-    if (active.phase !== 'read') return
+  function readAdjust(key, value, method = 'button') {
+    if (active.phase !== 'read' || (method !== 'drag' && Field.busy())) return
     const { choice, hole: { green } } = active
     const { lo, hi } = key === 'aim' ? { lo: -2, hi: 2 } : PuttModel.ruler(green.distance)
-    choice[key] = Math.max(lo, Math.min(hi, Math.round((choice[key] + step) * 100) / 100))
+    const next = Field.clamp(Math.round(value * 100) / 100, lo, hi)
+    const previous = choice[key]
+    if (method !== 'init' && next === previous) return
+    choice[key] = next
+    if (method === 'button' || method === 'keyboard') {
+      const report = key === 'aim' ? active.reportAim : active.reportPower
+      report(previous, method)
+    }
     if (key === 'aim') {
       $('tp-line').textContent = aimLine(choice.aim)
       $('tp-read').innerHTML = greenMap(green, choice)
-    } else $('tp-power').textContent = metres(choice.power)
+    } else {
+      const ruler = $('tp-ruler')
+      $('tp-power').textContent = metres(next)
+      ruler.setAttribute('aria-valuenow', next)
+      ruler.setAttribute('aria-valuetext', metres(next))
+      ruler.style.setProperty('--pos', (next - lo) * 100 / (hi - lo) + '%')
+      // A button tap leaves focus outside the slider. Announce its new value once.
+      ruler.parentNode.querySelector('output').textContent = method === 'button' ? metres(next) : ''
+    }
     const buttons = key === 'aim' ? '[data-do=tourLine]' : '[data-do=tourPace]'
     for (const b of $('tour-play').querySelectorAll(buttons))
-      b.disabled = Number(b.dataset.n) < 0 ? choice[key] <= lo : choice[key] >= hi
+      b.disabled = Number(b.dataset.n) < 0 ? next <= lo : next >= hi
   }
 
   function feedback(hole, stroke) {
@@ -338,17 +409,18 @@ const TourPlay = (() => {
   }
 
   function strike() {
-    if (active.phase !== 'tee' || active.round !== TourView.current()) return
+    if (Field.busy() || active.phase !== 'tee' || active.round !== TourView.current()) return
     if (!TourView.hit(active.setup)) return
     const route = active.course.par === 3 ? 'none' : active.setup.route ? 'attack' : 'safe'
     usage.record('tour_shot_played', { ...progress(), par: active.course.par, shot_route: route })
     render(TourView.current())
     const { result, green } = active.hole
+    Field.impact()
     FieldDuel.shotSound(result, result.lie === 'green' && !green.distance)
   }
 
   function finish(direct) {
-    if (active.round !== TourView.current() || !['arrival', 'read'].includes(active.phase)) return
+    if (Field.busy() || active.round !== TourView.current() || !['arrival', 'read'].includes(active.phase)) return
     if (direct && active.phase !== 'read') return
     if (!TourView.putt(direct ? active.choice : null)) return
     if (active.hole.green.distance) {
@@ -366,6 +438,7 @@ const TourPlay = (() => {
       else if (strokes < par) playCue('birdie') // The ball already dropped at arrival.
       return
     }
+    if (direct) Field.impact()
     if (reducedMotion.matches && putts === 1) return playCue(drop)
     playCue('putt')
     if (putts === 1) Field.cueAtEnd(popup.querySelector('.tp-green animate[attributeName="r"]'), drop)
@@ -378,8 +451,8 @@ const TourPlay = (() => {
     tourAim: n => adjust('aim', active.setup.aim + n),
     tourStrike: strike,
     tourRead: read,
-    tourLine: n => readAdjust('aim', n),
-    tourPace: n => readAdjust('power', n),
+    tourLine: n => readAdjust('aim', active.choice.aim + n),
+    tourPace: n => readAdjust('power', active.choice.power + n),
     tourPutt: finish,
     tourNext: () => {
       if (active.phase === 'result' && active.round === TourView.current()) TourView.advance()

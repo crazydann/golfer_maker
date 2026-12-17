@@ -72,6 +72,19 @@ test('sound settings accept only the reviewed fields and a bare failure event', 
   assert.ok(inventory({'app.js': "usage.record('audio_preferences_failed', { error })"}).problems.length)
 })
 
+test('shot controls require a reviewed adjustment or cancellation without raw input', () => {
+  for (const call of [
+    "usage.record('shot_setup_changed', setup)",
+    "usage.record('tour_setup_changed', setup)",
+    "usage.record('shot_setup_cancelled', shotControl(control, method, tour))",
+  ]) {
+    assert.deepEqual(inventory({'app.js': call}).problems, [])
+    assert.ok(inventory({'assets/field.js': call}).problems.length)
+    assert.ok(inventory({'app.js': call.replace(/, .*/, ', { x, y })')}).problems.length)
+    assert.ok(inventory({'app.js': call + call}).problems.length)
+  }
+})
+
 test('room status and filter events require reviewed expressions and no room identifiers', () => {
   const file = 'assets/online-view.js'
   for (const call of [

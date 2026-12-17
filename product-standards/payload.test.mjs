@@ -60,7 +60,9 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
       const result = { mode: 'online', result_band: 'tie', match_rules: 'course', match_format: 'standard' }
       const tour = { tour_type: 'daily', putt_mode: 'direct', par: 4, half: 'back', hole_index: 13, shot_route: 'attack' }
       const room = { room_filter: 'finished', room_status: 'inviting' }
-      const privateData = { ...audio, ...room, uid, email: 'private@example.test', ...location, ...match, ...result, ...tour,
+      const setup = { control_type: 'aim', gesture_type: 'drag',
+        shot_stage: name === 'tour_setup_changed' ? 'tour_approach' : 'putt' }
+      const privateData = { ...setup, adjustment_reversed: true, x: 49, y: 23, power: 4, ...audio, ...room, uid, email: 'private@example.test', ...location, ...match, ...result, ...tour,
         aim: 5, score: 3, specialty: 1, nickname: 'private-member', seed: 1024 }
       if (restricted.has(name)) {
         assert.equal(await client.record(name, privateData), false)
@@ -87,6 +89,8 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
         event_properties: { service, schema_version: 1, display_mode: display,
           entry_type: 'unmarked', visitor_type: 'member', identity_scope: 'member_app',
           ...(golf && name === 'audio_preferences_changed' && audio),
+          ...(golf && ['shot_setup_changed', 'tour_setup_changed'].includes(name) && { ...setup, adjustment_reversed: true }),
+          ...(golf && name === 'shot_setup_cancelled' && setup),
           ...(golf && name === 'online_filter_selected' && { room_filter: room.room_filter }),
           ...(golf && name === 'online_status_viewed' && { room_status: room.room_status }),
           ...(golf && name === 'match_hole_played' && match),

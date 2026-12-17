@@ -38,8 +38,16 @@ def check(browser):
 
     def expect(**expected):
         signals = page.evaluate("window.signals")
-        assert all(isinstance(s[0], str) and len(s) == (2 if s[0] in {"match_hole_played", "match_result_viewed"} else 1)
-                   for s in signals), signals
+        # Near-pin has no setup metadata. Its optional argument is undefined in JS.
+        for signal in signals:
+            name, *details = signal
+            assert isinstance(name, str), signal
+            if name == "shot_setup_changed":
+                assert details == [None], signal
+            elif name in {"match_hole_played", "match_result_viewed"}:
+                assert len(details) == 1, signal
+            else:
+                assert not details, signal
         counts = Counter(s[0] for s in signals)
         for event, count in expected.items():
             assert counts[event] == count, (event, count, counts)

@@ -241,6 +241,7 @@ def check(browser):
     follow(records)
     follow("dialog [data-do=shotBook]")
     follow("#shot-retry")
+    page.locator("#shot-hit:enabled").wait_for()
     aim = page.evaluate("""() => {
         const {bend, drift} = g.signature.target(state, 'draw', Date.now())
         return Math.round(-bend - drift)

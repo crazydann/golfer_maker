@@ -21,11 +21,22 @@ const GolfPortfolio = (() => {
   }
   const progress = { half: ['front', 'back'], hole_index: Array.from({ length: 18 }, (_, i) => i + 1) }
   const tourType = { tour_type: ['career', 'daily', 'friendly'] }
+  const adjustment = {
+    control_type: ['aim', 'power', 'club', 'shape', 'reset'],
+    gesture_type: ['button', 'drag', 'slider', 'keyboard'],
+    adjustment_reversed: [false, true],
+  }
   const product = {
-    version: '46.0',
+    version: '47.0',
     service: 'golfer-maker', path: '/golfer_maker/',
     marketingEvent: 'pilot_training_home_viewed',
     eventOptions: {
+      shot_setup_changed: { ...adjustment, shot_stage: ['approach', 'putt'] },
+      tour_setup_changed: { ...adjustment, shot_stage: ['tour_approach', 'tour_putt'] },
+      shot_setup_cancelled: {
+        shot_stage: ['approach', 'putt', 'tour_approach', 'tour_putt'],
+        control_type: ['aim', 'power'], gesture_type: ['drag', 'slider'],
+      },
       audio_preferences_changed: {
         audio_channel: ['master', 'music', 'effects'],
         audio_level: ['off', 'on', 'low', 'medium', 'high'],
@@ -61,7 +72,7 @@ const GolfPortfolio = (() => {
       schedule_changed schedule_slot_completed daily_lesson_answered daily_hole_completed daily_series_completed
       training_started training_ready_seen training_claimed skill_level_changed form_recovery_offered
       field_practice_credited play_style_advanced play_styles_viewed play_style_selected play_style_blocked
-      training_clock_blocked form_restored practice_day_credited growth_reviewed practice_started shot_setup_changed shot_played
+      training_clock_blocked form_restored practice_day_credited growth_reviewed practice_started shot_setup_changed tour_setup_changed shot_setup_cancelled shot_played
       shot_result_viewed practice_retried signature_saved signature_used swing_viewed swing_playback_changed
       favorite_changed shop_offer_viewed gear_purchased marker_equipped story_decision_applied focus_selected
       journey_completed tournament_entered hole_completed tournament_completed season_completed
@@ -85,7 +96,7 @@ const GolfPortfolio = (() => {
       practice_load_failed share_cancelled share_failed friend_relation_failed link_round_created
       link_round_joined match_entry_failed match_invitation_failed score_sync_failed screen_exited
       client_error_observed`.split(/\s+/)),
-    actions: new Set(`data:aim data:club data:retake data:shape do:abandon do:album do:answer do:applyPreset do:auto do:autoSwing
+    actions: new Set(`data:aim data:club data:quick-club data:step data:retake data:shape do:abandon do:album do:answer do:applyPreset do:auto do:autoSwing
       do:begin do:bestShot do:buy do:checkInfo do:choice do:choosePreset do:clear do:close do:coach do:conclude
       do:confirm do:dayReport do:dayTab do:dreams do:edit do:editFavorite do:equip do:filmYear do:friendCopy
       do:friendDelete do:friendFocus do:friendJoin do:friendMerge do:friendPaste do:friendPlay do:friendRead
@@ -114,9 +125,9 @@ const GolfPortfolio = (() => {
       do:storyPlay do:studio do:talk do:task do:textSize do:todayTab do:todayTasks do:toggleFavorite do:tour
       do:trainClaim do:trainNext do:trainStart do:trainStyles do:trainStylePick do:training do:travel do:tripShot do:update do:volume do:weekTab
       do:yearOffer do:younger id:golfer-age id:near-aim id:near-hit id:near-less id:near-mode id:near-more
-      id:near-skip id:putt-aim id:putt-back id:putt-hit id:putt-next id:putt-power id:putt-record id:putt-restart
-      id:putt-retry id:recorded-putt id:retake-range id:shot-again id:shot-aim id:shot-bag id:shot-equip
-      id:shot-hit id:shot-notes id:shot-putt id:shot-ready id:shot-register id:shot-retry id:swing-compare
+      id:near-skip id:putt-aim id:putt-back id:putt-hit id:putt-next id:putt-power id:putt-record id:putt-reset id:putt-restart
+      id:putt-retry id:putt-tip id:recorded-putt id:retake-range id:shot-again id:shot-aim id:shot-bag id:shot-equip
+      id:shot-hit id:shot-notes id:shot-putt id:shot-ready id:shot-register id:shot-reset id:shot-retry id:swing-compare
       id:swing-play id:swing-slow id:swing-time summary`.split(/\s+/)),
     screens: new Set([...Object.values(menus), 'dialog', 'home', 'creator', 'daily', 'weekly']),
     safePage: location => !location.hash,
@@ -131,8 +142,10 @@ const GolfPortfolio = (() => {
     action(el) {
       if (el.closest('#membership,#member-intro')) return
       if (el.dataset.do) return 'do:' + el.dataset.do
+      if (el.id === 'shot-left' || el.id === 'shot-right') return 'data:aim'
       if (el.id && product.actions.has('id:' + el.id)) return 'id:' + el.id
       if (el.matches('summary')) return 'summary'
+      if (el.hasAttribute('data-quick-club')) return 'data:quick-club'
       return Object.keys(el.dataset).map(k => 'data:' + k).find(k => product.actions.has(k))
     },
   }

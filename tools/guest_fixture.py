@@ -37,3 +37,30 @@ def guest_page(browser, **options):
         }
     """)
     return page
+
+
+def drag_control(page, selector, dx, cancel=False):
+    """Drag from the center of an on-screen control, using native pointer capture."""
+    box = page.locator(selector).bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    if page.context.browser.browser_type.name == "chromium":
+        # Playwright's high-level touchscreen supports taps only.
+        session = page.context.new_cdp_session(page)
+
+        def finger(event, points):
+            session.send("Input.dispatchTouchEvent", {"type": event, "touchPoints": points})
+
+        try:
+            finger("touchStart", [{"x": x, "y": y}])
+            for i in range(1, 5):
+                finger("touchMove", [{"x": x + dx * i / 4, "y": y}])
+            finger("touchCancel" if cancel else "touchEnd", [])
+        finally:
+            session.detach()
+    else:
+        # WebKit has no CDP. Run the same pointer handlers with a mouse.
+        assert not cancel, "Touch cancellation requires Chromium"
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + dx, y, steps=4)
+        page.mouse.up()

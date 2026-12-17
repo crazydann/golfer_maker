@@ -16,15 +16,156 @@ const Field = (() => {
       <div class="field-read">${read}</div>
     </div>`
 
+  // One pointer owns the preview until release. An interrupted gesture restores
+  // its starting value and can never strike a ball or commit a different view.
+  let gesture, lastTick = -Infinity
+  function buzz(length) {
+    if (effectsEnabled && soundAllowed() && !reducedMotion.matches) {
+      try { navigator.vibrate?.(length) } catch { /* optional on mobile */ }
+    }
+  }
+  function feedback() {
+    if (performance.now() - lastTick < 85 || !effectsEnabled || !soundAllowed()) return
+    lastTick = performance.now()
+    mixer?.tick?.()
+    buzz(6)
+  }
+  const impact = () => buzz(15)
+  function adjust(control, method, tour = false, reverse) {
+    feedback()
+    shotSetupChanged(control, method, tour, reverse)
+  }
+  function slide(element, {
+    get, set, min, max, pixels, step, control, active, tour = false, method = 'drag', report,
+  }) {
+    let start
+    const same = (e) => start && start.id === e.pointerId
+    function finish(cancelled) {
+      if (!start) return
+      const { id, value, moved } = start
+      start = gesture = null
+      if (element.hasPointerCapture(id)) element.releasePointerCapture(id)
+      if (!element.isConnected || !active()) return
+      if (cancelled) {
+        if (get() !== value) set(value)
+        if (moved) shotSetupCancelled(control, method, tour)
+      } else if (get() !== value) {
+        report(value, method)
+      }
+    }
+    const handle = { present: () => element.isConnected && dialog.open, cancel: () => finish(true) }
+    // Full-screen practice has no scroll. The tour dialog needs native
+    // vertical scrolling, which cancels a pending horizontal adjustment.
+    function preventSwipe(e) {
+      if (!e.cancelable || !active() || e.touches.length !== 1) return
+      const touch = e.touches[0]
+      if (!tour || (start && Math.abs(touch.clientX - start.x) > Math.abs(touch.clientY - start.y)))
+        e.preventDefault()
+    }
+    if (tour) element.addEventListener('touchmove', preventSwipe, { passive: false })
+    else element.addEventListener('touchstart', preventSwipe, { passive: false })
+    element.addEventListener('pointerdown', e => {
+      if (gesture || !e.isPrimary || e.button !== 0 || !active()) return
+      e.preventDefault()
+      element.setPointerCapture(e.pointerId)
+      start = { id: e.pointerId, x: e.clientX, y: e.clientY, value: get(), unit: Math.max(1, pixels()) }
+      gesture = handle
+    })
+    function move(e) {
+      if (!same(e) || !active()) return
+      const dx = e.clientX - start.x
+      // A thumb can drift a few pixels on release, especially on narrow rulers.
+      if (!start.moved && (Math.abs(dx) < 4 || (tour && Math.abs(e.clientY - start.y) > Math.abs(dx)))) return
+      const steps = Math.sign(dx) * Math.round(Math.abs(dx) / start.unit)
+      const value = clamp(Math.round((start.value + steps * step) * 100) / 100, min, max)
+      if (value === get()) return
+      start.moved = true
+      set(value)
+      feedback()
+    }
+    element.addEventListener('pointermove', move)
+    element.addEventListener('pointerup', e => {
+      if (!same(e)) return
+      move(e)
+      finish(false)
+    })
+    for (const type of ['pointercancel', 'lostpointercapture'])
+      element.addEventListener(type, e => { if (same(e)) handle.cancel() })
+  }
+
+  function reporter(get, control, tour = false) {
+    let previous = 0
+    function report(before, method) {
+      const sign = Math.sign(get() - before)
+      if (!sign) return
+      if (method === 'button' || method === 'keyboard') feedback()
+      shotSetupChanged(control, method, tour, previous ? sign !== previous : undefined)
+      previous = sign
+    }
+    report.reset = () => { previous = 0 }
+    return report
+  }
+
+  // Native range for keyboard and assistive technology. Touch and mouse use
+  // the same relative steps on both the landscape and the graduated scale.
+  function bind(view, { get, set, control, min, max, step, active, pixels, input }) {
+    const report = reporter(get, control)
+    const enabled = () => view.present() && active()
+    const config = { get, set, control, min, max, step, active: enabled, pixels, report }
+    if (pixels) slide(view.canvas, config)
+    if (input) {
+      slide(input.closest('.field-meter'), {
+        ...config, method: 'slider', pixels: () => input.parentNode.clientWidth * step / (max - min),
+      })
+      input.oninput = () => {
+        if (!enabled() || gesture) return
+        const before = get()
+        set(input.valueAsNumber)
+        report(before, 'keyboard')
+      }
+    }
+    function nudge(direction) {
+      if (!enabled() || gesture) return
+      const before = get()
+      set(clamp(Math.round((before + direction * step) * 100) / 100, min, max))
+      report(before, 'button')
+    }
+    nudge.reset = report.reset
+    return nudge
+  }
+
+  function guide(c, x, y, tx, ty, w) {
+    c.save()
+    c.shadowColor = '#152811'
+    c.shadowBlur = w * 0.006
+    c.lineWidth = w * 0.004
+    c.strokeStyle = '#fffadcde'
+    c.setLineDash([w * 0.014, w * 0.012])
+    c.beginPath()
+    c.moveTo(x, y)
+    c.lineTo(tx, ty)
+    c.stroke()
+    c.setLineDash([])
+    c.strokeStyle = '#ffe09b'
+    c.lineWidth = w * 0.005
+    c.beginPath()
+    c.arc(tx, ty, w * 0.027, 0, Math.PI * 2)
+    c.stroke()
+    c.restore()
+  }
+
   // Native range semantics with a calibrated scale and larger end targets.
-  function ruler(id, label, lo, hi, step, minus, plus) {
+  function ruler(id, label, lo, hi, step, minus, plus, readout) {
+    const aim = id === 'shot-aim'
     return `<div class="field-dial">
-      <button ${minus} aria-label="${label} 줄이기">${icon('minus', 18)}</button>
-      <div class="field-scale">
+      <button ${minus} aria-label="${aim ? '왼쪽 1 m' : label + ' 줄이기'}">${icon(aim ? 'left' : 'minus', 18)}</button>
+      <div class="field-meter">
+      ${readout}
+      <div class="field-scale" style="--ticks:${Math.round((hi - lo) / step)}">
         <i></i>
         <input id="${id}" type="range" min="${lo}" max="${hi}" step="${step}" aria-label="${label}">
-      </div>
-      <button ${plus} aria-label="${label} 늘리기">${icon('plus', 18)}</button>
+      </div></div>
+      <button ${plus} aria-label="${aim ? '오른쪽 1 m' : label + ' 늘리기'}">${icon(aim ? 'chevron' : 'plus', 18)}</button>
     </div>`
   }
   function dial(input, value, text) {
@@ -50,6 +191,8 @@ const Field = (() => {
     const get = (selector) => root.querySelector(selector)
     const canvas = get('canvas')
     const ctx = canvas.getContext('2d')
+    let maxY = 1
+    const controls = get('.putt-controls, .approach-controls')
     let frame,
       stopSound,
       draw,
@@ -60,6 +203,8 @@ const Field = (() => {
       if (!present() || !canvas.clientWidth) return
       const w = canvas.clientWidth,
         h = canvas.clientHeight
+      if (controls?.offsetHeight && !root.classList.contains('playing'))
+        maxY = w < root.clientWidth ? 1 : 1 - (controls.offsetHeight + 26) / h
       const ratio = Math.min(2.5, Math.max(1.6, devicePixelRatio), 1920 / h, 1250 / w)
       canvas.width = Math.round(w * ratio)
       canvas.height = Math.round(h * ratio)
@@ -109,27 +254,6 @@ const Field = (() => {
       }
       frame = requestAnimationFrame(tick)
     }
-    function drag(move, currentAim) {
-      let startAim
-      const point = (e) => {
-        const rect = canvas.getBoundingClientRect()
-        move(clamp((e.clientX - rect.x) / rect.width), clamp((e.clientY - rect.y) / rect.height))
-      }
-      canvas.onpointerdown = (e) => {
-        if (!finish && e.isPrimary && e.button === 0) {
-          canvas.setPointerCapture(e.pointerId)
-          startAim = currentAim()
-          point(e)
-        }
-      }
-      canvas.onpointermove = (e) => {
-        if (!finish && canvas.hasPointerCapture(e.pointerId)) point(e)
-      }
-      canvas.onpointerup = (e) => {
-        if (!finish && canvas.hasPointerCapture(e.pointerId) && currentAim() !== startAim)
-          shotSetupChanged()
-      }
-    }
     function load(name, ready) {
       const image = new Image()
       image.onload = () => {
@@ -159,7 +283,7 @@ const Field = (() => {
       present,
       animate,
       destroy,
-      drag,
+      get maxY() { return maxY },
       load,
       onResize(fn) {
         draw = fn
@@ -201,6 +325,7 @@ const Field = (() => {
   }
   function leave() {
     if (current && !current.present()) current.destroy()
+    if (gesture && !gesture.present()) gesture.cancel()
   }
   // A backgrounded tab may deliver CSS or SVG completion on its next visible frame.
   let cueVersion = 0
@@ -210,12 +335,16 @@ const Field = (() => {
       if (version === cueVersion && dialog.open && element.isConnected && !reducedMotion.matches) playCue(cue)
     }, { once: true })
   }
+  window.addEventListener('blur', () => gesture?.cancel())
   const dialog = document.getElementById('popup')
   dialog.addEventListener('close', leave)
   new MutationObserver(leave).observe(dialog, { childList: true })
   document.addEventListener('visibilitychange', () => {
     cueVersion++
-    if (document.hidden) current?.skip()
+    if (document.hidden) {
+      gesture?.cancel()
+      current?.skip()
+    }
   })
-  return { open, backToResult, landscape, header, dial, ruler, measure, metres, side, gap, clamp, cueAtEnd }
+  return { slide, reporter, bind, impact, adjust, busy: () => !!gesture, guide, open, backToResult, landscape, header, dial, ruler, measure, metres, side, gap, clamp, cueAtEnd }
 })()

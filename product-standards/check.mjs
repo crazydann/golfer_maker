@@ -19,6 +19,8 @@ const narrative = x => typeof x === 'string' && x.trim().length >= 4
 const payloads = {
   'vendor/amplitude/client.js': { control_activated: 'control' },
   'app.js': {
+    shot_setup_changed: 'setup', tour_setup_changed: 'setup',
+    shot_setup_cancelled: 'shotControl(control, method, tour)',
     match_hole_played: 'match', match_result_viewed: 'result',
     audio_preferences_changed: '{ audio_channel: channel, audio_level: setting }',
   },
@@ -76,6 +78,9 @@ export function validate({events, properties, components, actual, baseline, chan
   check(['golfer-maker','baro-align'].includes(service) && project === 'mk-demo-' + service, 'Wrong destination')
   const defined = properties.defined
   const contracts = service === 'golfer-maker' ? {
+    shot_setup_changed: ['shot_stage', 'control_type', 'gesture_type', 'adjustment_reversed'],
+    tour_setup_changed: ['shot_stage', 'control_type', 'gesture_type', 'adjustment_reversed'],
+    shot_setup_cancelled: ['shot_stage', 'control_type', 'gesture_type'],
     audio_preferences_changed: ['audio_channel', 'audio_level'],
     online_filter_selected: ['room_filter'], online_status_viewed: ['room_status'],
     match_hole_played: ['mode', 'strategy', 'use_focus', 'match_rules', 'match_format'],
@@ -85,6 +90,10 @@ export function validate({events, properties, components, actual, baseline, chan
     tour_shot_played: ['half', 'hole_index', 'par', 'shot_route'], tour_putt_played: ['half', 'hole_index', 'putt_mode'], tour_comparison_viewed: ['result_band'],
   } : {}
   const allowed = {
+    shot_stage: ['approach', 'putt', 'tour_approach', 'tour_putt'],
+    control_type: ['aim', 'power', 'club', 'shape', 'reset'],
+    gesture_type: ['button', 'drag', 'slider', 'keyboard'],
+    adjustment_reversed: [false, true],
     audio_channel: ['master', 'music', 'effects'], audio_level: ['off', 'on', 'low', 'medium', 'high'],
     room_filter: ['all', 'playing', 'waiting', 'finished'],
     room_status: ['playing', 'waiting', 'finished', 'syncing', 'inviting'],

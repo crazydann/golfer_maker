@@ -1,4 +1,4 @@
-"""Play a complete approach and putt, then change clubs with reduced motion."""
+"""Check touch controls and play a complete approach and putt on two phones."""
 
 from math import hypot
 from os import getenv
@@ -7,7 +7,7 @@ import traceback
 
 from playwright.sync_api import sync_playwright
 
-from tools.guest_fixture import guest_page
+from tools.guest_fixture import drag_control, guest_page
 
 
 def check(browser, reduced=False):
@@ -26,6 +26,7 @@ def check(browser, reduced=False):
         page.add_init_script("localStorage.setItem('golfer-maker-large-text', 'on')")
     page.goto(getenv("GOLFER_URL", "http://127.0.0.1:8000/"))
     popup = page.locator("dialog#popup")
+    chromium = browser.browser_type.name == "chromium"
 
     def tap(selector):
         scope = popup if popup.is_visible() else page
@@ -40,6 +41,19 @@ def check(browser, reduced=False):
         game = page.evaluate("JSON.parse(localStorage.getItem(saveKey)).game")
         assert game == page.evaluate("state")
         return game
+
+    def check_controls(selector):
+        popup.locator("canvas.field-view[data-phase=address]").wait_for()
+        # Check the address UI before actionability checks can scroll to a button.
+        assert popup.locator(selector).evaluate("""panel => {
+            const buttons = [...panel.querySelectorAll('button')].filter(b => b.offsetWidth)
+            return buttons.length > 0 && buttons.every(b => {
+                const r = b.getBoundingClientRect()
+                return r.width >= 44 && r.height >= 44 && r.bottom <= innerHeight &&
+                  r.top >= 0 && r.left >= 0 && r.right <= innerWidth &&
+                  b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+            })
+        }"""), ("Inaccessible practice controls", selector, width)
 
     def stroke(button, *motion):
         # Record transitions inside the browser. Polling from Python may skip
@@ -61,7 +75,8 @@ def check(browser, reduced=False):
         expected = ["address", "rest"] if reduced else ["address", *motion, "rest"]
         assert phases == expected, phases
 
-    def check_guide(step):
+    def check_guide():
+        step = 0.1
         popup.locator("canvas.field-view[data-phase=address]").wait_for()
         tap(".putt-tip")
         guide = popup.locator("#putt-guide:visible")
@@ -73,9 +88,6 @@ def check(browser, reduced=False):
             const box = guide.getBoundingClientRect()
             return read.bottom <= box.top && box.bottom + 8 < cup
         }"""), "Caddie must leave the slope and cup visible"
-        assert popup.locator(".putt-controls button").evaluate_all("""buttons =>
-            buttons.every(b => b.offsetWidth >= 44 && b.offsetHeight >= 44)
-        """), "Small putting targets"
         power = popup.locator("#putt-power")
         # Measure one real address frame. A correct ball diameter in metres
         # alone didn't prevent the foreground projection dwarfing the cup.
@@ -109,17 +121,49 @@ def check(browser, reduced=False):
 
     tap("[data-do=begin]")
     before = saved()
+    tap("[data-do=putt]")
+    check_controls(".putt-controls")
+    power = popup.locator("#putt-power")
+    line = popup.locator(".putt-line output").first
+    drag_control(page, "canvas.field-view", -width * 0.061)
+    assert "왼쪽" in line.inner_text() and "반" in line.inner_text()
+    page.touchscreen.tap(width / 2, height / 2)
+    assert "왼쪽" in line.inner_text()
+    drag_control(page, "#putt-power", 43)
+    new_power = float(power.input_value())
+    assert new_power > 3.5
+    if chromium:
+        drag_control(page, "#putt-power", -52, cancel=True)
+        assert float(power.input_value()) == new_power
+    tap("#putt-reset")
+    assert "홀 중앙" in line.inner_text() and float(power.input_value()) == 3.5
+    check_guide()
     if reduced:
-        tap("[data-do=putt]")
-        check_guide(0.5)
         page.set_viewport_size({"width": height, "height": width})
         # The expanded caddie panel used to block both arrows in landscape.
         tap('[data-aim="-1"]')
         tap('[data-aim="1"]')
         page.set_viewport_size({"width": width, "height": height})
-        tap(".dialog-head [data-do=close]")
-        assert saved() == before
+    tap(".dialog-head [data-do=close]")
+    assert saved() == before
     tap("[data-do=signature]")
+    check_controls(".approach-controls")
+    aim_input = popup.locator("#shot-aim")
+    page.touchscreen.tap(width / 2, height / 2)
+    assert aim_input.input_value() == "0"
+    drag_control(page, "canvas.field-view", 50)
+    assert aim_input.input_value() == "5"
+    if chromium:
+        drag_control(page, "canvas.field-view", -80, cancel=True)
+        assert aim_input.input_value() == "5"
+    tap('[data-quick-club="0"]')
+    assert popup.locator('[data-quick-club="0"]').get_attribute("aria-pressed") == "true"
+    assert aim_input.input_value() == "5"
+    tap("#shot-reset")
+    assert aim_input.input_value() == "0"
+    assert popup.locator('[data-quick-club="1"]').get_attribute("aria-pressed") == "true"
+    assert popup.locator("canvas.field-view").get_attribute("data-phase") == "address"
+    assert saved() == before
     if reduced:
         tap("#shot-bag")
         tap('[data-club="0"]')
@@ -152,6 +196,8 @@ def check(browser, reduced=False):
         assert popup.locator("#shot-again .bang").is_visible()
         tap("#shot-again")
         popup.locator("canvas.field-view[data-phase=address]").wait_for()
+        assert int(aim_input.input_value()) == aim
+        assert popup.locator('[data-quick-club="0"]').get_attribute("aria-pressed") == "true"
         tap("#shot-bag")
         tap('[data-shape="stinger"]')
         assert popup.locator("#shot-ready .bang").is_visible()
@@ -173,7 +219,7 @@ def check(browser, reduced=False):
         assert popup.locator("#shot-register .bang").is_visible()
         tap("#shot-putt")
         assert float(power.input_value()) == miss
-        check_guide(0.1)
+        check_guide()
         green = page.evaluate("d => PuttModel.green(state.week, d)", miss)
         pace = f"{miss + green['grade']:.1f}"
         assert pace + " m" in popup.locator("#putt-guide:visible").inner_text()

@@ -19,24 +19,24 @@ const Putting = (() => {
     let image,
       aim = 0,
       shot,
-      t = 0,
-      pixels
+      t = 0
     // A longer lens keeps the foreground ball below 60% of the cup width
     // even on the longest putt. At the hole both use the same physical scale.
     const camera = 4 + 2 * distance
+    const halfCup = clamp(0.061 - (distance - 3.5) * 0.002, 0.042, 0.074)
     function draw() {
       if (!image || !view.present()) return
       const w = canvas.width,
         h = canvas.height
       const compact = canvas.clientHeight <= 700
-      Field.landscape(c, image, 0.5, 0.31, 0.5, 0.3)
       const horizon = 0.31 * h
-      const cy = (compact ? 0.412 : 0.44) * h + h * 0.094 * clamp(1 - distance / 1.5) ** 2
-      const by = (compact ? 0.616 : 0.673) * h
-      const cup = w * clamp(0.061 - (distance - 3.5) * 0.002, 0.042, 0.074)
+      const by = Math.min(view.maxY, compact ? 0.616 : 0.673) * h
+      const cy = Math.min(by - h * 0.10,
+        (compact ? 0.412 : 0.44) * h + h * 0.094 * clamp(1 - distance / 1.5) ** 2)
+      const cup = w * halfCup
       const lip = cup * (0.39 + 0.12 * clamp(1 - distance / 2))
       const radius = (cup * PuttModel.ball) / PuttModel.cup
-      pixels = 2 * cup
+      const pixels = 2 * cup
       // Match the last centimetres of roll to the projected depth of the
       // opening. Compress the rest to fit the green, retaining a linear
       // component so a long putt moves visibly from the first frame.
@@ -57,7 +57,21 @@ const Putting = (() => {
         const inset = r + w * 0.025
         return { x: clamp(w / 2 + (x * pixels * scale) / PuttModel.cup, inset, w - inset), y, r }
       }
-      if (!shot) contours(c, w, h, cy, by, drift, grade)
+      const point = shot?.point(t) || { x: 0, z: 0, drop: 0 }
+      const pos = project(point.x, point.z)
+      c.save()
+      if (shot && !reducedMotion.matches) {
+        // Ease in toward the cup, keeping even a wide miss inside the frame.
+        const zoom = 1 + 0.16 * t * t * (3 - 2 * t)
+        c.translate(pos.x, cy)
+        c.scale(zoom, zoom)
+        c.translate(-pos.x, -cy)
+      }
+      Field.landscape(c, image, 0.5, 0.31, 0.5, 0.3)
+      if (!shot) {
+        contours(c, w, h, cy, by, drift, grade)
+        Field.guide(c, pos.x, pos.y, w / 2 + aim * pixels, cy, w)
+      }
       Green.cup(c, w / 2, cy, cup, lip)
       if (!shot) {
         // A reticle is the start line, never a preview of the solved putt.
@@ -72,8 +86,6 @@ const Putting = (() => {
         c.stroke()
         c.restore()
       }
-      const point = shot?.point(t) || { x: 0, z: 0, drop: 0 }
-      const pos = project(point.x, point.z)
       if (point.drop < 1) {
         c.save()
         if (point.drop) {
@@ -98,6 +110,7 @@ const Putting = (() => {
         )
         c.restore()
       }
+      c.restore()
       canvas.dataset.phase = shot ? (t === 1 ? 'rest' : 'roll') : 'address'
     }
     view.load('green', (data) => {
@@ -107,7 +120,7 @@ const Putting = (() => {
     })
     view.onResize(draw)
     return {
-      at: (x) => (pixels ? Math.round((((x - 0.5) * canvas.width) / pixels) * 2) / 2 : 0),
+      halfCup: () => canvas.clientWidth * halfCup,
       aim(n) {
         aim = n
         draw()
@@ -179,9 +192,7 @@ const Putting = (() => {
       .filter(Boolean)
       .join(' · ')
     const { lo, hi } = PuttModel.ruler(distance)
-    // A short approach can need a 10 cm adjustment. Weekly greens are
-    // calibrated to half metres, while the slider always allows fine tuning.
-    const step = follow ? 0.1 : 0.5
+    const step = 0.1
     const heading = follow
       ? stroke === 1
         ? '버디 퍼트'
@@ -195,22 +206,24 @@ const Putting = (() => {
       `
       ${Field.header(follow ? '02' : '', heading, distance.toFixed(precision(distance)), slope)}
       ${back ? '<button class="field-utility" id="putt-back">' + icon('left', 16) + ' 샷 결과</button>' : ''}
-      <button class="field-utility putt-tip" aria-expanded="false" aria-controls="putt-guide">캐디 ${icon('down', 17)}</button>
+      <button class="field-utility putt-tip" id="putt-tip" aria-expanded="false" aria-controls="putt-guide">캐디 ${icon('down', 17)}</button>
       <div hidden id="putt-guide">
-        <b>${lineText(-drift)} · ${metres(distance + grade)}</b>
+        <b>${lineText(-drift)} · 평지 기준 ${metres(distance + grade)}</b>
         <p>좌우로 밀어 조준 · 거리 버튼 ±${metres(step)}</p>
         <small>${follow ? '체력 소모와 주간 보상 없음' : options.previous ? '이번 주 보상 완료 · 자유 연습' : '주 1회 · 홀인 200 G / 도전 100 G'}</small>
       </div>
       <div class="field-bottom putt-controls">
         <div class="putt-line">
           <button data-aim="-1" aria-label="왼쪽 반 컵">${icon('left', 19)}</button>
-          <output aria-live="polite"></output>
+          <div><small>잔디를 좌우로 밀어 조준</small><output aria-live="polite"></output></div>
           <button data-aim="1" aria-label="오른쪽 반 컵">${icon('chevron', 19)}</button>
-          <i></i>
-          <output for="putt-power"></output>
         </div>
-        ${Field.ruler('putt-power', '보낼 거리', lo, hi, 0.1, `data-step="-${step}"`, `data-step="${step}"`)}
-        <button class="field-button" id="putt-hit" ${follow ? '' : 'data-task="putt"'} disabled>퍼팅하기</button>
+        ${Field.ruler('putt-power', '보낼 거리', lo, hi, step, `data-step="-${step}"`, `data-step="${step}"`,
+          '<div>평지 기준 <output for="putt-power"></output></div>')}
+        <div class="field-strike">
+          <button id="putt-reset" aria-label="홀 중앙과 처음 거리로 되돌리기">${icon('reset', 20)}</button>
+          <button class="field-button" id="putt-hit" ${follow ? '' : 'data-task="putt"'} disabled>퍼팅하기</button>
+        </div>
       </div>
       <div class="field-bottom field-result" id="putt-result" hidden role="status"></div>`,
     )
@@ -249,25 +262,31 @@ const Putting = (() => {
       get('[data-aim="1"]').disabled = aim >= 2
       shorter.disabled = power <= lo
       longer.disabled = power >= hi
+      get('#putt-reset').disabled = aim === 0 && power === distance
       Field.dial(powerInput, power, metres(power))
       art.aim(aim)
     }
-    function nudge(direction, strength) {
-      if (busy) return
-      adjust(aim + direction, power + strength)
-      shotSetupChanged()
+    const active = () => !busy
+    const line = Field.bind(view, {
+      control: 'aim', active, get: () => aim, set: value => adjust(value, power),
+      min: -2, max: 2, step: 0.5, pixels: art.halfCup,
+    })
+    const pace = Field.bind(view, {
+      control: 'power', active, get: () => power, set: value => adjust(aim, value),
+      min: lo, max: hi, step, input: powerInput,
+    })
+    for (const b of root.querySelectorAll('[data-aim]'))
+      b.onclick = () => line(Number(b.dataset.aim))
+    shorter.onclick = () => pace(-1)
+    longer.onclick = () => pace(1)
+    get('#putt-reset').onclick = () => {
+      if (!active() || Field.busy()) return
+      adjust(0, distance)
+      line.reset()
+      pace.reset()
+      Field.adjust('reset', 'button')
     }
-    root
-      .querySelectorAll('[data-aim]')
-      .forEach((b) => (b.onclick = () => nudge(Number(b.dataset.aim) / 2, 0)))
-    shorter.onclick = () => nudge(0, -step)
-    longer.onclick = () => nudge(0, step)
-    powerInput.oninput = () => adjust(aim, powerInput.valueAsNumber)
-    view.drag((x) => {
-      guideState(false)
-      adjust(art.at(x), power)
-    }, () => aim)
-    adjust(0, distance)
+    adjust(options.setup?.aim ?? 0, options.setup?.power ?? distance)
 
     function result(shot, award, prior) {
       tip.hidden = true
@@ -330,15 +349,16 @@ const Putting = (() => {
           open({ ...options, follow: { ...follow, back, distance: next, stroke: stroke + 1 } })
       if (!follow)
         get('#putt-retry').onclick = () =>
-          open({ ...options, retry: true, previous: options.previous || award?.reward })
+          open({ ...options, setup: { aim, power }, retry: true, previous: options.previous || award?.reward })
       panel.querySelector('.field-button').focus({ preventScroll: true })
     }
     hit.onclick = () => {
-      if (!view.present() || busy) return
+      if (!view.present() || busy || Field.busy()) return
       if (staleSeason()) return location.reload()
       busy = true
       guideState(false)
       const shot = PuttModel.play(green, aim, power, stats[2])
+      Field.impact()
       shotPlayed()
       const award = follow ? null : options.resolve(shot.holed)
       const prev = last.get(state)

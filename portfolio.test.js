@@ -116,6 +116,16 @@ test('sound settings, online matches and tours send only approved categories and
   const { client, sent } = fixture()
   client.setConsent(true)
   const events = [
+    ['shot_setup_changed', 'shot_stage', ['approach', 'putt']],
+    ['tour_setup_changed', 'shot_stage', ['tour_approach', 'tour_putt']],
+    ['shot_setup_cancelled', 'shot_stage', ['approach', 'putt', 'tour_approach', 'tour_putt']],
+    ['shot_setup_cancelled', 'control_type', ['aim', 'power']],
+    ['shot_setup_cancelled', 'gesture_type', ['drag', 'slider']],
+    ...['shot_setup_changed', 'tour_setup_changed'].flatMap(name => [
+      [name, 'gesture_type', ['button', 'drag', 'slider', 'keyboard']],
+      [name, 'control_type', ['aim', 'power', 'club', 'shape', 'reset']],
+      [name, 'adjustment_reversed', [false, true]],
+    ]),
     ['audio_preferences_changed', 'audio_channel', ['master', 'music', 'effects']],
     ['audio_preferences_changed', 'audio_level', ['off', 'on', 'low', 'medium', 'high']],
     ['online_filter_selected', 'room_filter', ['all', 'playing', 'waiting', 'finished']],

@@ -40,6 +40,7 @@ def check_signature(browser):
         }""")
 
     def hit(shape):
+        popup.locator("#shot-hit:enabled").wait_for()
         assert popup.locator(f'[data-shape="{shape}"][aria-pressed=true]').count() == 1
         aim = page.evaluate("""shape => {
             const {bend, drift} = g.signature.target(state, shape, Date.now())
@@ -55,10 +56,12 @@ def check_signature(browser):
     initial = saved()
     assert badge.is_visible()
     action("signature")
+    popup.locator("#shot-hit:enabled").wait_for()
     popup.locator("#shot-aim").fill("-22")
     popup.locator("#shot-hit").tap()
     assert not register.is_visible() and saved() == initial
     popup.locator("#shot-again").tap()
+    assert popup.locator("#shot-aim").input_value() == "-22"
     hit("draw")
     assert register.is_visible() and saved() == initial
     register.tap()

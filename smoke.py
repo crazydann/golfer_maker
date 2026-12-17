@@ -431,9 +431,12 @@ def check_practice(browser):
 
     # Compensate for the right break and uphill on the first green.
     page.click('[data-do="putt"]')
+    page.locator("#putt-hit:enabled").wait_for()
     page.click('[data-aim="-1"]')  # Half a cup per tap.
     page.click('[data-aim="-1"]')
-    page.click('[data-step="0.5"]')
+    for _ in range(5):
+        page.click('[data-step="0.1"]')
+    assert float(page.locator("#putt-power").input_value()) == 4
     page.click("#putt-hit")
     won = saved()
     assert won["money"] == 1400 and won["practice"] == {"1": {"holed": True, "prize": 200}}
@@ -443,9 +446,23 @@ def check_practice(browser):
     page.emulate_media(reduced_motion="reduce")
     for retry in ("#putt-retry", '[data-do="putt"]'):
         page.click(retry)
+        page.locator("#putt-hit:enabled").wait_for()
+        # Only a retry of this putt should keep the last read. Opening a new
+        # practice after a reload should start at the hole again.
+        retained = retry == "#putt-retry"
+        assert float(page.locator("#putt-power").input_value()) == (4 if retained else 3.5)
+        line = page.locator(".putt-line output").first
+        assert ("왼쪽" if retained else "홀 중앙") in line.inner_text()
+        if retained:
+            page.click("#putt-reset")
+            assert float(page.locator("#putt-power").input_value()) == 3.5
+            assert "홀 중앙" in line.inner_text()
         page.click('[data-aim="1"]')  # Half a cup per tap.
         page.click('[data-aim="1"]')
-        page.click('[data-step="0.5"]')
+        page.locator("#putt-power").press("ArrowRight")
+        assert float(page.locator("#putt-power").input_value()) == 3.6
+        for _ in range(4):
+            page.click('[data-step="0.1"]')
         page.click("#putt-hit")
         assert result.is_visible()  # Reduced motion resolves without waiting for a roll.
         assert "오른쪽" in result.inner_text() and " G" not in result.inner_text()

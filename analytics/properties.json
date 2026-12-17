@@ -11,6 +11,10 @@
     "identity_scope": ["guest_app", "guest_linked", "member_app", "member_linked"],
     "screen_id": "approved_screen",
     "action_id": "approved_control",
+    "shot_stage": ["approach", "putt", "tour_approach", "tour_putt"],
+    "control_type": ["aim", "power", "club", "shape", "reset"],
+    "gesture_type": ["button", "drag", "slider", "keyboard"],
+    "adjustment_reversed": [false, true],
     "audio_channel": ["master", "music", "effects"],
     "audio_level": ["off", "on", "low", "medium", "high"],
     "mode": ["link", "online"],
@@ -54,7 +58,6 @@
     "component_id",
     "concurrent_count",
     "control_id",
-    "control_type",
     "conversion_kind",
     "cost_g",
     "creation_mode",
@@ -83,7 +86,6 @@
     "format",
     "from_level",
     "gap_band",
-    "gesture_type",
     "growth_band",
     "guide_id",
     "has_dot",
@@ -186,7 +188,7 @@
     "visible_ms"
   ],
   "protocol": {
-    "app_version": "46.0",
+    "app_version": "47.0",
     "session_id": "epoch_ms",
     "device_id": "session_uuid_or_linked_guest_uuid_max_24h",
     "[Amplitude] Session Replay ID": "sdk_verified_device_session_pair"

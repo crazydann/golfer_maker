@@ -13,6 +13,8 @@ scenario => {
     }
   }
   window.resetDuels()
+  if (scenario === 'putt') return actions.putt()
+  if (scenario === 'shot') return actions.signature()
   if (scenario === 'lobby') return FriendlyView.actions.friends()
   if (scenario === 'setup' || scenario === 'plan') {
     const a = FriendlyView.actions

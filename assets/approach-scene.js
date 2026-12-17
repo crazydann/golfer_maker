@@ -41,7 +41,8 @@ const ApproachScene = (() => {
     red.addColorStop(0.83, '#c4432a')
     red.addColorStop(1, '#f4734b')
     c.fillStyle = red
-    const fold = 2.2 * Math.sin(time * 6)
+    const breeze = clamp(Math.abs(wind) / 7)
+    const fold = (1 + 3 * breeze) * Math.sin(time * (4 + 5 * breeze))
     c.beginPath()
     c.moveTo(0, -99)
     c.bezierCurveTo(10, -101, 19, -92 + fold, 32, -96 + fold)
@@ -86,8 +87,9 @@ const ApproachScene = (() => {
       const w = canvas.width,
         h = canvas.height
       const short = canvas.clientHeight < 710
-      const stature = Math.min(w * 0.855, h * (short ? 0.394 : 0.427))
-      return { w, h, stature, x: w * 0.566, y: h * (short ? 0.66 : 0.708) }
+      const y = h * Math.min(view.maxY, short ? 0.66 : 0.708)
+      const stature = Math.min(w * 0.855, h * (short ? 0.394 : 0.427), y - 0.23 * h)
+      return { w, h, stature, x: w * 0.566, y }
     }
 
     // Project world positions with perspective. The scope has a narrower
@@ -96,9 +98,13 @@ const ApproachScene = (() => {
       const { w, h, x, y, stature } = geometry()
       const [px, py] = Field.landscape(c, course, 0.667, 0.353, 0.671, 0.352)
       flag(c, px, py, 0.057 * h, wind, time)
+      if (!shot) {
+        const tx = px + aim * w * 0.0124
+        const ty = py - h * 0.043 - clamp(depth, -20, 20) * h * 0.001
+        Field.guide(c, x, y, tx, ty, w)
+        sight(c, tx, ty, w)
+      }
       const r = renderGolfer(c, time, x, y, stature)
-      if (!shot)
-        sight(c, px + aim * w * 0.0124, py - h * 0.043 - clamp(depth, -20, 20) * h * 0.001, w)
       if (time <= Swing.impact || !shot) return Green.ball(c, x, y, r)
       const t = (time - Swing.impact) / arrival
       // Frame the height of the shot below the wind indicator, including
@@ -221,6 +227,7 @@ const ApproachScene = (() => {
               playCue('cup')
               cupPlayed = true
             }
+            if (time < Swing.impact && t >= Swing.impact) Field.impact()
             time = t
             draw()
             if (!strike && t >= Swing.impact - 0.15) {

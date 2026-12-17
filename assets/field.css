@@ -70,7 +70,7 @@
 }
 .field-view {
   display: block;
-  cursor: crosshair;
+  cursor: ew-resize;
   touch-action: none;
   -webkit-user-select: none;
   user-select: none;
@@ -142,6 +142,30 @@
   font-size: 1.1rem;
   letter-spacing: -0.025em;
 }
+.putt-controls,
+.approach-controls {
+  --space: clamp(6px, 1.09dvh, 11px);
+  --touch: clamp(44px, 5.7dvh, 52px);
+  background: linear-gradient(0deg, #091f1d, #0c2522fa 65%, #0b241ef2);
+  border-top: 1px solid #fff3;
+  border-radius: 25px 25px 0 0;
+  box-shadow: 0 -4px 20px #0a231d33;
+  display: grid;
+  gap: var(--space);
+  padding-top: var(--space);
+  padding-inline: min(5vw, 28px);
+  text-align: center;
+}
+.field-strike {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.field-strike .field-button {
+  background: linear-gradient(105deg, #fff5dc, #f4d39b);
+  font-weight: 730;
+  min-height: clamp(48px, 6.6dvh, 58px);
+}
 .field-dial {
   display: flex;
   align-items: center;
@@ -156,6 +180,72 @@
   color: var(--ivory);
   background: #1020183d;
   font-size: 1.2rem;
+}
+.field-dial:has(.field-meter),
+.putt-line {
+  margin: 0;
+  display: grid;
+  grid-template-columns: var(--touch) minmax(0,1fr) var(--touch);
+  align-items: center;
+  gap: 8px;
+}
+.field-dial:has(.field-meter) button,
+.putt-line button,
+.field-strike button:first-child {
+  width: var(--touch);
+  height: var(--touch);
+  flex: none;
+  border-radius: 15px;
+  border: 1px solid #ffffff30;
+  color: var(--ivory);
+  background: #ffffff0f;
+  padding: 0;
+}
+.field-meter {
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  display: grid;
+  align-content: center;
+  min-height: 48px;
+  color: #d1e1d8;
+  gap: 6px;
+  font-size: 0.95rem;
+}
+.field-meter output {
+  font-weight: 660;
+  font-size: 1.17rem;
+  line-height: 1.18;
+  color: var(--brass);
+  font-variant-numeric: tabular-nums;
+}
+.field-meter .field-scale {
+  height: 18px;
+}
+.field-meter .field-scale::before {
+  background: repeating-linear-gradient(90deg, #fffde9b3 0 1px, transparent 1px calc(100% / var(--ticks)));
+  height: 8px;
+  bottom: 0;
+}
+.field-meter .field-scale::after {
+  background: repeating-linear-gradient(90deg, #fffde9db 0 1px, transparent 1px calc(500% / var(--ticks)));
+  z-index: 0;
+}
+.field-meter .field-scale i {
+  width: 5px;
+  transform: translateX(-50%);
+  height: 23px;
+  box-shadow: 0 0 7px #f6d79f66;
+}
+.field-meter .field-scale input {
+  pointer-events: none;
+  bottom: 0;
+}
+.field-meter:focus-within {
+  outline: 2px solid var(--brass);
+  outline-offset: 3px;
+  border-radius: 5px;
 }
 .field-scale {
   flex: 1;
@@ -304,8 +394,15 @@
     font-size: clamp(43px, 8.3dvh, 58px);
     margin: 3px 0 2px;
   }
-  .field-dial {
-    margin-bottom: 4px;
+  .putt-controls,
+  .approach-controls {
+    --space: 6px;
+  }
+  .field-meter {
+    gap: 3px;
+  }
+  .field-meter output {
+    font-size: 1.04rem;
   }
   .field .field-result h3 {
     font-size: 1.38rem;
@@ -328,6 +425,12 @@
     bottom: 0;
     max-height: 100%;
     overflow: auto;
+  }
+  .putt-controls,
+  .approach-controls {
+    padding-inline: 10px;
+    border-radius: 20px 0 0 0;
+    --space: 6px;
   }
   .field.playing .field-bottom {
     display: block;

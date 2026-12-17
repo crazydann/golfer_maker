@@ -63,7 +63,6 @@
       "data:club": 1,
       "data:shape": 1,
       "handler:click": 12,
-      "handler:input": 1,
       "id:shot-again": 1,
       "id:shot-bag": 1,
       "id:shot-hit": 1,
@@ -113,8 +112,6 @@
     "assets/field.js": {
       "dynamic:id": 1,
       "handler:click": 1,
-      "handler:pointerdown": 1,
-      "handler:pointermove": 1,
       "unkeyed:button": 3
     },
     "assets/friendly-view.js": {
@@ -235,14 +232,12 @@
       "data:aim": 2,
       "do:close": 1,
       "handler:click": 10,
-      "handler:input": 1,
       "id:putt-back": 1,
       "id:putt-hit": 1,
       "id:putt-next": 1,
       "id:putt-record": 1,
       "id:putt-restart": 2,
-      "id:putt-retry": 1,
-      "unkeyed:button": 1
+      "id:putt-retry": 1
     },
     "assets/return-shot.js": {
       "data:retake": 1,
@@ -338,6 +333,16 @@
     }
   },
   "reviewed": {
+    "assets/approach.js": {
+      "handler:click": {"count": 1, "exclude": "초기화 버튼의 고정 ID와 shot_setup_changed로 확인하며 같은 탭을 중복 집계하지 않음"},
+      "id:shot-reset": {"count": 1, "screen": "shot", "event": "shot_setup_changed", "stage": "analytics/stages/duels.js", "scenario": "shot"},
+      "data:quick-club": {"count": 1, "screen": "shot", "event": "shot_setup_changed", "stage": "analytics/stages/duels.js", "scenario": "shot", "index": 0}
+    },
+    "assets/putt.js": {
+      "handler:click": {"count": 1, "exclude": "초기화 버튼의 고정 ID와 shot_setup_changed로 확인하며 같은 탭을 중복 집계하지 않음"},
+      "id:putt-reset": {"count": 1, "screen": "putt", "event": "shot_setup_changed", "stage": "analytics/stages/duels.js", "scenario": "putt"},
+      "id:putt-tip": {"count": 1, "screen": "putt", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "putt"}
+    },
     "assets/clubhouse.js": {
       "do:clubGroup": {"count": 2, "screen": "clubhouse", "event": "club_group_viewed", "stage": "analytics/stages/duels.js", "scenario": "round"},
       "do:clubMission": {"count": 1, "screen": "club_group", "event": "club_mission_viewed", "stage": "analytics/stages/duels.js", "scenario": "round", "before": ["do:clubGroup"]},
@@ -381,6 +386,8 @@
       "unkeyed:textarea": {"count": 1, "exclude": "정규 18홀 카드 주소는 읽기 전용이며 주소와 입력값은 전송에서 제외"}
     },
     "assets/tour-play.js": {
+      "id:tp-ruler": {"count": 1, "exclude": "개별 값을 가린 퍼트 눈금으로, 직접 탭 대신 조정 완료와 취소를 tour_setup_changed와 shot_setup_cancelled로 구분"},
+      "handler:keydown": {"count": 1, "exclude": "키 자체는 보내지 않고 실제 눈금 변경만 tour_setup_changed로 확인"},
       "do:tourAim": {"count": 2, "screen": "tour_play", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "tourTee", "index": 1},
       "do:tourClub": {"count": 1, "screen": "tour_play", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "tourTee", "index": 0},
       "do:tourHub": {"count": 1, "screen": "tour_play", "event": "tour_round_exited", "stage": "analytics/stages/duels.js", "scenario": "tourTee"},
@@ -503,10 +510,12 @@
       }
     },
     "assets/field.js": {
-      "handler:pointerup": {
-        "count": 1,
-        "exclude": "조준 완료를 shot_setup_changed로 구분하며 좌표는 제외"
-      }
+      "listener:touchmove": {"count": 1, "exclude": "지도에서 가로 조절과 세로 스크롤만 구분하고 좌표와 이동 중 신호는 보내지 않음"},
+      "listener:touchstart": {"count": 1, "exclude": "중복 탭 예방용이며 확정·취소는 별도 집계"},
+      "listener:pointerdown": {"count": 1, "exclude": "시작점은 기기에만 두며 조준 조작 완료·취소에서 집계"},
+      "listener:pointermove": {"count": 1, "exclude": "이동 중 미리보기에는 좌표·단계별 신호를 보내지 않음"},
+      "listener:pointerup": {"count": 1, "exclude": "직접 탭 집계에서 제외하고 값이 바뀐 경우만 shot_setup_changed 또는 tour_setup_changed로 확인"},
+      "handler:input": {"count": 1, "exclude": "접근성·키보드 눈금 조절은 값 없이 shot_setup_changed로 확인"}
     },
     "vendor/amplitude/consent.js": {
       "data:choice": {

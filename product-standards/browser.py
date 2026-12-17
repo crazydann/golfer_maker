@@ -69,7 +69,7 @@ def exercise(browser, key, binding, *, check_start=False):
         context.route("**/*", lambda route: local_asset(route, serve))
         page = context.new_page()
         page.set_default_timeout(5000)
-        page.goto(ORIGIN + "/")
+        page.goto(ORIGIN + "/", wait_until="domcontentloaded", timeout=20000)
         if "stage" in binding:
             page.evaluate(staged(binding["stage"]).read_text(encoding="utf-8"))
         for control in binding.get("before", []):
@@ -109,6 +109,7 @@ def capture_bindings(browser, bindings):
             exercise_capture(page, receiver, key, binding)
         if any(key == "do:tourStart" for key, _ in bindings):
             exercise_tour(page, receiver)
+            exercise_shot_controls(page, receiver)
     finally:
         context.close()
 
@@ -118,6 +119,13 @@ def exercise_capture(page, receiver, key, binding):
     page.evaluate(staged(binding["stage"]).read_text(encoding="utf-8"), binding.get("scenario"))
     for control in binding.get("before", []):
         page.locator(selector(control)).tap()
+    # Adjustment is enabled only once the course image has loaded.
+    if key in ("id:shot-reset", "id:putt-reset"):
+        receiver.events.clear()
+        page.locator("#" + binding["screen"] + "-hit:enabled").wait_for()
+        page.locator('#shot-right' if key == "id:shot-reset" else '[data-aim="1"]').tap()
+        from capture import until
+        until(page, lambda: receiver.properties("shot_setup_changed"), "Missing initial adjustment")
     # A screen transition can happen during the click. The action must
     # retain the source screen even if the destination appears immediately.
     target = page.locator(selector(key))
@@ -194,6 +202,78 @@ def exercise_audio(page, receiver, key, target):
     assert not any({"audio_level", "audio_channel"}.intersection(p) for p in failures)
     assert "private-storage-error" not in json.dumps(receiver.events)
     assert not receiver.errors, receiver.errors
+
+
+def exercise_shot_controls(page, receiver):
+    """Inspect adjustment payloads after gesture, cancellation and keyboard input."""
+    from capture import until
+    stage = staged("analytics/stages/duels.js").read_text(encoding="utf-8")
+    touch = page.context.new_cdp_session(page)
+
+    def gesture(selector, offset, cancel=False):
+        bounds = page.locator(selector).bounding_box()
+        x = bounds["x"] + bounds["width"] / 2
+        y = bounds["y"] + bounds["height"] / 2
+
+        def send(kind, points):
+            touch.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
+
+        send("touchStart", [{"x": x, "y": y}])
+        for delta in (offset / 2, offset):
+            send("touchMove", [{"x": x + delta, "y": y}])
+        send("touchCancel" if cancel else "touchEnd", [])
+
+    def verify(event, expected):
+        until(page, lambda: len(receiver.properties(event)) >= len(expected), event)
+        page.evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        actual = receiver.properties(event)
+        assert [(p["shot_stage"], p["control_type"], p["gesture_type"]) for p in actual] == expected, actual
+        assert not receiver.errors, receiver.errors
+        return actual
+
+    page.evaluate(stage, "putt")
+    page.locator("#putt-hit:enabled").wait_for()
+    receiver.events.clear()
+    gesture(".field-view", 0)
+    gesture(".field-view", 55, cancel=True)
+    gesture(".field-view", 55)
+    gesture(".field-view", -55)
+    gesture("#putt-power", 42)
+    page.locator("#putt-power").press("ArrowLeft")
+    page.locator('[data-step="0.1"]').tap()
+    drag = ("putt", "aim", "drag")
+    cancelled, = verify("shot_setup_cancelled", [drag])
+    assert "adjustment_reversed" not in cancelled
+    changes = verify("shot_setup_changed", [drag, drag, ("putt", "power", "slider"),
+                                             ("putt", "power", "keyboard"), ("putt", "power", "button")])
+    assert [p.get("adjustment_reversed") for p in changes] == [None, True, None, True, True], changes
+    assert not receiver.properties("shot_played")
+    page.evaluate(stage, "shot")
+    page.locator("#shot-hit:enabled").wait_for()
+    receiver.events.clear()
+    page.locator("#shot-left").tap()
+    page.locator("#shot-right").tap()
+    verify("shot_setup_changed", [("approach", "aim", "button")] * 2)
+    until(page, lambda: len(receiver.properties("control_activated")) == 2, "Missing aim taps")
+    assert [p["action_id"] for p in receiver.properties("control_activated")] == ["data:aim"] * 2
+    page.evaluate(stage, "tourTee")
+    receiver.events.clear()
+    gesture("#tp-forecast", 60)
+    page.locator('[data-do="tourAim"][data-n="-2"]').tap()
+    changes = verify("tour_setup_changed", [("tour_approach", "aim", "drag"),
+                                            ("tour_approach", "aim", "button")])
+    assert [p.get("adjustment_reversed") for p in changes] == [None, True], changes
+    assert not receiver.properties("tour_shot_played")
+    page.evaluate(stage, "tourRead")
+    receiver.events.clear()
+    gesture("#tp-read", 60)
+    gesture("#tp-ruler", 35, cancel=True)
+    page.locator("#tp-ruler").press("ArrowRight")
+    verify("shot_setup_cancelled", [("tour_putt", "power", "slider")])
+    verify("tour_setup_changed", [("tour_putt", "aim", "drag"), ("tour_putt", "power", "keyboard")])
+    assert not receiver.properties("tour_putt_played") and not receiver.properties("shot_setup_changed")
+    touch.detach()
+    print("Verified HTTP V2 · taps, drag release, sliders, reversals, keyboard and cancellation")
 
 
 def exercise_tour(page, receiver):

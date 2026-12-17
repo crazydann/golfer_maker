@@ -30,24 +30,42 @@
 .approach-wind .west {
   transform: rotate(180deg);
 }
-.approach-line {
+.quick-bag {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(76px, 1.16fr);
+  gap: 6px;
+}
+.quick-bag button {
   display: flex;
-  justify-content: center;
-  align-items: center;
-  font-size: 1.03rem;
-  font-weight: 550;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 0;
+  border-radius: 14px;
+  border: 1px solid #ffffff38;
+  font-size: 1rem;
+  font-weight: 670;
+  line-height: 1.22;
+  min-height: clamp(48px, 6.8dvh, 60px);
+  font-variant-numeric: tabular-nums;
+}
+.quick-bag button[aria-pressed=true] {
+  background: #ffe5ae;
+  color: #10291e;
+}
+.quick-bag small {
+  font-weight: 500;
+  font-size: 0.85rem;
 }
 #shot-bag {
-  gap: 7px;
-  font: inherit;
+  display: grid;
+  grid-template-columns: auto 14px;
+  justify-content: center;
+  align-content: center;
+  font-size: 0.92rem;
 }
-#shot-line {
-  border-left: 1px solid #fff9;
-  padding-left: 18px;
-  margin-left: 18px;
-  line-height: 1;
-  min-width: 6.5em;
-  text-align: center;
+#shot-bag small {
+  grid-column: span 2;
+  color: #c1d9d2;
 }
 #approach-bag {
   padding-top: 24px;
@@ -104,13 +122,11 @@
   width: 100%;
 }
 @media (max-width: 355px) {
-  .approach-line {
-    font-size: 0.92rem;
+  .quick-bag button, #shot-bag {
+    font-size: 0.86rem;
   }
-  #shot-line {
-    margin-left: 8px;
-    padding-left: 8px;
-    min-width: 5.3em;
+  .quick-bag small {
+    font-size: 0.76rem;
   }
   .bag-row button {
     font-size: 0.84rem;

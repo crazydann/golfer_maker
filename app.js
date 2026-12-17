@@ -122,8 +122,20 @@ function practiceStarted(retry = false) {
   if (retry) usage.record('practice_retried')
   else usage.record('practice_started')
 }
-function shotSetupChanged() {
-  usage.record('shot_setup_changed')
+// Record the type of a completed adjustment, never its coordinates or value.
+// Near-pin, retakes and duels keep their existing property-free signal.
+function shotControl(control, method, tour) {
+  const stage = tour ? ($('tp-read') ? 'tour_putt' : 'tour_approach') : ($('putt-hit') ? 'putt' : 'approach')
+  return { shot_stage: stage, control_type: control, gesture_type: method }
+}
+function shotSetupChanged(control, method, tour, reversed) {
+  const setup = control ? shotControl(control, method, tour) : undefined
+  if (setup && typeof reversed === 'boolean') setup.adjustment_reversed = reversed
+  if (tour) usage.record('tour_setup_changed', setup)
+  else usage.record('shot_setup_changed', setup)
+}
+function shotSetupCancelled(control, method, tour) {
+  usage.record('shot_setup_cancelled', shotControl(control, method, tour))
 }
 function shotPlayed() {
   usage.record('shot_played')
@@ -226,7 +238,7 @@ function swingPlaybackChanged() {
 document.addEventListener('change', ({ target }) => {
   if (target.id === 'golfer-look') golferOptionChanged()
   else if (target.matches('#swing-time, .studio input[type=range]')) swingPlaybackChanged()
-  else if (target.matches('#shot-aim, #putt-power, #near-aim, #retake-range')) shotSetupChanged()
+  else if (target.matches('#near-aim, #retake-range')) shotSetupChanged()
 })
 
 // Keep sound independent of a season, even before a player is registered.
@@ -1583,8 +1595,8 @@ function guideDialog() {
         <p>‘하루 한 홀’에서 가상 동반자 서진과 9홀을 돌아보세요. 비긴 홀의 깃발은 다음 홀로 넘어가요. 며칠 쉬어도 기록은 그대로예요.</p>
         <p>‘오늘의 한 수’를 푼 뒤 원포인트 레슨을 받아 보세요. 게임 속 한 주에 한 번, 고른 장면에서 직접 치면 파워·정확도·퍼팅 중 하나가 1 올라요. 다음 일정의 시간과 체력은 그대로예요.</p>`)}
       ${topic('wind', '필드 연습과 내 주특기', `
-        <p>홈에서 ‘필드 연습’이나 주특기 이름을 누르세요. 클럽과 구질을 고르고 그린을 좌우로 밀어 조준해요.</p>
-        <p>핀 15 m 이내에서 퍼팅을 이어갈 수 있어요. 거리 버튼으로 10 cm씩 조절하세요. 별도의 ‘퍼팅 연습’에서는 50 cm씩 조절하고 매주 첫 퍼트에 100 G, 홀인하면 200 G를 받아요.</p>
+        <p>홈에서 ‘필드 연습’이나 주특기 이름을 누르세요. 화면 아래에서 클럽과 구질을 고르고 잔디를 좌우로 밀어 조준해요. 손을 떼면 조준이 유지되고 샷 버튼을 눌러야 공이 출발해요.</p>
+        <p>핀 15 m 이내에서 퍼팅을 이어갈 수 있어요. 눈금을 밀어 평지 기준 세기를 정하고, 거리 버튼으로 10 cm씩 조절하세요. 별도의 ‘퍼팅 연습’에서는 매주 첫 퍼트에 100 G, 홀인하면 200 G를 받아요.</p>
         <p>핀 3 m 이내에 붙이면 하루 한 번 기록할 수 있어요. ‘기록실 → 나의 샷 노트’에서 샷에 이름을 짓고 주특기를 바꿔 보세요. 관련 훈련까지 마치면 샷 레벨이 올라요. 대회마다 세 홀 중 한 곳에서 쓸 수 있어요.</p>`)}
       ${topic('golf', '선수 만들기와 스윙 변화', `
         <p>처음 고른 외모는 시즌이 바뀌어도 그대로예요. 실제 나이와 체형에 따라 시작 능력치가 달라져요. 모든 선수의 능력치 합은 175예요.</p>

@@ -11,7 +11,7 @@ from playwright.sync_api import sync_playwright
 
 CLIPS = ("driver", "iron", "putt", "cup", "grass", "sand", "water", "wood", "start", "confirm", "birdie", "reward")
 MUSIC = ("clubhouse", "practice", "fairway", "match", "green", "podium")
-TESTS = ("birdie-drop", "preview", "late", "overlap", "burst", "muted", "cancel", "stop", "blocked", "pending")
+TESTS = ("tick", "silent-tick", "birdie-drop", "preview", "late", "overlap", "burst", "muted", "cancel", "stop", "blocked", "pending")
 MIXER = """
 window.makeGraph = (output, name) => {
   const sources = [], tracks = []
@@ -36,6 +36,7 @@ window.makeGraph = (output, name) => {
       return source
     }
     createGain() { return output.createGain() }
+    createOscillator() { return output.createOscillator() }
     resume() {
       return new Promise(resolve => {
         wake = () => { this.state = 'running'; resolve() }
@@ -64,7 +65,10 @@ async ([name, rate, exportPcm]) => {
   if (!['blocked', 'pending'].includes(name)) await audio.preload()
   if (name === 'muted') await audio.scene('clubhouse')
   let pause, cancel
-  if (['driver', 'iron'].includes(name)) audio.impact(0.15, name)
+  if (name === 'tick' || name === 'silent-tick') {
+    if (name === 'silent-tick') audio.setLevel(0)
+    audio.tick()
+  } else if (['driver', 'iron'].includes(name)) audio.impact(0.15, name)
   else if (name === 'late') audio.impact(-0.025)
   else if (['overlap', 'burst'].includes(name)) {
     for (let i = 0; i < 8; i++) audio.impact(name === 'burst' ? 0 : 0.2, 'driver')
@@ -264,8 +268,10 @@ def check(page, rate, export):
     for name in CLIPS + TESTS:
         r = results[name] = page.evaluate(RENDER, [name, rate, export and name in CLIPS])
         assert r["edge"] < 0.0001 and r["peak"] < 0.85, (name, r["edge"], r["peak"])
-        if name in ("blocked", "pending"):
+        if name in ("blocked", "pending", "silent-tick"):
             assert r["peak"] == 0
+        elif name == "tick":
+            assert 0.02 < r["peak"] < 0.04 and 0.01 < r["end"] < 0.031, r
         elif name in ("cancel", "muted", "stop"):
             assert r["peak"] > 0.005 and r["residual"] == 0
         elif name in ("overlap", "burst"):

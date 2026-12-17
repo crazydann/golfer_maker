@@ -8,6 +8,7 @@ from urllib.parse import urldefrag
 from playwright.sync_api import sync_playwright
 
 from friendly_smoke import CLOSE, GUEST, HOME, HOST, SITE, phone, season, tap
+from tools.guest_fixture import drag_control
 
 
 def button(page, action, number=None):
@@ -41,6 +42,10 @@ def quick_hole(page, index):
             const target = document.querySelector('#tour-play [data-do=' + action + ']')
             if (!target || target.disabled) throw Error('Missing ' + action + ' on hole ' + (index + 1))
             target.click()
+            if (action === 'tourStrike') {
+                const putt = document.querySelector('#tour-play [data-do=tourPutt]')
+                if (getComputedStyle(putt).pointerEvents !== 'none') throw Error('Unguarded follow-up putt')
+            }
         }
         if (!TourView.current().holes[index]?.strokes) throw Error('Unscored hole ' + (index + 1))
     }""", index)
@@ -54,6 +59,49 @@ def reload_round(page, expected):
     assert page.evaluate("TourView.current()") == expected
 
 
+def on_screen(page, selectors):
+    # Check before a locator can scroll the dialog to find the next button.
+    assert page.locator(selectors).evaluate_all("""items => items.length > 0 && items.every(el => {
+        const r = el.getBoundingClientRect()
+        return r.top >= 0 && r.bottom <= innerHeight && r.width >= 44 && r.height >= 44 &&
+            el.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2))
+    })"""), (page.viewport_size, selectors)
+
+
+def check_aim(page):
+    on_screen(page, '#tp-forecast, [data-do=tourAim], [data-do=tourStrike]')
+    line = page.locator('#tp-aim')
+    before = line.inner_text()
+    page.locator('#tp-forecast').tap(position={'x': 35, 'y': 85})
+    assert line.inner_text() == before
+    if page.context.browser.browser_type.name == 'chromium':
+        drag_control(page, '#tp-forecast', 48, cancel=True)
+        assert line.inner_text() == before
+    drag_control(page, '#tp-forecast', 32)
+    assert line.inner_text() == '오른쪽 4m'
+    drag_control(page, '#tp-forecast', -32)
+    assert line.inner_text() == before
+    assert not page.evaluate("TourView.current().holes.length")
+
+
+def check_green(page):
+    page.locator('#tour-play.tp-settling').wait_for(state='detached')
+    on_screen(page, '#tp-read, #tp-ruler, [data-do=tourPutt], [data-do=tourLine], [data-do=tourPace]')
+    drag_control(page, '#tp-read', -48)
+    assert page.inner_text('#tp-line') == '왼쪽 1 컵'
+    drag_control(page, '#tp-read', 48)
+    ruler = page.locator('#tp-ruler')
+    before = float(ruler.get_attribute('aria-valuenow'))
+    drag_control(page, '#tp-ruler', 36)
+    assert float(ruler.get_attribute('aria-valuenow')) > before
+    drag_control(page, '#tp-ruler', -36)
+    assert float(ruler.get_attribute('aria-valuenow')) == before
+    ruler.press('ArrowRight')
+    assert float(ruler.get_attribute('aria-valuenow')) == round(before + .1, 2)
+    ruler.press('ArrowLeft')
+    assert not page.evaluate("TourView.current().holes[0].strokes")
+
+
 def play(page, *, checkpoint=None, manual=False, quick=False):
     pars = page.evaluate("""Array.from({length: 18}, (_, i) =>
         TourMatch.course(TourView.current(), i).par)""")
@@ -63,6 +111,8 @@ def play(page, *, checkpoint=None, manual=False, quick=False):
         if quick or n not in (0, 1, 2, 8, 17):
             quick_hole(page, n)
             continue
+        if n == 0:
+            check_aim(page)
         if par > 3:
             if n == 17:
                 assert "투온" in page.inner_text('[data-do=tourRoute][data-n="1"]')
@@ -90,16 +140,20 @@ def play(page, *, checkpoint=None, manual=False, quick=False):
             reload_round(page, partial)
 
         # A hole-in-one needs confirmation but no putt.
-        direct = manual and n != 1 and hole["green"]["distance"] > 0
+        direct = (manual or n == 0) and n != 1 and hole["green"]["distance"] > 0
         if direct:
             button(page, "Read")
+            if n == 0:
+                check_green(page)
             button(page, "Line", -0.5)
             button(page, "Pace", 0.1)
+            assert page.text_content("#tour-play output.tp-sr") == page.text_content("#tp-power")
         button(page, "Putt", int(direct))
         score = page.evaluate("TourView.current().holes.at(-1)")
         assert score["strokes"] == score["before"] + score["putts"]
         if direct:
             assert score["putt"]["aim"] == -0.5
+            assert score["putt"]["power"] == round(hole["green"]["distance"] + 0.1, 2)
         else:
             assert score["putt"] is None
         if checkpoint == "turn" and n == 8:

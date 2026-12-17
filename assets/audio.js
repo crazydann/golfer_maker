@@ -211,6 +211,24 @@ const CourseAudio = (() => {
     const name = type === 'driver' ? type : type === 'putt' || type === 'putter' ? 'putt' : 'iron'
     return play(name, Number.isFinite(leadSeconds) ? leadSeconds : 0)
   }
+  // Very short detent on the effects bus. It never ducks the music or stops
+  // a club sound, even when the player sweeps quickly across the ruler.
+  function tick() {
+    if (!level || context?.state !== 'running') return
+    try {
+      const t = context.currentTime
+      const note = context.createOscillator()
+      const envelope = gain(bus, 0)
+      note.frequency.setValueAtTime(1250, t)
+      note.frequency.exponentialRampToValueAtTime(680, t + 0.021)
+      envelope.gain.linearRampToValueAtTime(0.054, t + 0.0015)
+      envelope.gain.exponentialRampToValueAtTime(0.0001, t + 0.029)
+      note.connect(envelope)
+      note.onended = () => envelope.disconnect()
+      note.start(t)
+      note.stop(t + 0.03)
+    } catch { /* Feedback is optional when the audio session is interrupted. */ }
+  }
   function cue(name) {
     if (name === 'birdie-drop') {
       const cup = play('cup')
@@ -220,5 +238,5 @@ const CourseAudio = (() => {
     if (name === 'preview') return play('confirm')
     return cues.includes(name) ? play(name) : noop
   }
-  return { unlock, stop, setLevel, setMusic, scene, preload, impact, cue }
+  return { unlock, stop, setLevel, setMusic, scene, preload, impact, cue, tick }
 })()

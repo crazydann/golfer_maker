@@ -45,6 +45,7 @@ const Approach = (() => {
   }
 
   function open(id, notes, contour, club = 1, aim = 0, notice = '', retry = false) {
+    const initialShape = id
     const target = S.target(state, id, Date.now())
     if (!target || state.phase !== 'plan') return
     const { day, distance, wind } = target
@@ -54,18 +55,22 @@ const Approach = (() => {
       'approach',
       '필드 연습',
       `
-      ${Field.header('01', '어프로치', distance, notice || (available ? '핀 3 m 이내에 붙여 보세요' : '오늘의 샷 기록 완료 · 자유 연습'))}
+      ${Field.header('01', '어프로치', distance, notice || (available ? '좌우로 밀어 조준 · 목표 3 m 이내' : '좌우로 밀어 조준 · 자유 연습'))}
       <button class="field-utility" id="shot-notes">샷 노트 ${icon('chevron', 15)}</button>
       <div class="approach-wind" aria-label="${side(wind)} 바람 초속 ${Math.abs(wind)}미터">
         <i class="${wind < 0 ? 'west' : ''}">${icon('arrow', 24)}</i>${Math.abs(wind)} m/s
       </div>
       <div class="field-bottom approach-controls">
-        <div class="approach-line">
-          <button id="shot-bag" aria-controls="approach-bag" aria-expanded="false"><span></span>${icon('down', 18)}</button>
-          <output id="shot-line" for="shot-aim"></output>
+        ${Field.ruler('shot-aim', '좌우 조준', -22, 22, 1, 'id="shot-left"', 'id="shot-right"',
+          '<div><output id="shot-line" for="shot-aim"></output></div>')}
+        <div class="quick-bag" role="group" aria-label="클럽과 구질">
+          ${options.map((c, i) => `<button data-quick-club="${i}" aria-label="${c.name} ${c.length}미터">${c.number === 10 ? 'PW' : c.number + '번'}<small>${c.length} m</small></button>`).join('')}
+          <button id="shot-bag" aria-controls="approach-bag" aria-expanded="false"><small>구질</small><span></span>${icon('down', 14)}</button>
         </div>
-        ${Field.ruler('shot-aim', '좌우 조준', -22, 22, 1, 'id="shot-left"', 'id="shot-right"')}
-        <button class="field-button" id="shot-hit" data-task="signature" data-task-day="${day}" disabled>샷 하기</button>
+        <div class="field-strike">
+          <button id="shot-reset" aria-label="핀 중앙과 처음 클럽, 구질로 되돌리기">${icon('reset', 20)}</button>
+          <button class="field-button" id="shot-hit" data-task="signature" data-task-day="${day}" disabled>샷 하기</button>
+        </div>
       </div>
       <div class="field-bottom" id="approach-bag" hidden>
         <h3>클럽</h3>
@@ -101,6 +106,7 @@ const Approach = (() => {
       aim = Field.clamp(n, -22, 22)
       const label = aim ? side(aim) + ' ' + Math.abs(aim) + ' m' : '핀 중앙'
       get('#shot-line').textContent = label
+      get('#shot-reset').disabled = !aim && club === 1 && id === initialShape
       Field.dial(line, aim, label)
       get('#shot-left').disabled = aim <= -22
       get('#shot-right').disabled = aim >= 22
@@ -112,11 +118,14 @@ const Approach = (() => {
         b.setAttribute('aria-pressed', Number(b.dataset.club) === club)
       for (const b of root.querySelectorAll('[data-shape]'))
         b.setAttribute('aria-pressed', b.dataset.shape === id)
-      get('#shot-bag span').textContent = options[club].name + ' · ' + p.name
+      for (const b of root.querySelectorAll('[data-quick-club]'))
+        b.setAttribute('aria-pressed', Number(b.dataset.quickClub) === club)
+      get('#shot-bag span').textContent = p.name
       get('#bag-hint').textContent = p.name + ' · ' + p.flight + '.'
       adjust(aim)
     }
     function choose(visible) {
+      if (busy || Field.busy()) return
       controls.hidden = visible
       bag.hidden = !visible
       toggle.setAttribute('aria-expanded', visible)
@@ -125,30 +134,39 @@ const Approach = (() => {
     }
     toggle.onclick = () => choose(true)
     get('#shot-ready').onclick = () => choose(false)
-    for (const b of root.querySelectorAll('[data-club]'))
+    for (const b of root.querySelectorAll('[data-club], [data-quick-club]'))
       b.onclick = () => {
-        if (club !== Number(b.dataset.club)) shotSetupChanged()
-        club = Number(b.dataset.club)
+        if (busy || Field.busy()) return
+        const next = Number(b.dataset.club ?? b.dataset.quickClub)
+        if (club === next) return
+        club = next
         selection()
+        Field.adjust('club', 'button')
       }
     for (const b of root.querySelectorAll('[data-shape]'))
       b.onclick = () => {
-        if (id !== b.dataset.shape) shotSetupChanged()
+        if (busy || Field.busy() || id === b.dataset.shape) return
         id = b.dataset.shape
         selection()
+        Field.adjust('shape', 'button')
       }
     get('#shot-notes').onclick = () => notes(id)
-    line.oninput = () => adjust(line.valueAsNumber)
-    function nudge(by) {
-      if (busy) return
-      adjust(aim + by)
-      shotSetupChanged()
-    }
+    const nudge = Field.bind(view, {
+      control: 'aim', active: () => !busy && bag.hidden,
+      get: () => aim, set: adjust, step: 1, min: -22, max: 22,
+      pixels: () => 10, input: line,
+    })
     get('#shot-left').onclick = () => nudge(-1)
     get('#shot-right').onclick = () => nudge(1)
-    view.drag((x) => {
-      if (!busy && bag.hidden) adjust(Math.round((x - 0.667) / 0.0124))
-    }, () => aim)
+    get('#shot-reset').onclick = () => {
+      if (busy || Field.busy()) return
+      id = initialShape
+      club = 1
+      aim = 0
+      selection()
+      nudge.reset()
+      Field.adjust('reset', 'button')
+    }
     selection()
 
     function result(shot) {
@@ -258,7 +276,7 @@ const Approach = (() => {
       panel.querySelector('.field-button').focus({ preventScroll: true })
     }
     hit.onclick = () => {
-      if (busy || !view.present()) return
+      if (busy || Field.busy() || !view.present()) return
       if (staleSeason()) return location.reload()
       const shot = ApproachModel.play(state, id, aim, Date.now(), club)
       if (!shot || shot.day !== day) return changed()

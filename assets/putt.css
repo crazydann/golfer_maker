@@ -1,27 +1,20 @@
 .putt-line {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin: auto;
-  font-weight: 560;
-  font-size: 1.06rem;
+  border-bottom: 1px solid #ffffff24;
+  padding-bottom: var(--space);
 }
-.putt-line output:first-of-type {
-  min-width: 5.7em;
-  text-align: center;
+.putt-line small {
+  display: block;
+  font-weight: 480;
+  color: #c1d9d2;
+  font-size: min(0.85rem, 4.3vw);
 }
-.putt-line output:last-child {
-  min-width: 3.75em;
-  text-align: left;
-  font-family: DM, sans-serif;
+.putt-line output {
+  display: block;
+  font-size: 1.12rem;
+  font-weight: 670;
 }
-.putt-line i {
-  border-left: 1px solid #fff9;
-  height: 16px;
-  margin: 0 min(5vw, 20px) 0 8px;
-}
-.putt-line button {
-  flex: 0 0 44px;
+.putt-controls .field-meter output {
+  margin-left: 4px;
 }
 .putting .field-heading {
   position: relative;
@@ -39,7 +32,8 @@
   gap: 4px;
   font-weight: 530;
   padding: 0 11px;
-  background: #101d163f;
+  background: #0b251fd9;
+  color: var(--brass);
   border: 1px solid #ffffff4d;
   border-radius: 24px;
 }
@@ -124,15 +118,11 @@
   }
   .putt-controls {
     --trim: 8px;
-    --aim-text: min(0.95rem, 2.8vw);
   }
 }
 @media (max-width: 355px), (max-width: 705px) and (max-height: 540px) and (orientation: landscape) {
-  .putt-line {
-    font-size: var(--aim-text, 0.95rem);
-  }
-  .putt-line i {
-    margin: 0 6px;
+  .putt-line output {
+    font-size: 1rem;
   }
   #putt-guide p {
     font-size: 0.88rem;

@@ -849,7 +849,14 @@ def check_members(browser):
     tap(guest, "social")
     accept = guest.locator("dialog [data-do=socialAccept]")
     accept.locator("i.bang").wait_for()
-    accept.scroll_into_view_if_needed()
+    # The directory refresh can replace the row between animation frames.
+    # Find and scroll the current button in a single browser task.
+    guest.wait_for_function("""() => {
+        const button = document.querySelector('dialog [data-do=socialAccept]')
+        if (!button) return false
+        button.scrollIntoView({block:'center'})
+        return true
+    }""")
     wait_events(guest, friend_request_seen=1)
     tap(guest, "socialAccept")
     for page, opponent in ((host, friend), (guest, name)):

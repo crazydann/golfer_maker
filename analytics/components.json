@@ -233,7 +233,6 @@
       "do:close": 1,
       "handler:click": 10,
       "id:putt-back": 1,
-      "id:putt-hit": 1,
       "id:putt-next": 1,
       "id:putt-record": 1,
       "id:putt-restart": 2,
@@ -350,6 +349,7 @@
     },
     "assets/putt.js": {
       "handler:click": {"count": 1, "exclude": "초기화 버튼의 고정 ID와 shot_setup_changed로 확인하며 같은 탭을 중복 집계하지 않음"},
+      "id:putt-hit": {"count": 1, "screen": "putt", "event": "opportunity_selected", "stage": "analytics/stages/duels.js", "scenario": "putt"},
       "id:putt-reset": {"count": 1, "screen": "putt", "event": "shot_setup_changed", "stage": "analytics/stages/duels.js", "scenario": "putt"},
       "id:putt-tip": {"count": 1, "screen": "putt", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "putt"}
     },
@@ -602,7 +602,7 @@
       },
       "listener:click": {
         "count": 1,
-        "event": "opportunity_selected"
+        "exclude": "빨간 점을 읽는 위임 리스너. 실제 탭은 id:putt-hit의 opportunity_selected와 dots_smoke.py에서 검증"
       }
     },
     "vendor/amplitude/client.js": {

@@ -303,7 +303,7 @@ def check(browser):
     assert "실전 Lv.1" in faded and "배운 Lv.2" in faded, faded
     # The review offer counts once it is half visible, not again after reopening.
     page.locator(start).scroll_into_view_if_needed()
-    page.wait_for_function("signals.some(([name]) => name === 'form_recovery_offered')")
+    page.wait_for_function("() => signals.some(([name]) => name === 'form_recovery_offered')")
     tap(close)
     tap(lead)
     page.locator(start).scroll_into_view_if_needed()

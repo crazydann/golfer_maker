@@ -82,7 +82,9 @@ def check(browser):
     # 'close' fires after the tap. The app's own listener runs before this one.
     page.evaluate("popup.addEventListener('close', () => { window.dismissed = true }, {once: true})")
     tap(page, "dialog .dialog-head [data-do=close]")
-    page.wait_for_function("window.dismissed")
+    # A function can be polled across frames without re-evaluating a string
+    # under the published site's Content Security Policy.
+    page.wait_for_function("() => window.dismissed")
     assert not page.evaluate("popup.open")
     assert event_counts(page)["invite_opened"] == 1, event_counts(page)
     page.close()

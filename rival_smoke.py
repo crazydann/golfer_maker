@@ -83,7 +83,7 @@ def verify(browser, large):
         '82', '78', '67%', '72%', '1.87', '1.96',
     ]
     assert '정확도' in page.locator('.rival-tip[data-private]').inner_text()
-    page.wait_for_function("logs.some(([name])=>name==='friend_comparison_viewed')")
+    page.wait_for_function("() => logs.some(([name]) => name === 'friend_comparison_viewed')")
     tap(page, 'socialPin')
     assert page.locator('[data-do=socialPin]').get_attribute('aria-pressed') == 'true'
     tap(page, 'arenaFriend')

@@ -65,7 +65,15 @@ def check(browser):
         game.locator(selector + ":visible").first.tap()
 
     def open_jobs():
-        page.tap(HOME)
+        # The career screen scrolls inside #game-scroll, unlike the creator.
+        # Settle the new layout before tapping once, then check the host and
+        # the embedded game separately so a missed tap is distinguishable.
+        page.locator("#career").wait_for()
+        page.evaluate("document.fonts.ready")
+        button = page.locator(HOME)
+        button.evaluate("el => el.scrollIntoView({block:'center', behavior:'instant'})")
+        button.tap()
+        page.locator("#popup[open] #club-jobs").wait_for(state="attached")
         game.locator("#nav [data-do=work]").wait_for()
         game.locator("body").evaluate("() => document.fonts.ready.then(() => true)")
 
@@ -235,8 +243,9 @@ if __name__ == "__main__":
                     live = browser.contexts[0].pages[0]
                     try:
                         trace += live.evaluate("""() => [
-                            ' creator ', !!document.querySelector('#creator [data-do=begin]'),
+                            ' creator ', !!document.querySelector('#creator:not([hidden])'),
                             ' dialogs ', document.querySelectorAll('dialog[open]').length,
+                            ' frame ', !!document.querySelector('#club-jobs'),
                             ' club ', !!document.querySelector('#club-jobs:not([hidden])')
                         ].join('')""")
                     except Exception:

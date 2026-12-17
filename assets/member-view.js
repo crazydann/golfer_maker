@@ -525,6 +525,7 @@ const MemberView = (() => {
     SocialView.start()
     await reconcile(interactive, created)
     OnlineSync.refresh(true)
+    if (connected && !creating) Arena.refresh()
   }
   async function fetchAccount(send = false) {
     if (user && !member) {
@@ -741,9 +742,18 @@ const MemberView = (() => {
       if (prefers() && !connected) initialize()
       else flush()
     })
-    document.addEventListener('visibilitychange', () => { if (document.hidden) flush() })
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) flush()
+      else if (connected && !popup.open && !creating) Arena.refresh()
+    })
   }
   return {
+    // Check the optimistic revision before publishing an entry to other members.
+    async syncArena(owner) {
+      if (syncing) await syncing
+      await flush()
+      return member?.uid === owner && connected && !conflict && prefers() === owner && snapshot() === lastData
+    },
     updating: () => !!(busy || task || syncing || timeout || conflict),
     profile: () => member, api: () => service, localOwner: () => owner, isGuest: () => !owner && !member && !user,
     creator, changed, open, link, listen, honor, prepare,

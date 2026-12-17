@@ -1,18 +1,33 @@
-scenario => {
+async scenario => {
   // Synthetic guests only. Do not call Firebase or a real share target.
   if (!window.resetDuels) {
     Object.defineProperty(navigator, 'share', { value: async () => { throw new DOMException('', 'AbortError') } })
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => {} } })
     document.querySelector('[data-do=begin]').click()
-    const originals = [MemberView, OnlineView, OnlineSync].map(api => [api, { ...api }])
+    const originals = [MemberView, OnlineView, OnlineSync, Arena].map(api => [api, { ...api }])
     window.resetDuels = () => {
       popup.close()
+      if (window.arenaFixture) {
+        state.journey = window.arenaFixture.journey
+        state.money = window.arenaFixture.money
+        delete window.arenaFixture
+        save()
+      }
       for (const [api, original] of originals) Object.assign(api, original)
       for (const key of ['golfer-maker-field-1:guest', 'golfer-maker-friends-1', 'gm-relay-1-guest'])
         localStorage.removeItem(key)
     }
   }
   window.resetDuels()
+  if (scenario.startsWith('stats')) {
+    state.plan[0] = 2
+    actions.home()
+    if (scenario !== 'statsHome') actions.playerStats()
+    if (scenario === 'statsChange') actions.statsPreview(1)
+    return
+  }
+  if (scenario === 'jobs') return
+  if (scenario === 'store') return shop()
   if (scenario === 'putt') return actions.putt()
   if (scenario === 'shot') return actions.signature()
   if (scenario === 'lobby') return FriendlyView.actions.friends()
@@ -52,11 +67,19 @@ scenario => {
     }
     return Clubhouse.open()
   }
-  if (scenario === 'social') {
+  if (scenario === 'arena:short') return ArenaView.setup({ balance: 0, kind: 'public' })
+  if (scenario === 'arena:ranks') {
+    const leaders = Array.from({ length: 8 }, (_, i) =>
+      ({ name: 'SensitiveMarker391', rank: i + 1, score: 70 + i, me: i === 3, reward: 10 }))
+    return ArenaView.detail({ id: 'w20000', kind: 'weekly', status: 'complete', rank: 4,
+      leaders, players: 8, finished: 8, holes: 18, mine: 73, reward: 10 })
+  }
+  if (scenario === 'arena:guest') return actions.arenaHub()
+  if (scenario === 'social' || scenario === 'recent' || scenario.startsWith('arena:')) {
     // Supply just the saved roster for this view. The analytics identity
     // remains an isolated guest and the member is never verified.
     const contacts = {
-      verifiedMember: () => false,
+      member: () => ({}), verifiedMember: () => false,
       watchSocial(cb) {
         cb({ relations: [{ status: 'accepted', pair: ['test', 'other'], from: 'test' }], challenges: [] })
         return () => {}
@@ -65,11 +88,46 @@ scenario => {
     }
     MemberView.profile = () => ({ uid: 'test', nickname: '친구', number: '12345678' })
     MemberView.api = () => contacts
+    MemberView.syncArena = async () => true
+    window.arenaFixture = { journey: state.journey, money: state.money }
     OnlineSync.rooms = () => [{
       uid: 'test', token: 'a'.repeat(32), players: { test: { scores: [] }, other: { scores: [] } }, me: { scores: [] },
     }]
     OnlineView.room = () => {}
-    return SocialView.open()
+    if (scenario === 'recent') Arena.recent = () => [{ uid: 'opponent', name: '동반자' }]
+    if (!scenario.startsWith('arena:')) return SocialView.open()
+    const stage = scenario.slice('arena:'.length)
+    const id = 'ab'.repeat(16)
+    const room = window.arenaFixture.room = {
+      id, createdAt: Date.now(), host: 'other', to: 'test', players: ['other'], done: [],
+      names: { other: 'SensitiveMarker391', test: '나' }, cards: {},
+    }
+    if (stage === 'waiting') Object.assign(room, { host: 'test', to: 'other', players: ['test'] })
+    if (['play', 'complete', 'unsent'].includes(stage)) room.players.push('test')
+    if (room.players.includes('test')) {
+      const hold = { pending: false }
+      state.journey = { ...state.journey, arena: { uid: 'test', holds: { [id]: hold } } }
+      if (['complete', 'unsent'].includes(stage)) {
+        const T = TourMatch, course = ArenaBook.course(room)
+        let round = T.create(state, course.seed, course.day, false, 0)
+        for (let i = 0; i < 18; i++) {
+          const club = T.bag(round, i)[1]
+          round = T.putt(T.hit(round, { club, shape: 0, aim: 2 }), null)
+        }
+        hold.round = round
+        room.done.push('other')
+        room.cards.other = TourBook.encode(T.card(round))
+        if (stage === 'complete') {
+          room.done.push('test')
+          room.cards.test = room.cards.other
+        }
+      }
+    }
+    state.money = 249
+    await actions.arenaHub()
+    if (stage === 'lobby') return
+    if (stage === 'setup') return actions.arenaJoin(0, 0, id)
+    return actions.arenaDetail(0, 0, id)
   }
   if (scenario.startsWith('tour')) {
     // Build deterministic examples with the real engine. Only the final

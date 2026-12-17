@@ -346,7 +346,7 @@ const Journey = (() => {
     year.money = s.money
     year.owned = s.owned.slice()
     // Keep the clock and daily claims; restarting a year is not a new day.
-    for (const key of ['introPaid', 'near', 'lesson', 'checkin', 'marker', 'returnShot']) {
+    for (const key of ['introPaid', 'near', 'lesson', 'checkin', 'marker', 'returnShot', 'clubJobs', 'statHistory']) {
       if (s[key] != null) year[key] = structuredClone(s[key])
     }
     if (s.signature) {

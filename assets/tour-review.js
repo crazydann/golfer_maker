@@ -63,7 +63,7 @@ const TourReview = (() => {
       return { skill: 2, note: '투온을 노렸지만 두 번 만에 그린에 올리지 못했어요. 다음에는 레이업과 그린 적중 확률을 비교해 보세요.' }
     if (!distanceDecides && rival?.par === 5 && rival.before === 2 && green(rival)
       && rival.lead.shots.length === 1 && h.lead.shots.length === 2 && h.strokes > rival.strokes)
-      return { skill: 1, note: '친구는 두 번 만에 그린에 올렸어요. 롱 아이언의 예상 범위를 보고 투온에 도전할지 결정해 보세요.' }
+      return { skill: 1, note: '상대는 두 번 만에 그린에 올렸어요. 롱 아이언의 예상 범위를 보고 투온에 도전할지 결정해 보세요.' }
     if (!distanceDecides && h.lead.lie !== 'fairway' && h.lead.shots.length &&
       (!rival || h.lead.strokes > rival.lead.strokes))
       return { skill: 4, note: `그린을 노리기 전에 ${lie[h.lead.lie]}에서 ${h.lead.strokes - h.lead.shots.length}타를 더 썼어요. 다음에는 페어웨이 공략의 위험도를 먼저 비교해 보세요.` }
@@ -168,7 +168,7 @@ const TourReview = (() => {
     const route = h.lead.shots.length ? `<small>${T.routes(card, index)[setup.route].name} · ${lie[h.lead.lie]}</small>
       <small>${h.lead.shots.join('m · ')}m → ${T.course(card, index, setup.route).distance}m 남김</small>` : ''
     return `<div class="tr-entry tr-p${i}">
-      <b>${i ? '친구' : '나'}</b>
+      <b>${i ? '상대' : '나'}</b>
       <span>${route}${club} ${shape(setup.shape)} · ${aim}
         <small>${lie[result.lie]} · 핀까지 ${length(result.miss)} · ${h.putts}퍼트</small></span>
       <strong>${h.strokes}타</strong>
@@ -194,7 +194,7 @@ const TourReview = (() => {
     const course = T.course(cards[0], index, holes[0].setup.route)
     const picture = stage ? roll(cards[stage - 1], index)
       : approach(course, holes) + cards.map(strategy).join('')
-    const labels = [course.par === 3 ? '티샷' : '그린 공략', '내 퍼트', '친구 퍼트']
+    const labels = [course.par === 3 ? '티샷' : '그린 공략', '내 퍼트', '상대 퍼트']
     const { skill, note } = lesson(holes[0], holes[1], current.distanceDecides)
     const tabs = labels.slice(0, 1 + cards.length).map((name, i) =>
       i && !holes[i - 1].putts ? '' :
@@ -232,21 +232,22 @@ const TourReview = (() => {
     const own = totals(mine)
     const rival = totals(other)
     return `<div class="tr-compare" data-private>
-      <div><strong>18홀 타수 비교</strong><b>나</b><b>친구</b></div>
+      <div><strong>18홀 타수 비교</strong><b>나</b><b>상대</b></div>
       ${['파4·5 페어웨이 공략', '그린 공략과 탈출', '퍼트'].map((label, i) => `
         <div><span>${label}</span><span>${own[i]}</span><span>${rival[i]}</span></div>`).join('')}
       <small>벌타는 해당 구간에 포함했어요. 파3 티샷은 그린 공략으로 계산해요.</small>
     </div>`
   }
 
-  function open(mine, other = null) {
+  function open(mine, other = null, competition = false) {
     const { index, gross, distance } = turningPoint(mine, other)
-    current = { cards: other ? [mine, other] : [mine], index, stage: 0, distanceDecides: !gross && !!distance }
+    const drawn = competition && other && !gross
+    current = { cards: other ? [mine, other] : [mine], index, stage: 0, distanceDecides: !drawn && !gross && !!distance }
     function control(i, text, label = '') {
       return `<button data-do="tourReviewHole" data-n="${i}"${label ? ` aria-label="${label}"` : ''}>${text}</button>`
     }
     show('라운드 복기', `<section id="tour-review">
-      <p class="tr-tip" data-private>${tip(mine, other)}</p>
+      <p class="tr-tip" data-private>${drawn ? '18홀 합계가 같아 무승부예요. 홀마다 두 사람의 공략을 비교해 보세요.' : tip(mine, other)}</p>
       <div class="tr-nav" role="group" aria-label="홀 선택">
         ${control(index - 1, icon('left', 21), '이전 홀')}
         <div class="tr-tabs" id="tr-holes">

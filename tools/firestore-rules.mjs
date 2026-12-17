@@ -73,6 +73,7 @@ async function request(user, suffix, status, body, method = body ? 'POST' : 'GET
 }
 
 function wire(value) {
+  if (value === null) return { nullValue: 'NULL_VALUE' }
   if (typeof value === 'boolean') return { booleanValue: value }
   if (typeof value === 'string') return { stringValue: value }
   if (typeof value === 'number') return { integerValue: String(value) }
@@ -437,7 +438,97 @@ for (const legacy of [true, false]) {
 }
 console.log('PASS minimal previews, participant-only reads, revoked/expired invites and legacy score uploads')
 
+// The 18-hole lobby has its own document paths. A registered third account
+// can join a public listing, but cannot inspect private invitations or cards.
+const arena = () => gameRoot + '/arena/' + randomBytes(16).toString('hex')
+const clock = gameRoot + '/arenaClock/' + a.uid
+const stats = gameRoot + '/arenaStats/' + a.uid
+const metrics = { power: 55, accuracy: 54, stamina: 62, putting: 45, rounds: 1, average: 81, gir: 45, putts: 185 }
+await commit(b, 403, put(clock, {}, 'now'))
+await commit(a, 403, put(clock, { now: 100 }))
+await commit(a, 200, put(clock, {}, 'now'))
+const serverTime = (await request(a, clock, 200)).fields.now
+await request(b, clock, 403)
+await commit(a, 403, put(stats, { ...metrics, name: 'extra' }))
+await commit(a, 403, put(stats, { ...metrics, rounds: 0 }))
+await commit(a, 403, put(stats, { ...metrics, rounds: 11 }))
+await commit(a, 200, put(stats, metrics))
+await request(b, stats, 200)
+await request(c, stats, 403)
+await request(a, gameRoot + '/arenaStats', 403)
+await commit(b, 403, remove(stats))
+
+const publicRoom = arena(), privateRoom = arena()
+const lobbyNames = { [a.uid]: renamed.nickname }
+function fixture(target, recipient = '', week = 0) {
+  const status = week ? 'playing' : recipient ? 'invited' : 'open'
+  const names = recipient ? { ...lobbyNames, [recipient]: recipient === b.uid ? q.nickname : r.nickname } : lobbyNames
+  const data = { week, host: a.uid, to: recipient, status, names, players: [a.uid], done: [] }
+  if (status !== 'open') data.listedAt = null
+  const write = put(target, data, 'createdAt')
+  if (status === 'open') write.updateTransforms.push({ fieldPath: 'listedAt', setToServerValue: 'REQUEST_TIME' })
+  return write
+}
+const admit = (target, user, nickname) => patch(target, { players: [a.uid, user.uid], status: 'playing',
+  names: { ...lobbyNames, [user.uid]: nickname }, listedAt: null })
+await commit(a, 403, fixture(privateRoom, c.uid))
+await commit(a, 200, fixture(privateRoom, b.uid))
+await request(b, privateRoom, 200)
+await request(c, privateRoom, 403)
+await request(a, gameRoot + '/arena', 403)
+await commit(c, 403, admit(privateRoom, c, r.nickname))
+await commit(a, 403, patch(privateRoom, { status: 'declined' }))
+await commit(b, 200, patch(privateRoom, { status: 'declined' }))
+await commit(b, 403, admit(privateRoom, b, q.nickname))
+await commit(a, 200, fixture(publicRoom))
+await request(guest, publicRoom, 403)
+const advertised = fieldQuery('arena', 'listedAt', 'GREATER_THAN_OR_EQUAL', 0)
+advertised.structuredQuery.where.fieldFilter.value = serverTime
+const listings = await request(c, queryPath, 200, advertised)
+assert.ok(listings.some(row => row.document?.name === base + publicRoom))
+assert.ok(!listings.some(row => row.document?.name === base + privateRoom))
+await commit(c, 403, admit(publicRoom, c, q.nickname))
+await commit(c, 200, admit(publicRoom, c, r.nickname))
+await request(b, publicRoom, 403)
+await commit(a, 403, patch(publicRoom, { status: 'cancelled' }))
+await commit(b, 403, admit(publicRoom, b, q.nickname))
+const testCard = '#tour=1.' + 'A'.repeat(780) + '.1'
+const sheet = player => publicRoom + '/cards/' + player.uid
+const entry = (player, card = testCard) => put(sheet(player), { card }, 'submittedAt')
+const doneOne = patch(publicRoom, { done: [a.uid] })
+const doneBoth = patch(publicRoom, { done: [a.uid, c.uid] })
+await commit(a, 403, doneOne)
+await commit(a, 403, entry(a))
+await commit(a, 403, doneOne, entry(a, 'partial'))
+await commit(c, 403, doneOne, entry(a))
+await commit(a, 200, doneOne, entry(a))
+await request(a, sheet(a), 200)
+await request(c, sheet(a), 403)
+await commit(a, 403, entry(a))
+await commit(c, 200, doneBoth, entry(c))
+await request(c, sheet(a), 200)
+await request(b, sheet(a), 403)
+await commit(a, 403, remove(sheet(a)))
+await commit(c, 403, remove(publicRoom))
+const arenaDay = Math.floor((Date.parse(serverTime.timestampValue) + 9 * 3600000) / 86400000)
+const week = arenaDay - (arenaDay + 3) % 7
+const tournament = monday => gameRoot + '/arena/w' + monday
+for (const wrong of [week - 7, week - 1, week + 7]) {
+  await commit(a, 403, fixture(tournament(wrong), '', wrong))
+}
+await commit(a, 200, fixture(tournament(week), '', week))
+await commit(b, 200, admit(tournament(week), b, q.nickname))
+await commit(b, 403, patch(tournament(week), { players: [a.uid, b.uid, b.uid] }))
+await request(c, tournament(week), 200)
+console.log('PASS 18-hole private invites, public seat lock, atomic cards, delayed reveal, weekly boundary and stats opt-in')
+
 await commit(a, 200, relation(a, 'blocked'))
+await request(b, stats, 403)
+await commit(a, 200, remove(stats))
+const blockedRoom = arena()
+await commit(a, 200, fixture(blockedRoom))
+await commit(b, 403, admit(blockedRoom, b, q.nickname))
+await commit(a, 200, patch(blockedRoom, { status: 'cancelled', listedAt: null }))
 await request(b, invitePath(otherRoom), 403)
 await commit(b, 403, ...addSeat(otherRoom, b))
 await commit(b, 403, remove(rel))

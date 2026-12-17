@@ -183,7 +183,7 @@ export function validName(name) {
   return !reserved.has(key) && !/(시발|씨발|병신|개새끼|좆|씨팔|fuck)/.test(key)
 }
 
-function member() {
+export function member() {
   const { auth, db } = service()
   const user = auth.currentUser
   if (!user || user.isAnonymous) throw Error('login')

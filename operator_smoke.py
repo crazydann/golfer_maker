@@ -17,7 +17,7 @@ TEST_KEY = "operator + fixture & only"
 CODES = {"ready", "domain", "mismatch", "config", "blocked", "invalid", "network"}
 
 
-def check(browser, *, live=False, missing=False, stale=False):
+def check(browser, *, live=False, missing=False, stale=None):
     page = browser.new_page(
         viewport={"width": 320, "height": 620}, has_touch=True, is_mobile=True,
         service_workers="block", permissions=["clipboard-read", "clipboard-write"],
@@ -35,8 +35,8 @@ def check(browser, *, live=False, missing=False, stale=False):
         if req.method == "GET" and dest[:2] == urlsplit(SITE)[:2]:
             if stale and dest.path.endswith("/firestore.rules"):
                 rules = Path(__file__).with_name("firestore.rules").read_text()
-                marker = "function validDates(" if stale == "dates" else "match /" + stale + "/"
-                return route.fulfill(content_type="text/plain", body=rules.replace(marker, "missing"))
+                assert stale in rules
+                return route.fulfill(content_type="text/plain", body=rules.replace(stale, "match /old/"))
             if not live and dest.path.endswith("/assets/firebase-config.js"):
                 key = "" if missing else TEST_KEY
                 return route.fulfill(content_type="text/javascript", body=(
@@ -130,8 +130,11 @@ if __name__ == "__main__":
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=which("chromium"))
         try:
-            for segment in ("services/baro-align/workouts", "services/golfer-maker/roomInvites", "analyticsConsents", "receipts", "dates"):
-                check(browser, stale=segment)
+            for marker in ("match /services/baro-align/workouts/", "match /services/golfer-maker/arena/",
+                           "match /services/golfer-maker/arenaStats/", "match /services/golfer-maker/arenaClock/",
+                           "match /services/golfer-maker/roomInvites/", "match /receipts/",
+                           "function validDates(", "match /analyticsConsents/"):
+                check(browser, stale=marker)
             check(browser, missing=True)
             check(browser)
             print("PASS operator guidance, rules clipboard and mobile login domain diagnostics")

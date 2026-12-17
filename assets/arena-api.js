@@ -1,0 +1,187 @@
+// Loaded on member sign-in and return to check pending invitations and results.
+// Never trust a stale tab's uid, a cached result, or the device clock for settlement.
+import { member } from './members-api.js'
+import {
+  doc, collection, query, where, getDocFromServer, runTransaction, serverTimestamp, onSnapshot,
+} from './firebase-sdk.js'
+
+const root = 'services/golfer-maker'
+const day = 86400000
+const weekEnds = week => (week + 7) * day - 9 * 3600000
+const room = (db, id) => doc(db, root, 'arena', id)
+const read = async ref => (await getDocFromServer(ref)).data() ?? null
+function database(uid) {
+  const account = member()
+  if (account.uid !== uid) throw Error('identity')
+  return account.db
+}
+function check(condition) {
+  if (!condition) throw Error('unavailable')
+}
+
+// Reuse the bundled SDK's query listener. Dispose on the first server snapshot,
+// including empty results, or on timeout when a browser is offline.
+function rows(db, field, op, value) {
+  return new Promise((resolve, reject) => {
+    const q = query(collection(db, root, 'arena'), where(field, op, value))
+    const stop = onSnapshot(q, { includeMetadataChanges: true }, snap => {
+      if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return
+      clearTimeout(timeout)
+      stop()
+      resolve(snap.docs)
+    }, error => {
+      clearTimeout(timeout)
+      reject(error)
+    })
+    const timeout = setTimeout(() => {
+      stop()
+      reject(Error('unavailable'))
+    }, 12000)
+  })
+}
+
+async function clock(db, uid) {
+  const ref = doc(db, root, 'arenaClock', uid)
+  await runTransaction(db, async tx => {
+    database(uid)
+    tx.set(ref, { now: serverTimestamp() })
+  })
+  return Math.floor((await read(ref)).now.toMillis())
+}
+
+function snapshot(id, r) {
+  const { week, host, to, status, players, names, done } = r
+  return { id, week, host, to, status, players, names, done, createdAt: Math.floor(r.createdAt.toMillis()), cards: {} }
+}
+
+// Cards are immutable and only shared among actual participants. Cache the
+// already verified server reads for this account to keep refreshes inexpensive.
+const known = new Map()
+let owner
+async function reveal(db, uid, r, now) {
+  const ready = r.week ? r.done.length === 20 || now >= weekEnds(r.week) : r.done.length === 2
+  if (!r.players.includes(uid)) return
+  const players = r.done.filter(player => ready || player === uid)
+  await Promise.all(players.map(async player => {
+    const ref = doc(room(db, r.id), 'cards', player)
+    const card = known.get(ref.path) ?? (await read(ref))?.card
+    check(card)
+    database(uid)
+    if (owner === uid) known.set(ref.path, card)
+    r.cards[player] = card
+  }))
+}
+
+export async function list(uid, week) {
+  const db = database(uid)
+  if (owner !== uid) {
+    owner = uid
+    known.clear()
+  }
+  const now = await clock(db, uid)
+  // Correct stale device dates, including a refresh just after KST midnight.
+  const today = Math.floor((now + 9 * 3600000) / day)
+  if (today < week || today >= week + 7) week = today - (today + 3) % 7
+  const [seats, invitations, offers, current] = await Promise.all([
+    rows(db, 'players', 'array-contains', uid),
+    rows(db, 'to', '==', uid),
+    rows(db, 'listedAt', '>=', new Date(now - 2 * day)),
+    read(room(db, 'w' + week)),
+  ])
+  database(uid)
+  const byId = new Map()
+  for (const d of [...invitations, ...seats]) {
+    const r = snapshot(d.id, d.data())
+    const old = byId.get(r.id)
+    // A private invite appears in both queries once it has been accepted.
+    if (!old || old.players.length < r.players.length || old.done.length <= r.done.length) byId.set(r.id, r)
+  }
+  const recent = (a, b) => b.createdAt - a.createdAt
+  const all = [...byId.values()].sort(recent)
+  const mine = all.filter(r => !r.week)
+  const weeks = all.filter(r => r.week)
+  const weekly = byId.get('w' + week) ?? (current ? snapshot('w' + week, current) : null)
+  const open = offers.map(d => snapshot(d.id, d.data())).filter(r =>
+    r.host !== uid && !byId.has(r.id) && r.status === 'open' && now < r.createdAt + 2 * day).sort(recent)
+  await Promise.all(all.map(r => reveal(db, uid, r, now)))
+  database(uid)
+  return { mine, open, weekly, weeks, now }
+}
+
+async function change(uid, id, action, to = '', week = 0, card = '') {
+  const db = database(uid)
+  const ref = room(db, id)
+  await runTransaction(db, async tx => {
+    const old = (await tx.get(ref)).data()
+    database(uid)
+    if (action === 'submit') {
+      check(old?.players.includes(uid))
+      const entry = doc(ref, 'cards', uid)
+      if (old.done.includes(uid)) {
+        // Safe retry after the submit committed but the response was lost.
+        check((await tx.get(entry)).data()?.card === card)
+        return
+      }
+      tx.set(entry, { card, submittedAt: serverTimestamp() })
+      tx.update(ref, { done: [...old.done, uid] })
+      return
+    }
+    if (action === 'cancelled' || action === 'declined') {
+      check(action === 'cancelled' ? old?.host === uid : old?.to === uid)
+      if (old.status === action) return
+      check(['open', 'invited'].includes(old.status))
+      tx.update(ref, { status: action, listedAt: null })
+      return
+    }
+    if (old) {
+      if (action === 'create') {
+        check(old.host === uid && old.to === to && !old.week)
+        return
+      }
+      if (old.players.includes(uid)) {
+        check(week || (old.host !== uid && old.status === 'playing'))
+        return
+      }
+      check(week ? old.week === week && old.players.length < 20 :
+        old.status === 'open' || (old.status === 'invited' && old.to === uid))
+    } else check(action === 'create' || week)
+    const profile = (await tx.get(doc(db, root, 'members', uid))).data()
+    const invited = to && (await tx.get(doc(db, root, 'members', to))).data()
+    database(uid)
+    check(profile && (!to || invited?.accepts))
+    const names = { ...old?.names, [uid]: profile.nickname }
+    if (to) names[to] = invited.nickname
+    if (old) {
+      tx.update(ref, { status: 'playing', players: [...old.players, uid], names, listedAt: null })
+    } else {
+      const status = week ? 'playing' : to ? 'invited' : 'open'
+      tx.set(ref, { week, host: uid, to, status, names, players: [uid], done: [],
+        listedAt: status === 'open' ? serverTimestamp() : null, createdAt: serverTimestamp() })
+    }
+  })
+  database(uid)
+}
+
+export const create = (uid, id, to = '') => change(uid, id, 'create', to)
+export const enterWeek = (uid, week) => change(uid, 'w' + week, 'week', '', week)
+export const join = (uid, id) => change(uid, id, 'join')
+export const decline = (uid, id) => change(uid, id, 'declined')
+export const cancel = (uid, id) => change(uid, id, 'cancelled')
+export const submit = (uid, id, card) => change(uid, id, 'submit', '', 0, card)
+
+export async function stats(uid, other) {
+  const data = await read(doc(database(uid), root, 'arenaStats', other))
+  database(uid)
+  return data
+}
+
+export async function shareStats(uid, value) {
+  const db = database(uid)
+  const ref = doc(db, root, 'arenaStats', uid)
+  await runTransaction(db, async tx => {
+    database(uid)
+    if (value === null) tx.delete(ref)
+    else tx.set(ref, value)
+  })
+  database(uid)
+}

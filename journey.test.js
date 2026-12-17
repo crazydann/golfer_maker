@@ -199,6 +199,7 @@ test('two year changes retain a golfer’s history, count training once, and pre
   assert.ok(recordDraw(first, morning))
   game.signature.rename(first, 'draw', '오름의 바람')
   finish(first, true)
+  first.clubJobs = { day: { date: '2026-12-17', earned: 30, spent: 2 }, tickets: 1, levels: [11, 2, 3] }
   const second = journey.nextYear(first)
   assert.deepEqual(club.owned(second), [0, 1, 2, 3, 4, 5])
   assert.ok(club.equip(second, 4))
@@ -222,6 +223,8 @@ test('two year changes retain a golfer’s history, count training once, and pre
     assert.equal(journey.days(fresh), (year - 1) * 84)
     assert.equal(current.player.age, 80)
     assert.deepEqual(fresh.stats, previous.stats)
+    assert.deepEqual(fresh.clubJobs, first.clubJobs)
+    assert.notEqual(fresh.clubJobs.day, previous.clubJobs.day)
     assert.deepEqual(fresh.owned, previous.owned)
     assert.equal(fresh.money, previous.money)
     assert.deepEqual(fresh.results, [])

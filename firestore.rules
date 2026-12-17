@@ -322,6 +322,120 @@ service cloud.firestore {
         && matchesGame(request.resource.data, request.auth.uid);
     }
 
+    // A sample of server time keeps settlement independent of the phone clock.
+    match /services/golfer-maker/arenaClock/{uid} {
+      allow get: if registered() && request.auth.uid == uid;
+      allow create, update: if registered() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['now']) && request.resource.data.now == request.time;
+    }
+
+    function golfRelation(a, b) {
+      let key = a < b ? a + '~' + b : b + '~' + a;
+      return /databases/$(database)/documents/services/golfer-maker/relations/$(key);
+    }
+    function golfFriends(a, b) {
+      return getAfter(golfRelation(a, b)).data.status == 'accepted';
+    }
+
+    // Private by default. A block or a removed friendship takes effect on
+    // the next read without a cleanup job. Neither profiles nor stats list.
+    match /services/golfer-maker/arenaStats/{uid} {
+      function validStats(s) {
+        return s.keys().hasOnly(['power','accuracy','putting','stamina','average','gir','putts','rounds'])
+          && s.power is int && s.power >= 0 && s.power <= 100
+          && s.accuracy is int && s.accuracy >= 0 && s.accuracy <= 100
+          && s.putting is int && s.putting >= 0 && s.putting <= 100
+          && s.stamina is int && s.stamina >= 0 && s.stamina <= 100
+          && s.average is int && s.average >= 0 && s.average <= 300
+          && s.gir is int && s.gir >= 0 && s.gir <= 100
+          && s.putts is int && s.putts >= 0 && s.putts <= 1000
+          && s.rounds is int && s.rounds >= 0 && s.rounds <= 10
+          && (s.rounds > 0 || (s.average == 0 && s.gir == 0 && s.putts == 0));
+      }
+      allow get: if registered() && (request.auth.uid == uid
+        || get(golfRelation(uid, request.auth.uid)).data.status == 'accepted');
+      allow create, update: if registered() && request.auth.uid == uid && validStats(request.resource.data);
+      allow delete: if registered() && request.auth.uid == uid;
+    }
+
+    match /services/golfer-maker/arena/{id} {
+      // 'week' is the absolute day of Monday in Korea, or 0 for a duel.
+      function starts(week) {
+        return timestamp.value(week * 86400000 - 32400000);
+      }
+      function ends(r) {
+        return r.week == 0 ? r.createdAt + duration.value(48, 'h') : starts(r.week + 7);
+      }
+      function invites(a, b) {
+        return b is string && b.matches('^[A-Za-z0-9_-]{1,128}$')
+          && b != a && golfFriends(a, b) && profileAfter(b).accepts;
+      }
+      function newArena(r, uid) {
+        return r.keys().hasOnly(['host','to','week','status','createdAt','listedAt','players','names','done'])
+          && r.host == uid && r.createdAt == request.time && r.players == [uid] && r.done == []
+          && r.names is map && r.names[uid] == profileAfter(uid).nickname
+          && (r.to == '' ? r.names.keys().hasOnly([uid])
+            : r.names.keys().hasOnly([uid, r.to]) && r.names[r.to] == profileAfter(r.to).nickname)
+          && r.week is int && (r.week == 0
+            ? id.matches('^[0-9a-f]{32}$') && (r.to == ''
+              ? r.status == 'open' && r.listedAt == request.time
+              : r.status == 'invited' && r.listedAt == null && invites(uid, r.to))
+            : r.week > 0 && r.week < 1000000 && id == 'w' + string(r.week)
+              && r.week % 7 == 4 && starts(r.week) <= request.time && request.time < ends(r)
+              && r.to == '' && r.listedAt == null && r.status == 'playing');
+      }
+      function joining(r, n, uid) {
+        let rel = golfRelation(r.host, uid);
+        return !(uid in r.players) && n.status == 'playing' && n.listedAt == null
+          && n.diff(r).affectedKeys().hasOnly(['players','names','status','listedAt'])
+          && n.players == r.players.concat([uid])
+          && n.names.diff(r.names).affectedKeys().hasOnly([uid]) && n.names[uid] == profileAfter(uid).nickname
+          && (r.week > 0 ? r.players.size() < 20
+            : (r.status == 'invited' && r.to == uid && invites(r.host, uid))
+              || (r.status == 'open' && (!existsAfter(rel) || getAfter(rel).data.status != 'blocked')));
+      }
+      function closing(r, n, uid) {
+        return r.status in ['open', 'invited'] && n.listedAt == null
+          && n.diff(r).affectedKeys().hasOnly(['status','listedAt'])
+          && ((r.host == uid && n.status == 'cancelled') || (r.to == uid && n.status == 'declined'));
+      }
+      function finishing(r, n, uid) {
+        return uid in r.players && !(uid in r.done)
+          && n.diff(r).affectedKeys().hasOnly(['done']) && n.done == r.done.concat([uid])
+          && existsAfter(/databases/$(database)/documents/services/golfer-maker/arena/$(id)/cards/$(uid));
+      }
+      function visible(r, uid) {
+        // Public matchmaking is opt-in. Remove the listing on join or
+        // cancellation. The extra hour tolerates query transit and retries.
+        return uid in r.players || uid == r.to || r.listedAt >= request.time - duration.value(49, 'h');
+      }
+      allow list: if registered() && visible(resource.data, request.auth.uid);
+      allow get: if registered() && (resource == null || resource.data.week > 0
+        || visible(resource.data, request.auth.uid));
+      allow create: if registered() && newArena(request.resource.data, request.auth.uid);
+      allow update: if registered() && request.time < ends(resource.data)
+        && resource.data.status in ['open','invited','playing']
+        && (joining(resource.data, request.resource.data, request.auth.uid)
+          || closing(resource.data, request.resource.data, request.auth.uid)
+          || finishing(resource.data, request.resource.data, request.auth.uid));
+
+      // A committed entry and its scorecard are atomic. The app verifies
+      // the scorecard checksum, fixture and all 18 holes before scoring.
+      match /cards/{player} {
+        function reveal(r) {
+          return request.auth.uid in r.players && (request.auth.uid == player
+            || (r.week == 0 ? r.done.size() == 2 : r.done.size() == 20 || request.time >= ends(r)));
+        }
+        function validCard(c) {
+          return c.keys().hasOnly(['card','submittedAt']) && c.submittedAt == request.time
+            && c.card is string && c.card.matches('^#tour=1[.][A-Za-z0-9_-]{780}[.][a-z0-9]{1,7}$');
+        }
+        allow get: if registered() && reveal(get(/databases/$(database)/documents/services/golfer-maker/arena/$(id)).data);
+        allow create: if registered() && request.auth.uid == player && validCard(request.resource.data)
+          && player in getAfter(/databases/$(database)/documents/services/golfer-maker/arena/$(id)).data.done;
+      }
+    }
+
     match /golfRooms/{room} {
       function validRoom() {
         return request.auth != null && room.matches('^[0-9a-f]{32}$');

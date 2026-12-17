@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#08241e" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src 'self' data:; font-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <title>클럽하우스 · 골퍼 메이커</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <header id="bar"></header>
+      <main id="view" tabindex="-1"></main>
+      <nav id="nav" aria-label="메인 메뉴"></nav>
+    </div>
+    <dialog id="confirm">
+      <h2 id="dialog-title"></h2>
+      <p id="dialog-text"></p>
+      <div class="actions">
+        <button class="quiet" id="cancel">취소</button><button class="gold" id="accept"></button>
+      </div>
+    </dialog>
+    <div id="toast" role="status"></div>
+    <noscript>브라우저에서 이 HTML 파일을 열고 자바스크립트를 허용해 주세요.</noscript>
+    <script src="picker.js"></script>
+    <script src="wedge.js"></script>
+    <script src="cafe.js"></script>
+    <script src="driveJob.js"></script>
+    <script src="holeJob.js"></script>
+    <script src="puttJob.js"></script>
+    <script src="gear.js"></script>
+    <script src="main.js"></script>
+  </body>
+</html>

@@ -18,6 +18,16 @@ const narrative = x => typeof x === 'string' && x.trim().length >= 4
 // A second argument at any other delivery site must fail the check.
 const payloads = {
   'vendor/amplitude/client.js': { control_activated: 'control' },
+  'assets/portfolio.js': {
+    club_job_viewed: '{ job_area: area }',
+    club_job_action: '{ job_control: action }',
+    club_job_feedback: "{ job_kind: action.split('_')[0] }",
+    club_job_started: '{ job_kind: kind }',
+    club_job_cancelled: '{ job_kind: kind }',
+    club_job_completed: '{ job_kind: kind, job_reward: round[2] }',
+    club_caddie_changed: '{ caddie_change: action.slice(7) }',
+    club_equipment_changed: '{ equipment_change: change }',
+  },
   'app.js': {
     shot_setup_changed: 'setup', tour_setup_changed: 'setup',
     shot_setup_cancelled: 'shotControl(control, method, tour)',
@@ -28,6 +38,9 @@ const payloads = {
     online_filter_selected: '{ room_filter: filter }',
     online_status_viewed: '{ room_status: status }',
   },
+  'assets/arena.js': {
+    arena_settled: '{ result_band: band }',
+  },
   'assets/tour-play.js': {
     tour_shot_played: '{ ...progress(), par: active.course.par, shot_route: route }',
     tour_putt_played: '{ ...progress(), putt_mode: mode }',
@@ -36,7 +49,7 @@ const payloads = {
   'assets/tour-view.js': {
     tour_setup_viewed: '{ tour_type: kind(draft) }',
     tour_round_started: '{ tour_type: kind(draft) }',
-    tour_round_completed: '{ tour_type: kind({ daily: active.round.daily, other: active.other }) }',
+    tour_round_completed: '{ tour_type: kind({ daily: active.round.daily, other: active.other, arena: active.arena }) }',
     tour_round_resumed: 'progress()',
     tour_round_exited: 'progress()',
     tour_comparison_viewed: '{ result_band: band }',
@@ -78,11 +91,15 @@ export function validate({events, properties, components, actual, baseline, chan
   check(['golfer-maker','baro-align'].includes(service) && project === 'mk-demo-' + service, 'Wrong destination')
   const defined = properties.defined
   const contracts = service === 'golfer-maker' ? {
+    club_job_viewed: ['job_area'], club_job_action: ['job_control'], club_job_feedback: ['job_kind'],
+    club_job_started: ['job_kind'], club_job_cancelled: ['job_kind'], club_job_completed: ['job_kind', 'job_reward'],
+    club_caddie_changed: ['caddie_change'], club_equipment_changed: ['equipment_change'],
     shot_setup_changed: ['shot_stage', 'control_type', 'gesture_type', 'adjustment_reversed'],
     tour_setup_changed: ['shot_stage', 'control_type', 'gesture_type', 'adjustment_reversed'],
     shot_setup_cancelled: ['shot_stage', 'control_type', 'gesture_type'],
     audio_preferences_changed: ['audio_channel', 'audio_level'],
     online_filter_selected: ['room_filter'], online_status_viewed: ['room_status'],
+    arena_settled: ['result_band'],
     match_hole_played: ['mode', 'strategy', 'use_focus', 'match_rules', 'match_format'],
     match_result_viewed: ['mode', 'result_band', 'match_rules', 'match_format'],
     tour_setup_viewed: ['tour_type'], tour_round_started: ['tour_type'], tour_round_completed: ['tour_type'],
@@ -90,6 +107,23 @@ export function validate({events, properties, components, actual, baseline, chan
     tour_shot_played: ['half', 'hole_index', 'par', 'shot_route'], tour_putt_played: ['half', 'hole_index', 'putt_mode'], tour_comparison_viewed: ['result_band'],
   } : {}
   const allowed = {
+    job_area: ['work', 'golf', 'fit', 'store', 'log', 'play', 'result', 'up', 'item'],
+    job_kind: ['picker', 'wedge', 'cafe', 'drive', 'putt', 'hole'],
+    job_reward: ['paid', 'free'],
+    job_control: [
+      'tap_work', 'tap_golf', 'tap_fit', 'tap_store', 'tap_log', 'tap_start', 'tap_again', 'tap_back',
+      'tap_exit', 'tap_accept', 'tap_cancel', 'tap_sound', 'tap_effects', 'tap_rates', 'tap_select',
+      'tap_finish', 'tap_trial', 'tap_buy', 'tap_category', 'tap_item', 'tap_preview', 'tap_equip',
+      'tap_purchase', 'tap_skin', 'caddie_requested',
+      'picker_add', 'picker_remove', 'picker_swap', 'picker_undo', 'picker_start',
+      'wedge_swipe', 'wedge_tap', 'wedge_assist', 'wedge_polish',
+      'cafe_add', 'cafe_remove', 'cafe_retry', 'cafe_serve',
+      'drive_power', 'drive_nudge', 'drive_aim', 'drive_next', 'drive_review', 'drive_hit',
+      'putt_line', 'putt_length', 'putt_hit', 'hole_aim', 'hole_club', 'hole_shot',
+    ],
+    caddie_change: ['earned', 'used'],
+    equipment_change: ['club_upgraded', 'gear_bought', 'gear_upgraded', 'gear_equipped', 'gear_unequipped',
+      'skin_bought', 'skin_applied'],
     shot_stage: ['approach', 'putt', 'tour_approach', 'tour_putt'],
     control_type: ['aim', 'power', 'club', 'shape', 'reset'],
     gesture_type: ['button', 'drag', 'slider', 'keyboard'],
@@ -100,7 +134,7 @@ export function validate({events, properties, components, actual, baseline, chan
     mode: ['link', 'online'], strategy: ['safe', 'bold'],
     use_focus: [false, true], match_rules: ['legacy', 'course'], result_band: ['win', 'tie', 'loss'],
     match_format: ['stroke', 'tactical', 'standard', 'handicap'],
-    tour_type: ['career', 'daily', 'friendly'], putt_mode: ['direct', 'auto'], par: [3, 4, 5], half: ['front', 'back'],
+    tour_type: ['career', 'daily', 'friendly', 'duel', 'weekly'], putt_mode: ['direct', 'auto'], par: [3, 4, 5], half: ['front', 'back'],
     hole_index: Array.from({ length: 18 }, (_, i) => i + 1), shot_route: ['safe', 'attack', 'none'],
   }
   const options = new Set(events.events.filter(e => e.status === 'defined').flatMap(e => contracts[e.name] || []))

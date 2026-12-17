@@ -63,7 +63,8 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
       const setup = { control_type: 'aim', gesture_type: 'drag',
         shot_stage: name === 'tour_setup_changed' ? 'tour_approach' : 'putt' }
       const privateData = { ...setup, adjustment_reversed: true, x: 49, y: 23, power: 4, ...audio, ...room, uid, email: 'private@example.test', ...location, ...match, ...result, ...tour,
-        aim: 5, score: 3, specialty: 1, nickname: 'private-member', seed: 1024 }
+        aim: 5, score: 3, specialty: 1, nickname: 'private-member', seed: 1024,
+        opponent: uid, wins: 12, rank: 3, balance: 940, payout: 20, stamina: 80 }
       if (restricted.has(name)) {
         assert.equal(await client.record(name, privateData), false)
         continue
@@ -101,7 +102,7 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
             { half: tour.half, hole_index: tour.hole_index }),
           ...(golf && name === 'tour_shot_played' && { par: tour.par, shot_route: tour.shot_route }),
           ...(golf && name === 'tour_putt_played' && { putt_mode: tour.putt_mode }),
-          ...(golf && name === 'tour_comparison_viewed' && { result_band: result.result_band }),
+          ...(golf && ['tour_comparison_viewed', 'arena_settled'].includes(name) && { result_band: result.result_band }),
           ...(['screen_viewed', 'control_activated'].includes(name) && { screen_id }),
           ...(name === 'control_activated' && { action_id }) },
       }] })

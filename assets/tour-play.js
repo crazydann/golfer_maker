@@ -391,7 +391,7 @@ const TourPlay = (() => {
         <div class="tp-score">${scores}</div>
       </div>
       ${index === 8 ? '<div class="tp-caption">9홀 기록을 저장했어요. 지금 쉬어도 10번 홀부터 이어갈 수 있어요.</div>' : ''}
-      <button class="primary" data-do="tourNext">${T.done(round) ? '최종 결과 보기' : (index + 2) + '번 홀로'}</button>`)
+      <button class="primary" data-do="tourNext">${T.done(round) ? (TourView.competing() ? '18홀 점수 보내기' : '최종 결과 보기') : (index + 2) + '번 홀로'}</button>`)
   }
 
   function render(round, next = false) {

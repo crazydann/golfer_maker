@@ -7,12 +7,14 @@ const SocialView = (() => {
   const api = () => MemberView.api()
   const names = new Map()
   const relations = new Map()
+  const hidden = new Set()
   const requests = new Map()
   const replying = new Set()
   const invited = new Map()
   const pageSize = 10
   let owner, unsubscribe, listener = 0, ready = false, warning = ''
   let limit = pageSize, selected, roomId, retryRematch, busy = false
+  let pins = new Set(), onlyPins = false
   // Match an impression to this in-memory friend object only. Do not persist
   // any lookup table or attach the opponent or day to the event.
   let recapDays = new WeakMap()
@@ -26,6 +28,7 @@ const SocialView = (() => {
     return rel?.status === 'pending' && rel.from === uid
   }
   const isFriend = uid => relations.get(uid)?.status === 'accepted'
+  const friendName = uid => owner === me()?.uid && isFriend(uid) ? names.get(uid)?.nickname : undefined
   const visible = invite => isFriend(invite.from) && !replying.has(invite.room)
   const inbox = () => [...requests.values()].filter(visible)
   const playable = e => OnlineBook.pending(e) || OnlineBook.dirty(e)
@@ -39,6 +42,44 @@ const SocialView = (() => {
   }
   const teaser = () => summary() || (inPlay() ? '친구와 진행 중인 경기' : '친구 찾기 · 대결 초대')
   const action = () => pending() ? 'friends' : 'none'
+  // Pins belong to this member on this device. A relationship removed on
+  // another device should not reappear as pinned when it is created again.
+  const pinsKey = () => 'golfer-maker-pins-1-' + owner
+  function restorePins() {
+    let stored
+    try { stored = JSON.parse(localStorage.getItem(pinsKey())) } catch { return }
+    if (!Array.isArray(stored)) return
+    pins = new Set(stored.filter(isFriend))
+    if (stored.length !== pins.size) {
+      try { localStorage.setItem(pinsKey(), JSON.stringify([...pins])) } catch {}
+    }
+  }
+  function togglePin() {
+    const uid = selected?.uid
+    const control = $('social')?.querySelector('[data-do=socialPin]')
+    if (!control || !isFriend(uid) || owner !== me()?.uid) return
+    const next = new Set(pins)
+    if (next.has(uid)) next.delete(uid)
+    else next.add(uid)
+    try { localStorage.setItem(pinsKey(), JSON.stringify([...next])) }
+    catch {
+      usage.record('friend_pin_save_failed')
+      return fail('고정 상태를 저장하지 못했어요. 기기의 저장 공간을 확인하세요.')
+    }
+    pins = next
+    if (!pins.size) onlyPins = false
+    $('social').querySelector('[role=alert]').textContent = ''
+    control.setAttribute('aria-pressed', String(pins.has(uid)))
+    control.querySelector('span').textContent = pins.has(uid) ? '고정 해제' : '상단 고정'
+    usage.record('friend_pin_changed')
+  }
+  function filterPins() {
+    onlyPins = !onlyPins
+    limit = pageSize
+    drawList()
+    $('social-list')?.querySelector('[data-do=socialFilter]')?.focus({ preventScroll: true })
+    usage.record('friend_filter_selected')
+  }
   // Only this account's confirmed in-app sends are recoverable. Never infer
   // an invitation from the number of players or an exported link. Keep the
   // document keys here on this device, not in the season or public room.
@@ -189,9 +230,12 @@ const SocialView = (() => {
     warning = ''
     names.clear()
     relations.clear()
+    hidden.clear()
     requests.clear()
     replying.clear()
     invited.clear()
+    pins.clear()
+    onlyPins = false
     forgetRecaps()
   }
   function start() {
@@ -208,11 +252,15 @@ const SocialView = (() => {
       const previous = [...requests.keys()]
       const sentRequests = [...relations.keys()].filter(uid => relations.get(uid).status === 'pending' && !incoming(uid))
       relations.clear()
+      hidden.clear()
       requests.clear()
       for (const rel of data.relations) {
         const uid = rel.pair.find(id => id !== owner)
-        if (uid && (rel.status !== 'blocked' || rel.from === owner)) relations.set(uid, rel)
+        if (!uid) continue
+        if (rel.status === 'blocked' && rel.from !== owner) hidden.add(uid)
+        else relations.set(uid, rel)
       }
+      restorePins()
       if (pruneInvites() || (restoring && invited.size)) OnlineView.invitesChanged()
       for (const [key, invite] of invited) watchReply(key, invite)
       for (const uid of sentRequests) {
@@ -239,7 +287,7 @@ const SocialView = (() => {
   }
   document.addEventListener('visibilitychange', () => document.hidden ? pause() : owner && start())
   window.addEventListener('offline', () => { if (owner) { pause(); repaint() } })
-  window.addEventListener('online', () => { if (owner) { start(); repaint() } })
+  window.addEventListener('online', () => { if (owner) { start(); repaint(); refreshDirectory() } })
 
   async function respond(room, status) {
     if (!requests.has(room) || replying.has(room)) return
@@ -262,8 +310,28 @@ const SocialView = (() => {
   const decline = room => respond(room, 'declined')
 
   function person(p, detail) {
-    return `<span class="social-medallion" aria-hidden="true">${esc(p.nickname[0])}</span>
+    return `<span class="social-medallion" aria-hidden="true">${esc(p.nickname[0])}${pins.has(p.uid) ? icon('star', 18) : ''}</span>
       <span data-amp-block><b>${esc(p.nickname)}</b><small>${detail || '회원번호 ' + esc(p.number)}</small></span>`
+  }
+  function profileLink(p, recent = false) {
+    return `<button class="social-row" data-do="socialPlayer" data-field="${esc(p.uid)}" data-n="${Number(recent)}">
+      ${person(p, recent ? '공개 18홀 · 회원 정보 보기' : '')}${icon('chevron', 18)}</button>`
+  }
+  // A past match supplies only a nickname. Check the current profile and
+  // invitation setting on demand, without sending a request on the first tap.
+  function recentOpponents() {
+    return Arena.recent().filter(p => p.uid && p.name && p.uid !== owner && !hidden.has(p.uid) && !relations.has(p.uid))
+  }
+  function recentPlayer(uid) {
+    const available = () => recentOpponents().some(p => p.uid === uid)
+    if (!available()) return home('최근 만난 골퍼 목록이 바뀌었어요.')
+    return run(async active => {
+      const p = await api().getProfile(uid)
+      if (!active()) return
+      if (!available() || !p) return home('지금은 이 골퍼를 찾을 수 없어요.')
+      names.set(uid, p)
+      player(uid)
+    })
   }
   // Use confirmed cards from this account's book, never tentative local shots.
   // This is a two-player comparison even when the room has four seats.
@@ -336,6 +404,10 @@ const SocialView = (() => {
     const invite = roomId ? invited.get(roomId + '~' + selected.uid) : lastInvite(selected.uid)
     note.textContent = invite ? '보낸 초대 · ' + replyLabel(invite) : roomId ? unavailable(selected.uid, selected) : ''
   }
+  const duelLabels = {
+    waiting: '수락 대기', invited: '초대 도착', play: '이어치기', submitted: '완주 대기',
+  }
+  const duelRecord = ({ wins, ties, losses }) => wins + ties + losses ? `${wins}승 ${ties}무 ${losses}패` : ''
   function card(uid, invite) {
     const p = names.get(uid)
     if (!p) return warning ? '' : '<div class="social-row" role="status">친구를 확인하고 있어요…</div>'
@@ -354,17 +426,21 @@ const SocialView = (() => {
     }
     const friends = rel.status === 'accepted'
     const { next, record } = friends && !roomId ? series(uid) : {}
+    const rival = friends && !roomId ? Arena.rival(uid) : {}
+    const duel = duelRecord(rival)
     const off = friends && unavailable(uid, p)
-    const play = next && playable(next)
+    const play = (next && playable(next)) || rival.canPlay
     const sentInvite = friends && !roomId && lastInvite(uid)
-    const status = !friends ? '' : next ? play ? '이어보기' : '진행 중' :
-      sentInvite ? replyLabel(sentInvite) : off || (roomId ? '초대' : record ? '재대결' : '대결')
+    const status = !friends ? '' : duelLabels[rival.pending] || (next ? play ? '이어보기' : '진행 중' :
+      sentInvite ? replyLabel(sentInvite) : off || (roomId ? '초대' : record || duel ? '재대결' : '실력 비교'))
     const detail = !friends ? rel.status === 'pending' ? '수락 대기 중' : '차단한 친구' :
+      rival.pending ? '정규 18홀 · ' + (duel || '첫 맞대결') :
       sentInvite && next ? '보낸 초대 · ' + replyLabel(sentInvite) :
-        record || (next ? '함께하는 첫 경기' : roomId || off || sentInvite ? '' : '첫 대결을 시작해 보세요')
+      duel ? '18홀 · ' + duel : record ? '3홀 · ' + record :
+      next ? '함께하는 첫 경기' : roomId || off || sentInvite ? '' : '첫 대결을 시작해 보세요'
     const reply = sentInvite || (roomId && invited.get(roomId + '~' + uid))
     return `<button class="social-row" data-do="socialPlayer" data-field="${field}" data-task="${play ? 'friends' : 'none'}">
-      ${person(p, detail)}${status ? `<strong ${reply && !next ? 'class="social-reply-badge" data-amp-block' :
+      ${person(p, detail)}${status ? `<strong ${rival.pending || (reply && !next) ? 'class="social-reply-badge" data-amp-block' :
         off && !next ? 'class="social-muted"' : ''}>${status}</strong>` : ''}${icon('chevron', 18)}</button>`
   }
 
@@ -385,17 +461,21 @@ const SocialView = (() => {
     const peers = [...relations.keys()]
     const priority = uid => {
       if (roomId) return Number(!!unavailable(uid, { accepts: true }))
+      if (pins.has(uid)) return -1
+      if (Arena.rival(uid).canPlay) return 0
       const next = series(uid).next
       return next ? playable(next) ? 0 : 1 : 2
     }
-    const friends = peers.filter(isFriend)
-    // Keep paging stable while names arrive. Only move active rounds up.
+    const roster = peers.filter(isFriend)
+    const friends = roomId || !onlyPins ? roster : roster.filter(uid => pins.has(uid))
+    // Keep paging stable while names arrive. Requests stay above any filter.
     const order = new Map(friends.map(uid => [uid, priority(uid)]))
     friends.sort((a, b) => order.get(a) - order.get(b))
     const incomingList = roomId ? [] : peers.filter(incoming)
     const invitations = roomId ? [] : inbox()
     const sent = roomId ? [] : peers.filter(uid => relations.get(uid).status === 'pending' && !incoming(uid))
     const blocked = roomId ? [] : peers.filter(uid => relations.get(uid).status === 'blocked')
+    const recent = roomId || onlyPins ? [] : recentOpponents()
     const rows = [...invitations.map(invite => ({ uid: invite.from, invite })), ...incomingList.map(uid => ({ uid })),
       ...[...friends, ...sent, ...blocked].map(uid => ({ uid }))]
     const page = rows.slice(0, limit)
@@ -409,11 +489,16 @@ const SocialView = (() => {
     const expanded = target.querySelector('details[open]')?.className
     target.innerHTML = (warning ? notice(warning) + retry : '') +
       (received ? '<b class="social-heading">받은 초대와 신청</b>' + received : '') +
-      (friends.some(uid => seen.has(uid)) ? `<div><div class="social-heading">친구 ${friends.length}명
-         <button data-do="socialRefresh">새로고침</button></div>${listed(friends)}</div>` :
-        !friends.length && !received ? '<small>친구 신청을 수락하면 여기서 바로 대결에 초대할 수 있어요.</small>' : '') +
+      (roster.length ? `<div><div class="social-heading"><span>친구 <span data-amp-block>${roster.length}명</span></span>
+         ${roomId ? '' : `<button class="rival-star" data-do="socialFilter" aria-pressed="${onlyPins}">
+           ${icon('star', 17)}고정만 <span data-amp-block>${pins.size}</span></button>`}
+         <button data-do="socialRefresh">새로고침</button></div>
+         ${friends.length ? listed(friends) : '<small>고정한 친구가 없어요. ‘고정만’을 다시 눌러 전체 목록을 열고 친구 카드에서 상단 고정을 선택하세요.</small>'}</div>` :
+        !received ? '<small>친구 신청을 수락하면 여기서 바로 대결에 초대할 수 있어요.</small>' : '') +
       section(sent, '보낸 신청', 'social-outgoing') + section(blocked, '차단 목록', 'social-blocked') +
-      (page.length < rows.length ? '<button class="secondary" data-do="socialMore">더 보기</button>' : '')
+      (page.length < rows.length ? '<button class="secondary" data-do="socialMore">더 보기</button>' : '') +
+      (recent.length ? `<details class="social-recent"><summary data-do="socialRecent">최근 만난 골퍼 ${icon('down', 18)}</summary>
+        ${recent.map(({ uid, name }) => profileLink({ uid, nickname: name }, true)).join('')}</details>` : '')
     if (expanded && target.querySelector('.' + expanded)) target.querySelector('.' + expanded).open = true
     DailyActions.paint(target)
     if (popup.open) observeMilestone(target.querySelector('[data-do=socialAccept]'),
@@ -433,6 +518,25 @@ const SocialView = (() => {
     })
   }
 
+  async function refreshDirectory() {
+    const list = $('social-list')
+    if (!list || roomId) return
+    const account = owner
+    const share = $('social').querySelector('[data-do=arenaShareStats]')
+    share.disabled = true
+    const fresh = navigator.onLine && await Arena.refresh()
+    if (!popup.open || !list.isConnected || owner !== account) return
+    if (fresh) {
+      share.disabled = false
+      share.textContent = Arena.sharing() ? '공유 중지하기' : '친구에게 내 기록 공유'
+      const arena = $('social').querySelector('[data-do=arenaHub]')
+      arena.dataset.task = Arena.pending() ? 'friends' : 'none'
+      DailyActions.paint(arena.parentElement)
+      drawList()
+    } else {
+      share.textContent = '지금은 공유 설정을 확인할 수 없어요'
+    }
+  }
   function home(message = '') {
     if (!me()) return MemberView.open()
     start()
@@ -445,7 +549,7 @@ const SocialView = (() => {
       <small>${roomId ? '3홀 친선 경기' : '내 회원번호 · ' + esc(member.number)}</small>
       <h3>${roomId ? seats ? '참가 ' + seats + '명 · 남은 자리 ' + (Friendly.size - seats) + '석' : '경기 없음' : esc(member.nickname)}</h3>
       ${roomId ? '' : MemberView.honor(member.uid, true)}
-      <small>${roomId ? '초대를 수락한 순서대로 자리가 채워져요.' : '친구를 선택해 3홀을 겨루고 전적을 확인하세요.'}</small>
+      <small>${roomId ? '초대를 수락한 순서대로 자리가 채워져요.' : '친구를 눌러 실력을 비교하고 대결을 신청하세요.'}</small>
     </div>`
     panel(roomId ? '경기 초대' : '내 친구', `${notice(message)}${cover}
       ${roomId ? '<button class="secondary" data-do="socialShareRoom">경기 링크로 초대하기</button>' :
@@ -455,15 +559,26 @@ const SocialView = (() => {
       </div>`}
       <div id="social-list" class="social-stack"></div>
       ${roomId ? '<button class="social-back" data-do="socialRoom">경기장으로 돌아가기</button>' :
-        `<div class="social-options">${relay()}
+        `<div class="social-options">
+          <button class="social-activity" data-do="arenaHub" data-task="${Arena.pending() ? 'friends' : 'none'}">
+            ${icon('flag', 23)}<span><b>정규 18홀</b><small>받은 초대 · 보낸 초대 · 진행 중인 경기</small></span>
+            ${icon('chevron', 18)}</button>
+          ${relay()}
           <button class="social-activity" data-do="socialClub">${icon('trophy', 23)}
             <span><b>클럽하우스</b><small>친구들과 3홀을 마치고 주간 협동 미션과 월례회에 도전해요.</small></span>
             ${icon('chevron', 18)}</button>
-        </div>${lobby}`}`)
+        </div>
+        <section class="rival-share">
+          <b>친구끼리 실력 비교</b>
+          <small>기본 능력치 4개와 최근 정규 18홀 최대 10경기의 경기 수, 평균 타수, 그린 적중률, 홀당 퍼트를 친구에게만 공개해요. 새 기록을 반영하려면 공유를 중지한 뒤 다시 공유하세요.</small>
+          <button class="secondary" data-do="arenaShareStats" disabled>공유 설정 확인 중</button>
+        </section>${lobby}`}`)
     drawList()
+    refreshDirectory()
   }
   function open() {
     roomId = retryRematch = null
+    onlyPins = false
     if ($('member-card') && InviteGate.pendingFriend()) return friendInvite(InviteGate.pendingFriend())
     home()
   }
@@ -525,8 +640,7 @@ const SocialView = (() => {
       result.forEach(p => names.set(p.uid, p))
       const others = result.filter(p => p.uid !== owner)
       if (others.length === 1) return player(others[0].uid)
-      $('social-result').innerHTML = others.map(p => `<button class="social-row" data-do="socialPlayer"
-        data-field="${esc(p.uid)}">${person(p)}${icon('chevron', 18)}</button>`).join('')
+      $('social-result').innerHTML = others.map(p => profileLink(p)).join('')
     })
   }
   async function friendInvite(number) {
@@ -584,21 +698,79 @@ const SocialView = (() => {
   function relationKey(uid) {
     return incoming(uid) ? 'incoming' : relations.get(uid)?.status || 'new'
   }
+  function comparison({ mine, other }) {
+    const skills = ['power', 'accuracy', 'putting', 'stamina']
+    const valid = profile => profile && Number.isInteger(profile.rounds) &&
+      skills.every(key => Number.isInteger(profile[key]) && profile[key] >= 0 && profile[key] <= 100)
+    if (!valid(mine) || !valid(other))
+      return '<small>친구가 기록을 공유하면 실력을 비교할 수 있어요. 내 기록 공유는 ‘내 친구’ 목록 아래에서 설정하세요.</small>'
+    const bar = n => `<span class="rival-meter"><b>${n}</b><i aria-hidden="true" style="--skill:${n}%"></i></span>`
+    const row = (key, index) => `<tr><td>${bar(mine[key])}</td><th scope="row">${g.activities[index].stat}</th>
+      <td>${bar(other[key])}</td></tr>`
+    const metric = (key, label, digits, unit = '') => {
+      const format = n => Number.isFinite(n) ? n.toFixed(digits) + unit : '—'
+      return `<tr><td>${format(mine[key])}</td><th scope="row">${label}</th><td>${format(other[key])}</td></tr>`
+    }
+    const gap = key => other[key] - mine[key]
+    const weakest = skills.reduce((a, b) => gap(a) > gap(b) ? a : b)
+    const { stat, name } = g.activities[skills.indexOf(weakest)]
+    const tip = gap(weakest) > 0 ? `${stat} 차이가 ${gap(weakest)}점으로 가장 커요. 다음 일정에 ${name}${weakest === 'stamina' ? '을' : ' 연습을'} 넣어 보세요.` :
+      '모든 기본 능력치가 대등하거나 앞서요. 같은 코스에서 공략을 달리해 보세요.'
+    return `<table data-private aria-label="두 골퍼의 기본 실력과 정규 18홀 기록">
+      <thead><tr><th scope="col">나</th><th scope="col">기본 실력</th><th scope="col">친구</th></tr></thead>
+      <tbody>${skills.map(row).join('')}</tbody>
+      <tbody>${metric('average', '평균 타수', 0)}${metric('gir', '그린 적중', 0, '%')}${metric('putts', '홀당 퍼트', 2)}</tbody>
+      </table>
+      <small data-private class="rival-tip">${tip}</small>
+      <small data-private>정규 18홀 · 나 ${mine.rounds}경기 · 친구 ${other.rounds}경기<br>친구 기록은 공유 시점 기준이에요.${!mine.rounds || !other.rounds ? ' 아직 완주 기록이 없으면 ‘—’로 표시해요.' : ''}</small>`
+  }
+  async function refreshRival(page, p) {
+    const target = page.querySelector('.rival-compare')
+    if (!target) return
+    const fresh = await Arena.refresh(p.uid)
+    if (!target.isConnected || !popup.open || selected !== p || !isFriend(p.uid) || owner !== me()?.uid) return
+    const rival = Arena.rival(p.uid)
+    const { wins, ties, losses, pending, canPlay } = rival
+    const total = wins + ties + losses
+    const record = duelRecord(rival)
+    const labels = {
+      waiting: canPlay ? '수락 대기 · 먼저 치기' : '보낸 초대 확인', invited: '받은 초대 보기',
+      play: '18홀 이어치기', submitted: '친구 완주 대기',
+    }
+    const label = labels[pending] || (record ? '18홀 재대결 조건 보기' : '18홀 1대1 조건 보기')
+    target.innerHTML = `${record || fresh ? `<div class="rival-record" data-private>
+        ${record ? `<strong>승률 ${Number((100 * wins / total).toFixed(1))}%</strong><b>${record}</b>` : '첫 맞대결 전'}
+      </div>` : ''}
+      ${fresh ? comparison(rival) : '<small>지금은 친구의 공유 기록을 확인할 수 없어요.</small>'}
+      ${p.accepts || pending ? `<button class="primary" data-do="arenaFriend" data-field="${esc(p.uid)}" data-task="${canPlay ? 'friends' : 'none'}">
+        ${label}${icon('chevron', 19)}</button>` : ''}`
+    DailyActions.paint(target)
+    observeMilestone(target.querySelector('table'), target, () => usage.record('friend_comparison_viewed'))
+  }
   function withFriend(p, history) {
     const { next, rounds, record } = history
     const off = unavailable(p.uid, p)
     const reply = '<small class="social-reply" role="status" data-amp-block></small>'
     if (off && roomId) return reply + '<small>다른 친구를 선택해 주세요.</small>'
-    const label = roomId ? '이 경기에 초대하기' : record ? '재대결 신청하기' : '3홀 대결 초대하기'
+    const label = roomId ? '이 경기에 초대하기' : record ? '3홀 재대결 신청하기' : '3홀 대결 초대하기'
     const send = off ? '<small>지금은 초대를 받지 않는 친구예요.</small>' :
-      `<button class="${next ? 'secondary' : 'primary'}" data-do="socialSend">${icon('flag', 20)}${label}</button>
+      `<button class="${roomId ? 'primary' : 'secondary'}" data-do="socialSend">${icon('flag', 20)}${label}</button>
       <small>${roomId ? '이 경기로' : '새 3홀 경기로'} 초대해요. 내 선수 이름, 외형, 레벨과 홀별 공략, 점수가 표시돼요.</small>`
     if (roomId) return send
     const resume = next ? `<button class="primary" data-do="socialResume" data-task="${playable(next) ? 'friends' : 'none'}">
       ${icon('play', 18)}${OnlineBook.pending(next) ? next.me.scores.length + 1 + '번 홀 이어치기' :
         OnlineBook.dirty(next) ? '점수 전송 확인하기' : '친구 진행 상황 보기'}</button>` : ''
     const regroup = rounds.length >= 2 && rounds.slice(0, 2).every(r => r.margin < 0)
-    return resume + reply + send + recap(rounds) + (off ? '' : relay(regroup))
+    const fixed = pins.has(p.uid)
+    const rival = `<section class="rival-panel">
+      <div class="rival-title"><b>정규 18홀</b>
+        <button class="rival-star" data-do="socialPin" aria-pressed="${fixed}">
+          ${icon('star', 18)}<span>${fixed ? '고정 해제' : '상단 고정'}</span>
+        </button>
+      </div>
+      <div class="rival-compare" aria-live="polite"><small>실력을 비교하고 있어요…</small></div>
+    </section>`
+    return rival + resume + reply + send + recap(rounds) + (off ? '' : relay(regroup))
   }
   function player(uid) {
     const p = names.get(uid)
@@ -609,7 +781,7 @@ const SocialView = (() => {
     const history = status === 'accepted' && !roomId ? series(uid) : {}
     const member = `<div class="social-cover"><small>회원번호 ${esc(p.number)}</small>
       <h3>${esc(p.nickname)}</h3>
-      ${history.record ? `<small>보관한 경기 전적 · ${history.record}</small>` : ''}</div>`
+      ${history.record ? `<small>3홀 보관 경기 · ${history.record}</small>` : ''}</div>`
     if (status === 'blocked') return panel('차단한 친구', member +
       '<button class="secondary" data-do="socialDelete">차단 해제</button>' + back)
     let main
@@ -619,7 +791,7 @@ const SocialView = (() => {
     else if (status === 'pending') main = '<small>친구 신청을 보냈어요. 상대의 수락을 기다리고 있어요.</small>'
     else if (status === 'accepted') main = withFriend(p, history)
     else if (!p.accepts) main = '<small>지금은 신청과 초대를 받지 않는 친구예요.</small>'
-    else main = '<p>친구가 되면 서로 3홀 대결에 초대할 수 있어요.</p><button class="primary" data-do="socialRequest">친구 신청하기</button>'
+    else main = '<p>친구가 되면 실력을 비교하고 서로의 경기에 초대할 수 있어요.</p><button class="primary" data-do="socialRequest">친구 신청하기</button>'
     const remove = status === 'accepted' ? '친구 삭제' : status === 'pending' && !incoming(uid) ? '신청 취소' : ''
     const page = panel(status === 'accepted' ? '친구와 라운드' : '친구 신청', `${member}${main}
       <details><summary>친구 관리 ${icon('down', 17)}</summary><div class="social-pair">
@@ -627,6 +799,7 @@ const SocialView = (() => {
         <button class="social-danger" data-do="socialBlock">차단</button>
       </div></details>${back}`)
     page.dataset.relation = relationKey(uid)
+    refreshRival(page, p)
     updateReply()
     if (history.record) observeMilestone(page.querySelector('.social-form'), page,
       () => usage.record('rivalry_viewed'))
@@ -717,7 +890,7 @@ const SocialView = (() => {
 
   const byField = fn => (_, __, field) => fn(field)
   return {
-    start, stop, open, inviteToRoom, friendInvite, link, pending, teaser, joined, outgoing, roomsChanged,
+    start, stop, open, inviteToRoom, friendInvite, link, pending, teaser, joined, outgoing, roomsChanged, friendName,
     actions: {
       social: open, socialBack: () => home(), socialAdd: add, socialFind: find, socialShare: share,
       socialNative: () => sendLink(true), socialCopy: () => sendLink(false),
@@ -727,9 +900,11 @@ const SocialView = (() => {
         start()
         for (const [key, invite] of invited) if (invite.status === 'error') watchReply(key, invite)
         drawList()
+        refreshDirectory()
       },
       socialMore: () => { limit += pageSize; drawList() },
-      socialPlayer: byField(player), socialSend: send,
+      socialPin: togglePin, socialFilter: filterPins,
+      socialPlayer: (recent, _, uid) => recent === 1 ? recentPlayer(uid) : player(uid), socialSend: send,
       socialClub: () => Clubhouse.open(),
       socialRelay: () => Relay.open(),
       socialResume: () => {
@@ -738,7 +913,7 @@ const SocialView = (() => {
         else home('경기 목록이 바뀌었어요. 친구를 다시 선택하세요.')
       },
       socialRequest: () => change(selected.uid, 'request', '친구 신청을 보냈어요.'),
-      socialAccept: byField(uid => change(uid, 'accept', '친구가 됐어요. 이제 3홀 대결을 신청해 보세요.')),
+      socialAccept: byField(uid => change(uid, 'accept', '친구가 됐어요. 이제 함께 라운드해 보세요.')),
       socialDecline: byField(uid => change(uid, 'delete', '친구 신청을 거절했어요.')),
       socialBlock: () => confirm(true), socialDelete: () => confirm(false),
       socialConfirm: n => change(selected.uid, n ? 'block' : 'delete', '친구 목록을 업데이트했어요.'),

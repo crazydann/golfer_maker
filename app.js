@@ -89,9 +89,11 @@ function save() {
   if (creating) return
   if (staleSeason()) return location.reload()
   try {
-    const snapshot = JSON.stringify({ game: state, sound, graduates })
+    const game = PlayerStats.checkpoint(state, savedSnapshot)
+    const snapshot = JSON.stringify({ game, sound, graduates })
     const changed = snapshot !== savedSnapshot
     localStorage.setItem(saveKey, snapshot)
+    if (game !== state) state.statHistory = game.statHistory
     savedSnapshot = snapshot
     $('save-status').textContent = ''
     MemberView.changed()
@@ -124,7 +126,9 @@ function activityMilestones(now = Date.now()) {
   }
 }
 function saveSchedule() {
-  if (save()) usage.record('schedule_changed')
+  if (!save()) return false
+  usage.record('schedule_changed')
+  return true
 }
 function practiceStarted(retry = false) {
   if (retry) usage.record('practice_retried')
@@ -448,7 +452,7 @@ function renderHeader() {
     )
     .join('')
   $('tools').innerHTML =
-    `<button class="balance" data-do="shop" aria-label="보유 금액 ${money(state.money)}, 상점 열기">${money(state.money)}</button>${menu}`
+    `<button class="balance" data-amp-block data-do="shop" aria-label="보유 금액 ${money(state.money)}, 상점 열기">${money(state.money)}</button>${menu}`
 }
 
 const swingButton = `<button class="watch" data-do="preview">${icon('play', 16)}스윙 보기</button>`
@@ -599,6 +603,7 @@ function render() {
 // Only rebuild read-only parent menus. Never replay a gameplay action on Back.
 const menuTrail = []
 const parentMenus = [
+  ['#player-stats', 'playerStats'],
   ['#training', 'training'],
   ['#today-tasks', 'todayTasks'],
   ['.record-menu', 'records'],
@@ -608,6 +613,7 @@ const parentMenus = [
   ['.pin-grid', 'markers'],
 ]
 const childMenus = new Set([
+  'playerStats',
   'trainStyles',
   'growth', 'training', 'invite', 'friends', 'near', 'lesson', 'coach', 'signature', 'putt',
   'journey', 'shotBook', 'markers', 'album', 'records', 'player', 'guide', 'tour',
@@ -637,6 +643,7 @@ function menuBack() {
 let canClose = true
 popup.addEventListener('close', () => {
   if (!popup.open) {
+    ClubJobs.detach()
     TourView.exit()
     stopMilestones()
     menuTrail.length = 0
@@ -695,7 +702,8 @@ function showTour() {
 function shop() {
   show(
     `${icon('shop', 28)} 상점`,
-    `<p>이번 시즌 내내 적용돼요.<br><b>${money(state.money)} 보유</b></p>` +
+    `<p>이번 시즌 내내 적용돼요.<br><b data-amp-block>${money(state.money)} 보유</b></p>` +
+      `<button class="option" data-do="clubStore">${icon('shop', 26)}<span><b>프로숍 · 용품 25종</b><br>오늘의 골프 전용</span>${icon('chevron', 18)}</button>` +
       g.gear
         .map((item, i) => {
           const have = state.owned.includes(i)
@@ -807,6 +815,7 @@ function growth() {
   show(
     `${icon('medal')} 특기와 성장`,
     `
+    ${PlayerStats.link()}
     <div class="growth-heading"><div>Lv. ${g.level(state)} · ${playerName()}<b>생활과 훈련으로 +${total}점</b></div><span>특기 ${awards} / 12</span></div>
     ${TrainingView.link(Date.now())}
     <button class="secondary full" data-do="studio">${icon('play', 18)} ${Journey.improved(state) ? '첫날과 스윙 비교' : '훈련 후 스윙 미리 보기'}</button>
@@ -1330,6 +1339,8 @@ function newYear() {
   scrollToStart()
 }
 const actions = {
+  clubJobs: () => ClubJobs.open('work'),
+  clubStore: () => ClubJobs.open('store'),
   ...GolfStory.actions,
   ...InviteView.actions,
   ...FriendlyView.actions,
@@ -1341,6 +1352,8 @@ const actions = {
   ...OnlineView.actions,
   ...MemberView.actions,
   ...SocialView.actions,
+  ...Arena.actions,
+  ...PlayerStats.actions,
   ...InviteGate.actions,
   ...Induction.actions,
   ...TrainingView.actions,
@@ -1441,8 +1454,9 @@ const actions = {
   set: (n, d) => {
     if (d < g.life.start(state)) return
     state.plan[d] = n
+    const preview = $('player-stats')
     popup.close()
-    saveSchedule()
+    if (saveSchedule() && preview) toast(g.activities[n].name + ' 일정을 저장했어요. 해당 시간에 확인해 주세요.')
     schedule()
     $('schedule').querySelectorAll('.day')[d]?.focus({ preventScroll: true })
   },
@@ -1665,6 +1679,7 @@ function playerDialog() {
     <div class="row">${icon(traits.body.icons[p.body])}${g.bodies[p.body].name}
       <b>주간 체력 회복 +${g.recovery(state)}</b></div>
     ${Induction.report(state)}
+    ${PlayerStats.link()}
     ${MemberView.link()}
     ${GolfStory.link(state)}
     <button class="secondary full" data-do="growth">${icon('medal')}특기와 성장 보기</button>${back()}`,
@@ -1866,6 +1881,7 @@ function startSeason() {
     if (state.phase === 'end') archiveSeason()
     const lesson = state.lesson
     state = g.create(draft)
+    PlayerStats.begin(state)
     if (draftGoal) Journey.choose(state, draftGoal)
     Induction.apply(state)
     if (lesson) state.lesson = lesson

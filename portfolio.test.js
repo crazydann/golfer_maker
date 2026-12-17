@@ -112,6 +112,66 @@ test('saved match choices are fixed options captured at action time and excluded
   assert.equal(sent.length, 7)
 })
 
+test('club games share the consent gate and send only reviewed actions and settled changes', async () => {
+  const { client, sent, env } = fixture()
+  const signal = action => portfolio.clubJob(client, action)
+  assert.equal(await signal('work_view'), false)
+  assert.equal(client.setConsent(true), true)
+  for (const invalid of [null, 42, ['tap_fit'], { toString: () => 'gear_bought' },
+    'job_0_complete', 'job_6_paid', 'job_1_paid:100', 'tap_abc@example.test', 'private_view',
+    'putt_42', 'club_3_upgrade', 'caddie_used#token', 'tap_reset', 'constructor']) {
+    assert.equal(await signal(invalid), false)
+  }
+  assert.equal(sent.length, 0)
+  const { defined } = require('./analytics/properties.json')
+  const shared = { service: 'golfer-maker', schema_version: 1, display_mode: 'browser',
+    entry_type: 'unmarked', visitor_type: 'member', identity_scope: 'member_app' }
+  async function check(action, event, props = {}) {
+    const before = sent.length
+    assert.equal(await signal(action), true, action)
+    assert.equal(sent.length, before + 1)
+    const entry = sent.at(-1).body.events[0]
+    assert.equal(entry.event_type, event)
+    assert.deepEqual(entry.event_properties, { ...shared, ...props })
+  }
+  for (const job_area of defined.job_area) await check(job_area + '_view', 'club_job_viewed', { job_area })
+  for (const job_control of defined.job_control) await check(job_control, 'club_job_action', { job_control })
+  for (const [i, job_kind] of defined.job_kind.entries()) {
+    const prefix = 'job_' + i + '_'
+    await check(prefix + 'start', 'club_job_started', { job_kind })
+    await check(prefix + 'exit', 'club_job_cancelled', { job_kind })
+    for (const job_reward of defined.job_reward) {
+      await check(prefix + job_reward, 'club_job_completed', { job_kind, job_reward })
+    }
+  }
+  for (const signal of ['drive_land', 'putt_sunk', 'putt_missed', 'hole_water', 'hole_bunker', 'hole_miss', 'hole_green']) {
+    await check(signal, 'club_job_feedback', { job_kind: signal.split('_')[0] })
+  }
+  for (const caddie_change of defined.caddie_change) {
+    await check('caddie_' + caddie_change, 'club_caddie_changed', { caddie_change })
+  }
+  for (const equipment_change of defined.equipment_change) {
+    const actions = equipment_change === 'club_upgraded'
+      ? ['club_0_upgrade', 'club_1_upgrade', 'club_2_upgrade'] : [equipment_change]
+    for (const action of actions) await check(action, 'club_equipment_changed', { equipment_change })
+  }
+  await check('load_failed', 'club_job_load_failed')
+  await check('save_failed', 'club_job_save_failed')
+  const forged = { job_reward: '10G', job_kind: 'private', job_control: 'tap_back',
+    score: 42, level: 10, balance: 100, equipment_change: 'gear_bought', email: 'private@example.test' }
+  assert.equal(await client.record('club_job_completed', forged), true)
+  assert.deepEqual(sent.at(-1).body.events[0].event_properties, shared)
+  const before = sent.length
+  env.navigator.onLine = false
+  assert.equal(await signal('job_3_paid'), false)
+  env.navigator.onLine = true
+  const pending = signal('job_3_paid')
+  client.setConsent(false)
+  assert.equal(await pending, false)
+  assert.equal(await signal('tap_store'), false)
+  assert.equal(sent.length, before)
+})
+
 test('sound settings, online matches and tours send only approved categories and drop malformed or inherited fields', async () => {
   const { client, sent } = fixture()
   client.setConsent(true)
@@ -130,9 +190,9 @@ test('sound settings, online matches and tours send only approved categories and
     ['audio_preferences_changed', 'audio_level', ['off', 'on', 'low', 'medium', 'high']],
     ['online_filter_selected', 'room_filter', ['all', 'playing', 'waiting', 'finished']],
     ['online_status_viewed', 'room_status', ['playing', 'waiting', 'finished', 'syncing', 'inviting']],
-    ['tour_setup_viewed', 'tour_type', ['career', 'daily', 'friendly']],
-    ['tour_round_started', 'tour_type', ['career', 'daily', 'friendly']],
-    ['tour_round_completed', 'tour_type', ['career', 'daily', 'friendly']],
+    ...['tour_setup_viewed', 'tour_round_started', 'tour_round_completed'].map(name =>
+      [name, 'tour_type', ['career', 'daily', 'friendly', 'duel', 'weekly']]),
+    ['arena_settled', 'result_band', ['win', 'loss', 'tie']],
     ['tour_round_resumed', 'half', ['front', 'back']],
     ['tour_round_exited', 'half', ['front', 'back']],
     ['tour_hole_completed', 'hole_index', Array.from({ length: 18 }, (_, i) => i + 1)],

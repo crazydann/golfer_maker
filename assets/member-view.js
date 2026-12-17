@@ -422,6 +422,7 @@ const MemberView = (() => {
     </aside>`
   }
 
+  let checkVisibleCard
   function card(created = false) {
     const p = member
     if (!p) return
@@ -446,15 +447,20 @@ const MemberView = (() => {
       ${logoutButton()}`)
     if (!firstView) return
 
-    // A new member's first usable card is distinct from the earlier registration.
-    // Never store a pending conversion or carry it across a dialog or account.
+    // Firestore can confirm consent after the dialog closes. Observe a fresh
+    // impression then, only if this same card is still open and visible.
     const element = $('member-card')
     const current = () => element.isConnected && popup.open && member === p &&
       !document.hidden && !$('consent-center')?.open && usage.consent() && !usage.isGuest()
     const watch = () => {
-      if (!current()) return
+      checkVisibleCard = null
+      if (!current() || !navigator.onLine) return
+      if (!usage.deliveryReady()) {
+        checkVisibleCard = watch
+        return
+      }
       observeMilestone(element, element, () => {
-        if (!current()) return
+        if (!current() || !usage.deliveryReady()) return
         usage.record('member_card_viewed')
         if (created) usage.record('membership_activated')
       })
@@ -469,6 +475,7 @@ const MemberView = (() => {
     if (usage.available()) window.ConsentCenter?.open(usage)
   }
   function paintUsage() {
+    checkVisibleCard?.()
     for (const status of document.querySelectorAll('[data-do="usageInfo"] b')) {
       status.textContent = usage.consent() ? '켜짐' : '꺼짐'
     }
@@ -730,6 +737,7 @@ const MemberView = (() => {
     if (prefers()) initialize()
     else usage.activate()
     popup.addEventListener('close', () => {
+      if (!popup.open) checkVisibleCard = null
       if (!popup.open && $('auth-password')) $('auth-password').value = ''
     })
     window.addEventListener('storage', event => {

@@ -6,7 +6,7 @@ import traceback
 
 from playwright.sync_api import sync_playwright
 
-from tools.guest_fixture import guest_page
+from tools.guest_fixture import capture_events, event_counts, guest_page
 
 
 def check(browser):
@@ -34,6 +34,10 @@ def check(browser):
         assert player == page.evaluate("state.player")
         portrait(".club-home .player", 1, 2)
         return player
+
+    def expect(**counts):
+        seen = event_counts(page)
+        assert all(seen[name] == n for name, n in counts.items()), (counts, seen)
 
     slider = page.locator("#golfer-look")
     age = page.locator("#golfer-age")
@@ -105,6 +109,16 @@ def check(browser):
         refresh()
     }""")
     end_of_season = page.evaluate("JSON.parse(localStorage.getItem(saveKey))")
+    # A new golfer starts from the default look. Cancelling keeps the finished season.
+    capture_events(page)
+    page.tap("dialog [data-do=restart]")
+    portrait("#athlete", 2, 4)
+    buttons.nth(0).tap()
+    portrait("#athlete", 0, 4)
+    expect(creator_viewed=1, golfer_creation_cancelled=0)
+    page.tap("[data-do=abandon]")
+    expect(creator_viewed=1, golfer_creation_cancelled=1)
+    assert page.evaluate("JSON.parse(localStorage.getItem(saveKey))") == end_of_season
     page.tap("[data-do=yearOffer]")
     assert page.locator("#year-look").count() == 0
     portrait("dialog .bio img", 1, 2)

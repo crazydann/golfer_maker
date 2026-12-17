@@ -908,7 +908,8 @@ const ProductUsage = (() => {
     }
     const consent = () => !!permission(account())
     const usage = { configured, available: () => !!account(), isGuest: () => account() === guest,
-      isEnabled: consent, consent, replayEnabled: () => !!(permission(account()) & REPLAY),
+      isEnabled: consent, consent, deliveryReady: () => online() && authorized(account()),
+      replayEnabled: () => !!(permission(account()) & REPLAY),
       engagementEnabled: () => !!(permission(account()) & ENGAGE), setEngagement,
       marketingEnabled: () => !!(permission(account()) & MARKETING),
       experimentNeedsReload: () => webRetired && !!(permission(account()) & ENGAGE),

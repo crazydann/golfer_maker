@@ -66,17 +66,22 @@
     <p>버튼을 누르면 Firebase의 공개 설정에서 게임 주소만 확인합니다. 각 로그인 방법과 Firestore 보안 규칙은 별도로 확인하세요.</p>
   </section>
   <section id="rules">
-    <h2>2. 두 앱의 기록 보호하기</h2>
-    <p><b>18홀 온라인 대결 업데이트</b> · 기존 프로젝트에서도 아래 통합 규칙을 한 번 게시해야 공개 모집, 친구 초대, 주간 대회와 실력 공유가 열립니다. 새 프로젝트나 별도 서버는 필요 없습니다.</p>
-    <p>아래 버튼은 골퍼 메이커와 바로얼라인의 <b>통합 보안 규칙</b>을 복사합니다. 게임 회원과 경기, 바로얼라인 가입과 운동 기록의 권한은 서로 분리됩니다.</p>
-    <p><b>게시하면 데이터베이스 규칙 전체가 교체됩니다.</b> 먼저 Firestore 규칙 탭의 기존 내용을 백업하고 복사본과 비교하세요. 운영 중인 규칙이 빠졌다면 <a href="https://github.com/crazydann/golfer_maker/blob/main/FIREBASE.md" target="_blank" rel="noreferrer">계정 공유 안내</a>에 따라 합치고 검사하세요.</p>
-    <p>두 앱의 규칙과 기존 접근 권한을 확인한 뒤 통합본 전체를 <b>게시</b>하세요. GitHub Pages 배포만으로는 Firestore에 적용되지 않습니다.</p>
-    <p>온라인 경기 초대는 7일 뒤 또는 방장이 마감한 시점에 종료됩니다. 이전 경기의 점수와 참가 자격은 유지되며 이전 링크로는 추가 참가할 수 없습니다. 업데이트된 앱의 새 경기 생성과 참가는 새 규칙을 게시한 후 작동합니다.</p>
-    <p>복사본에서 <code>arena</code>, <code>arenaClock</code>, <code>arenaStats</code>를 확인하세요. 아래 ‘Firestore 규칙 열기’에서 <b>(default) → 규칙</b>으로 이동해 편집창 내용을 검토한 통합본으로 바꾸고 <b>게시</b>를 누르세요.</p>
+    <h2>2. 두 앱의 통합 보안 규칙 게시</h2>
+    <p><b>골퍼 메이커 v50 · 바로얼라인 v8.22</b><br>두 앱이 공유하는 <code>golfer-maker-mvp</code> 프로젝트에 한 번만 게시합니다. 회원 동의 버전은 <code>20261217-pilot-v2</code>입니다.</p>
+    <ol>
+      <li><a href="https://console.firebase.google.com/project/golfer-maker-mvp/firestore/rules" target="_blank" rel="noreferrer">Firestore 규칙 탭</a>에서 <b>(default)</b>를 확인하고 기존 규칙 전체를 별도 파일에 저장하세요.</li>
+      <li>아래 <b>보안 규칙 복사</b>를 누르고 백업과 비교하세요. 운영 중인 별도 규칙이 빠졌다면 <a href="https://github.com/crazydann/golfer_maker/blob/main/FIREBASE.md" target="_blank" rel="noreferrer">계정 공유 안내</a>에 따라 먼저 합치고 검사하세요.</li>
+      <li>규칙 편집창의 내용을 통합본으로 교체하고 <b>게시</b>를 누르세요. 이미 동일한 내용이면 다시 게시할 필요가 없습니다.</li>
+    </ol>
     <button id="copy" disabled>보안 규칙 복사</button>
     <p id="status" role="status"></p>
     <textarea hidden readonly rows="5" aria-label="보안 규칙 전체"></textarea>
     <a class="step" target="_blank" rel="noreferrer" href="https://console.firebase.google.com/project/golfer-maker-mvp/firestore/rules">Firestore 규칙 열기 ↗</a>
+    <p>게시 후 두 앱을 다시 열고 회원 계정으로 각 앱에서 새 동의를 확인하세요. 골퍼 메이커에서 온라인 18홀 목록과 친구 기록 공유를 확인하세요. 기존 계정과 저장 데이터는 지우지 마세요.</p>
+    <details><summary>이번 규칙에 포함된 변경</summary>
+      <p>회원 동의와 철회 이력, 온라인 18홀과 주간 대회, 친구 기록 공유 권한을 포함합니다. 골퍼 메이커와 바로얼라인의 개인 기록은 분리됩니다.</p>
+      <p>온라인 3홀 초대는 7일 뒤 또는 방장이 마감하면 종료됩니다. 이전 경기의 점수와 참가 자격은 유지됩니다. 이전 링크로는 추가 참가할 수 없습니다.</p>
+    </details>
     <details><summary>처음 데이터베이스를 만들 때</summary>
       <p><a target="_blank" rel="noreferrer" href="https://console.firebase.google.com/project/golfer-maker-mvp/firestore">Firestore Database</a>에 기본 DB가 없을 때만 Standard · (default) · 프로덕션 모드로 만드세요. 국내 사용자 위주라면 서울을 권장합니다.</p>
     </details>

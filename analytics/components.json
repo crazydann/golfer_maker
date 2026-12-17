@@ -333,6 +333,16 @@
     }
   },
   "reviewed": {
+    "setup.html": {
+      "unkeyed:a": {
+        "count": 1,
+        "exclude": "운영자의 Firebase 규칙 관리 링크이며 게임 분석 SDK를 사용하지 않음"
+      },
+      "unkeyed:summary": {
+        "count": 1,
+        "exclude": "운영자의 통합 규칙 변경 안내이며 시범 서비스 이용자 행동에서 제외"
+      }
+    },
     "assets/approach.js": {
       "handler:click": {"count": 1, "exclude": "초기화 버튼의 고정 ID와 shot_setup_changed로 확인하며 같은 탭을 중복 집계하지 않음"},
       "id:shot-reset": {"count": 1, "screen": "shot", "event": "shot_setup_changed", "stage": "analytics/stages/duels.js", "scenario": "shot"},
@@ -589,6 +599,10 @@
       "listener:change": {
         "count": 1,
         "exclude": "여러 슬라이더의 조작 완료를 구분하는 위임 리스너. 값은 제외"
+      },
+      "listener:click": {
+        "count": 1,
+        "event": "opportunity_selected"
       }
     },
     "vendor/amplitude/client.js": {

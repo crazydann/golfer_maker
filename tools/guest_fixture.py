@@ -1,6 +1,7 @@
 """Disposable Playwright guests. No real analytics or replay for test games."""
 
 import re
+from collections import Counter
 from urllib.parse import urlsplit
 
 
@@ -22,6 +23,28 @@ def emulator_document(route, page):
     )
     assert count == 1
     return route.fulfill(response=response, body=body)
+
+
+def capture_events(page, consent=True):
+    """Keep the app's analytics calls in the page and send nothing.
+
+    The app checks consent before it reports asynchronous results, so the
+    stub also reports consent unless a test needs the real answer. Call it
+    again after each reload: calls made while a page loads are not kept.
+    """
+    page.evaluate("""consent => {
+        window.signals = []
+        usage.record = async (...args) => { signals.push(args); return false }
+        if (consent) {
+            usage.consent = () => true
+            usage.deliveryReady = () => true
+        }
+    }""", consent)
+
+
+def event_counts(page):
+    """Count the captured analytics calls by event name."""
+    return Counter(args[0] for args in page.evaluate("window.signals"))
 
 
 def isolate_analytics(page):

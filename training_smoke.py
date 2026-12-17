@@ -7,7 +7,7 @@ import traceback
 
 from playwright.sync_api import sync_playwright
 
-from tools.guest_fixture import guest_page
+from tools.guest_fixture import capture_events, event_counts, guest_page
 
 
 def check_training_guide(browser):
@@ -105,6 +105,16 @@ def check(browser):
     page.goto(getenv("GOLFER_URL", "http://127.0.0.1:8000/"))
     page.evaluate("document.fonts.ready")
     assert page.evaluate("document.documentElement.classList.contains('large')")
+    capture_events(page)
+
+    def expect(**counts):
+        captured = event_counts(page)
+        for event, count in counts.items():
+            assert captured[event] == count, (event, count, captured)
+
+    def settle():
+        # Give intersection observers two frames to report what is in view.
+        page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
 
     def saved():
         game = page.evaluate("JSON.parse(localStorage.getItem(saveKey)).game")
@@ -204,6 +214,8 @@ def check(browser):
     tap(detail)
     tap(back)
     assert page.locator(detail).evaluate("b => document.activeElement === b")
+    # Going back shows the growth report again, which is another review.
+    expect(growth_reviewed=2)
     tap(back)
     assert page.locator(".record-menu [data-do=growth]").evaluate("b => document.activeElement === b")
     assert not page.locator(back).count()
@@ -236,6 +248,7 @@ def check(browser):
     marked(tasks)
     assert "시작 가능 4" in page.locator(tasks).inner_text()
     page.reload()
+    capture_events(page)
     marked(home)
     tap(home)
     marked(start)
@@ -288,11 +301,21 @@ def check(browser):
     tap(lead)
     faded = page.locator("#training .training-focus").inner_text()
     assert "실전 Lv.1" in faded and "배운 Lv.2" in faded, faded
+    # The review offer counts once it is half visible, not again after reopening.
+    page.locator(start).scroll_into_view_if_needed()
+    page.wait_for_function("signals.some(([name]) => name === 'form_recovery_offered')")
+    tap(close)
+    tap(lead)
+    page.locator(start).scroll_into_view_if_needed()
+    settle()
+    expect(form_recovery_offered=1)
     waiting = begin(1, restore=True)
     resume("2027-01-06T00:01:00")
     assert saved() == waiting and training()["rows"][index]["active"] == 1
     restored = collect(2)
     assert "자세 Lv.2 회복" in page.locator("#training .training-earned").inner_text()
+    # Restored form is not another permanent level. Only the two earlier claims were.
+    expect(form_restored=1, skill_level_changed=2)
     page.reload()
     marked(home)
     assert saved() == restored and training()["rows"][index]["duration"] == 3600000

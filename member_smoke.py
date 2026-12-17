@@ -1,5 +1,7 @@
 """Check guest access on Pages and member-to-member play in isolated Firebase emulators."""
 
+from collections import Counter
+from contextlib import contextmanager, suppress
 import json
 from os import getenv
 import re
@@ -9,9 +11,9 @@ from time import monotonic
 import traceback
 from urllib.parse import urlsplit
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
 
-from tools.guest_fixture import emulator_document, guest_page
+from tools.guest_fixture import capture_events, emulator_document, event_counts, guest_page
 
 
 SITE = getenv("GOLFER_URL", "http://127.0.0.1:8000/").rstrip("/") + "/"
@@ -116,6 +118,66 @@ def settings(page):
     tap(page, "member")
 
 
+def expect_events(page, **counts):
+    seen = event_counts(page)
+    assert all(seen[name] == n for name, n in counts.items()), (counts, dict(seen))
+
+
+def wait_events(page, **counts):
+    """Wait for asynchronous results to be reported, then check the exact counts."""
+    with suppress(PlaywrightTimeoutError):
+        page.wait_for_function("""counts => Object.entries(counts).every(([name, n]) =>
+            signals.filter(([event]) => event === name).length >= n)""", arg=counts)
+    expect_events(page, **counts)
+
+
+def keep_events(page):
+    # restore_finished is reported just before location.reload(), which
+    # discards the captured list. Session storage survives the reload.
+    page.evaluate("""() => {
+        const record = usage.record
+        usage.record = (...args) => {
+            const kept = JSON.parse(sessionStorage.getItem('qa-events') || '[]')
+            sessionStorage.setItem('qa-events', JSON.stringify([...kept, args[0]]))
+            return record(...args)
+        }
+    }""")
+
+
+def kept_events(page):
+    return Counter(page.evaluate("JSON.parse(sessionStorage.getItem('qa-events') || '[]')"))
+
+
+def firestore_commit(url):
+    dest = urlsplit(url)
+    return dest.netloc == "127.0.0.1:8080" and dest.path.endswith("/documents:commit")
+
+
+@contextmanager
+def rejected_commit(page, collection):
+    """Reject the next emulator commit that writes to the collection, as security rules would.
+
+    Firestore does not retry a permission error, so exactly one attempt fails.
+    """
+    pending = [True]
+
+    def reject(route):
+        writes = json.loads(route.request.post_data or "{}").get("writes", [])
+        paths = [w.get("update", {}).get("name") or w.get("delete") or "" for w in writes]
+        if not pending or not any(f"/{collection}/" in path for path in paths):
+            return route.fallback()
+        pending.clear()
+        route.fulfill(status=403, json={"error": {
+            "code": 403, "status": "PERMISSION_DENIED", "message": "Rejected by the smoke test"}})
+
+    page.route(firestore_commit, reject)
+    try:
+        yield
+    finally:
+        page.unroute(firestore_commit, reject)
+    assert not pending, ("No commit was rejected", collection)
+
+
 def check_guest(browser):
     errors = []
     page = phone(browser, errors, large=True)
@@ -203,10 +265,12 @@ def check_registration_steps(browser):
     errors = []
     page = phone(browser, errors, large=True, staged=True)
     assert "가입 없이" in page.locator("#member-intro").inner_text()
+    capture_events(page)
     before = create(page, "해오름")
     settings(page)
     page.locator(".member-cover").filter(has_text="배지").wait_for()
     tap(page, "memberLogin")
+    expect_events(page, auth_screen_viewed=1, auth_started=1)
     field = page.locator("#member-name")
     submit = page.locator("[data-do=memberRegister]")
     field.fill("관리자")
@@ -226,11 +290,16 @@ def check_registration_steps(browser):
     assert "첫 티오프" in page.locator("#member-card .member-honor").inner_text()
     status = page.locator("#sync-state")
     assert "저장하는 중" in status.inner_text()
+    # The local save is not a finished account save.
+    expect_events(page, member_card_viewed=1, cloud_save_started=1, cloud_save_finished=0)
     page.evaluate("failBackup()")
     status.filter(has_text="다시 시도").wait_for()
+    expect_events(page, cloud_save_failed=1, cloud_save_finished=0)
     assert page.evaluate("JSON.parse(localStorage.getItem(saveKey)).game") == before
     tap(page, "memberBackup")
     status.filter(has_text="계정에 저장됨").wait_for()
+    # The retry is a new upload. Redrawing the open card is not another view.
+    expect_events(page, member_card_viewed=1, cloud_save_started=2, cloud_save_failed=1, cloud_save_finished=1)
     assert not page.locator(".member-welcome").count()
     # Honor tiers derive from this account's retained complete groups only.
     # No guest record, new save or change to actual gameplay is involved.
@@ -381,35 +450,52 @@ def check_member_activation(browser):
         tap(page, "memberRegister")
         page.wait_for_function("() => !!window.confirmMember")
         page.evaluate("""() => {
-          let granted = false
+          // Use the real delivery checks with an isolated network sink.
           window.signals = []
-          Object.assign(usage, {
-            consent:()=>granted, available:()=>true, isGuest:()=>false,
-            choice:()=>({here:'golf', golf:granted ? 15 : 0, baro:0, guest:false,
-              pending:!granted, save:(selection, explicit)=>{
-                granted = explicit && selection.golf === 15
-                return true
-              }}),
-            record:(...args)=>signals.push(args),
-          })
+          const env = {
+            localStorage, sessionStorage, navigator, Event,
+            location: {origin:'https://crazydann.github.io', pathname:'/golfer_maker/'},
+            dispatchEvent: event => window.dispatchEvent(event),
+            fetch: async (_, request) => {
+              signals.push(...JSON.parse(request.body).events)
+              return {ok:true}
+            },
+          }
+          const client = GolfPortfolio.create({projectKey:'test-golf', region:'US'},
+            () => MemberView.profile()?.uid, env, undefined,
+            uid => uid === 'demo' ? 'demo@example.test' : null)
+          client.bindConsentCloud(() => ({
+            readConsent: async () => null,
+            saveConsent: (head, choice, since) => new Promise(resolve => {
+              window.confirmReceipt = () => resolve({...choice, since, revision:head + 1})
+            }),
+          }))
+          Object.assign(usage, client)
           confirmMember()
         }""")
         page.locator("#consent-center[open]").wait_for()
-        assert not page.evaluate("signals.some(([n])=>n.startsWith('member'))")
-        if leave:
-            page.evaluate("popup.close()")
+        assert not page.evaluate("signals.length")
         for selector in ("data-choice=all", "data-consent=age", "data-consent=overseas", "data-consent=accept"):
             page.tap("#consent-center [" + selector + "]")
         page.locator("#consent-center").wait_for(state="detached")
+        page.wait_for_function("() => !!window.confirmReceipt")
+        page.locator("#member-card").wait_for()
+        page.evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r())))")
+        assert not page.evaluate("signals.length"), "No member events before server verification"
+        if leave:
+            page.tap(CLOSE)
+        page.evaluate("confirmReceipt()")
+        page.wait_for_function("() => usage.deliveryReady()")
         if not leave:
-            page.wait_for_function("() => signals.some(([n])=>n==='membership_activated')")
-            page.locator("#member-card").wait_for()
+            page.wait_for_function("() => signals.some(e=>e.event_type==='membership_activated')")
+            page.evaluate("dispatchEvent(new Event('consentchange'))")
             page.tap(CLOSE)
         page.evaluate("MemberView.open()")
         page.locator("#member-card").wait_for()
-        page.wait_for_function("() => signals.filter(([n])=>n==='member_card_viewed').length===" + str(1 if leave else 2))
-        assert page.evaluate("signals.filter(([n])=>n.startsWith('membership_'))") == (
-            [] if leave else [["membership_activated"]])
+        page.wait_for_function("() => signals.filter(e=>e.event_type==='member_card_viewed').length===" + str(1 if leave else 2))
+        assert page.evaluate("signals.filter(e=>e.event_type.startsWith('membership_')).map(e=>e.event_type)") == (
+            [] if leave else ["membership_activated"])
+        assert page.evaluate("signals.every(e=>e.user_id==='demo@example.test')")
         assert not errors, errors
         page.close()
     print("PASS initial member activation only on the same visible, permitted card", flush=True)
@@ -538,6 +624,7 @@ def check_email_member(browser, suffix):
     identity = "email" + suffix
     email = identity + "@example.test"
     page = phone(browser, errors, identity, large=True)
+    capture_events(page)
     golf = create(page, "아침산책")
     # A player who has already connected to an online room has a guest UID.
     guest_uid = page.evaluate("import('./assets/firebase-transport.js').then(async m => (await m.connect()).uid)")
@@ -547,7 +634,9 @@ def check_email_member(browser, suffix):
     page.locator("#auth-notice").filter(has_text="인증 링크").wait_for()
     assert not page.locator("#member-name").count()
     assert page.evaluate("localStorage.getItem('gm-session')") is None
+    expect_events(page, auth_screen_viewed=1, auth_started=1)
     page.reload()
+    capture_events(page)
     settings(page)
     page.locator("#email-verification").wait_for()
     confirm_demo_mail(page, email)
@@ -555,21 +644,29 @@ def check_email_member(browser, suffix):
     page.fill("#member-name", "아침" + suffix)
     tap(page, "memberRegister")
     page.locator("#sync-state").filter(has_text="계정에 저장됨").wait_for()
+    # Confirming the mail continues the same sign-up attempt.
+    expect_events(page, auth_started=0, member_card_viewed=1, cloud_save_started=1,
+                  cloud_save_finished=1, cloud_save_failed=0)
     profile = page.evaluate("MemberView.profile()")
     assert profile["uid"] == guest_uid
     assert email not in page.evaluate("MemberView.api().readSave().then(save => save.data)")
     page.close()
 
     restore = phone(browser, errors, identity)
+    capture_events(restore)
     restore.tap("#creator [data-do=member]")
     tap(restore, "memberEmail")
     tap(restore, "emailReset")
     restore.fill("#auth-email", email)
     tap(restore, "emailSubmit")
     restore.locator("#reset-sent").wait_for()
+    # Requesting a reset mail is not a sign-in attempt.
+    expect_events(restore, auth_screen_viewed=1, auth_started=0)
     password = "New!" + token_hex(8)
     confirm_demo_mail(restore, email, password)
     restore.reload()
+    capture_events(restore)
+    keep_events(restore)
     restore.tap("#creator [data-do=member]")
     tap(restore, "memberEmail")
     restore.fill("#auth-email", email)
@@ -580,11 +677,14 @@ def check_email_member(browser, suffix):
     restore.wait_for_function("uid => MemberView.profile()?.uid === uid", arg=guest_uid)
     assert restore.evaluate("MemberView.profile()") == profile
     assert restore.evaluate("state.player") == golf["player"]
+    kept = kept_events(restore)
+    assert (kept["auth_started"], kept["restore_finished"]) == (1, 1), kept
     restore.close()
 
     # Logging in replaces a guest who holds a seat. The guest decides first,
     # and the open room stays with the guest instead of joining the account.
     other = phone(browser, errors, "other" + suffix)
+    capture_events(other)
     create(other, "저녁산책")
     seat = guest_match(other)
     settings(other)
@@ -596,10 +696,13 @@ def check_email_member(browser, suffix):
     other.locator("dialog [data-do=memberKeepGuest]").wait_for()
     assert other.evaluate("MemberView.api().guest()") == seat
     assert other.evaluate("localStorage.getItem('gm-session')") is None
+    # The warning stops the first press before any sign-in attempt.
+    expect_events(other, match_created=1, guest_match_warning_viewed=1, auth_started=0)
     tap(other, "emailSubmit")
     other.locator("dialog [data-do=memberRestore]").wait_for()
     assert other.evaluate("MemberView.profile()") == profile
     assert other.evaluate(GUEST_BOOK) == [seat]
+    expect_events(other, guest_match_warning_viewed=1, auth_started=1)
     other.close()
 
     # If the game was closed while reading the mail, Auth can load the
@@ -621,11 +724,15 @@ def check_email_member(browser, suffix):
 def check_guest_seats(browser, errors, identity, number):
     # The same Google account was registered in another browser.
     page = phone(browser, errors, identity, large=True)
+    capture_events(page)
     create(page, "새벽연습")
     seat = guest_match(page)
     settings(page)
     tap(page, "memberLogin")
-    page.locator("#guest-seats").filter(has_text="온라인 경기 1개").wait_for()
+    warning = page.locator("#guest-seats")
+    warning.filter(has_text="온라인 경기 1개").wait_for()
+    warning.scroll_into_view_if_needed()
+    wait_events(page, guest_match_warning_viewed=1, auth_started=1)
     tap(page, "memberKeepGuest")
     page.wait_for_function("() => !popup.open")
     assert page.evaluate("MemberView.api().guest()") == seat
@@ -633,11 +740,15 @@ def check_guest_seats(browser, errors, identity, number):
     assert page.evaluate("uid => OnlineSync.seats(uid)", seat) == 1
     settings(page)
     tap(page, "memberLogin")
-    page.locator("#guest-seats").wait_for()
+    warning.wait_for()
+    warning.scroll_into_view_if_needed()
+    # Each login attempt shows its own warning.
+    wait_events(page, guest_match_warning_viewed=2, auth_started=2)
     tap(page, "memberLeaveGuest")
     page.locator("dialog [data-do=memberRestore]").wait_for()
     assert page.evaluate("MemberView.profile().number") == number
     assert page.evaluate(GUEST_BOOK) == [seat]
+    expect_events(page, match_created=1, guest_match_warning_viewed=2, auth_started=2)
     page.close()
     print("PASS Google login asks a guest with an open online match, keeps or leaves it", flush=True)
 
@@ -709,11 +820,15 @@ def check_members(browser):
     host_id = "alice" + suffix
     name, friend = "마스터A" + suffix, "마스터B" + suffix
     host = phone(browser, errors, host_id)
+    capture_events(host)
     golf = create(host, "해오름")
     shared_uid = companion_login(host)
     number = register(host, name, shared_uid=shared_uid)
+    # Switching accounts shows the sign-in choices again. Each login is one attempt.
+    expect_events(host, auth_screen_viewed=2, auth_started=2, member_card_viewed=1)
     check_guest_seats(browser, errors, host_id, number)
     guest = phone(browser, errors, "bob" + suffix, large=True)
+    capture_events(guest)
     create(guest, "한강주말골퍼")
     assert register(guest, friend, duplicate=name, email="bob" + suffix + "@example.test") != number
     print("PASS Google and verified email registration, nickname conflict and distinct member numbers", flush=True)
@@ -721,6 +836,9 @@ def check_members(browser):
     # A request is not a friendship. The recipient must see the notification and opt in.
     guest.tap(CLOSE)
     tap(host, "social")
+    tap(host, "socialShare")
+    expect_events(host, friend_link_prepared=1)
+    tap(host, "socialBack")
     tap(host, "socialAdd")
     host.fill("#social-term", friend)
     tap(host, "socialFind")
@@ -729,16 +847,28 @@ def check_members(browser):
     guest.tap(HOME)
     guest.locator("dialog [data-do=social] i.bang").wait_for()
     tap(guest, "social")
-    guest.locator("dialog [data-do=socialAccept] i.bang").wait_for()
+    accept = guest.locator("dialog [data-do=socialAccept]")
+    accept.locator("i.bang").wait_for()
+    accept.scroll_into_view_if_needed()
+    wait_events(guest, friend_request_seen=1)
     tap(guest, "socialAccept")
     for page, opponent in ((host, friend), (guest, name)):
         page.locator(".social-row[data-do=socialPlayer]").filter(has_text=opponent).wait_for()
+    # Only the requester's screen turns a pending request into a new friendship.
+    wait_events(host, friend_search_finished=1, friend_request_sent=1, friendship_confirmed=1)
+    expect_events(guest, friend_request_seen=1, friendship_confirmed=0)
     print("PASS friend search, incoming red dots and mutual acceptance", flush=True)
 
     tap(host, "socialPlayer")
+    with rejected_commit(host, "challenges"):
+        tap(host, "socialSend")
+        host.locator("#social [role=alert]").filter(has_text="초대를 보내지 못했어요").wait_for()
+    expect_events(host, match_created=1, match_invitation_failed=1)
+    # Sending again reuses the room made for the failed invitation.
     tap(host, "socialSend")
     waiting = host.locator(".online-summary[data-status=waiting]").filter(has_text="수락 대기")
     waiting.wait_for()
+    expect_events(host, match_created=1, match_invitation_failed=1)
     guest.locator("dialog [data-do=socialJoin] i.bang").wait_for()
     # Viewing and closing an invitation must not send a decline.
     tap(guest, "socialJoin")
@@ -755,6 +885,7 @@ def check_members(browser):
     tap(guest, "onlineJoin")
     host.locator("#online-room .online-seat[data-id='2']").wait_for()
     host.locator(".online-summary[data-status=playing]").wait_for()
+    wait_events(guest, match_joined=1, match_entry_failed=0)
     for i in range(1, 4):
         shot(host, i, i % 2)
         guest.locator(f"#online-room .online-seat[data-id='1'][data-holes='{i}']").wait_for()
@@ -801,9 +932,26 @@ def check_members(browser):
     assert restore.evaluate("OnlineSync.rooms().length === 0")
     check_arena(host, guest)
     assert not errors, errors
-    for page in (restore, guest, host):
-        page.close()
+    restore.close()
     print("PASS recovery of the same member and golfer in a fresh browser", flush=True)
+
+    host.tap(CLOSE)
+    host.tap(HOME)
+    tap(host, "social")
+    tap(host, "socialPlayer")
+    host.tap("dialog #social summary")
+    tap(host, "socialDelete")
+    with rejected_commit(host, "relations"):
+        tap(host, "socialConfirm")
+        wait_events(host, friend_relation_failed=1, friend_relation_changed=0)
+    tap(host, "socialConfirm")
+    host.locator("#social .social-note").filter(has_text="친구 목록을 업데이트했어요").wait_for()
+    expect_events(host, friend_relation_failed=1, friend_relation_changed=1, friend_request_sent=1,
+                  friendship_confirmed=1)
+    assert not errors, errors
+    for page in (guest, host):
+        page.close()
+    print("PASS a failed friend removal, its retry and one report for each outcome", flush=True)
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@ from shutil import which
 
 from playwright.sync_api import sync_playwright
 
-from tools.guest_fixture import guest_page, isolate_analytics
+from tools.guest_fixture import capture_events, event_counts, guest_page, isolate_analytics
 
 
 def check_onboarding(browser):
@@ -50,6 +50,10 @@ def check_onboarding(browser):
         scope = popup if popup.is_visible() else page
         scope.locator(selector + ":visible").first.click()
         check_width(action)
+
+    def expect(**counts):
+        seen = event_counts(page)
+        assert all(seen[name] == n for name, n in counts.items()), (counts, seen)
 
     def badge(action, active=True):
         prefix = "nav " if action == "putt" else ""
@@ -145,10 +149,23 @@ def check_onboarding(browser):
     assert page.locator(".timeline").is_visible() and not page.locator(".club-home").count()
     click("home")
     assert saved() == paid
+    # Opening an offer spends nothing. Confirming saves one purchase in game G.
+    capture_events(page)
+    click("shop")
+    click("buy", 4)
+    assert saved() == paid
+    expect(shop_offer_viewed=1, gear_purchased=0)
+    click("confirm", 4)
+    bought = saved()
+    price = page.evaluate("g.gear[4].price")
+    assert bought["owned"] == [4] and bought["money"] == paid["money"] - price
+    assert popup.locator('[data-do=buy][data-n="4"]').is_disabled()
+    expect(shop_offer_viewed=1, gear_purchased=1)
+    click("close")
     click("markers")
     click("equip", 1)
     equipped = saved()
-    assert equipped["marker"] == 1 and equipped["money"] == paid["money"]
+    assert equipped["marker"] == 1 and equipped["money"] == bought["money"]
     page.reload()
     assert not banner.count()
     if configured:

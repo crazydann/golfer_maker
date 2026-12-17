@@ -25,6 +25,25 @@ PEER_PROJECT = re.search(r"\b" + PEER + r": '(US:[a-f0-9]{32})'", (ROOT / "vendo
 MEMBER = "demoSharedMember01"
 EMAIL = "verified+profile@example.test"
 REPLAY_ID = "[Amplitude] Session Replay ID"
+DEFINED = {e["name"] for e in json.loads((ROOT / "analytics/events.json").read_text())["events"]
+           if e["status"] == "defined"}
+# A home screen launch, as installed apps and iOS report it.
+STANDALONE = """
+    Object.defineProperty(navigator, 'standalone', {get: () => true})
+    const media = window.matchMedia.bind(window)
+    window.matchMedia = query => /display-mode:\\s*standalone/.test(query) ? media('all') : media(query)
+"""
+# Switch to another app and back without ending the session.
+RETURN = """() => {
+    for (const hidden of [true, false]) {
+        Object.defineProperty(document, 'hidden', {configurable: true, get: () => hidden})
+        Object.defineProperty(document, 'visibilityState', {configurable: true,
+            get: () => hidden ? 'hidden' : 'visible'})
+        document.dispatchEvent(new Event('visibilitychange'))
+    }
+    delete document.hidden
+    delete document.visibilityState
+}"""
 ENDPOINT = "https://api2.amplitude.com/2/httpapi"
 CONFIG = "https://sr-client-cfg.amplitude.com/config/"
 UPLOAD = "https://api-sr.amplitude.com/sessions/v2/track?"
@@ -532,7 +551,7 @@ def competition_replay(page, receiver):
     print(SERVICE, "verified personal stats, rival and arena masking with readable controls")
 
 
-def guest_entry(browser, query=""):
+def guest_entry(browser, query="", standalone=False):
     # Follow a real first visit from the public route. No patched identity or SDK
     # hooks, and the receiver terminates every request locally.
     context = browser.new_context(service_workers="block", viewport={"width": 390, "height": 844},
@@ -546,6 +565,8 @@ def guest_entry(browser, query=""):
     page = context.new_page()
     page.on("pageerror", lambda error: receiver.errors.append(str(error)))
     base = ORIGIN + SCOPE
+    if standalone:
+        page.add_init_script(STANDALONE)
     if private:
         page.add_init_script(f"localStorage.setItem('{SERVICE}.analytics.v3.declined', '20261216')")
     elif sms:
@@ -645,9 +666,19 @@ def guest_entry(browser, query=""):
     assert expected <= receiver.additions, "Replay lost public controls added after navigation"
     if GOLF and sms:
         competition_replay(page, receiver)
+    launched = int(standalone and "standalone_opened" in DEFINED)
+    assert len(receiver.properties("standalone_opened")) == launched, "Wrong display mode"
+    if "session_resumed" in DEFINED:
+        page.evaluate(RETURN)
+        until(page, lambda: receiver.properties("session_resumed"), "Missing return to the session")
+        page.wait_for_timeout(250)
+        assert len(receiver.properties("session_resumed")) == 1
+        assert len(receiver.properties("session_started")) == 1, "A short break started a new session"
+        assert len({(e["device_id"], e["session_id"]) for e in receiver.events}) == 1
     assert not receiver.errors, receiver.errors
     context.close()
-    print(SERVICE, "verified pilot guest entry and first action", "SMS" if sms else "plain")
+    print(SERVICE, "verified pilot guest entry, first action and return",
+          "SMS" if sms else "home screen" if standalone else "plain")
 
 
 def guest_controls(browser, legacy):
@@ -823,6 +854,7 @@ if __name__ == "__main__":
             heatmaps(chromium)
             heatmaps(chromium, short=True)
             guest_entry(chromium)
+            guest_entry(chromium, standalone=True)
             guest_entry(chromium, "?via=sms")
             guest_entry(chromium, "?via=sms&extra=" + PRIVATE)
             guest_controls(chromium, 2)

@@ -7,13 +7,14 @@ from urllib.parse import urldefrag
 
 from playwright.sync_api import sync_playwright
 
-from tools.guest_fixture import guest_page
+from tools.guest_fixture import capture_events, event_counts, guest_page
 
 
 SITE = getenv("GOLFER_URL", "http://127.0.0.1:8000/")
 HOME = "#schedule [data-do=friends]"
 CLOSE = "dialog .dialog-head [data-do=close]"
 FOCUS = "#friend-tee [data-do=friendFocus]"
+SECOND_ROW = "#friend-board .friend-table .friend-standing:nth-child(2)"
 HOST = "바닷길친구들"
 GUEST = "마지막홀버디"
 
@@ -103,6 +104,19 @@ def par_labels(page):
     return labels
 
 
+def expect(page, **counts):
+    found = event_counts(page)
+    for event, count in counts.items():
+        assert found[event] == count, (event, count, found)
+
+
+def leaderboard(page, views):
+    # An open board counts once, when its second row is at least half visible.
+    page.locator(SECOND_ROW).scroll_into_view_if_needed()
+    page.wait_for_function("n => signals.filter(([e]) => e === 'leaderboard_viewed').length >= n", arg=views)
+    expect(page, leaderboard_viewed=views)
+
+
 def check(browser):
     errors = []
     host = phone(browser, SITE, errors)
@@ -118,6 +132,7 @@ def check(browser):
 
     # Reloading must resume without rerolling a hole or restoring spent focus.
     host.reload()
+    capture_events(host)
     assert host.locator(HOME + " i.bang").count() == 1
     tap(host, "#nav [data-do=records]")
     assert host.locator(".record-menu [data-do=friends] i.bang").count() == 1
@@ -140,17 +155,23 @@ def check(browser):
     assert (owner["name"], owner["picks"], owner["focus"]) == (HOST, [1, 0, 1], 0)
     assert first == [{"id": owner["id"], "total": sum(owner["scores"]), "place": 1}]
     assert season(host) == host_save
+    # A solo scorecard has no second row and is not a leaderboard.
+    expect(host, leaderboard_viewed=0)
 
     guest = phone(browser, invite, errors, large=True)
+    capture_events(guest)
     guest.locator("#creator .friend-welcome").wait_for()
     assert guest.evaluate("localStorage.getItem(saveKey)") is None
     tap(guest, '#creator [data-field=gender][data-n="0"]')
     guest.fill("#golfer-name", GUEST)
+    # The link waits for a golfer, then opens as an invitation to join.
     tap(guest, "[data-do=begin]")
+    expect(guest, invite_opened=1, match_invite_viewed=1, link_round_joined=0)
     guest_save = season(guest)
     assert guest_save["player"]["gender"] == "female"
     assert par_labels(guest) == order
     tap(guest, "dialog [data-do=friendJoin]")
+    expect(guest, link_round_joined=1)
     # A double tap with animations disabled must never play the following hole.
     guest.locator('#friend-tee [data-do=friendPlay][data-n="0"]').dblclick(delay=20)
     guest.locator('#friend-tee[data-hole="2"]').wait_for()
@@ -158,9 +179,11 @@ def check(browser):
     assert guest.locator("#friend-tee .friend-target").inner_text().strip()
     hole(guest, 3, 0)
     standings = board(guest, 2)
+    leaderboard(guest, 1)
     assert par_labels(guest) == order
     team = guest.locator(".friend-team strong").inner_text()
     reply, players = share(guest)
+    expect(guest, invite_opened=1, match_invite_viewed=1, link_round_joined=1, leaderboard_viewed=1)
     assert players[0] == owner and len(players) == 2
     other = players[1]
     assert other["id"] != owner["id"]
@@ -177,8 +200,12 @@ def check(browser):
     host.fill("#friend-input", reply[:-2] + "!!")
     tap(host, "dialog [data-do=friendRead]")
     host.locator('dialog [role=alert]').wait_for()
+    expect(host, invite_opened=0)
     host.fill("#friend-input", reply)
     tap(host, "dialog [data-do=friendRead]")
+    # A result link previews the merged standings. It is not an invitation,
+    # merging is not a join, and only the saved board counts as a leaderboard.
+    expect(host, invite_opened=1, match_invite_viewed=0, leaderboard_viewed=0)
     assert par_labels(host) == order
     assert host.locator("#friendly .friend-standing").count() == 2
     assert not host.locator(".friend-turn").count(), "Do not present unmerged scores as a completed round"
@@ -186,11 +213,17 @@ def check(browser):
     assert host.evaluate("JSON.parse(localStorage['golfer-maker-friends-1'])[0].others") == []
     tap(host, "dialog [data-do=friendMerge]")
     assert board(host, 2) == standings
+    leaderboard(host, 1)
+    expect(host, link_round_joined=0)
 
     # Opening the received link again must not add a seat or duplicate the room.
     tap(host, CLOSE)
     host.goto(reply)
     assert board(host, 2) == standings
+    # Only the hash changed, so this page took the link without reloading.
+    # It counts as another opening and another board, never as a join.
+    leaderboard(host, 2)
+    expect(host, invite_opened=2, match_invite_viewed=0, link_round_joined=0)
     tap(host, CLOSE)
     host.reload()
     tap(host, HOME)

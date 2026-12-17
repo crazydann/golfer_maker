@@ -3,11 +3,16 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      firebase_only:
+        description: 'Verify the candidate rules and both multiplayer flows before publishing'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 concurrency:
-  group: published-game
+  group: ${{ inputs.firebase_only && 'firebase-preflight' || 'published-game' }}
   cancel-in-progress: true
 env:
   GOLFER_URL: https://crazydann.github.io/golfer_maker/
@@ -47,6 +52,7 @@ jobs:
             'node tools/firestore-rules.mjs && python online_smoke.py && python member_smoke.py'
 
   release:
+    if: ${{ !inputs.firebase_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

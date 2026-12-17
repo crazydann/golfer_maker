@@ -1,3 +1,4 @@
+import { cleanInteraction, pageFor, urlPlugin } from './heatmaps.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { cleanPacket, configResponse, privacyConfig } from './privacy.js'
@@ -107,4 +108,57 @@ test('public slider and switch state survive across batches and are forgotten on
 test('unknown packet and plugins fail closed', () => {
   assert.throws(() => cleanPacket(packet(99, []), surface()))
   assert.equal(cleanPacket(packet(1, [[6, { data: sentinel }]]), surface()), null)
+})
+
+test('heatmap collection requires an explicit remote grant and keeps timestamp precision', () => {
+  const enabled = flag => configResponse({ configs: { sessionReplay: {
+    sr_interaction_config: { enabled: flag, batch: true, ugcFilterRules: [sentinel], trackEveryNms: 1 },
+    sr_logging_config: { enabled: true }, sr_semantic_config: { enabled: true },
+  } } }).configs.sessionReplay
+  for (const flag of [false, 'true', 1, undefined]) assert.equal(enabled(flag).sr_interaction_config, undefined)
+  assert.deepEqual(enabled(true).sr_interaction_config, { enabled: true, batch: false })
+  assert.equal(enabled(true).sr_logging_config, undefined)
+  assert.equal(enabled(true).sr_semantic_config, undefined)
+})
+
+test('replay markers contain only fixed reporting URLs and safe display dimensions', () => {
+  const home = 'https://crazydann.github.io/golfer_maker/'
+  assert.equal(pageFor('home'), home)
+  for (const id of [null, '#home', 'account', 'creator', 'workout', 'stats', 'settings', '__proto__', sentinel])
+    assert.equal(pageFor(id), 'about:blank')
+  const marker = url => [6, { plugin: urlPlugin, payload: { type: 'url-change-event', href: url,
+    title: sentinel, viewportWidth: 390, viewportHeight: 844, id: sentinel } }]
+  const raw = packet(1, [[4, { href: home, width: 390, height: 844, title: sentinel }],
+    marker(home), marker(home + '?code=' + sentinel), marker(href), marker(home + '#home'),
+    [6, { plugin: 'amplitude/other', payload: { href: home } }]])
+  const clean = cleanPacket(raw, { heatmaps: true })
+  assert.ok(!clean.includes(sentinel) && !clean.includes('example.invalid'))
+  const values = JSON.parse(clean).events.map(e => JSON.parse(e).data)
+  assert.deepEqual(values[0], { href: home, width: 390, height: 844 })
+  assert.deepEqual(values.slice(1).map(e => e.payload.href), [home, 'about:blank', 'about:blank', 'about:blank'])
+  assert.equal(JSON.parse(cleanPacket(raw, {})).events.length, 1)
+})
+
+test('click and scroll packets reject unreviewed fields, arbitrary selectors and private pages', () => {
+  const surface = { selectors: new Set(['.button', '#start']) }
+  const base = { type: 'click', pageUrl: pageFor('home'), viewportWidth: 390, viewportHeight: 844,
+    timestamp: 1700000000123, count: 1, x: 34, y: 321, selector: '#start > .button:nth-child(2) svg' }
+  const send = (fields, scroll) => cleanInteraction(JSON.stringify({ version: 1, events: [
+    { ...base, ...fields, title: sentinel, extra: href },
+  ] }), surface, scroll)
+  assert.deepEqual(JSON.parse(send({})).events, [base])
+  for (const selector of ['#' + sentinel, '.' + sentinel, '[href="' + href + '"]', 'a:hover', 'input', 'button#id', 'button:nth-child(4242424242424242)']) {
+    assert.equal(JSON.parse(send({ selector })).events[0].selector, undefined)
+  }
+  for (const fields of [{ pageUrl: href }, { pageUrl: 'about:blank' }, { pageUrl: base.pageUrl + '#x' },
+    { type: 'network' }, { count: 2 }, { x: -1 }, { y: sentinel }, { viewportHeight: null }, { timestamp: href }])
+    assert.equal(send(fields), null)
+  const swipe = { type: 'scroll', maxScrollX: 0, maxScrollY: 100, maxScrollWidth: 390, maxScrollHeight: 944 }
+  assert.equal(send(swipe), null)
+  assert.equal(send({}, true), null)
+  assert.equal(send({ ...swipe, maxScrollY: sentinel }, true), null)
+  const scroll = JSON.parse(send(swipe, true)).events[0]
+  assert.equal(scroll.maxScrollY, 100)
+  assert.ok(!('selector' in scroll || 'x' in scroll || 'title' in scroll || 'extra' in scroll))
+  assert.equal(cleanInteraction(JSON.stringify({ version: 99, events: [base] }), surface), null)
 })

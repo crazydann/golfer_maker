@@ -27,7 +27,7 @@ const GolfPortfolio = (() => {
     adjustment_reversed: [false, true],
   }
   const product = {
-    version: '48.0',
+    version: '49.0',
     service: 'golfer-maker', path: '/golfer_maker/',
     marketingEvent: 'pilot_training_home_viewed',
     eventOptions: {

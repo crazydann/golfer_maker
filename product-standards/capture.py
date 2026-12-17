@@ -131,12 +131,16 @@ def check_key(value):
 
 
 class Receiver:
-    def __init__(self, *, guest=False, linked=False, capture_guest=False, remote_light=False):
+    def __init__(self, *, guest=False, linked=False, capture_guest=False, remote_light=False, heatmaps=False, min_ms=0):
         self.guest = guest
         self.capture = not guest or capture_guest
         self.remote_light = remote_light
         self.scope = ("guest" if guest else "member") + ("_linked" if linked else "_app")
         self.events = []
+        self.heatmaps = heatmaps
+        self.min_ms = min_ms
+        self.interactions = []
+        self.pages = []
         self.frames = []
         self.snapshot = set()
         self.additions = set()
@@ -196,6 +200,12 @@ class Receiver:
             check_key(url.path.split("/")[-1])
             # Leave sample rate at the app default to test the local 100% setting.
             result = {"configs": {"sessionReplay": {"sr_sampling_config": {"capture_enabled": self.capture}}}}
+            if self.min_ms:
+                result["configs"]["sessionReplay"]["sr_sampling_config"]["min_session_duration_ms"] = self.min_ms
+            if self.heatmaps or not self.capture:
+                result["configs"]["sessionReplay"]["sr_interaction_config"] = {"enabled": True, "batch": True}
+            if self.heatmaps:
+                result["configs"]["sessionReplay"]["sr_privacy_config"] = {"maskSelector": [".remote-mask"]}
             if self.remote_light:
                 result["configs"]["sessionReplay"]["sr_privacy_config"] = {"defaultMaskLevel": "light"}
         elif request.url == ENDPOINT:
@@ -218,15 +228,40 @@ class Receiver:
             result = {"code": 200, "events_ingested": len(payload["events"])}
         elif request.url.startswith(UPLOAD):
             assert self.capture, "Replay uploaded despite a remote kill switch"
-            assert "x-client-url" not in request.headers and "referer" not in request.headers
+            assert "referer" not in request.headers
+            root = ORIGIN + SCOPE
+            public = {root, root + "daily", root + "weekly"} if GOLF else {root, root + "exercises"}
+            header = request.headers.get("x-client-url")
+            assert header is None or (self.heatmaps and header in public)
             assert request.method == "POST"
             check_key(request.headers["authorization"].removeprefix("Bearer "))
-            assert float(request.headers["x-client-sample-rate"]) == 1
             params = parse_qs(url.query)
             link = params["device_id"][0] + "/" + params["session_id"][0]
+            if params["type"] == ["interaction"]:
+                assert self.heatmaps and payload["version"] == 1
+                assert link in {e[REPLAY_ID] for e in self.properties("replay_started")}
+                for event in payload["events"]:
+                    assert event["type"] in {"click", "scroll"} and event["pageUrl"] in public
+                    assert event["viewportWidth"] and event["viewportHeight"]
+                    self.interactions.append(event)
+                return route.fulfill(json={}, headers=headers)
+            assert params["type"] == ["replay"]
+            if payload["version"] == 1:
+                assert float(request.headers["x-client-sample-rate"]) == 1
+                assert request.headers["x-client-version"] == "1.55.6"
+            else:
+                assert payload["version"] == 2  # pagehide beacon
             for raw in payload["events"]:
                 frame = json.loads(raw) if isinstance(raw, str) else raw
                 self.frames.append((link, frame["type"]))
+                if frame["type"] in {4, 6}:
+                    data = frame["data"]
+                    if frame["type"] == 6:
+                        assert self.heatmaps and data["plugin"] == "amplitude/url-tracking@1"
+                        data = data["payload"]
+                        assert data["title"] == "" and data["type"] == "url-change-event"
+                    assert data["href"] == "about:blank" or (self.heatmaps and data["href"] in public)
+                    self.pages.append(data["href"])
                 if frame["type"] == 2:
                     self.inspect_node(frame["data"]["node"], self.snapshot)
                 elif frame["type"] == 3 and frame["data"]["source"] == 0:
@@ -350,7 +385,7 @@ class ConsentForm:
 def exercise(browser):
     context = browser.new_context(service_workers="block", viewport={"width": 390, "height": 844},
                                   has_touch=True, is_mobile=True, reduced_motion="reduce")
-    receiver = Receiver()
+    receiver = Receiver(heatmaps=True)
     context.route("**/*", receiver.intercept)
     page = context.new_page()
     page.set_default_timeout(30000)
@@ -441,6 +476,7 @@ def exercise(browser):
     ui.check_unselected()
     count = len(receiver.calls)
     assert not page.evaluate("__client.record('service_opened')")
+    page.evaluate("window.dispatchEvent(new Event('pagehide'))")
     page.wait_for_timeout(350)
     assert len(receiver.calls) == count, "Traffic after withdrawal"
     assert page.evaluate("typeof ProductReplay === 'object' && !Object.keys(ProductReplay.properties()).length")
@@ -664,11 +700,94 @@ def guest_controls(browser, legacy):
     print(SERVICE, "verified guest opt-in, remote disable and withdrawal at 320px")
 
 
+def heatmaps(browser, *, short=False):
+    base = ORIGIN + SCOPE
+    context = browser.new_context(service_workers="block", viewport={"width": 390, "height": 700},
+                                  has_touch=True, is_mobile=True, reduced_motion="reduce")
+    receiver = Receiver(guest=True, capture_guest=True, heatmaps=True, min_ms=60000 if short else 0)
+    context.route("**/*", receiver.intercept)
+    context.route_web_socket("**/*", lambda socket: socket.close())
+    page = context.new_page()
+    page.on("pageerror", lambda error: receiver.errors.append(str(error)))
+    page.goto(base)
+    ui = ConsentForm(page)
+    ui.check_unselected()
+    assert not receiver.calls
+    ui.save()
+    until(page, lambda: receiver.properties("replay_started"), "Recording missing before heatmap test")
+    if GOLF:
+        page.tap("[data-do=begin]")
+        page.locator("[data-do=schedule]").wait_for()
+    def showing(view):
+        screens = receiver.properties("screen_viewed")
+        return screens and screens[-1]["screen_id"] == view
+
+    until(page, lambda: showing("home"), "No home")
+    # Private subtrees, remote masks and unreviewed selectors are excluded.
+    page.evaluate("""marker => {
+        document.title = marker
+        const box = document.createElement('div')
+        box.innerHTML = '<button data-private>skip</button><button class="remote-mask">remote</button><button>public</button>'
+        box.lastChild.id = marker
+        box.style = 'position:fixed;top:90px;left:40px;z-index:9999'
+        box.id = 'heatmap-fixture'
+        document.body.append(box)
+    }""", PRIVATE)
+    page.tap("#heatmap-fixture [data-private]")
+    page.tap("#heatmap-fixture .remote-mask")
+    page.tap("#heatmap-fixture button:last-child")
+    page.evaluate("document.querySelector('#heatmap-fixture').remove()")
+    page.evaluate("""golf => {
+        const box = document.createElement('div')
+        box.style.height = '1300px'
+        const root = golf ? document.getElementById('game-scroll') : document.body
+        root.append(box)
+        ;(golf ? root : window).scrollTo(0, 120)
+    }""", GOLF)
+    page.wait_for_timeout(200)
+    initial_scroll = page.evaluate("document.getElementById('game-scroll').scrollTop" if GOLF else "scrollY")
+    assert initial_scroll > 0
+    routes = [("[data-do=schedule]", "daily"), ("[data-do=weekTab]", "weekly"),
+              ("[data-do=dayTab]", "daily")] if GOLF else [
+                  ('a[href="#exercises"]', "exercises"), ('a[href="#home"]', "home")]
+    for selector, screen in routes:
+        page.tap(selector)
+        until(page, lambda: showing(screen), "Missing route " + screen)
+    page.wait_for_timeout(200)
+    page.evaluate("window.dispatchEvent(new Event('blur'))")
+    page.wait_for_timeout(450)
+    page.evaluate("window.dispatchEvent(new Event('pagehide'))")
+    if short:
+        page.wait_for_timeout(500)
+        assert not receiver.interactions and not receiver.frames and not receiver.errors, "Minimum duration bypassed"
+        context.close()
+        print(SERVICE, "verified minimum recording duration also gates clicks and scroll beacons")
+        return
+    until(page, lambda: len(receiver.interactions) >= 2 * (len(routes) + 1), "Missing heatmap click or scroll")
+    page.wait_for_timeout(120)
+    clicks = [e for e in receiver.interactions if e["type"] == "click"]
+    scrolls = [e for e in receiver.interactions if e["type"] == "scroll"]
+    expected = [base] + [base + ("" if view == "home" else view) for _, view in routes]
+    assert clicks[1]["y"] < clicks[1]["viewportHeight"], "Scroll offset added to the fixed navigation"
+    assert "selector" not in clicks[0], "Unapproved element ID in heatmap"
+    assert any("selector" in e for e in clicks[1:]), "Missing public control selectors"
+    assert [e["pageUrl"] for e in clicks] == [base] + expected[:-1]
+    assert [e["pageUrl"] for e in scrolls] == expected
+    assert scrolls[0]["maxScrollY"] >= initial_scroll
+    assert scrolls[-1]["maxScrollY"] < initial_scroll, "Scroll depth leaked into the next screen"
+    assert [url for url in receiver.pages if url != "about:blank"] == (expected if GOLF else [base] + expected)
+    assert not receiver.errors, receiver.errors
+    context.close()
+    print(SERVICE, "verified opt-in heatmaps, mobile taps, public URLs, per-view scroll and private exclusions")
+
+
 if __name__ == "__main__":
     with sync_playwright() as pw:
         chromium = pw.chromium.launch(executable_path=which("google-chrome") or which("chromium"),
                                       args=["--host-resolver-rules=MAP * ~NOTFOUND"])
         try:
+            heatmaps(chromium)
+            heatmaps(chromium, short=True)
             guest_entry(chromium)
             guest_entry(chromium, "?via=sms")
             guest_entry(chromium, "?via=sms&extra=" + PRIVATE)

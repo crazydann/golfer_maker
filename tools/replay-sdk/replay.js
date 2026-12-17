@@ -1,6 +1,7 @@
 // A new SDK instance per opt-in prevents old timers, buffers and callbacks from
 // being attached to a different user on a shared browser.
-import { SessionReplay } from '@amplitude/session-replay-browser/lib/esm/session-replay'
+import { ScreenReplay } from './recorder.js'
+import { cleanInteraction, pageFor } from './heatmaps.js'
 import { cleanPacket, configResponse, layouts, privacyConfig } from './privacy.js'
 
 const property = '[Amplitude] Session Replay ID'
@@ -26,11 +27,11 @@ function properties() {
   return run.id ? { [property]: run.id } : {}
 }
 
-async function start({ projectKey, deviceId, sessionId, allowed }) {
+async function start({ projectKey, deviceId, sessionId, allowed, screen }) {
   stop()
   const controller = new AbortController()
   const { signal } = controller
-  const sdk = new SessionReplay()
+  const sdk = new ScreenReplay()
   const keyPrefix = projectKey.slice(0, 10)
   const startKey = 'AMP_SR_START_' + keyPrefix + '_' + sessionId
   const configKey = 'AMP_remote_config_' + keyPrefix
@@ -54,6 +55,7 @@ async function start({ projectKey, deviceId, sessionId, allowed }) {
       if (!response.ok) return response
       const safe = configResponse(await response.json())
       if (!safe || !live()) return new Response(null, { status: 403 })
+      layout.heatmaps = safe.configs.sessionReplay.sr_interaction_config?.enabled === true
       return new Response(JSON.stringify(safe), { headers: { 'Content-Type': 'application/json' } })
     } finally {
       signal.removeEventListener('abort', abort)
@@ -61,15 +63,29 @@ async function start({ projectKey, deviceId, sessionId, allowed }) {
     }
   }
 
-  async function handleSendEvents({ url, headers, body, keepalive }) {
-    const params = new URLSearchParams({ device_id: deviceId, session_id: sessionId, type: 'replay' })
-    if (!live() || url !== 'https://api-sr.amplitude.com/sessions/v2/track?' + params) {
-      return new Response(null, { status: 403 })
-    }
-    const clean = cleanPacket(body, layout)
+  const endpoint = type => 'https://api-sr.amplitude.com/sessions/v2/track?' +
+    new URLSearchParams({ device_id: deviceId, session_id: sessionId, type })
+  const interactions = endpoint('interaction')
+  const recordings = endpoint('replay')
+  sdk.scope = { deviceId, sessionId, screen, live, sendScroll: request => handleSendEvents(request, true) }
+
+  window.addEventListener('pagehide', () => sdk.leavePage?.(), { signal })
+
+  async function handleSendEvents({ url, headers, body, keepalive }, scroll = false) {
+    const interaction = url === interactions
+    if (!live() || (!interaction && url !== recordings)) return new Response(null, { status: 403 })
+    // The default document-wide scroll beacon must never mix multiple views.
+    if (interaction && (!layout.heatmaps || !run.id || !sdk.recordCancelCallback ||
+        sdk.getSendDecision(sessionId) !== 'send')) return new Response(null, { status: 204 })
+    const clean = interaction ? cleanInteraction(body, layout, scroll) : cleanPacket(body, layout)
     if (!clean) return new Response(null, { status: 204 })
     const safeHeaders = new Headers(headers)
     safeHeaders.delete('X-Client-Url')
+    if (layout.heatmaps && !scroll) {
+      const pages = interaction ? new Set(JSON.parse(clean).events.map(e => e.pageUrl)) : new Set([pageFor(screen())])
+      const [page] = pages
+      if (pages.size === 1 && page !== 'about:blank') safeHeaders.set('X-Client-Url', page)
+    }
     // Restoring the public stylesheet can take a previously small snapshot
     // over the browser's keepalive limit. Check the final payload size.
     if (keepalive && new Blob([clean]).size > 60 * 1024) keepalive = false
@@ -111,4 +127,8 @@ async function start({ projectKey, deviceId, sessionId, allowed }) {
   return false
 }
 
-window.ProductReplay = Object.freeze({ start, stop, properties })
+function syncPage() {
+  try { current?.sdk.syncPage?.() } catch { /* Optional telemetry cannot interrupt routing. */ }
+}
+
+window.ProductReplay = Object.freeze({ start, stop, properties, syncPage })

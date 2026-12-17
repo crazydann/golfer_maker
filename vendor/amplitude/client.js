@@ -672,7 +672,8 @@ const ProductUsage = (() => {
       try {
         const sdk = await (loading ??= loadModule('replay.js', 'ProductReplay').catch(e => { loading = null; throw e }))
         if (!allowed()) { if (replay === token) stopReplay(); return }
-        const ready = await sdk.start({ projectKey, deviceId: s.device, sessionId: s.id, allowed })
+        const readScreen = () => env.document.querySelector('#consent-center[open]') ? null : screen(env.document)
+        const ready = await sdk.start({ projectKey, deviceId: s.device, sessionId: s.id, allowed, screen: readScreen })
         if (ready && allowed() && replayProperty(s)) {
           void usage.record('replay_started')
           return
@@ -839,6 +840,7 @@ const ProductUsage = (() => {
         const s = session
         if (!s || !current(s) || env.document.hidden) return
         const id = screen(env.document)
+        env.ProductReplay?.syncPage?.()
         if (screens.has(id) && id !== s.screen) {
           if (s.screen) void usage.record('screen_exited')
           s.screen = id
@@ -874,7 +876,7 @@ const ProductUsage = (() => {
           if (env.document) {
             observer = new env.MutationObserver(observeView)
             observer.observe(env.document.body, { childList: true, subtree: true,
-              attributes: true, attributeFilter: ['open', 'hidden', 'data-r'] })
+              attributes: true, attributeFilter: ['open', 'hidden', 'data-r', 'aria-pressed'] })
           }
         }
         if (env.document) { observeView(); void syncReplay(s) }

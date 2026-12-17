@@ -39,7 +39,7 @@ def check_training_guide(browser):
     }""", capture.MEMBER)
     capture.ConsentForm(page).save()
     page.tap("[data-do=begin]")
-    page.wait_for_function("typeof guides.wake === 'function'")
+    page.wait_for_function("() => typeof guides.wake === 'function'")
     trigger = "pilot_training_home_viewed"
     assert not page.evaluate("name => usage.record(name)", trigger)
     page.evaluate("""() => {

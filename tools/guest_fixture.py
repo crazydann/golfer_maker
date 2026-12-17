@@ -1,5 +1,28 @@
 """Disposable Playwright guests. No real analytics or replay for test games."""
 
+import re
+from urllib.parse import urlsplit
+
+
+def emulator_document(route, page):
+    """Allow only the two local Firebase emulators in the isolated test page."""
+    url = urlsplit(route.request.url)
+    if url.hostname not in ("127.0.0.1", "localhost") or url.scheme != "http":
+        raise ValueError("Firebase emulator tests require a loopback server")
+    # A fulfilled document has no network address in Chromium. Grant only the
+    # test origin access to loopback. The request guard still checks both ports.
+    if page.context.browser.browser_type.name == "chromium":
+        page.context.grant_permissions(["local-network-access"], origin=f"http://{url.netloc}")
+    response = route.fetch(max_redirects=0)
+    assert response.ok
+    body, count = re.subn(
+        r'connect-src [^;"]+',
+        "connect-src 'self' http://127.0.0.1:8080 http://127.0.0.1:9099",
+        response.text(),
+    )
+    assert count == 1
+    return route.fulfill(response=response, body=body)
+
 
 def isolate_analytics(page):
     """Use the real consent dialog while keeping test traffic in this browser."""

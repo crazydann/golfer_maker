@@ -93,7 +93,7 @@ def verify(browser, large):
     assert page.locator(".social-recap table tbody tr td:last-child").all_text_contents() == ["12", "11"]
     assert "한 팀" in page.locator("[data-do=socialRelay]").inner_text()
     page.locator(".social-form").scroll_into_view_if_needed()
-    page.wait_for_function("signals.some(([name])=>name==='rivalry_viewed')")
+    page.wait_for_function("() => signals.some(([name])=>name==='rivalry_viewed')")
     tap(page, "socialResume")
     assert page.evaluate("openedRoom") == "c" * 32
     tap(page, "socialSend")
@@ -101,7 +101,7 @@ def verify(browser, large):
     assert page.evaluate("counts().pending === 0 && listeners === 0")
     assert not page.evaluate("signals.some(([name])=>name==='rematch_started')")
     tap(page, "socialSend")
-    page.wait_for_function("signals.some(([name])=>name==='rematch_started')")
+    page.wait_for_function("() => signals.some(([name])=>name==='rematch_started')")
     assert page.evaluate("calls") == [["friend", "e" * 32]] * 2
     assert page.evaluate("signals.filter(([name])=>name==='rematch_started')") == [["rematch_started"]]
     assert not page.evaluate("signals.some(([name])=>name==='match_turn_rematch_sent')")
@@ -165,7 +165,7 @@ def verify_turn(browser, next_day):
     summary.scroll_into_view_if_needed()
     assert "마지막 홀에서 내가 역전" in summary.inner_text()
     assert page.locator(".turn-chart b").all_text_contents() == ["1타 뒤짐", "1타 뒤짐", "1타 앞섬"]
-    page.wait_for_function("signals.some(([name])=>name==='rivalry_turn_viewed')")
+    page.wait_for_function("() => signals.some(([name])=>name==='rivalry_turn_viewed')")
     assert page.evaluate("calls.length") == 0
     tap(page, "socialSend")
     page.locator("#social [role=alert]").filter(has_text="다시 시도").wait_for()
@@ -173,7 +173,7 @@ def verify_turn(browser, next_day):
     if next_day:
         page.evaluate("Date.now = () => Date.parse('2027-01-01T00:00:00+09:00')")
     tap(page, "socialSend")
-    page.wait_for_function("signals.some(([name])=>name==='rematch_started')")
+    page.wait_for_function("() => signals.some(([name])=>name==='rematch_started')")
     events = page.evaluate("signals.filter(([name])=>name.includes('turn_'))")
     assert events == [["rivalry_turn_viewed"]] + ([] if next_day else [["match_turn_rematch_sent"]])
     assert not errors, errors

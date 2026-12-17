@@ -190,7 +190,7 @@ def check_journey(browser, width, height, large=False):
     action("close")
     # A cached app can be resumed without a connection, including the new artwork.
     page.evaluate("navigator.serviceWorker.ready")
-    page.wait_for_function("!!navigator.serviceWorker.controller")
+    page.wait_for_function("() => !!navigator.serviceWorker.controller")
     page.context.set_offline(True)
     page.reload()
     tap(".story-pin")

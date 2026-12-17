@@ -82,7 +82,7 @@ def staged_release(current, target, *, increment=1):
 
 def reconnect(page):
     page.context.set_offline(True)
-    page.wait_for_function("!navigator.onLine")
+    page.wait_for_function("() => !navigator.onLine")
     page.context.set_offline(False)
 
 

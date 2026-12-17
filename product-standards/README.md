@@ -18,7 +18,9 @@
 
 ## 화면 연결 증명
 
-`python3 product-standards/browser.py`는 Playwright 1.55.0과 로컬 Chrome 또는 Chromium을 사용한다. CI는 별도 가상환경에서 실행한다. 이 앱의 파일만 가상 주소에서 제공하고 외부 요청은 차단한다. 전송 모듈 입구에서 이벤트 이름을 관찰한다. 앱의 권한과 실제 전송 형식은 별도의 전송 테스트에서 검증한다.
+`python3 product-standards/browser.py`는 Python Playwright 1.62.0과 로컬 Chrome 또는 Chromium을 사용한다. CI는 별도 가상환경에서 실행한다. 이 앱의 파일만 가상 주소에서 제공하고 외부 요청은 차단한다. 전송 모듈 입구에서 이벤트 이름을 관찰한다. 앱의 권한과 실제 전송 형식은 별도의 전송 테스트에서 검증한다.
+
+`page.wait_for_function`에는 `() => window.ready === true`처럼 함수를 전달한다. Playwright가 대기 중에 조건식을 매번 다시 평가하면 앱의 콘텐츠 보안 정책(CSP)이 문자열 실행을 막는다. 테스트에서도 배포용 스크립트 정책을 유지한다.
 
 `reviewed`의 모든 이벤트 연결은 새 모바일 화면에서 해당 키를 탭해 이벤트가 한 번 발생하는지 확인한다. 선행 탭이 필요하면 같은 항목에 `"before": ["do:begin", "do:training"]`처럼 순서대로 적는다. 초기에 접근할 수 없는 회원 전용 기능이나 특수 제스처에는 합성 상태로 재현할 테스트를 함께 확장한다. 같은 항목의 `"stage"`에는 페이지에서 실행해 해당 화면까지 준비하는 비동기 함수 파일을, `"serve"`에는 `{"assets/members-api.js": "analytics/stages/members-api.js"}`처럼 대신 제공할 모듈을 적는다. 두 파일은 앱별 `analytics/stages/`에만 두고 실제 서비스에 연결하지 않는다. 인증 화면 등 수집 제외 사유를 자동 검사 생략 목적으로 쓰지 않는다. 바로얼라인은 게스트가 운동을 시작한 것만으로 운동 완료를 기록하지 않는지도 확인한다.
 

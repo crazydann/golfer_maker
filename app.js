@@ -11,7 +11,8 @@ function portrait(player) {
 let graduates = []
 let hasSeason = false
 let creating = null
-const saveKey = 'golfer-maker-season-1'
+const guestSeason = 'golfer-maker-season-1'
+let saveKey = guestSeason
 let savedSnapshot
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const fontKey = 'golfer-maker-large-text'
@@ -42,23 +43,30 @@ let state = g.create(),
 try {
   document.documentElement.classList.toggle('large', localStorage.getItem(fontKey) === 'on')
   autoSwing = localStorage.getItem(swingKey) !== 'off'
-  savedSnapshot = localStorage.getItem(saveKey)
-  const saved = JSON.parse(savedSnapshot)
-  if (saved?.game && saved.game.week >= 1 && saved.game.week <= 12) {
-    if (Array.isArray(saved.graduates))
-      graduates = saved.graduates.map((s) => ({
-        ...s,
-        player: s.player ? g.normalizePlayer(s.player) : null,
-      }))
-    state = saved.game
-    if (state.player) state.player = g.normalizePlayer(state.player)
-    sound = saved.sound !== false
-    hasSeason = true
-  }
-  restoreSound(localStorage.getItem(soundKey))
   restoreMix(localStorage.getItem(mixKey))
 } catch {
   $('save-status').textContent = '저장한 게임을 불러올 수 없어요.'
+}
+function readSeason() {
+  try {
+    savedSnapshot = localStorage.getItem(saveKey)
+    const saved = JSON.parse(savedSnapshot)
+    if (saved?.game && saved.game.week >= 1 && saved.game.week <= 12) {
+      if (Array.isArray(saved.graduates))
+        graduates = saved.graduates.map((s) => ({
+          ...s,
+          player: s.player ? g.normalizePlayer(s.player) : null,
+        }))
+      state = saved.game
+      if (state.player) state.player = g.normalizePlayer(state.player)
+      sound = saved.sound !== false
+      hasSeason = true
+    }
+    restoreSound(localStorage.getItem(soundKey))
+    mix()
+  } catch {
+    $('save-status').textContent = '저장한 게임을 불러올 수 없어요.'
+  }
 }
 // Another tab or a resumed home-screen app may have confirmed the same activity.
 // Check against the entire saved season so a stale editor cannot undo a later claim.
@@ -332,7 +340,6 @@ function changeSound(channel, index) {
     if (channel !== 'music') playCue('preview')
   }
 }
-mix()
 document.addEventListener('click', e => {
   if (e.isTrusted) unlockSound()
 }, true)
@@ -1543,6 +1550,16 @@ popup.addEventListener('cancel', (e) => {
   if (!canClose) e.preventDefault()
   if (currentSwing) finishSwing()
 })
+// Read the red dot before any handler runs. A field button's own handler
+// can redraw it, or disable it, before the click reaches the document.
+document.addEventListener(
+  'click',
+  (e) => {
+    const b = e.target.closest?.('button[data-do], button[data-task]')
+    if (e.isTrusted && b && !b.disabled && b.querySelector('i.bang')) usage.record('opportunity_selected')
+  },
+  true,
+)
 document.addEventListener('click', (e) => {
   if (e.target === popup && canClose) {
     const r = popup.getBoundingClientRect()
@@ -1550,9 +1567,7 @@ document.addEventListener('click', (e) => {
       popup.close()
   }
   const b = e.target.closest('button[data-do], button[data-task]')
-  if (!b || b.disabled) return
-  if (e.isTrusted && b.querySelector('i.bang')) usage.record('opportunity_selected')
-  if (!b.dataset.do) return
+  if (!b || b.disabled || !b.dataset.do) return
   if (staleSeason()) return location.reload()
   const { do: action, n, day, field } = b.dataset
   if (['training', 'friends', 'records', 'growth', 'shop', 'album', 'clubhouse', 'tour'].includes(action)) playCue('wood')
@@ -1887,7 +1902,10 @@ function startSeason() {
   scrollToStart()
 }
 
-if (hasSeason) renderCareer()
-else openCreator('new')
-FriendlyView.listen()
-MemberView.listen()
+MemberView.prepare(() => {
+  readSeason()
+  if (hasSeason) renderCareer()
+  else openCreator('new')
+  FriendlyView.listen()
+  MemberView.listen()
+})

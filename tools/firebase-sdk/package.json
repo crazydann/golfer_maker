@@ -5,5 +5,6 @@
     "build": "esbuild exports.mjs --bundle --format=esm --platform=browser --target=es2020 --minify --legal-comments=eof --outfile=../../assets/firebase-sdk.js"
   },
   "dependencies": { "firebase": "12.19.0" },
+  "overrides": { "@firebase/firestore": { "@grpc/grpc-js": "1.14.7" } },
   "devDependencies": { "esbuild": "0.28.2" }
 }

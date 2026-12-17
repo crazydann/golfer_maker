@@ -82,7 +82,7 @@ def check(browser):
     advance(page.evaluate("Training.read(state, now).jobs[0].end"))
     claim = "#training [data-do=trainClaim]:enabled"
     page.locator(claim).scroll_into_view_if_needed()
-    page.wait_for_function("signals.some(([name]) => name === 'training_ready_seen')")
+    page.wait_for_function("() => signals.some(([name]) => name === 'training_ready_seen')")
     # Reopening cannot count another impression of the same pending job.
     tap(close)
     tap("#schedule [data-do=training]")
@@ -206,7 +206,7 @@ def check(browser):
     styles = '#training [data-do=trainStyles]'
     pick = '#play-styles [data-do=trainStylePick]'
     tap(styles)
-    page.wait_for_function("signals.some(([key]) => key === 'play_styles_viewed')")
+    page.wait_for_function("() => signals.some(([key]) => key === 'play_styles_viewed')")
     tap('dialog .dialog-head [data-do=menuBack]')
     expect(play_style_selected=0)
     tap(styles)
@@ -247,11 +247,11 @@ def check(browser):
     verdict = page.locator(".friend-turn[data-private] .turn-verdict")
     offer = page.locator("#friend-board [data-do=memberBenefits]")
     row.scroll_into_view_if_needed()
-    page.wait_for_function("signals.some(([name]) => name === 'match_result_viewed')")
+    page.wait_for_function("() => signals.some(([name]) => name === 'match_result_viewed')")
     verdict.scroll_into_view_if_needed()
-    page.wait_for_function("signals.some(([name]) => name === 'match_turn_viewed')")
+    page.wait_for_function("() => signals.some(([name]) => name === 'match_turn_viewed')")
     offer.scroll_into_view_if_needed()
-    page.wait_for_function("signals.some(([name]) => name === 'membership_offer_viewed')")
+    page.wait_for_function("() => signals.some(([name]) => name === 'membership_offer_viewed')")
     # Scrolling between the two impressions must neither drop nor double either.
     row.scroll_into_view_if_needed()
     verdict.scroll_into_view_if_needed()

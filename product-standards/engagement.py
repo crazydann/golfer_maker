@@ -183,13 +183,13 @@ def exercise(browser, receiver):
     until(page, lambda: len(receiver.scripts) >= 2, "Missing SDK scripts")
     assert sorted(receiver.scripts) == ["gs", "web"]
     receiver.phase = "Web Experiment grant"
-    page.wait_for_function("window.webExperiment?.isRunning === true")
+    page.wait_for_function("() => window.webExperiment?.isRunning === true")
     receiver.phase = "Guides & Surveys boot"
     if SDK_DIR:
         until(page, lambda: {"config", "state"}.issubset(receiver.resources), "Missing SDK config or state")
-        page.wait_for_function("window.engagement?._analytics?.hasBooted === true")
+        page.wait_for_function("() => window.engagement?._analytics?.hasBooted === true")
     else:
-        page.wait_for_function("engagementTest.boots === 1 && engagementTest.starts === 1")
+        page.wait_for_function("() => engagementTest.boots === 1 && engagementTest.starts === 1")
         assert page.evaluate("engagementTest.initial === 'denied' && engagementTest.status === 'granted'")
         assert page.evaluate("""id => [engagementTest.webUser, engagementTest.gsUser].every(
             user => user?.device_id === id && !user.user_id)""", receiver.events[0]["device_id"])
@@ -251,7 +251,7 @@ def exercise(browser, receiver):
             assert page.evaluate("engagementTest.boots === 1"), "Engagement restarted on a private screen"
             ui.finish("close")
             home()
-            page.wait_for_function("engagementTest.boots === 2 && engagementTest.disabled === false")
+            page.wait_for_function("() => engagementTest.boots === 2 && engagementTest.disabled === false")
             assert page.evaluate("engagementTest.starts === 1 && engagementTest.status === 'denied'")
             ui.open_settings()
             receiver.phase = "revoke analytics"

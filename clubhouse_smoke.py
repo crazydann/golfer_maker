@@ -18,7 +18,7 @@ def check(browser):
     clock = "Date.now = () => Date.parse('2026-12-21T12:30:00+09:00')"
     page.evaluate(clock)
     before = season(page)
-    page.wait_for_function("OnlineSync.configured()")
+    page.wait_for_function("() => OnlineSync.configured()")
     page.tap(HOME)
     tap(page, "clubhouse")
     assert "첫 모임" in page.inner_text("#clubhouse")
@@ -28,7 +28,7 @@ def check(browser):
     progress(page, 1, 0)
     for hole in range(1, 4):
         shot(page, hole, hole % 2)
-    page.wait_for_function("OnlineSync.rooms()[0].players.host.scores.length === 3")
+    page.wait_for_function("() => OnlineSync.rooms()[0].players.host.scores.length === 3")
     tap(page, "close")
     page.tap(HOME)
     tap(page, "clubhouse")
@@ -72,7 +72,7 @@ def check(browser):
                 assert "첫 호흡" in page.inner_text(root)
                 assert page.locator(".cup-badges .earned").count() == 1
                 page.locator(".cup-verdict").scroll_into_view_if_needed()
-                page.wait_for_function("signals.some(([key]) => key === 'club_mission_achieved_viewed')")
+                page.wait_for_function("() => signals.some(([key]) => key === 'club_mission_achieved_viewed')")
                 page.locator("#club-mission [data-do=clubGroup]").scroll_into_view_if_needed()
                 page.locator(".cup-verdict").scroll_into_view_if_needed()
                 assert page.evaluate("signals.filter(([key]) => key.startsWith('club_mission'))") == [

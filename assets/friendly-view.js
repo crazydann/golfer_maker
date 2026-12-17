@@ -3,7 +3,8 @@
 // Match cards are independent from the season. A link is an offer to join
 // or add results, never an instruction to change either golfer's save.
 const FriendlyView = (() => {
-  const key = 'golfer-maker-friends-1'
+  const guestKey = 'golfer-maker-friends-1'
+  let key = guestKey, owner = null
   const B = FriendlyBook
   const F = Friendly
   const total = (seat) => seat.scores.reduce((n, value) => n + value, 0)
@@ -36,7 +37,22 @@ const FriendlyView = (() => {
       readError = true
     }
   }
-  load()
+  function useAccount(uid, legacy = false) {
+    const destination = uid ? guestKey + '-' + uid : guestKey
+    if (legacy) {
+      const previous = localStorage.getItem(guestKey)
+      if (previous !== null) {
+        const stored = localStorage.getItem(destination)
+        if (stored !== null && stored !== previous) throw Error('conflict')
+        localStorage.setItem(destination, previous)
+        localStorage.removeItem(guestKey)
+      }
+    }
+    owner = uid
+    key = destination
+    incoming = null
+    load()
+  }
 
   function panel(title, body, room, gameplay = false) {
     show(title, `<section id="friendly" data-id="${room?.id || ''}" ${gameplay ? 'data-replay-game' : ''}>${body}</section>`)
@@ -51,6 +67,7 @@ const FriendlyView = (() => {
       return false
     }
     try {
+      if (owner !== localStorage.getItem('gm-session')) return false
       if (readError || !B.valid(next)) throw new Error('Cannot save match')
       if (localStorage.getItem(key) !== snapshot) {
         load()
@@ -670,7 +687,7 @@ const FriendlyView = (() => {
     })
   }
   return {
-    link, pending, teaser, welcome, receive, listen,
+    link, pending, teaser, welcome, receive, listen, useAccount,
     face, nameFor, teeBody, teeStatus, toggleFocus, standings, turnCard, animate,
     actions: {
       friendSetup: setup, friendCourse: chooseCourse, friendDuel: startDuel, friendSubmit: submitPlan,

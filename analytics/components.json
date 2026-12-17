@@ -233,7 +233,6 @@
       "do:close": 1,
       "handler:click": 10,
       "id:putt-back": 1,
-      "id:putt-hit": 1,
       "id:putt-next": 1,
       "id:putt-record": 1,
       "id:putt-restart": 2,
@@ -333,6 +332,16 @@
     }
   },
   "reviewed": {
+    "setup.html": {
+      "unkeyed:a": {
+        "count": 1,
+        "exclude": "운영자의 Firebase 규칙 관리 링크이며 게임 분석 SDK를 사용하지 않음"
+      },
+      "unkeyed:summary": {
+        "count": 1,
+        "exclude": "운영자의 통합 규칙 변경 안내이며 시범 서비스 이용자 행동에서 제외"
+      }
+    },
     "assets/approach.js": {
       "handler:click": {"count": 1, "exclude": "초기화 버튼의 고정 ID와 shot_setup_changed로 확인하며 같은 탭을 중복 집계하지 않음"},
       "id:shot-reset": {"count": 1, "screen": "shot", "event": "shot_setup_changed", "stage": "analytics/stages/duels.js", "scenario": "shot"},
@@ -340,6 +349,7 @@
     },
     "assets/putt.js": {
       "handler:click": {"count": 1, "exclude": "초기화 버튼의 고정 ID와 shot_setup_changed로 확인하며 같은 탭을 중복 집계하지 않음"},
+      "id:putt-hit": {"count": 1, "screen": "putt", "event": "opportunity_selected", "stage": "analytics/stages/duels.js", "scenario": "putt"},
       "id:putt-reset": {"count": 1, "screen": "putt", "event": "shot_setup_changed", "stage": "analytics/stages/duels.js", "scenario": "putt"},
       "id:putt-tip": {"count": 1, "screen": "putt", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "putt"}
     },
@@ -423,6 +433,7 @@
       "do:relay": {"count": 1, "screen": "friends", "event": "relay_lobby_viewed", "stage": "analytics/stages/duels.js", "scenario": "lobby"}
     },
     "assets/online-view.js": {
+      "do:onlineCloseInvites": {"count": 1, "exclude": "초대 접근 권한을 철회하는 보안 조작은 분석에서 제외"},
       "do:onlineFilter": {"count": 1, "screen": "online_list", "event": "online_filter_selected", "stage": "analytics/stages/duels.js", "scenario": "onlineList", "index": 3},
       "do:clubhouse": {"count": 1, "screen": "online_round", "event": "clubhouse_viewed", "stage": "analytics/stages/duels.js", "scenario": "online"}
     },
@@ -588,6 +599,10 @@
       "listener:change": {
         "count": 1,
         "exclude": "여러 슬라이더의 조작 완료를 구분하는 위임 리스너. 값은 제외"
+      },
+      "listener:click": {
+        "count": 1,
+        "exclude": "빨간 점을 읽는 위임 리스너. 실제 탭은 id:putt-hit의 opportunity_selected와 dots_smoke.py에서 검증"
       }
     },
     "vendor/amplitude/client.js": {

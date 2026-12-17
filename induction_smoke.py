@@ -5,7 +5,7 @@ from shutil import which
 
 from playwright.sync_api import sync_playwright
 
-from tools.guest_fixture import guest_page
+from tools.guest_fixture import capture_events, event_counts, guest_page
 
 
 def check(browser, width, height, large=False):
@@ -21,6 +21,11 @@ def check(browser, width, height, large=False):
         page.add_init_script("localStorage.setItem('golfer-maker-large-text', 'on')")
     page.goto(getenv("GOLFER_URL", "http://127.0.0.1:8000/"))
     page.evaluate("document.fonts.ready")
+    capture_events(page)
+
+    def expect(**counts):
+        seen = event_counts(page)
+        assert all(seen[name] == n for name, n in counts.items()), (counts, seen)
 
     def tap(action, choice=None):
         name = f'[data-do="{action}"]' + ('' if choice is None else f'[data-n="{choice}"]')
@@ -41,6 +46,8 @@ def check(browser, width, height, large=False):
     assert page.locator(".induction-options [aria-pressed=true]").count() == 1
     page.tap(".induction-tools [data-do=close]")
     assert page.evaluate("localStorage.getItem(saveKey)") is None
+    # Back and skip add no answer or decision, and the dialog is not another creator view.
+    expect(coaching_step_completed=1, coaching_plan_chosen=0, creator_viewed=0)
 
     if large:
         tap("dreams")
@@ -50,7 +57,10 @@ def check(browser, width, height, large=False):
         tap("inductionPick", choice)
     assert page.locator(".induction-week > div").count() == 5
     assert page.locator(".induction-week .lead b").all_text_contents() == ["퍼팅", "퍼팅"]
+    # The recommendation is only a preview until the player accepts it.
+    expect(coaching_step_completed=5, coaching_plan_chosen=0)
     tap("inductionConfirm")
+    expect(coaching_step_completed=5, coaching_plan_chosen=1)
     assert page.evaluate("localStorage.getItem(saveKey)") is None
     assert page.evaluate("g.create(draft)") == start
     tap("begin")

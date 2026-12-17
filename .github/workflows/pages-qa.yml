@@ -3,15 +3,20 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      firebase_only:
+        description: 'Verify the candidate rules and both multiplayer flows before publishing'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 concurrency:
-  group: published-game
+  group: ${{ inputs.firebase_only && 'firebase-preflight' || 'published-game' }}
   cancel-in-progress: true
 env:
   GOLFER_URL: https://crazydann.github.io/golfer_maker/
-  PLAYWRIGHT_VERSION: '1.55.0'
+  PLAYWRIGHT_VERSION: '1.62.0'
 jobs:
   firebase:
     runs-on: ubuntu-latest
@@ -47,6 +52,7 @@ jobs:
             'node tools/firestore-rules.mjs && python online_smoke.py && python member_smoke.py'
 
   release:
+    if: ${{ !inputs.firebase_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -164,7 +170,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     # The browser libraries in this image match the pinned Python package.
-    container: mcr.microsoft.com/playwright/python:v1.55.0-noble
+    container: mcr.microsoft.com/playwright/python:v1.62.0-noble
     steps:
       - uses: actions/checkout@v6
         with:

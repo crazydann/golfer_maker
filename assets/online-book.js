@@ -64,9 +64,38 @@ const OnlineBook = (() => {
 
   function verify(doc) {
     return map(doc) && doc.version === 1 && validCourse(doc.course) && validUid(doc.host) &&
-      Object.keys(doc).every(key => ['version', 'course', 'host', 'createdAt', 'players'].includes(key)) &&
+      Object.keys(doc).every(key => ['version', 'course', 'host', 'createdAt', 'players', 'closed'].includes(key)) &&
+      (!Object.hasOwn(doc, 'closed') || typeof doc.closed === 'boolean') &&
       rosterValid(doc.players) && doc.players[doc.host]?.id === 1
   }
+
+  // A preview has no golfer data. Joining first writes only the local
+  // golfer to a recoverable draft, then reads the confirmed roster.
+  function validPreview(doc) {
+    return map(doc) && validCourse(doc.course) && Number.isInteger(doc.count) &&
+      doc.count >= 1 && doc.count <= rules.size &&
+      Object.keys(doc).every(key => ['course', 'count'].includes(key))
+  }
+  function validDraft(book, draft) {
+    return valid(book) && book.length < limit && map(draft) &&
+      validToken(draft.token) && !book.some(e => e.token === draft.token) &&
+      validUid(draft.uid) && validCourse(draft.course) && validTime(draft.updated) &&
+      local.validLocal(draft.me, draft.course) && draft.me.id <= rules.size &&
+      draft.me.scores.length === 0 && (!draft.players || validEntry(draft))
+  }
+  function draft(book, state, token, uid, course, now, count) {
+    if (!Number.isInteger(count) || count < 0 || count >= rules.size || !validCourse(course)) return null
+    const me = rules.start(state, course, count + 1, now, courseFor(token) === course ? 2 : 1)
+    const entry = { token, uid, course, me, updated: now }
+    return validDraft(book, entry) ? entry : null
+  }
+  function confirm(entry, doc) {
+    if (!validDraft([], entry) || !verify(doc) || !doc.players[entry.uid]) return null
+    if (entry.players) return sync(entry, doc)
+    return sync({ ...entry, players: { ...snapshot(doc.players), [entry.uid]: project(entry.me) } }, doc)
+  }
+  // Time on this device is only for hints. Firestore enforces the cutoff.
+  const inviteOpen = entry => !entry.closed && (!entry.inviteUntil || Date.now() < entry.inviteUntil)
 
   // A later card may extend an earlier one, but cannot change a choice,
   // move the single focus boost or substitute another golfer.
@@ -98,16 +127,12 @@ const OnlineBook = (() => {
   }
 
   function begin(book, state, token, uid, course, now, doc = null) {
-    if (!valid(book) || book.length >= limit || book.some(e => e.token === token) ||
-        !validToken(token) || !validUid(uid) || !validCourse(course) || !validTime(now)) return null
     if (doc !== null && (!verify(doc) || doc.course !== course || Object.hasOwn(doc.players, uid))) return null
     const players = doc ? snapshot(doc.players) : {}
-    const id = Object.keys(players).length + 1
-    if (id > rules.size) return null
-    const me = rules.start(state, course, id, now, courseFor(token) === course ? 2 : 1)
-    if (!local.validLocal(me, course)) return null
-    players[uid] = project(me)
-    return { token, uid, course, me, players, updated: now }
+    const entry = draft(book, state, token, uid, course, now, Object.keys(players).length)
+    if (!entry) return null
+    players[uid] = project(entry.me)
+    return { ...entry, players }
   }
 
   function play(entry, index, pick, focus = false) {
@@ -130,7 +155,11 @@ const OnlineBook = (() => {
         if (!me || me.scores[i] !== cloud.scores[i]) return null
       }
     }
-    return { ...entry, me, players: snapshot(doc.players) }
+    const updated = { ...entry, me, players: snapshot(doc.players) }
+    if (doc.closed !== false) updated.closed = true
+    else if (Number.isSafeInteger(doc.createdAt?.seconds))
+      updated.inviteUntil = (doc.createdAt.seconds + 7 * 86400) * 1000
+    return updated
   }
 
   function put(book, entry, now) {
@@ -190,6 +219,6 @@ const OnlineBook = (() => {
     return [...rows.values()]
   }
 
-  return { limit, token, courseFor, fragment, project, verify, valid, begin, play, sync, put, dirty, pending, full, seats, progress, opponents }
+  return { validPreview, validDraft, draft, confirm, inviteOpen, limit, token, courseFor, fragment, project, verify, valid, begin, play, sync, put, dirty, pending, full, seats, progress, opponents }
 })()
 if (typeof module !== 'undefined') module.exports = OnlineBook

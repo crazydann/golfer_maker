@@ -7,7 +7,7 @@ import traceback
 
 from playwright.sync_api import sync_playwright
 
-from tools.guest_fixture import guest_page
+from tools.guest_fixture import capture_events, event_counts, guest_page
 
 
 SITE = getenv("GOLFER_URL", "http://127.0.0.1:8000/").rstrip("/") + "/"
@@ -70,9 +70,21 @@ def check(browser):
     assert page.evaluate("InviteGate.pendingFriend()") == "01234567"
     assert page.evaluate("localStorage.getItem(saveKey)") is None
     page.reload()
+    capture_events(page)
     assert page.evaluate("InviteGate.pendingFriend()") == "01234567"
     assert not page.evaluate("InviteGate.fromLink('https://example.invalid/#club=01234567')")
     assert not page.evaluate("InviteGate.fromLink('#club=01234567#club=12345678')")
+    # The invitation opens once a golfer exists. A guest sees the membership
+    # dialog first, and closing it must neither reopen it nor count the link again.
+    tap(page, "#creator [data-do=begin]")
+    page.locator("dialog #member-pending").wait_for()
+    assert event_counts(page)["invite_opened"] == 1, event_counts(page)
+    # 'close' fires after the tap. The app's own listener runs before this one.
+    page.evaluate("popup.addEventListener('close', () => { window.dismissed = true }, {once: true})")
+    tap(page, "dialog .dialog-head [data-do=close]")
+    page.wait_for_function("window.dismissed")
+    assert not page.evaluate("popup.open")
+    assert event_counts(page)["invite_opened"] == 1, event_counts(page)
     page.close()
 
     page = handset(browser, errors, ANDROID + " Instagram 320", """

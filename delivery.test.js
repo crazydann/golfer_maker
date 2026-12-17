@@ -11,6 +11,7 @@ const golf = service === 'golfer-maker'
 const prefix = '[Guides-Surveys] ', response = prefix + 'Survey Response'
 const submit = prefix + 'Survey Submitted'
 const sensitive = 'private@example.invalid'
+const verifiedEmail = () => 'verified@example.test'
 const path = golf ? '/golfer_maker/' : '/baro-align/'
 const project = { region: 'US', projectKey: 'test-only' }
 
@@ -24,6 +25,7 @@ test('페이지와 서비스 워커, 분석 버전이 같은 출시판을 가리
 
 function setup() {
   const requests = [], forwarded = [], store = new Map([['gm-session', 'demoMember']])
+  const boot = Promise.withResolvers()
   let bridge, frame
   const env = {
     location: { origin: 'https://crazydann.github.io', pathname: path },
@@ -36,6 +38,7 @@ function setup() {
     fetch: async (_, request) => { requests.push(JSON.parse(request.body).events[0]); return { ok: true } },
     ProductEngagement: { start(options) {
       bridge = options
+      boot.resolve()
       return { ready: true, visible() {}, forward: e => forwarded.push(e) }
     } },
     MutationObserver: class { observe() {} disconnect() {} },
@@ -43,13 +46,16 @@ function setup() {
     cancelAnimationFrame() { frame = null },
   }
   const member = () => 'demoMember'
-  const client = portfolio.create(project, member, env)
+  const client = portfolio.create(project, member, env, undefined, verifiedEmail)
   async function start() {
     env.document = { querySelector: () => null, getElementById: () => null }
     assert.equal(client.choice().save({ golf: golf ? 15 : 0, baro: golf ? 0 : 15, link: false }, true), true)
     frame()
     assert.equal(await client.record('client_error_observed'), true)
+    const timeout = setTimeout(() => boot.reject(Error('Guide did not start')), 3000)
+    try { await boot.promise } finally { clearTimeout(timeout) }
     assert.ok(bridge)
+    assert.match(bridge.userId, /^[a-f0-9]{64}$/)
     requests.length = forwarded.length = 0
     return (event_type, event_properties) => bridge.emit({ event_type, event_properties })
   }
@@ -103,6 +109,7 @@ test('the final request accepts only SDK signal names, types and closed answers 
   await settle()
   assert.deepEqual(requests.map(e => e.event_type), accepted.map(([n]) => n))
   requests.forEach((e, i) => {
+    assert.equal(e.user_id, verifiedEmail())
     assert.equal(e.app_version, protocol.app_version)
     assert.deepEqual(e.event_properties, { service, schema_version: 1, display_mode: 'browser',
       entry_type: 'unmarked', visitor_type: 'member', identity_scope: 'member_app', ...accepted[i][1] })
@@ -150,12 +157,12 @@ test('reject malformed release and transport IDs without invoking the network', 
   const { env, member, requests } = setup()
   const name = 'client_error_observed'
   for (const version of [sensitive, { toJSON: () => sensitive }, '1.2.3#token']) {
-    const client = create({ service, path, version, events: new Set([name]) }, project, member, env)
+    const client = create({ service, path, version, events: new Set([name]) }, project, member, env, undefined, verifiedEmail)
     client.setConsent(true)
     assert.equal(await client.record(name), false)
   }
   env.crypto = { randomUUID: () => sensitive, subtle: crypto.subtle }
-  const client = portfolio.create(project, member, env)
+  const client = portfolio.create(project, member, env, undefined, verifiedEmail)
   assert.equal(await client.record(name), false)
   assert.deepEqual(requests, [])
 })

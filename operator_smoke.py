@@ -69,6 +69,7 @@ def check(browser, *, live=False, missing=False, stale=None):
         return
     page.locator("#copy:enabled").wait_for()
     page.locator("#rules").filter(has_text="바로얼라인").wait_for()
+    assert "20261217-pilot-v2" in page.locator("#rules").inner_text()
     page.locator("#email").filter(has_text="이메일/비밀번호").wait_for()
     button = page.get_by_role("button", name="로그인 도메인 확인")
     result = page.locator("#auth-result")
@@ -132,7 +133,8 @@ if __name__ == "__main__":
         try:
             for marker in ("match /services/baro-align/workouts/", "match /services/golfer-maker/arena/",
                            "match /services/golfer-maker/arenaStats/", "match /services/golfer-maker/arenaClock/",
-                           "match /analyticsConsents/"):
+                           "match /services/golfer-maker/roomInvites/", "match /receipts/",
+                           "function validDates(", "20261217-pilot-v2", "match /analyticsConsents/"):
                 check(browser, stale=marker)
             check(browser, missing=True)
             check(browser)

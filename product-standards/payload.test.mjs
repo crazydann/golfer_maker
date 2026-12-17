@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import test from 'node:test'
@@ -11,7 +10,7 @@ assert.ok(['golfer-maker', 'baro-align'].includes(service))
 const golf = service === 'golfer-maker'
 const portfolio = require(golf ? '../assets/portfolio.js' : '../vendor/account/portfolio.js')
 const uid = 'demoSharedMember01'
-const userId = createHash('sha256').update('app:v3:' + service + ':' + uid).digest('hex')
+const userId = 'verified+member@example.test'
 const projectKey = 'test-only-' + service
 
 // Exercise both apps' real senders against the registry, never against a live project.
@@ -35,7 +34,8 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
       },
       fetch: async (url, request) => { calls.push({ url, request }); return { ok: true } },
     }
-    const client = portfolio.create({ projectKey, region }, () => uid, env)
+    const client = portfolio.create({ projectKey, region }, () => uid, env, undefined,
+      id => id === uid ? userId : null)
     const screen_id = golf ? 'creator' : 'home'
     const action_id = golf ? 'do:induction' : 'id:settingsLink'
     env.document = {
@@ -77,6 +77,7 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
       assert.equal(request.credentials, 'omit')
       assert.equal(request.referrerPolicy, 'no-referrer')
       assert.doesNotMatch(JSON.stringify(request), /demoSharedMember01|private-|private@|github\.io/)
+      assert.ok(!JSON.stringify({ ...request, body: undefined }).includes(userId), 'No email in request metadata')
       const body = JSON.parse(request.body)
       const { time, insert_id, session_id, device_id } = body.events[0]
       assert.match(device_id, /^[a-f0-9-]{36}$/)
@@ -110,11 +111,13 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
     for (const { name, status } of events) {
       if (status !== 'defined') assert.equal(await client.record(name), false, name)
     }
+    assert.ok(!JSON.stringify([...values]).includes(userId), 'No email in the active analytics grant')
     assert.equal(await client.record('unknown_event'), false)
     assert.equal(client.setConsent(false), true)
     for (const name of defined) assert.equal(await client.record(name), false, name)
     assert.equal(ids.size, defined.length - restricted.size)
     assert.equal(calls.length, defined.length - restricted.size)
+    assert.ok(!JSON.stringify([...values]).includes(userId), 'No analytics storage of email')
     assert.equal(network.mock.callCount(), 0)
   })
 }

@@ -21,10 +21,11 @@ try {
   const mask = ['light', 'medium', 'conservative'].includes(privacy.defaultMaskLevel)
     ? privacy.defaultMaskLevel : 'local'
   const count = key => Array.isArray(privacy[key]) ? privacy[key].length : Number(!!privacy[key])
-  const level = enabled && rate === 1 && !minimum && !targeted &&
+  const heatmaps = config.sr_interaction_config?.enabled === true
+  const level = enabled && heatmaps && rate === 1 && !minimum && !targeted &&
     ['light', 'local'].includes(mask) ? 'notice' : 'warning'
   console.log('::' + level + ' title=Replay configuration::' +
-    [service, 'US', 'enabled=' + enabled, 'sample=' + rate, 'minMs=' + minimum, 'targeted=' + targeted,
+    [service, 'US', 'enabled=' + enabled, 'heatmaps=' + heatmaps, 'sample=' + rate, 'minMs=' + minimum, 'targeted=' + targeted,
       'remoteMask=' + mask, 'maskSelectors=' + count('maskSelector'),
       'blockSelectors=' + count('blockSelector'), 'maskAttributes=' + count('maskAttributes')].join(' '))
 } catch (error) {

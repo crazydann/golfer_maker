@@ -7,7 +7,7 @@ import traceback
 
 from playwright.sync_api import sync_playwright
 
-from tools.guest_fixture import guest_page
+from tools.guest_fixture import capture_events, event_counts, guest_page
 
 
 def check(browser, reduced):
@@ -53,6 +53,11 @@ def check(browser, reduced):
         button = page.locator(selector)
         button.wait_for()
         assert button.locator("i.bang").count() == int(active), (selector, active)
+
+    def expect(**counts):
+        found = event_counts(page)
+        for event, count in counts.items():
+            assert found[event] == count, (event, count, found)
 
     home = "#schedule [data-do=invite]"
     tasks = "#today-tasks [data-do=invite]"
@@ -110,6 +115,7 @@ def check(browser, reduced):
     assert not page.locator(tasks).count()
     tap(close)
     page.reload()
+    capture_events(page)
     marked(home, False)
     tap("#nav [data-do=records]")
     marked(records, False)
@@ -142,7 +148,10 @@ def check(browser, reduced):
             game = play(day, number % 2)
             assert len(game["journey"]["invite"]["holes"]) == number
         assert game["journey"]["invite"]["completed"] == 1
+        # Earning the Golden Nine marker does not equip it.
+        expect(marker_equipped=0)
         page.reload()
+        capture_events(page)
         marked(home, False)
         assert saved() == game
         tap(home)
@@ -153,6 +162,12 @@ def check(browser, reduced):
         assert "골든 나인" in page.locator(marker).inner_text()
         tap(marker)
         assert saved()["marker"] == 6
+        expect(marker_equipped=1)
+        # Selecting the saved marker again changes nothing and is not counted.
+        tap("#schedule [data-do=markers]")
+        tap(marker)
+        assert saved()["marker"] == 6
+        expect(marker_equipped=1)
         day += timedelta(days=1)
         resume(day)
         marked(home)

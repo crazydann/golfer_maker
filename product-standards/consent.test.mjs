@@ -5,6 +5,7 @@ import { setImmediate as settle } from 'node:timers/promises'
 
 const { create } = createRequire(import.meta.url)('../vendor/amplitude/client.js')
 const member = 'testSharedMember01'
+const email = 'verified+member@example.test'
 const key = 'portfolio.choice.v3.' + member
 const none = { golf: 0, baro: 0, link: false }
 const golfOnly = { ...none, golf: 15 }
@@ -17,6 +18,7 @@ function memory() {
     removeItem: k => data.delete(k),
   }
 }
+const ledgers = new WeakMap()
 function setup(localStorage = memory(), here = 'golf', api, projectKey = here) {
   const service = here === 'golf' ? 'golfer-maker' : 'baro-align'
   const path = here === 'golf' ? '/golfer_maker/' : '/baro-align/'
@@ -29,9 +31,11 @@ function setup(localStorage = memory(), here = 'golf', api, projectKey = here) {
     matchMedia: () => ({ matches: false }),
     fetch: async (_, request) => { sent.push(JSON.parse(request.body).events[0]); return { ok: true } },
   }
-  const user = create({ service, path, events }, { projectKey, region: 'US' }, () => uid, env)
-  user.bindConsentCloud(() => api)
-  return { user, events, sent, change: value => { uid = value } }
+  const user = create({ service, path, events }, { projectKey, region: 'US' }, () => uid, env, undefined,
+    id => id === member && uid === member ? email : null)
+  if (!ledgers.has(localStorage)) ledgers.set(localStorage, ledger().api)
+  user.bindConsentCloud(() => api === undefined ? ledgers.get(localStorage) : api)
+  return { user, events, sent, env, change: value => { uid = value } }
 }
 
 test('new actions in the approved scope reuse the choice without widening it', async () => {
@@ -39,9 +43,12 @@ test('new actions in the approved scope reuse the choice without widening it', a
   const first = setup(local).user
   assert.equal(first.choice().save(golfOnly), false)
   assert.equal(first.choice().save(golfOnly, true), true)
+  await settle()
   const before = local.getItem(key)
   const { user, events, sent } = setup(local)
   assert.equal(user.choice().pending, false)
+  user.activate()
+  await settle()
   assert.equal(await user.record('next_action'), false)
   events.add('next_action')
   assert.equal(await user.record('next_action'), true)
@@ -75,13 +82,14 @@ test('incomplete or outdated receipts never grant permission', async () => {
   assert.equal(sent.length, 0)
 })
 
-test('prior member acceptance and refusal both require a new pilot decision', async () => {
-  for (const allowed of [false, true]) {
+test('prior acceptance and refusal cannot authorize the new member email ID', async () => {
+  for (const [version, grant] of [['20261216', 0], ['20261216', 7], ['20261216-pilot-v1', 0], ['20261216-pilot-v1', 15]]) {
+    const allowed = !!grant
     const local = memory()
     local.setItem(key, JSON.stringify({
-      version: '20261216', time: Date.now(), revision: 1, dirty: false,
+      version, time: Date.now(), revision: 1, dirty: false,
       projects: { golf: 'US:golf', baro: 'US:baro' }, age: allowed, overseas: allowed,
-      golf: allowed ? 7 : 0, baro: allowed ? 7 : 0, link: allowed,
+      golf: grant, baro: grant, link: allowed,
     }))
     const { user, sent } = setup(local)
     user.activate()
@@ -128,9 +136,9 @@ test('a legacy cloud revision is replaced only by a new pilot decision', async (
     const writes = []
     const api = {
       readConsent: async () => remote,
-      async saveConsent(head, selection) {
+      async saveConsent(head, selection, since) {
         writes.push({ head, selection })
-        remote = { ...selection, revision: head + 1 }
+        remote = { ...selection, revision: head + 1, since }
         return remote
       },
     }
@@ -147,6 +155,11 @@ test('a legacy cloud revision is replaced only by a new pilot decision', async (
     assert.ok(form.save(selection, !!golf))
     await settle()
     assert.deepEqual(writes, [{ head: 4, selection }])
+    assert.equal(JSON.parse(local.getItem(key)).version, '20261217-pilot-v2')
+    assert.ok(!local.getItem(key).includes(email))
+    assert.equal(await user.record('test_action'), !!golf)
+    if (golf) assert.equal(sent.at(-1).user_id, email)
+    else assert.deepEqual(sent, [])
     assert.ok(user.choice().cloud)
     assert.equal(user.choice().pending, !golf)
     assert.equal(user.marketingEnabled(), !!golf)
@@ -160,8 +173,10 @@ test('declining a second app preserves the first, linking requires independent p
   const a = setup(local)
   assert.equal(a.user.choice().save(both, true), false)
   assert.equal(a.user.choice().save(golfOnly, true), true)
+  await settle()
   assert.equal(await a.user.record('test_action'), true)
-  const original = a.sent.at(-1).user_id
+  assert.equal(a.sent.at(-1).user_id, email)
+  assert.equal(a.sent.at(-1).event_properties.identity_scope, 'member_app')
   const b = setup(local, 'baro')
   assert.equal(b.user.choice().pending, true)
   assert.equal(b.user.choice().save(golfOnly, false), true)
@@ -171,13 +186,22 @@ test('declining a second app preserves the first, linking requires independent p
   assert.equal(await b.user.record('test_action'), false)
   assert.equal(b.user.choice().save(both), false)
   assert.equal(b.user.choice().save(both, true), true)
-  for (const x of [a, b]) assert.equal(await x.user.record('test_action'), true)
-  assert.equal(a.sent.at(-1).user_id, b.sent.at(-1).user_id)
-  assert.notEqual(a.sent.at(-1).user_id, original)
+  await settle()
+  a.user.activate()
+  await settle()
+  for (const x of [a, b]) {
+    assert.equal(await x.user.record('test_action'), true)
+    assert.equal(x.sent.at(-1).user_id, email)
+    assert.equal(x.sent.at(-1).event_properties.identity_scope, 'member_linked')
+  }
   assert.equal(b.user.choice().save(golfOnly), true)
+  await settle()
+  a.user.activate()
+  await settle()
   assert.equal(await b.user.record('test_action'), false)
   assert.equal(await a.user.record('test_action'), true)
-  assert.equal(a.sent.at(-1).user_id, original)
+  assert.equal(a.sent.at(-1).user_id, email)
+  assert.equal(a.sent.at(-1).event_properties.identity_scope, 'member_app')
   assert.equal(new Set(a.sent.map(e => e.device_id)).size, 3)
   const stale = b.user.choice()
   assert.equal(a.user.choice().save(none), true)
@@ -193,9 +217,9 @@ test('cloud receipt gates first send until a fresh read, newer withdrawal wins',
   let remote = null, writes = 0
   const api = {
     readConsent: async () => remote,
-    saveConsent: async (head, value) => {
+    saveConsent: async (head, value, since) => {
       writes++
-      remote = { ...value, revision: head + 1 }
+      remote = { ...value, revision: head + 1, since }
       return remote
     },
   }
@@ -226,18 +250,20 @@ test('cloud receipt gates first send until a fresh read, newer withdrawal wins',
 // Separate home-screen installs can share a Firebase account but no storage.
 // The server holds one revision for both apps, including explicit withdrawals.
 function ledger() {
-  const receipts = []
+  const receipts = [], times = []
+  const entry = n => receipts[n] && { ...receipts[n], ...times[n] }
   const api = {
     reads: 0,
     async readConsent() {
       api.reads++
-      return receipts.at(-1) ?? null
+      return entry(receipts.length - 1) ?? null
     },
-    async saveConsent(expected, choice) {
+    async saveConsent(expected, choice, since) {
       if (expected !== receipts.length) throw Error('consent/conflict')
       const saved = { ...choice, revision: expected + 1 }
       receipts.push(saved)
-      return saved
+      times.push({ time: Date.now(), since })
+      return entry(expected)
     },
   }
   return { api, receipts }
@@ -247,7 +273,6 @@ for (const order of [['golf', 'baro'], ['baro', 'golf']]) {
   test(`separate installs can approve ${order.join(' then ')} and link only after both approvals`, async () => {
     const { api, receipts } = ledger()
     const devices = { golf: memory(), baro: memory() }
-    const ids = {}
     for (const app of order) {
       const { user, sent, events } = setup(devices[app], app, api)
       events.add('service_opened')
@@ -265,14 +290,12 @@ for (const order of [['golf', 'baro'], ['baro', 'golf']]) {
       await settle()
       assert.equal(user.choice().cloud, true)
       assert.equal(await user.record('test_action'), true)
-      ids[app] = sent.at(-1).user_id
-      assert.ok(ids[app])
+      assert.equal(sent.at(-1).user_id, email)
+      assert.equal(sent.at(-1).event_properties.identity_scope, before ? 'member_linked' : 'member_app')
       assert.deepEqual(receipts.at(-1), { ...(before ? both : here), revision: before + 1 })
     }
-    assert.notEqual(ids.golf, ids.baro)
 
-    // Only a verified link can change the pseudonym. A new install must
-    // still ask for local permission even if the cloud confirms both apps.
+    // A new install must still ask for local permission even if the cloud confirms both apps.
     for (const app of order) {
       const fresh = setup(memory(), app, api).user
       fresh.activate()
@@ -284,7 +307,7 @@ for (const order of [['golf', 'baro'], ['baro', 'golf']]) {
       await settle()
       assert.equal(user.choice()[app], 15)
       assert.equal(await user.record('test_action'), true)
-      assert.equal(sent.at(-1).user_id, ids[order[1]])
+      assert.equal(sent.at(-1).user_id, email)
       assert.equal(sent.at(-1).event_properties.identity_scope, 'member_linked')
       devices[app].setItem('gm-session', 'unrelated')
       change('unrelated')
@@ -301,7 +324,7 @@ for (const order of [['golf', 'baro'], ['baro', 'golf']]) {
     user.activate()
     await settle()
     assert.equal(await user.record('test_action'), true)
-    assert.equal(sent.at(-1).user_id, ids[order[0]])
+    assert.equal(sent.at(-1).user_id, email)
     assert.equal(sent.at(-1).event_properties.identity_scope, 'member_app')
   })
 
@@ -332,14 +355,21 @@ test('each local member grant expires independently after a year on a shared bro
   const golf = setup(local).user
   const baro = setup(local, 'baro').user
   assert.ok(golf.choice().save(golfOnly, true))
+  await settle()
   now += day
   assert.ok(baro.choice().save(both, true))
+  await settle()
   now = start + 365 * day - 1
+  golf.activate()
+  baro.activate()
+  await settle()
   assert.ok(golf.choice().link && baro.choice().link)
   now++
   assert.equal(await golf.record('test_action'), false)
   assert.ok(golf.choice().pending && !golf.marketingEnabled())
   assert.ok(!baro.choice().pending && !baro.choice().link)
+  baro.activate()
+  await settle()
   assert.equal(await baro.record('test_action'), true)
   assert.ok(golf.choice().save({ ...none, baro: 15 }))
   now += day
@@ -369,12 +399,220 @@ test('withdrawing on a shared browser preserves a newer peer approval from a dif
   assert.equal(baro.consent(), false)
 })
 
-test('pending security rules leave the local choice usable and withdrawal immediate', async () => {
+test('a failed first cloud check preserves local participation, blocks delivery and allows withdrawal', async () => {
   const { user } = setup(memory(), 'golf', { readConsent: async () => { throw Error('permission-denied') } })
   user.choice().save(golfOnly, true)
   await settle()
   assert.equal(user.choice().cloud, false)
-  assert.equal(await user.record('test_action'), true)
+  assert.equal(user.consent(), true)
+  assert.equal(await user.record('test_action'), false)
   assert.equal(user.choice().save(none), true)
   assert.equal(await user.record('test_action'), false)
+})
+
+for (const app of ['baro', 'golf']) {
+  test('failed revalidation stops an open ' + app + ' session, including a withdrawal from another install', async t => {
+    const { api } = ledger(), local = memory()
+    let now = 1700000000000
+    t.mock.method(Date, 'now', () => now)
+    const grant = { ...none, [app]: 15 }
+    const a = setup(local, app, api)
+    assert.ok(a.user.choice().save(grant, true))
+    await settle()
+    assert.ok(await a.user.record('test_action'))
+    const b = setup(memory(), app, api).user
+    const form = b.choice()
+    await form.prepare()
+    assert.ok(form.save(grant, true))
+    await settle()
+    assert.ok(b.choice().save(none))
+    await settle()
+    const original = api.readConsent
+    api.readConsent = async () => { throw Error('temporary read failure') }
+    now += 50000
+    a.user.activate()
+    await settle()
+    assert.equal(await a.user.record('test_action'), false)
+    now += 86400000
+    a.user.activate()
+    assert.equal(await a.user.record('test_action'), false)
+    await settle()
+    assert.equal(await a.user.record('test_action'), false)
+    api.readConsent = original
+    now += 61000
+    a.user.activate()
+    await settle()
+    assert.ok(a.user.choice().pending)
+    assert.equal(await a.user.record('test_action'), false)
+    assert.equal(a.sent.length, 1)
+  })
+
+  test('a stalled or late recheck cannot extend the ' + app + ' sending deadline', async t => {
+    const { api } = ledger()
+    let now = 1700000000000, resolveRead
+    t.mock.method(Date, 'now', () => now)
+    const { user, sent } = setup(memory(), app, api)
+    assert.ok(user.choice().save({ ...none, [app]: 15 }, true))
+    await settle()
+    const head = await api.readConsent()
+    assert.ok(await user.record('test_action'))
+    const read = api.readConsent
+    api.readConsent = () => new Promise(resolve => { resolveRead = resolve })
+    now += 50000
+    user.activate()
+    now += 10000
+    assert.equal(await user.record('test_action'), false)
+    now += 86400000
+    resolveRead(head)
+    await settle()
+    assert.equal(await user.record('test_action'), false)
+    api.readConsent = read
+    user.activate()
+    await settle()
+    assert.ok(await user.record('test_action'))
+    assert.equal(sent.length, 2)
+    assert.notEqual(sent.at(-1).device_id, sent[0].device_id)
+  })
+
+  test('separate installs drop the linked scope at the first expiry, ' + app + ' first', async t => {
+    const day = 86400000, start = 1700000000000
+    const second = app === 'golf' ? 'baro' : 'golf'
+    let now = start
+    t.mock.method(Date, 'now', () => now)
+    const { api } = ledger()
+    const a = setup(memory(), app, api)
+    assert.ok(a.user.choice().save({ ...none, [app]: 15 }, true))
+    await settle()
+    now += 30 * day
+    const otherStore = memory()
+    const b = setup(otherStore, second, api)
+    const choice = b.user.choice()
+    await choice.prepare()
+    assert.ok(choice.save({ ...none, [second]: 15 }, true))
+    await settle()
+    assert.ok(await b.user.record('test_action'))
+    const linked = b.sent.at(-1)
+    assert.equal(linked.user_id, email)
+    assert.equal(linked.event_properties.identity_scope, 'member_linked')
+    async function check(expected) {
+      const { user, sent } = setup(otherStore, second, api)
+      user.activate()
+      await settle()
+      assert.ok(await user.record('test_action'))
+      const event = sent.at(-1)
+      assert.equal(event.event_properties.identity_scope, expected)
+      assert.equal(event.user_id, email)
+      return user
+    }
+    const read = api.readConsent
+    api.readConsent = async () => {
+      const head = await read()
+      return { ...head, since: { ...head.since, [app]: 0 } }
+    }
+    await check('member_app')
+    api.readConsent = read
+    now = start + 365 * day - 1
+    const open = await check('member_linked')
+    now++
+    assert.equal(await a.user.record('test_action'), false)
+    assert.equal(await open.record('test_action'), false)
+    await check('member_app')
+    now += 30 * day
+    assert.equal(await b.user.record('test_action'), false)
+  })
+}
+
+test('offline approval preserves the original date and only an explicit new decision restores linking', async t => {
+  const start = 1700000000000, day = 86400000
+  let now = start
+  t.mock.method(Date, 'now', () => now)
+  const { api } = ledger(), read = api.readConsent
+  const a = setup(memory(), 'golf', api)
+  api.readConsent = async () => { throw Error('connection lost') }
+  assert.ok(a.user.choice().save(golfOnly, true))
+  await settle()
+  assert.equal(await a.user.record('test_action'), false)
+  now += 30 * day
+  api.readConsent = read
+  a.user.activate()
+  await settle()
+  assert.equal((await read()).since.golf, start)
+  const local = memory()
+  const b = setup(local, 'baro', api)
+  now += 30 * day
+  const form = b.user.choice()
+  await form.prepare()
+  assert.ok(form.save({ ...none, baro: 15 }, true))
+  await settle()
+  assert.equal((await read()).since.golf, start)
+  assert.ok(b.user.choice().link)
+  now = start + 365 * day
+  b.user.activate()
+  await settle()
+  assert.ok(await b.user.record('test_action'))
+  assert.equal(b.sent.at(-1).event_properties.identity_scope, 'member_app')
+  const renew = a.user.choice()
+  assert.ok(renew.pending)
+  await renew.prepare()
+  assert.ok(renew.save(golfOnly, true))
+  await settle()
+  assert.deepEqual((await read()).since, { golf: now, baro: start + 60 * day })
+  const reopened = setup(local, 'baro', api)
+  reopened.user.activate()
+  await settle()
+  assert.ok(await reopened.user.record('test_action'))
+  assert.equal(reopened.sent.at(-1).event_properties.identity_scope, 'member_linked')
+})
+
+test('a missing cloud adapter never starts member delivery', async () => {
+  const { user, sent } = setup(memory(), 'golf', null)
+  assert.ok(user.choice().save(golfOnly, true))
+  await settle()
+  assert.equal(user.consent(), true)
+  assert.equal(await user.record('test_action'), false)
+  assert.deepEqual(sent, [])
+})
+
+test('an open page rechecks without a tap and aborts pending requests when confirmation fails', { timeout: 5000 }, async t => {
+  const { api } = ledger()
+  const { user, env, sent } = setup(memory(), 'golf', api)
+  let now = 1700000000000, next = 1, aborted = false, started
+  const ready = new Promise(resolve => { started = resolve })
+  const timers = new Map()
+  t.mock.method(Date, 'now', () => now)
+  env.setTimeout = (fn, delay) => {
+    timers.set(++next, { fn, at: now + delay })
+    return next
+  }
+  env.clearTimeout = id => timers.delete(id)
+  function advance(ms) {
+    now += ms
+    for (const [id, { fn, at }] of [...timers]) if (at <= now && timers.delete(id)) fn()
+  }
+  assert.ok(user.choice().save(golfOnly, true))
+  await settle()
+  assert.ok(await user.record('test_action'))
+  const original = sent[0].device_id
+  const reads = api.reads
+  advance(50000)
+  await settle()
+  assert.equal(api.reads, reads + 1)
+  assert.ok(await user.record('test_action'))
+  assert.equal(sent.at(-1).device_id, original)
+  const fetch = env.fetch
+  env.fetch = (_, { signal }) => new Promise(resolve => {
+    signal.addEventListener('abort', () => { aborted = true; resolve({ ok: false }) })
+    started()
+  })
+  const pending = user.record('test_action')
+  await ready
+  api.readConsent = async () => { throw Error('offline') }
+  advance(50000)
+  await settle()
+  assert.ok(aborted)
+  assert.equal(await pending, false)
+  env.fetch = fetch
+  assert.equal(await user.record('test_action'), false)
+  assert.equal(sent.length, 2)
+  assert.ok(user.consent())
 })

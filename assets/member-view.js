@@ -1,15 +1,91 @@
 'use strict'
 
 const MemberView = (() => {
-  const session = 'gm-session', revision = 'gm-season-sync'
+  const session = 'gm-session', legacyRevision = 'gm-season-sync'
+  let revision, owner = null, unwatch, locked = false
   let service, user, member, syncing, task, timeout, conflict, lastData, rev = 0
   let note = '', connected = false, busy = false, enrolling = false
   const prefers = () => {
     try { return localStorage.getItem(session) } catch { return null }
   }
+  const logoutButton = () => prefers() ? '<button class="member-sub" data-do="memberLogout">골퍼 메이커에서 로그아웃</button>' : ''
+  const retryButton = '<button class="secondary full" data-do="memberRetry">다시 연결</button>'
+
+  // A persisted session is a hint, never authorization to render a save.
+  // Keep the screen private until Firebase restores the same local identity.
+  function hideAndReload() {
+    locked = true
+    document.documentElement.style.display = 'none'
+    usage.reset()
+    location.reload()
+  }
+  function checkSession() {
+    if (owner && (prefers() !== owner || !service.sameAccount(owner))) hideAndReload()
+  }
+  function selectStorage(uid, restoring) {
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(uid)) throw Error('identity')
+    const destination = guestSeason + '-' + uid
+    revision = legacyRevision + '-' + uid
+    // Old releases kept the open member season and link matches in the
+    // guest slots. Move each once, before allowing access to either profile.
+    const legacy = restoring && !localStorage.getItem(revision)
+    const base = legacy && localStorage.getItem(legacyRevision)
+    if (base && JSON.parse(base).uid !== uid) throw Error('identity')
+    const local = localStorage.getItem(guestSeason)
+    const saved = localStorage.getItem(destination)
+    if (legacy && saved && local && saved !== local) throw Error('conflict')
+    if (!restoring && savedSnapshot !== local) throw Error('conflict')
+    const move = local && (legacy || !restoring && !saved)
+    // Keep the original golfer until all necessary writes have succeeded.
+    if (move) localStorage.setItem(destination, local)
+    if (legacy) FriendlyView.useAccount(uid, true)
+    if (!localStorage.getItem(revision)) {
+      localStorage.setItem(revision, base || JSON.stringify({ uid, rev: 0 }))
+    }
+    if (!restoring) localStorage.setItem(session, uid)
+    if (move) localStorage.removeItem(guestSeason)
+    if (legacy) localStorage.removeItem(legacyRevision)
+    else FriendlyView.useAccount(uid)
+    saveKey = destination
+  }
+  function watch(uid) {
+    owner = uid
+    unwatch?.()
+    unwatch = service.watchAccount?.(uid, hideAndReload)
+  }
+  async function prepare(start) {
+    const id = prefers()
+    if (!id) {
+      FriendlyView.useAccount(null)
+      return start()
+    }
+    const signingOut = id.startsWith('!')
+    const uid = signingOut ? id.slice(1) : id
+    $('save-status').textContent = signingOut ? '로그아웃하고 있어요…' : '기기에서 로그인 상태를 확인하고 있어요…'
+    try {
+      service = await import('./members-api.js')
+      const current = await service.localAccount()
+      if (prefers() !== id) return hideAndReload()
+      if (signingOut || current !== uid) {
+        if (signingOut && current === uid) await service.logout()
+        // Never fall back to displaying an older member's unscoped records.
+        if (!signingOut) selectStorage(uid, true)
+        if (prefers() === id) localStorage.removeItem(session)
+        return hideAndReload()
+      }
+      selectStorage(uid, true)
+      watch(uid)
+      $('save-status').textContent = ''
+    } catch {
+      locked = true
+      show('내 멤버십', '<section id="membership"><p role="alert">기록을 보호하기 위해 화면을 잠갔어요. 연결과 기기 저장 공간을 확인하고 다시 시도해 주세요.</p>' + retryButton + '</section>', false)
+      return
+    }
+    start()
+  }
   const message = error => service?.errorText(error) || '온라인 연결을 확인한 뒤 다시 시도해 주세요.'
   const panel = (body, title = '내 멤버십') => show(title, `<section id="membership">${body}</section>`)
-  const onScreen = () => popup.open && $('membership')
+  const onScreen = () => !locked && popup.open && $('membership') && !popup.querySelector('[data-do=confirmLogout]')
   const showNote = text => {
     note = text
     if ($('sync-state')) $('sync-state').textContent = text
@@ -36,7 +112,7 @@ const MemberView = (() => {
     if (!creating && state.phase === 'plan') schedule()
   }
   function stage(text) {
-    panel(`<p role="status">${text}</p>`)
+    panel(`<p role="status">${text}</p>${logoutButton()}`)
   }
   // Before golf enrollment, a login session may exist without a golfer.
   // Never run the registered player's save-and-logout flow in that case.
@@ -88,10 +164,10 @@ const MemberView = (() => {
     const setup = service?.setupIssue?.(err)
     panel(`<p role="alert">${message(err)}</p>
       ${setup ? '<small>이 기기에서 계속 키우고 친구와 링크로 대결할 수 있어요.</small>' :
-        '<button class="secondary full" data-do="memberRetry">다시 연결</button>'}
+        retryButton}
       ${!user && !member && service ? '<button class="member-sub" data-do="member">다른 로그인 방법</button>' : ''}
       <button class="${setup ? 'primary' : 'member-sub'}" data-do="close">이 기기에서 계속하기</button>
-      ${switchButton()}`)
+      ${switchButton()}${logoutButton()}`)
   }
 
   const snapshot = () => CloudSeason.pack(localStorage.getItem(saveKey), OnlineSync.rooms(), member.uid)
@@ -169,7 +245,8 @@ const MemberView = (() => {
       <button class="secondary full" data-do="memberKeep">이 기록을 계정에 저장</button></div>
       ${other ? `<div class="member-choice"><small>계정에 저장된 기록</small><b>${info(other.game)}</b>
       <button class="primary" data-do="memberRestore">이 기록으로 기기 교체</button></div>` : ''}
-      <button class="member-sub" data-do="close">나중에 결정 · 동기화 보류</button>`)
+      <button class="member-sub" data-do="close">나중에 결정 · 동기화 보류</button>
+      ${logoutButton()}`)
   }
   async function resolve(useCloud) {
     if (busy || !conflict?.local) return
@@ -345,6 +422,7 @@ const MemberView = (() => {
     </aside>`
   }
 
+  let checkVisibleCard
   function card(created = false) {
     const p = member
     if (!p) return
@@ -366,18 +444,23 @@ const MemberView = (() => {
       ${p.changes ? '' : '<button class="member-line" data-do="memberRename">닉네임 변경 <small>1회 가능</small></button>'}
       <button class="member-line" data-do="memberToggle" aria-pressed="${p.accepts}">친구 신청과 대결 초대 <b>${p.accepts ? '받기' : '받지 않기'}</b></button>
       ${usageLink('member-line')}
-      <button class="member-sub" data-do="memberLogout">골퍼 메이커에서 로그아웃</button>`)
+      ${logoutButton()}`)
     if (!firstView) return
 
-    // A new member's first usable card is distinct from the earlier registration.
-    // Never store a pending conversion or carry it across a dialog or account.
+    // Firestore can confirm consent after the dialog closes. Observe a fresh
+    // impression then, only if this same card is still open and visible.
     const element = $('member-card')
     const current = () => element.isConnected && popup.open && member === p &&
       !document.hidden && !$('consent-center')?.open && usage.consent() && !usage.isGuest()
     const watch = () => {
-      if (!current()) return
+      checkVisibleCard = null
+      if (!current() || !navigator.onLine) return
+      if (!usage.deliveryReady()) {
+        checkVisibleCard = watch
+        return
+      }
       observeMilestone(element, element, () => {
-        if (!current()) return
+        if (!current() || !usage.deliveryReady()) return
         usage.record('member_card_viewed')
         if (created) usage.record('membership_activated')
       })
@@ -392,6 +475,7 @@ const MemberView = (() => {
     if (usage.available()) window.ConsentCenter?.open(usage)
   }
   function paintUsage() {
+    checkVisibleCard?.()
     for (const status of document.querySelectorAll('[data-do="usageInfo"] b')) {
       status.textContent = usage.consent() ? '켜짐' : '꺼짐'
     }
@@ -428,10 +512,18 @@ const MemberView = (() => {
     }
   }
   async function activate(profile, interactive, created = false) {
+    if (locked || profile.uid !== user || !service.sameAccount(user) ||
+        prefers() !== owner || staleSeason()) return hideAndReload()
     if (!member || member.uid !== profile.uid) usage.clearGuest()
+    if (!owner) {
+      selectStorage(user, false)
+      // A returning member's unsent save wins over the guest slot. That
+      // guest's own season is left untouched for when this member signs out.
+      if (savedSnapshot !== localStorage.getItem(saveKey)) return hideAndReload()
+      watch(user)
+    }
     member = profile
     connected = false
-    localStorage.setItem(session, user)
     OnlineSync.useAccount(user)
     usage.activate()
     // Do not attribute enrollment to a guest or replay after a later opt-in.
@@ -476,6 +568,7 @@ const MemberView = (() => {
       }
       service = await import('./members-api.js')
       user = await service.ready()
+      if (owner && owner !== user) return hideAndReload()
       if (user) await fetchAccount()
       else if (onScreen()) signedOut()
     })().catch(e => {
@@ -624,34 +717,33 @@ const MemberView = (() => {
     }
   }
 
-  async function logout() {
-    if (busy) return
-    busy = true
-    try {
-      await flush()
-      if (conflict || (savedSnapshot && snapshot() !== lastData)) throw Error('conflict')
-      await service.logout()
-      connected = false
-      usage.reset()
-      SocialView.stop()
-      localStorage.removeItem(session)
-      localStorage.removeItem(revision)
-      if (!staleSeason()) localStorage.removeItem(saveKey)
-      location.reload()
-    } catch (err) { problem(err) }
-    finally { busy = false }
+  function logout() {
+    if (!owner || locked || prefers() !== owner) return hideAndReload()
+    // A Firebase sign-out can outlive this tab. Persist the lock before
+    // leaving, and finish sign-out on launch without rendering the season.
+    try { localStorage.setItem(session, '!' + owner) }
+    catch {
+      return panel('<p role="alert">로그아웃하지 못했어요. 기기 저장 공간을 확인하고 다시 시도해 주세요.</p>' + logoutButton())
+    }
+    clearTimeout(timeout)
+    connected = false
+    SocialView.stop()
+    hideAndReload()
   }
   function listen() {
     window.addEventListener('consentchange', paintUsage)
+    window.addEventListener('pageshow', checkSession)
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) checkSession() })
     if (prefers()) initialize()
     else usage.activate()
     popup.addEventListener('close', () => {
+      if (!popup.open) checkVisibleCard = null
       if (!popup.open && $('auth-password')) $('auth-password').value = ''
     })
     window.addEventListener('storage', event => {
-      if (event.key === session) {
+      if (event.key === session || event.key === null) {
         usage.clearGuest()
-        location.reload()
+        hideAndReload()
       }
     })
     window.addEventListener('online', () => {
@@ -671,15 +763,15 @@ const MemberView = (() => {
       return member?.uid === owner && connected && !conflict && prefers() === owner && snapshot() === lastData
     },
     updating: () => !!(busy || task || syncing || timeout || conflict),
-    profile: () => member, api: () => service, isGuest: () => !member && !user,
-    creator, changed, open, link, listen, honor,
+    profile: () => member, api: () => service, localOwner: () => owner, isGuest: () => !owner && !member && !user,
+    creator, changed, open, link, listen, honor, prepare,
     actions: {
       usageInfo,
       member: open, memberLogin: login,
       memberEmail: () => emailForm('login'), emailJoin: () => emailForm('join'),
       emailReset: () => emailForm('reset'), emailSubmit: () => {},
       emailResend: () => verify(true), emailVerify: () => verify(false),
-      memberRetry: open, memberSwitch: switchAccount,
+      memberRetry: () => locked ? location.reload() : open(), memberSwitch: switchAccount,
       memberLeaveGuest: leaveGuest, memberKeepGuest: keepGuest,
       memberRename: () => editor(true), memberRegister: () => {},
       memberKeep: () => resolve(false), memberRestore: () => resolve(true),
@@ -697,9 +789,12 @@ const MemberView = (() => {
         await flush()
         if (onScreen()) card()
       },
-      memberLogout: () => panel(`<h3>로그아웃할까요?</h3><p>내 골퍼를 계정에 저장한 뒤 이 기기의 시즌을 닫아요. 같은 계정으로 다시 불러올 수 있어요.</p>
-        <button class="primary" data-do="confirmLogout">저장하고 로그아웃</button>
-        <button class="member-sub" data-do="member">돌아가기</button>`),
+      memberLogout: () => {
+        flush() // Best effort only. An unavailable server must never block locking this device.
+        panel(`<h3>로그아웃할까요?</h3><p>계정에 아직 저장되지 않은 기록은 이 기기에서 같은 계정으로 로그인해야 이어갈 수 있어요.</p>
+          <button class="primary" data-do="confirmLogout">기록을 잠그고 로그아웃</button>
+          <button class="member-sub" data-do="member">돌아가기</button>`)
+      },
       confirmLogout: logout,
     },
   }

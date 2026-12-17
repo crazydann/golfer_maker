@@ -80,12 +80,12 @@ const TourPlay = (() => {
         ${r.name}<small data-private>${course.length - r.distance}m · 위험 ${rate(r.risk)}</small></button>`).join('')}</div>`
     panel(course.par === 3 ? '티샷 공략' : '코스 공략', `${routeOptions}
       <div id="tp-forecast" data-private>${predictions()}</div>
-      <div class="tp-options" id="tp-clubs" role="group" aria-label="그린을 노릴 클럽과 예상 비거리">${clubs()}</div>
-      <div class="tp-options" role="group" aria-label="구질 선택">
+      <div class="tp-options" id="tp-clubs" data-amp-block role="group" aria-label="그린을 노릴 클럽과 예상 비거리">${clubs()}</div>
+      <div class="tp-options" data-amp-block role="group" aria-label="구질 선택">
         ${T.specialties.map((s, i) => `<button data-do="tourShape" data-n="${i}" aria-pressed="${i === setup.shape}">
           ${i === round.specialty ? '<span class="tp-star" aria-hidden="true" data-private>★</span><span class="tp-sr" data-private>주특기</span>' : ''}${s.name}</button>`).join('')}
       </div>
-      <div class="tp-step" role="group" aria-label="조준">
+      <div class="tp-step" data-amp-block role="group" aria-label="조준">
         <button data-do="tourAim" data-n="-2" aria-label="왼쪽으로 2m">${icon('left', 22)}</button>
         <span aria-live="polite" data-private><small>지도를 밀어 조준 · 2m씩</small><b id="tp-aim">${direction(setup.aim)}</b></span>
         <button data-do="tourAim" data-n="2" aria-label="오른쪽으로 2m">${icon('chevron', 22)}</button>
@@ -93,7 +93,7 @@ const TourPlay = (() => {
       <button class="primary" data-do="tourStrike">${course.par === 3 ? '티샷 치기' : '이 공략으로 그린까지'}</button>
       <div class="tp-note">
         ${course.par === 3 ? '' : `<div id="tp-route">${routes[setup.route].description}</div>`}
-        <div><b>★ 주특기</b> ${skill.description}</div>
+        <div data-private><b>★ 주특기</b> ${skill.description}</div>
         <div><b>${season.name}</b> ${season.description}</div>
       </div>`)
     // The map redraws inside this stable target. Changing the course view
@@ -285,12 +285,12 @@ const TourPlay = (() => {
           <span>${readText(green)}</span></div>
       </div>
       <div class="tp-caption">점선은 출발 방향${green.drift || green.grade ? ' · 화살표는 경사' : ''}</div>
-      <div class="tp-step" role="group" aria-label="퍼트 방향">
+      <div class="tp-step" data-amp-block role="group" aria-label="퍼트 방향">
         <button data-do="tourLine" data-n="-0.5" aria-label="왼쪽으로 반 컵">${icon('left', 22)}</button>
         <span data-private aria-live="polite"><small>그린을 밀어 조준 · 반 컵씩</small><b id="tp-line">홀 중앙</b></span>
         <button data-do="tourLine" data-n="0.5" aria-label="오른쪽으로 반 컵">${icon('chevron', 22)}</button>
       </div>
-      <div class="tp-step" role="group" aria-label="평지 기준 퍼트 세기">
+      <div class="tp-step" data-amp-block role="group" aria-label="평지 기준 퍼트 세기">
         <button data-do="tourPace" data-n="-0.1" aria-label="10cm 짧게">${icon('minus', 20)}</button>
         <div id="tp-ruler" data-private role="slider" tabindex="0" aria-label="평지 기준 거리" aria-valuemin="${lo}" aria-valuemax="${hi}">
           평지 기준 <b id="tp-power">${metres(green.distance)}</b>

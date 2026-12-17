@@ -5,7 +5,7 @@ from shutil import which
 
 from playwright.sync_api import sync_playwright
 
-from tools.guest_fixture import guest_page
+from tools.guest_fixture import capture_events, event_counts, guest_page
 
 
 def check_journey(browser, width, height, large=False):
@@ -22,7 +22,13 @@ def check_journey(browser, width, height, large=False):
         page.add_init_script("localStorage.setItem('golfer-maker-large-text', 'on')")
     page.goto(getenv("GOLFER_URL", "http://127.0.0.1:8000/"))
     page.evaluate("document.fonts.ready")
+    capture_events(page)
     popup = page.locator("dialog#popup")
+
+    def expect(**counts):
+        seen = event_counts(page)
+        for name, count in counts.items():
+            assert seen[name] == count, (width, name, count, seen)
 
     def saved():
         game = page.evaluate("JSON.parse(localStorage.getItem(saveKey)).game")
@@ -96,10 +102,15 @@ def check_journey(browser, width, height, large=False):
         assert not first.get("journey", {}).get("focus")
         action("pickDream", "swing")
     assert saved()["journey"]["focus"] == "swing"
+    expect(focus_selected=1)  # Starting the season applies an editor pick without counting it again.
     studio(True)
     action("dreams")
     action("pickDream", "trip")
     assert saved()["journey"]["focus"] == "trip"
+    # Picking the current interest again is not a new selection.
+    action("dreams")
+    action("pickDream", "trip")
+    expect(focus_selected=2)
     action("storyPlay")
     tap('.trip-tabs [data-n="1"]')
     assert not popup.locator('[data-do="tripShot"]').count()
@@ -107,10 +118,12 @@ def check_journey(browser, width, height, large=False):
     trip_shot(0, False)
     tap(".near-end .primary")
     original = replay(".story-souvenir")
+    expect(journey_completed=1)
     tap(".trip-other")
     assert popup.locator(".team-card").is_visible()
     trip_shot(0, True)
     action("close")
+    expect(journey_completed=2)
 
     tap(".story-pin")
     assert popup.locator(".dream-task.earned").count() == 1
@@ -122,7 +135,9 @@ def check_journey(browser, width, height, large=False):
     popup.locator("#retake-range").fill("-12")
     tap(".retake-shot")
     assert popup.locator(".retake.is-won").is_visible()
+    expect(journey_completed=2)  # The return shot is not a trip round.
     page.reload()
+    capture_events(page)
     tap(".story-pin")
     action("storyPage", "return")
     assert popup.locator(".dream-task.earned").count() == 2
@@ -143,6 +158,7 @@ def check_journey(browser, width, height, large=False):
     assert popup.locator('.trip-tabs [data-n="1"][aria-pressed=true]').is_visible()
     trip_shot(1, False)
     action("close")
+    expect(journey_completed=1)
     tap(".story-pin")
     action("storyPage", "swing")
     studio(False)
@@ -165,6 +181,7 @@ def check_journey(browser, width, height, large=False):
     action("yearOffer")
     action("newYear")
     page.reload()
+    capture_events(page)
     current = saved()
     assert current["journey"]["season"] == 2 and current["week"] == 1 and not current["results"]
     assert current["player"] == {**first["player"], "age": first["player"]["age"] + 1}
@@ -188,16 +205,20 @@ def check_journey(browser, width, height, large=False):
     assert popup.locator(".story-year details").evaluate("el => el.open")
     assert saved()["journey"]["focus"] == "team"
     action("close")
+    # Replaying last season's trip is not another round.
+    expect(focus_selected=1, journey_completed=0)
     # A cached app can be resumed without a connection, including the new artwork.
     page.evaluate("navigator.serviceWorker.ready")
-    page.wait_for_function("!!navigator.serviceWorker.controller")
+    page.wait_for_function("() => !!navigator.serviceWorker.controller")
     page.context.set_offline(True)
     page.reload()
+    capture_events(page)
     tap(".story-pin")
     action("storyPlay")
     tap('.trip-tabs [data-n="2"]')
     assert popup.locator(".postcard img").evaluate("async img => {await img.decode();return img.naturalWidth}") == 960
     trip_shot(2, True)
+    expect(journey_completed=1)
     assert not errors, errors
     page.close()
     print(f"PASS {width}×{height} journey, partner, return shot, swing studio and next season", flush=True)

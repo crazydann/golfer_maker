@@ -44,7 +44,7 @@ window.ConsentCenter = (() => {
 
     // Stay inside the same modal throughout refusal and re-entry. A retry
     // reads a fresh snapshot, including any changes made in other tabs.
-    function pause(withdrawn, saved) {
+    function pause(withdrawn, saved, guest) {
       el.dataset.firstVisit = ''
       el.setAttribute('closedby', 'none')
       const title = !saved ? '시범 참여를 중단했어요' : withdrawn ? '시범 참여를 철회했어요' : '시범 서비스에 참여하지 않았어요'
@@ -52,6 +52,7 @@ window.ConsentCenter = (() => {
         <strong class="cc-service">${name}</strong>
         <h2 id="cc-title" tabindex="-1" autofocus>${title}</h2>
         <p id="cc-intro">이 앱의 테스트를 시작하려면 참여 안내를 다시 확인하고 모든 항목에 동의해 주세요.</p>
+        ${!guest && withdrawn && saved ? '<p>새 분석 정보 전송은 중단돼요. 이미 보낸 기록은 자동으로 삭제되지 않아요.</p>' : ''}
         ${saved ? '' : '<p class="cc-error" role="alert">결정을 저장하지 못했어요. 저장 공간과 계정을 확인하고 다시 시도해 주세요.</p>'}
         <section class="cc-transfer">
           <strong>내 정보 관리</strong>
@@ -85,7 +86,7 @@ window.ConsentCenter = (() => {
           ${fresh ? '' : '<button type="button" data-consent="close" aria-label="참여 설정 닫기">×</button>'}
         </div>
         <h2 id="cc-title" tabindex="-1" autofocus>${fresh ? '시범 서비스 테스트 참여' : '시범 서비스 참여 설정'}</h2>
-        <p id="cc-intro">${fresh ? 'Amplitude 기능을 체험하는 가상 서비스입니다. 실제 이용 행동과 가상 광고에 대한 반응을 분석해요. 모든 항목에 동의해야 참여할 수 있어요.' : '아래 항목에 동의해 이 앱의 테스트에 참여 중이에요. 철회하면 이 앱의 이용과 새 정보 전송이 중단돼요.'}</p>
+        <p id="cc-intro">${fresh ? 'Amplitude 기능을 체험하는 가상 서비스입니다. 실제 이용 행동과 가상 광고에 대한 반응을 분석해요. 모든 항목에 동의해야 참여할 수 있어요.' : '아래 항목에 동의해 이 앱의 테스트에 참여 중이에요. 철회하면 이 앱의 이용과 새 정보 전송이 중단돼요.'}${guest ? '' : ' <b>인증된 로그인 이메일을 Amplitude 사용자 ID로 그대로 보내요.</b>'}</p>
         ${receipt}
         ${view.legacy || view.stoppedOnSync ? '<p class="cc-state">계속 참여하려면 새 안내를 확인하고 다시 동의해 주세요.</p>' : ''}
         ${view.delivered == null ? '' : `<p class="cc-state" data-consent="delivery">최근 이벤트 전송 · ${view.delivered ? '서버 응답 성공' : '응답 확인 실패'}</p>`}
@@ -102,10 +103,14 @@ window.ConsentCenter = (() => {
           ${check('replay','세션 리플레이','일반 안내 문구와 터치 흐름을 재현해요. 직접 입력한 글과 민감한 정보는 가려요.')}
           ${check('engage','실험·가이드·설문','화면 실험, 안내에 대한 반응과 설문 응답을 분석해요.')}
           ${check('marketing','가상 광고·팝업 반응 테스트','열기·닫기와 버튼 선택을 분석해요. 실제 구매나 마케팅 수신 신청은 없어요.', anchor('marketing','상세 보기'))}
-          ${check('link','서비스 간 이용 분석',`관련 서비스에 별도로 참여한 경우에만 ${guest ? '이 브라우저의 임시 ID' : '공통 가명 ID'}로 이용 흐름을 연결해요. 이 동의는 다른 서비스에 적용되지 않아요.`)}
+          ${check('link','서비스 간 이용 분석', guest
+            ? '관련 서비스에 별도로 참여한 경우에만 이 브라우저의 임시 ID로 이용 흐름을 연결해요. 이 동의는 다른 서비스에 적용되지 않아요.'
+            : '관련 서비스에도 따로 동의하면 Amplitude Portfolio에서 같은 이메일로 이미 보관 중인 활동까지 연결해 볼 수 있어요.')}
           <section class="cc-transfer">
             <strong>미국 Amplitude, Inc.에 전송</strong>
-            <p>동의 후 이용 중에 ${guest ? '임시 ID' : '분석용 회원 ID'}, 화면 이동과 활동 결과를 암호화해 보내요.</p>
+            <p>${guest ? '동의 후 이용 중에 임시 ID, 화면 이동과 활동 결과를 암호화해 보내요.'
+              : '동의 후 인증된 로그인 이메일(사용자 ID)과 활동 기록을 암호화해 보내요. 열람 권한이 있는 담당자는 사용자 프로필에서 이메일로 이용 내역과 리플레이를 볼 수 있어요.'}</p>
+            ${guest ? '' : '<p>광고 이메일은 보내지 않아요. 철회하면 새 전송은 멈추고 이미 보낸 기록은 자동으로 삭제되지 않아요.</p>'}
             <p data-duration>이용 통계 최대 1년 · 리플레이 최대 30일</p>
             <details><summary>전송 항목과 철회 방법</summary>
               <p>앱, 회원 여부와 서비스 연결 여부, 실행 방식(문자 링크 구분 포함), 기기·세션 ID, 시각, 화면과 버튼, 훈련·운동의 진행과 결과를 보내요. 서버에 접속 IP와 브라우저 정보가 전달될 수 있어요.</p>
@@ -115,7 +120,7 @@ window.ConsentCenter = (() => {
             </details>
           </section>
           <label><input type="checkbox" data-consent="age">만 14세 이상입니다.</label>
-          <label><input type="checkbox" data-consent="overseas">위 정보의 미국 이전에 동의합니다.</label>
+          <label><input type="checkbox" data-consent="overseas">${guest ? '위 정보' : '로그인 이메일을 포함한 위 정보'}의 미국 이전에 동의합니다.</label>
         </fieldset>
         ${links()}
       </div>
@@ -133,7 +138,7 @@ window.ConsentCenter = (() => {
       get('decline').onclick = () => {
         const saved = view.save({ golf:view.golf, baro:view.baro, [here]:0, link:false }, false)
         if (!saved && !pending(usage)) return error()
-        pause(!fresh, saved)
+        pause(!fresh, saved, guest)
       }
       if (!fresh) {
         for (const box of el.querySelectorAll('input')) box.checked = box.disabled = true

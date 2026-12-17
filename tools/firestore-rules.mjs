@@ -86,7 +86,9 @@ const seat = id => ({
   id, name: '골퍼 A', gender: 'male', look: 2, body: 1, level: 1, scores: [], picks: [], focus: -1,
 })
 const players = { [host.uid]: seat(1) }
-const room = { version: 1, course: 4294967295, host: host.uid, players }
+const room = { version: 1, course: 4294967295, host: host.uid, players, closed: false }
+const invitePath = key => '/services/golfer-maker/roomInvites/' + key
+const preview = invitePath(path.split('/').at(-1))
 let timestamp
 function write(user, data, status, target = path) {
   const fields = wire(data).mapValue.fields
@@ -94,15 +96,27 @@ function write(user, data, status, target = path) {
   const write = { update }
   if (timestamp) fields.createdAt = timestamp
   else write.updateTransforms = [{ fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' }]
-  return request(user, ':commit', status, { writes: [write] })
+  const writes = [write]
+  if (!timestamp || !(user.uid in players)) {
+    writes.push(put(invitePath(target.split('/').at(-1)), { course: data.course, count: Object.keys(data.players).length }))
+  }
+  return request(user, ':commit', status, { writes })
 }
 
 await write(host, room, 403, '/golfRooms/short')
 await write(guest, room, 403)
 await write(host, { ...room, course: 0 }, 403)
 await write(host, { ...room, private: 'unexpected' }, 403)
+await request(host, ':commit', 403, { writes: [put(path, room, 'createdAt')] })
+await request(host, ':commit', 403, { writes: [put(path, room, 'createdAt'),
+  put(preview, { course: room.course, count: 1, host: host.uid })] })
 await write(host, room, 200)
-timestamp = (await request(guest, path, 200)).fields.createdAt
+timestamp = (await request(host, path, 200)).fields.createdAt
+await request(guest, path, 403)
+await request(null, preview, 403)
+await request(guest, '/services/golfer-maker/roomInvites', 403)
+assert.deepEqual(Object.keys((await request(guest, preview, 200)).fields).sort(), ['count', 'course'])
+await request(guest, ':commit', 403, { writes: [put(preview, { course: room.course, count: 2 })] })
 assert.ok(timestamp.timestampValue)
 await request(null, path, 403)
 await request(guest, '/golfRooms', 403)
@@ -117,8 +131,9 @@ for (const bad of [
   { look: 4 }, { level: 13 }, { age: 47 }, { scores: [-1], picks: [0] },
 ]) await write(guest, proposal(guest, bad), 403)
 for (const [user, id] of [[guest, 2], [third, 3], [fourth, 4]]) {
+  await write(user, proposal(user, { id }), 200)
   players[user.uid] = seat(id)
-  await write(user, room, 200)
+  await request(user, path, 200)
 }
 await write(extra, proposal(extra, { id: 5 }), 403)
 const first = { scores: [-1], picks: [0], focus: 0 }
@@ -344,9 +359,13 @@ await commit(b, 403, relation(b, 'accepted'))
 
 const roomId = randomBytes(16).toString('hex')
 const otherRoom = randomBytes(16).toString('hex')
-const game = { version: 1, course: 12, host: a.uid, players: { [a.uid]: seat(1) } }
-const createGame = key => put('/golfRooms/' + key, game, 'createdAt')
-await commit(a, 200, createGame(roomId), createGame(otherRoom))
+const game = { version: 1, course: 12, host: a.uid, players: { [a.uid]: seat(1) }, closed: false }
+const createGame = key => [put('/golfRooms/' + key, game, 'createdAt'), put(invitePath(key), { course: game.course, count: 1 })]
+const addSeat = (key, user) => [
+  patch('/golfRooms/' + key, { players: { ...game.players, [user.uid]: seat(2) } }),
+  patch(invitePath(key), { count: 2 }),
+]
+await commit(a, 200, ...createGame(roomId), ...createGame(otherRoom))
 const challengePath = (room, to) => gameRoot + '/challenges/' + room + '~' + to
 const invite = (from, to, room = roomId) =>
   put(challengePath(room, to.uid), { room, from: from.uid, to: to.uid, status: 'pending' }, 'createdAt')
@@ -376,12 +395,48 @@ await commit(a, 403, remove(challenge))
 await commit(a, 403, patch(challenge, { status: 'declined' }))
 await commit(b, 403, patch(challenge, { status: 'accepted' }))
 await commit(b, 403, patch(challenge, { status: 'declined', from: c.uid }))
-await commit(b, 200, patch('/golfRooms/' + roomId, { players: { ...game.players, [b.uid]: seat(2) } }))
+await request(b, '/golfRooms/' + roomId, 403)
+await commit(b, 403, addSeat(roomId, b)[0])
+await commit(b, 200, ...addSeat(roomId, b))
+await request(b, '/golfRooms/' + roomId, 200)
 await commit(b, 200, patch(challenge, { status: 'accepted' }))
 await commit(b, 403, patch(challenge, { status: 'declined' }))
 await commit(a, 200, invite(a, b, otherRoom))
 await commit(b, 200, patch(challengePath(otherRoom, b.uid), { status: 'declined' }))
 console.log('PASS scoped friend queries, contact preferences, confirmed friend invitations and one response per recipient')
+
+// Closing an invite cannot change the course, score or existing roster.
+const close = key => patch('/golfRooms/' + key, { closed: true })
+await commit(b, 403, close(roomId))
+await commit(a, 403, patch('/golfRooms/' + roomId, { closed: true, course: 42 }))
+await commit(a, 200, close(roomId))
+await commit(a, 403, patch('/golfRooms/' + roomId, { closed: false }))
+await request(c, invitePath(roomId), 403)
+await request(b, '/golfRooms/' + roomId, 200)
+const unused = randomBytes(16).toString('hex')
+await commit(a, 200, ...createGame(unused))
+await commit(a, 200, close(unused))
+await commit(a, 403, invite(a, b, unused))
+await commit(c, 403, ...addSeat(unused, c))
+
+// Seed only the local emulator with fixtures predating this release.
+// Neither an old link nor a stale preview grants access to the roster.
+for (const legacy of [true, false]) {
+  const key = randomBytes(16).toString('hex')
+  const [seed, summary] = createGame(key)
+  delete seed.updateTransforms
+  seed.update.fields.createdAt = { timestampValue: new Date(Date.now() - 8 * 86400000).toISOString() }
+  if (legacy) delete seed.update.fields.closed
+  await commit({ token: 'owner' }, 200, ...legacy ? [seed] : [seed, summary])
+  await request(b, invitePath(key), 403)
+  await request(b, '/golfRooms/' + key, 403)
+  await commit(b, 403, ...addSeat(key, b))
+  await request(a, '/golfRooms/' + key, 200)
+  await commit(a, 200, patch('/golfRooms/' + key, {
+    players: { [a.uid]: { ...seat(1), scores: [0], picks: [1] } },
+  }))
+}
+console.log('PASS minimal previews, participant-only reads, revoked/expired invites and legacy score uploads')
 
 // The 18-hole lobby has its own document paths. A registered third account
 // can join a public listing, but cannot inspect private invitations or cards.
@@ -455,8 +510,8 @@ await request(c, sheet(a), 200)
 await request(b, sheet(a), 403)
 await commit(a, 403, remove(sheet(a)))
 await commit(c, 403, remove(publicRoom))
-const day = Math.floor((Date.parse(serverTime.timestampValue) + 9 * 3600000) / 86400000)
-const week = day - (day + 3) % 7
+const arenaDay = Math.floor((Date.parse(serverTime.timestampValue) + 9 * 3600000) / 86400000)
+const week = arenaDay - (arenaDay + 3) % 7
 const tournament = monday => gameRoot + '/arena/w' + monday
 for (const wrong of [week - 7, week - 1, week + 7]) {
   await commit(a, 403, fixture(tournament(wrong), '', wrong))
@@ -474,6 +529,8 @@ const blockedRoom = arena()
 await commit(a, 200, fixture(blockedRoom))
 await commit(b, 403, admit(blockedRoom, b, q.nickname))
 await commit(a, 200, patch(blockedRoom, { status: 'cancelled', listedAt: null }))
+await request(b, invitePath(otherRoom), 403)
+await commit(b, 403, ...addSeat(otherRoom, b))
 await commit(b, 403, remove(rel))
 await commit(b, 403, relation(b, 'pending'))
 await commit(b, 403, relation(b, 'blocked'))
@@ -575,9 +632,13 @@ console.log('PASS Baro workout schema, UTF-8 limit, revision ordering, deletion 
 // including withdrawal has a server time and an immutable matching receipt.
 const consent = user => '/analyticsConsents/' + user.uid
 const receipt = (user, revision) => consent(user) + '/receipts/' + revision
-const choice = { version: '20261216-pilot-v1', revision: 1, golf: 15, baro: 15, link: true }
+const now = Date.now(), day = 86400000
+const choice = { version: '20261217-pilot-v2', revision: 1, golf: 15, baro: 15, link: true,
+  since: { golf: now, baro: now } }
 function consentWrites(user, edits = {}) {
   const data = { ...choice, ...edits }
+  if (edits.since === null) delete data.since
+  else if (!edits.since) data.since = { golf: data.golf ? now : 0, baro: data.baro ? now : 0 }
   return [put(consent(user), data, 'updatedAt'), put(receipt(user, data.revision), data, 'updatedAt')]
 }
 const neither = await google()
@@ -593,7 +654,7 @@ for (const user of [a, baroOnly]) {
 }
 // A pre-pilot record can only come from a fixture seeded in the local emulator.
 // Check the user's normal credentials for every actual migration and rejection.
-const former = { version: '20261216', golf: 7, baro: 0, link: false }
+const former = { version: '20261216', golf: 7, baro: 0, link: false, since: null }
 await commit(b, 403, ...consentWrites(b, former))
 await commit({ token: 'owner' }, 200, ...consentWrites(b, former))
 const archived = (await request(b, receipt(b, 1), 200)).fields
@@ -608,6 +669,41 @@ await commit(b, 403, ...consentWrites(b, { ...former, revision: 3, golf: 0 }))
 await request(b, receipt(b, 3), 404)
 console.log('PASS pilot decline migrates the previous revision without replacing its proof or allowing a downgrade')
 
+// A previous pseudonymous grant is not authorization to use an email ID.
+// Old consent dates cannot be relabelled or used to block a fresh decision.
+const priorPilot = { version: '20261216-pilot-v1', golf: 15, baro: 0, link: false, since: { golf: now - day, baro: 0 } }
+await commit(c, 403, ...consentWrites(c, priorPilot))
+await commit({ token: 'owner' }, 200, ...consentWrites(c, priorPilot))
+const priorReceipt = (await request(c, receipt(c, 1), 200)).fields
+const renewed = { revision: 2, baro: 0, link: false }
+for (const since of [null, priorPilot.since, { golf: 0, baro: 0 }]) {
+  await commit(c, 403, ...consentWrites(c, { ...renewed, since }))
+}
+await commit(c, 200, ...consentWrites(c, renewed))
+assert.deepEqual((await request(c, receipt(c, 1), 200)).fields, priorReceipt)
+const latest = (await request(c, consent(c), 200)).fields
+assert.equal(latest.version.stringValue, choice.version)
+assert.equal(latest.since.mapValue.fields.golf.integerValue, String(now))
+assert.deepEqual((await request(c, receipt(c, 2), 200)).fields, latest)
+await commit(c, 403, ...consentWrites(c, { ...priorPilot, revision: 3 }))
+await commit(c, 200, ...consentWrites(c, { revision: 3, golf: 0, baro: 0, link: false }))
+console.log('PASS email notice requires a new dated grant, preserves v1 receipts and allows withdrawal')
+
+// A still-open v1 client can reduce an existing v1 grant until it migrates.
+for (const since of [null, { golf: 0, baro: now - day }]) {
+  const old = await google()
+  await commit(old, 200, enroll(old))
+  const grant = { version: priorPilot.version, golf: 0, baro: 15, link: false, since }
+  await commit({ token: 'owner' }, 200, ...consentWrites(old, grant))
+  const stop = { ...grant, revision: 2, baro: 0, since: since && { golf: 0, baro: 0 } }
+  await commit(old, 403, ...consentWrites(old, { ...grant, revision: 2 }))
+  await commit(old, 200, ...consentWrites(old, stop))
+  await commit(old, 403, ...consentWrites(old, { ...grant, revision: 3 }))
+  await commit(old, 200, ...consentWrites(old, { revision: 3, golf: 0, link: false }))
+  await commit(old, 403, ...consentWrites(old, { ...stop, revision: 4 }))
+}
+console.log('PASS v1 can only withdraw an existing v1 grant, never replace a v2 decision')
+
 const [head, proof] = consentWrites(verified)
 await commit(verified, 403, head)
 await commit(verified, 403, proof)
@@ -616,6 +712,7 @@ await commit(verified, 403, head, put(receipt(verified, '01'), choice, 'updatedA
 await commit(verified, 403, put(consent(verified), choice), put(receipt(verified, 1), choice))
 for (const bad of [
   { revision: 0 }, { revision: 2 }, { revision: '1' }, { version: 'old' }, { notes: '' },
+  { email: 'unused@example.test' }, { since: { ...choice.since, email: 'unused@example.test' } },
   { golf: '15' }, { golf: 0 }, { baro: 0 }, { link: 1 }, { golf: 16 }, { baro: 31 },
 ]) await commit(verified, 403, ...consentWrites(verified, bad))
 for (let partial = 1; partial < 15; partial++) {
@@ -655,3 +752,21 @@ assert.deepEqual((await request(verified, receipt(verified, 1), 200)).fields, or
 await commit(verified, 200, ...consentWrites(verified, { revision: 3, golf: 0, baro: 0, link: false }))
 assert.deepEqual((await request(verified, receipt(verified, 2), 200)).fields, withdrawn)
 console.log('PASS shared consent membership, owner isolation, schema, atomic receipts, conflicts and withdrawal')
+
+// Delayed uploads preserve the time of each choice. Keep an expired grant
+// out of the shared identity, and reject an implicit extension by its peer.
+const dates = { golf: now - 30 * day, baro: now - 2 * day }
+for (const since of [
+  { ...dates, golf: 0 }, { ...dates, extra: now }, { ...dates, golf: now + day },
+  { ...dates, baro: now - 366 * day }, { baro: now }, { ...dates, golf: 'invalid' },
+]) await commit(verified, 403, ...consentWrites(verified, { revision: 4, since }))
+await commit(verified, 200, ...consentWrites(verified, { revision: 4, since: dates }))
+await commit(verified, 403, ...consentWrites(verified, { revision: 5, since: { ...dates, golf: now } }))
+await commit(verified, 403, ...consentWrites(verified, { revision: 5, since: null }))
+await commit(verified, 200, ...consentWrites(verified, {
+  revision: 5, link: false, since: { ...dates, baro: 0 }, baro: 0,
+}))
+await commit(verified, 200, ...consentWrites(verified, { revision: 6, since: { ...dates, baro: now } }))
+await commit(verified, 403, ...consentWrites(verified, { ...withdrawal, revision: 7, since: null }))
+await commit(verified, 200, ...consentWrites(verified, { ...withdrawal, revision: 7 }))
+console.log('PASS independent approval clocks, delayed uploads, renewal and withdrawal without changing peer dates')

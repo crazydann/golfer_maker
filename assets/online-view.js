@@ -9,9 +9,17 @@ const OnlineView = (() => {
   const back = '<button class="friend-exit" data-do="online">온라인 경기 목록</button>'
   const lobby = '<button class="friend-exit" data-do="friends" data-task="none">친구 대결로 돌아가기</button>'
   const upTo = button => button.replace(/>([^<]+)</, ` aria-label="$1">${icon('left', 22)}<`)
-  const localKey = 'golfer-maker-invite-1'
-  let invitation = null, busy = false
-  try { invitation = B.token(localStorage.getItem(localKey)) } catch {}
+  let localKey, invitation = null, busy = false
+  function loadInvite() {
+    // The old shared key has no verifiable owner. Its room was created
+    // before invitation controls and cannot accept additional players.
+    const next = 'golfer-maker-invite-2-' + (S.owner() ? 'member-' + S.owner() : 'guest')
+    if (localKey === next) return
+    localKey = next
+    invitation = null
+    try { invitation = B.token(localStorage.getItem(localKey)) } catch {}
+  }
+  loadInvite()
   const current = () => S.byToken($('friendly')?.dataset.match)
   const notice = e => B.pending(e) || B.dirty(e)
   const pending = () => (!!invitation && S.configured()) || rooms().some(notice)
@@ -42,13 +50,14 @@ const OnlineView = (() => {
     } catch {}
     if (!creating && state.phase === 'plan') schedule()
   }
-  const disclosure = `<small>참가하면 익명 ID와 선수 이름·외형·레벨, 홀별 공략·점수를 Firebase에 저장해요. 초대 링크를 가진 사람은 경기 기록을 볼 수 있어요.</small>`
+  const disclosure = `<small>참가하면 계정 식별자와 선수 이름·외형·레벨, 홀별 공략·점수를 Firebase에 저장해요. 참가한 선수끼리 경기 기록을 볼 수 있어요.</small>`
   const filters = { all: '전체', playing: '진행', waiting: '대기', finished: '완료' }
   let filter = 'all'
   function statusOf(e) {
-    const invites = SocialView.outgoing(e)
+    const closed = !B.inviteOpen(e)
+    const invites = closed ? {} : SocialView.outgoing(e)
     const shared = e.linkAction === 'shared'
-    const info = B.progress(e, invites, shared)
+    const info = B.progress(e, invites, shared || closed)
     const { status, mine, done, count } = info
     const next = e.me.scores.length + 1
     const solo = count === 1
@@ -68,6 +77,9 @@ const OnlineView = (() => {
     } else if (status === 'finished') {
       label = '대결 완료'
       detail = `참가한 ${count}명 모두 3홀을 마쳤어요.`
+    } else if (solo && closed) {
+      label = '초대 마감'
+      detail = mine ? '추가 참가는 마감됐어요. 내 3홀은 계속 칠 수 있어요.' : '내 3홀을 마쳤어요. 새 경기에서 친구를 초대하세요.'
     } else if (solo && (invites.accepted || invites.pending)) {
       label = invites.accepted ? '친구 수락' : '수락 대기'
       detail = invites.accepted ? '참가 명단을 갱신하고 있어요.'
@@ -86,7 +98,7 @@ const OnlineView = (() => {
       detail = mine ? `${myStep} · ${other}` : '내 3홀은 끝났어요. 친구의 완주를 기다리고 있어요.'
     }
     if (!solo && extra) detail += ' · ' + extra
-    const soloStep = mine && !fromLink && !extra && !invites.declined ? other : invite
+    const soloStep = closed ? '초대 마감' : mine && !fromLink && !extra && !invites.declined ? other : invite
     const sub = status === 'finished' ? `${count}명 완주 · ${extra || '순위 보기'}` :
       status === 'syncing' ? myStep + ' · 기기에 저장' :
       [myStep, solo ? soloStep : other, !solo && extra].filter(Boolean).join(' · ')
@@ -189,12 +201,11 @@ const OnlineView = (() => {
       const doc = await S.preview(id)
       if (!active()) return
       if (S.byToken(id)) return room(id)
-      const host = doc.players[doc.host]
-      const count = Object.keys(doc.players).length
+      const count = doc.count
       panel('온라인 대결 초대', `<div class="friend-cover" data-course="${Friendly.course(doc.course)[0].id}">
-        <small>3홀 · ${doc.course === B.courseFor(id) ? '대결 규정' : '이전 규정'} · 현재 ${count}명 / 4명</small><h3 data-amp-block>${host.name}의 초대</h3></div>
+        <small>3홀 · ${doc.course === B.courseFor(id) ? '대결 규정' : '이전 규정'} · 현재 ${count}명 / 4명</small><h3>친구와 온라인 대결</h3></div>
         ${InviteGate.guide(B.fragment(id, doc.course))}
-        ${liveSeats(Object.values(doc.players))}
+        <small>선수와 경기 기록은 참가 후에만 볼 수 있어요.</small>
         ${count === 4 ? '<p>네 명이 모두 참가했어요.</p>' :
           `<div class="friend-player">${V.face(state.player)}<b>${playerName()} · Lv.${g.level(state)}</b></div>
             <button class="primary" data-do="onlineJoin" data-task="friends" data-n="${doc.course}">이 선수로 수락하기</button>
@@ -276,7 +287,7 @@ const OnlineView = (() => {
     const entry = S.byToken(id)
     if (!entry) return online()
     const n = entry.me.scores.length
-    const share = B.full(entry) ? '' : `<button class="online-share" data-do="onlineShare">${icon('pair', 20)} ${B.seats(entry).length > 1 ? '친구 추가 초대' : '친구 초대하기'}</button>`
+    const share = B.full(entry) || !B.inviteOpen(entry) ? '' : `<button class="online-share" data-do="onlineShare">${icon('pair', 20)} ${B.seats(entry).length > 1 ? '친구 추가 초대' : '친구 초대하기'}</button>`
     panel('온라인 대결', `<div id="online-room" data-hole="${n + 1}">
       <div id="online-summary" role="status">${summary(entry)}</div>
       ${share}
@@ -306,10 +317,10 @@ const OnlineView = (() => {
   }
   function share() {
     const entry = current()
-    if (!entry || B.full(entry)) return online()
+    if (!entry || B.full(entry) || !B.inviteOpen(entry)) return online()
     panel('온라인 대결 초대', `<div class="friend-cover"><small>3홀 · 최대 4명</small><h3 data-amp-block>${B.seats(entry)[0].name}의 경기</h3></div>
       <p>초대 링크를 보낸 뒤 먼저 쳐도 돼요. 서로의 점수가 자동으로 모입니다.</p>
-      <small>링크를 가진 사람은 누구나 기록을 보고 빈자리에 참가할 수 있어요. 함께 칠 친구에게만 보내세요.</small>
+      <small>경기를 만든 뒤 7일 동안 링크를 가진 사람이 빈자리에 참가할 수 있어요. 함께 칠 친구에게만 보내세요.</small>
       ${MemberView.profile() && entry.me.id === 1 ? '<button class="secondary full" data-do="inviteRoster">내 친구 중에서 초대하기</button>' : ''}
       ${navigator.share ? '<button class="primary" data-do="friendSend">초대 링크 보내기</button>' : ''}
       <div class="friend-copy">
@@ -317,10 +328,21 @@ const OnlineView = (() => {
         <button data-do="friendCopy">링크 복사</button>
       </div>
       <div id="friend-copy-note" role="status"></div>
+      ${entry.me.id === 1 ? '<button class="friend-remove" data-do="onlineCloseInvites" data-private>이 경기의 초대 마감</button>' : ''}
       <button class="friend-exit" data-do="onlineRoom">경기장으로 돌아가기</button>`, entry.token)
     const field = $('friend-url')
     field.value = location.origin + location.pathname + B.fragment(entry.token, entry.course)
     field.onclick = () => field.select()
+  }
+  function closeInvites() {
+    const entry = current()
+    if (!entry || entry.me.id !== 1 || busy || !window.confirm(
+      '보낸 링크와 친구 초대를 모두 마감할까요? 이미 참가한 선수는 계속 칠 수 있고 마감 후에는 다시 초대할 수 없어요.'
+    )) return
+    return run(async active => {
+      await S.closeInvites(entry.token)
+      if (active()) room(entry.token)
+    })
   }
   function remove() {
     const entry = current()
@@ -336,6 +358,7 @@ const OnlineView = (() => {
     online()
   }
   function update(id) {
+    loadInvite()
     SocialView.roomsChanged()
     if (invitation && S.byToken(invitation)) saveInvite(null)
     if (creating || state.phase !== 'plan') return
@@ -355,7 +378,7 @@ const OnlineView = (() => {
         refreshBanner(entry)
         if (expanded && livePanel.querySelector('details')) livePanel.querySelector('details').open = true
         const share = popup.querySelector('.online-share')
-        if (B.full(entry)) share?.remove()
+        if (B.full(entry) || !B.inviteOpen(entry)) share?.remove()
         else if (share && B.seats(entry).length > 1) share.lastChild.textContent = ' 친구 추가 초대'
       }
       drawList()
@@ -384,7 +407,7 @@ const OnlineView = (() => {
       onlineReject: () => { saveInvite(null); online() },
       onlineInvite: () => invite(invitation),
       onlineRoom: (_, __, field) => room(field || $('friendly').dataset.match),
-      onlinePlay: play, onlineShare: share, onlineRemove: remove, onlineDelete: forget,
+      onlinePlay: play, onlineShare: share, onlineCloseInvites: closeInvites, onlineRemove: remove, onlineDelete: forget,
       onlineFocus: () => V.toggleFocus(tee(current()), 'online'),
       inviteRoster: () => SocialView.inviteToRoom(current().token),
     },

@@ -1,14 +1,15 @@
 """Play across two isolated phones. Use a shared test room or local Firebase emulators only."""
 
+from contextlib import contextmanager, suppress
 from os import getenv
 import re
 from shutil import which
 import traceback
 from urllib.parse import urldefrag, urlsplit
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
 
-from tools.guest_fixture import guest_page
+from tools.guest_fixture import capture_events, emulator_document, event_counts, guest_page
 
 
 SITE = getenv("GOLFER_URL", "http://127.0.0.1:8000/").rstrip("/") + "/"
@@ -24,19 +25,48 @@ export const emulator = true
 # its own identity, saves, open room, clock, and independently rendered UI.
 TRANSPORT = """
 export async function connect() {
-  const read = token => window.roomRead(token)
+  const denied = () => Object.assign(Error('unavailable'), { code: 'permission-denied' })
+  const room = token => window.roomRead(token)
+  const read = async token => {
+    const doc = await room(token)
+    if (doc && !doc.players[window.phoneId]) throw denied()
+    return doc
+  }
+  const preview = async token => {
+    const doc = await room(token)
+    if (!doc || doc.closed !== false) throw denied()
+    return { course: doc.course, count: Object.keys(doc.players).length }
+  }
   return {
     uid: window.phoneId,
-    read,
-    async transact(token, edit) {
-      if (!navigator.onLine) throw Error('Offline')
-      const before = await read(token)
-      const next = edit(structuredClone(before))
+    read, preview,
+    async join(token, reserve) {
+      const seat = reserve(await preview(token))
+      const before = await room(token)
+      if (before.closed || before.players[window.phoneId]) throw denied()
+      const next = { ...before, players: { ...before.players, [window.phoneId]: seat } }
       if (!await window.roomCommit(token, before, next)) throw Error('Concurrent update')
-      if (window.interruptJoin && window.phoneId === 'guest' && !before?.players.guest && next.players.guest) {
+      if (window.interruptJoin) {
         window.interruptJoin = false
         throw Error('Join response lost')
       }
+    },
+    async close(token) {
+      const before = await read(token)
+      if (before.host !== window.phoneId) throw denied()
+      const next = { ...before, closed: true }
+      if (!await window.roomCommit(token, before, next)) throw Error('Concurrent update')
+      return next
+    },
+    async transact(token, edit) {
+      if (!navigator.onLine) throw Error('Offline')
+      if (window.rejectWrite) {
+        window.rejectWrite = false
+        throw Object.assign(Error('Rejected by rules'), { code: 'permission-denied' })
+      }
+      const before = await read(token)
+      const next = edit(structuredClone(before))
+      if (!await window.roomCommit(token, before, next)) throw Error('Concurrent update')
       return next
     },
     watch(token, changed) {
@@ -73,6 +103,8 @@ def mobile(browser, errors, *, large=False):
         # Never issue sign-in, reads, or writes against the production project.
         dest = urlsplit(route.request.url)
         if dest[:2] == urlsplit(SITE)[:2]:
+            if EMULATOR and route.request.resource_type == "document":
+                return emulator_document(route, page)
             if dest.path.endswith("/assets/firebase-config.js"):
                 return route.fulfill(content_type="text/javascript", body=CONFIG)
             if not EMULATOR and dest.path.endswith("/assets/firebase-transport.js"):
@@ -103,12 +135,14 @@ def phone(browser, url, name, rooms, errors):
             rooms[token] = after
             return True
 
-        page.add_init_script("window.phoneId = 'guest'" if large else "window.phoneId = 'host'")
+        uid = 'guest' if large else 'host' if name == HOST else 'visitor'
+        page.add_init_script(f"window.phoneId = '{uid}'")
         page.expose_function("roomRead", lambda token: rooms.get(token))
         page.expose_function("roomCommit", commit)
 
     page.goto(url)
     page.evaluate("document.fonts.ready")
+    capture_events(page)
     if large:
         page.locator("#creator .friend-welcome").wait_for()
     assert page.evaluate("document.documentElement.classList.contains('large')") == large
@@ -131,6 +165,49 @@ def tap(page, action):
         const d = document.querySelector('dialog[open]')
         return document.documentElement.scrollWidth <= innerWidth && (!d || d.scrollWidth <= d.clientWidth)
     }"""), ("horizontal overflow", page.viewport_size, action)
+
+
+def expect_events(page, **counts):
+    seen = event_counts(page)
+    assert all(seen[name] == n for name, n in counts.items()), (counts, dict(seen))
+
+
+def wait_events(page, **counts):
+    """Wait for asynchronous results to be reported, then check the exact counts."""
+    with suppress(PlaywrightTimeoutError):
+        page.wait_for_function("""counts => Object.entries(counts).every(([name, n]) =>
+            signals.filter(([event]) => event === name).length >= n)""", arg=counts)
+    expect_events(page, **counts)
+
+
+def firestore_commit(url):
+    dest = urlsplit(url)
+    return dest.netloc == "127.0.0.1:8080" and dest.path.endswith("/documents:commit")
+
+
+@contextmanager
+def rejected_write(page):
+    """Reject the next room write as security rules would. Firestore doesn't retry that."""
+    if not EMULATOR:
+        page.evaluate("window.rejectWrite = true")
+        yield
+        assert not page.evaluate("window.rejectWrite"), "No room write was rejected"
+        return
+    pending = [True]
+
+    def reject(route):
+        if not pending:
+            return route.fallback()
+        pending.clear()
+        route.fulfill(status=403, json={"error": {
+            "code": 403, "status": "PERMISSION_DENIED", "message": "Rejected by the smoke test"}})
+
+    page.route(firestore_commit, reject)
+    try:
+        yield
+    finally:
+        page.unroute(firestore_commit, reject)
+    assert not pending, "No room write was rejected"
 
 
 def progress(page, seat, count):
@@ -180,6 +257,8 @@ def check(browser):
     guest_save = season(guest)
     guest.locator("[data-do=onlineJoin]").wait_for()
     assert host.locator(ROOM + " .online-seat").count() == 1, "An invitation isn't consent to join"
+    assert HOST not in guest.inner_text("dialog")
+    assert not guest.locator("dialog .online-seat").count()
     if not EMULATOR:
         guest.evaluate("window.interruptJoin = true")
     tap(host, "online")
@@ -194,10 +273,12 @@ def check(browser):
     if not EMULATOR:
         # The server reserved a seat, but this phone never saw the acknowledgement.
         guest.locator("dialog [role=alert]").filter(has_text=re.compile("연결|인터넷")).wait_for()
+        expect_events(guest, match_entry_failed=1, match_joined=0)
         token = fragment.split("v2-")[1]
         reserved = rooms[token]["players"]
         assert set(reserved) == {"host", "guest"} and reserved["guest"]["id"] == 2
         guest.reload()
+        capture_events(guest)
         guest.locator(HOME + " i.bang").wait_for()
         guest.tap(HOME)
         tap(guest, "online")
@@ -207,12 +288,36 @@ def check(browser):
     for page in (host, guest):
         progress(page, 2, 0)
         assert page.locator(HOME + " i.bang").count() == 1
+    expect_events(host, match_created=1, match_entry_failed=0)
+    if EMULATOR:
+        expect_events(guest, match_joined=1, match_entry_failed=0)
 
+    # An old preview is not permission to join after the host closes the
+    # invitation. Existing players can finish all holes, including offline.
+    visitor = phone(browser, invite, "친구선수", rooms, errors)
+    visitor.locator("[data-do=onlineJoin]").wait_for()
+    assert HOST not in visitor.inner_text("dialog") and GUEST not in visitor.inner_text("dialog")
+    tap(host, "onlineShare")
+    host.once("dialog", lambda prompt: prompt.dismiss())
+    tap(host, "onlineCloseInvites")
+    assert host.locator("#friend-url").is_visible()
+    host.once("dialog", lambda prompt: prompt.accept())
+    tap(host, "onlineCloseInvites")
+    progress(host, 1, 0)
+    assert not host.locator("[data-do=onlineShare]").count()
+    tap(visitor, "onlineJoin")
+    visitor.locator("dialog [role=alert]").filter(has_text="마감").wait_for()
+    tap(visitor, "onlineInvite")
+    visitor.locator("dialog [role=alert]").filter(has_text="마감").wait_for()
+    assert not visitor.evaluate("OnlineSync.rooms().length")
+    visitor.close()
     shot(host, 1, 0, focused=True)
     assert progress(guest, 1, 1) == progress(host, 1, 1)
+    wait_events(host, score_sync_finished=1)
     # The guest continues while the host is away. Returning cannot consume
     # a second seat or restore a used focus boost.
     host.reload()
+    capture_events(host)
     host.locator(HOME + " i.bang").wait_for()
     shot(guest, 1, 1)
     host.tap(HOME)
@@ -220,17 +325,29 @@ def check(browser):
     host.tap("dialog .online-room-link")
     progress(host, 2, 1)
     assert not host.locator(ROOM + " [data-do=onlineFocus]:enabled").count()
+    # Each upload is reported once it completes. Finish it before the next
+    # shot, which would otherwise join the same upload.
+    wait_events(guest, score_sync_finished=1)
 
     if not EMULATOR:
         guest.context.set_offline(True)
-        guest.wait_for_function("!navigator.onLine")
+        guest.wait_for_function("() => !navigator.onLine")
     shot(guest, 2, 0, focused=True)
     if not EMULATOR:
         progress(host, 2, 1)
+        # A score kept on the phone while offline isn't synced yet.
+        expect_events(guest, score_sync_finished=1, score_sync_failed=0)
         guest.context.set_offline(False)
     assert progress(host, 2, 2) == progress(guest, 2, 2)
-    shot(host, 2, 1)
+    wait_events(guest, score_sync_finished=2)
+    with rejected_write(host):
+        shot(host, 2, 1)
+        host.locator(ROOM + " .online-status [data-do=onlineRoom]").wait_for()
+    expect_events(host, score_sync_failed=1, score_sync_finished=0)
+    # Reconnecting sends the kept score as a new upload.
+    tap(host, "onlineRoom")
     progress(guest, 1, 2)
+    wait_events(host, score_sync_finished=1)
     shot(host, 3, 1)
     progress(guest, 1, 3)
     guest.locator(ROOM + " .friend-target").wait_for()
@@ -244,7 +361,7 @@ def check(browser):
     assert not host.locator(ROOM + " .turn-verdict").count()
     if not EMULATOR:
         guest.context.set_offline(True)
-        guest.wait_for_function("!navigator.onLine")
+        guest.wait_for_function("() => !navigator.onLine")
     tap(host, "online")
     host.locator("[data-do=onlineFilter][data-field=waiting]").tap()
     host.locator('.online-room-link[data-status=waiting]').filter(has_text='친구 2/3홀').wait_for()
@@ -287,6 +404,8 @@ def check(browser):
         assert all(set(player) == public for player in players.values())
         assert players["host"]["focus"] == 0 and players["guest"]["focus"] == 1
         assert players["host"]["picks"] == [0, 1, 1] and players["guest"]["picks"] == [1, 0, 0]
+    wait_events(host, score_sync_finished=2, score_sync_failed=1)
+    wait_events(guest, score_sync_finished=3, score_sync_failed=0)
     assert not errors, errors
     host.close()
     guest.close()

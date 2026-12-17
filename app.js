@@ -301,7 +301,7 @@ function speech(primary = DailyActions.read(state, Date.now()).primary) {
   const intent =
     shot &&
     [
-      '이번엔 ‘' + shot.title + '’ 한 번 믿어 볼게요!',
+      '이번엔 ‘<span data-amp-block>' + shot.title + '</span>’ 한 번 믿어 볼게요!',
       '파' + g.holes[shot.hole].par + '에서 ' + shot.name + '로 가죠.',
       shot.name + ' 연습한 만큼 자신 있어요!',
     ][state.player?.personality ?? 0]
@@ -1136,7 +1136,7 @@ function album() {
     ${graduates
       .map(
         (s, i) => `<details ${i === 0 ? 'open' : ''}>
-      <summary>${graduates.length - i}번째 시즌 · ${s.player?.name || '한여름'} · Lv. ${g.level(s)}</summary>
+      <summary class="archived-golfer">${graduates.length - i}번째 시즌 · ${s.player?.name || '한여름'} · Lv. ${g.level(s)}</summary>
       ${seasonCard(s)}</details>`,
       )
       .join('')}
@@ -1174,7 +1174,7 @@ function renderCareer() {
 function resetDialog() {
   show(
     '새 게임',
-    `<p>${state.phase === 'end' ? `${playerName()} 선수의 능력치와 대회 성적은 이 기기의 기록실에 보관됩니다. ${draft.name} 선수로 새 시즌을 시작할까요?` : `진행 중인 시즌을 지우고 ${draft.name} 선수로 시작할까요? 이번 시즌의 기록은 복구할 수 없어요.`}</p><button class="primary" data-do="reset">새 시즌 시작</button>` +
+    `<p data-amp-block>${state.phase === 'end' ? `${playerName()} 선수의 능력치와 대회 성적은 이 기기의 기록실에 보관됩니다. ${draft.name} 선수로 새 시즌을 시작할까요?` : `진행 중인 시즌을 지우고 ${draft.name} 선수로 시작할까요? 이번 시즌의 기록은 복구할 수 없어요.`}</p><button class="primary" data-do="reset">새 시즌 시작</button>` +
       back('cancel'),
     state.phase === 'plan',
   )

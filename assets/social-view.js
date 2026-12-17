@@ -151,7 +151,7 @@ const SocialView = (() => {
 
   function person(p, detail) {
     return `<span class="social-medallion" aria-hidden="true">${esc(p.nickname[0])}</span>
-      <span><b>${esc(p.nickname)}</b><small>${detail || '회원번호 ' + esc(p.number)}</small></span>`
+      <span data-amp-block><b>${esc(p.nickname)}</b><small>${detail || '회원번호 ' + esc(p.number)}</small></span>`
   }
   // Use confirmed cards from this account's book, never tentative local shots.
   // This is a two-player comparison even when the room has four seats.
@@ -522,7 +522,7 @@ const SocialView = (() => {
       label === '친구 삭제' ? '다시 함께하려면 친구 신청이 필요해요.' : ''
     const verb = block ? '님을 차단할까요?' : label === '차단 해제' ? '님의 차단을 해제할까요?' :
       label === '친구 삭제' ? '님을 친구 목록에서 삭제할까요?' : '님에게 보낸 신청을 취소할까요?'
-    panel('친구 관리', `<p><b>${esc(selected.nickname)}</b>${verb}</p>
+    panel('친구 관리', `<p><b data-amp-block>${esc(selected.nickname)}</b>${verb}</p>
       ${note && '<small>' + note + '</small>'}
       <div class="social-pair"><button class="secondary" data-do="socialPlayer" data-field="${esc(selected.uid)}">돌아가기</button>
         <button class="social-danger" data-do="socialConfirm" data-n="${Number(block)}">${label}</button></div>`)

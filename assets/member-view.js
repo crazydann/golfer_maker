@@ -23,10 +23,10 @@ const MemberView = (() => {
     ? `<button class="${style} amp-private" data-do="usageInfo" aria-haspopup="dialog">시범 서비스 참여 설정
       <b>${usage.consent() ? '켜짐' : '꺼짐'}</b></button>`
     : ''
-  const link = () => `<button class="secondary full" data-do="member">${icon('golf', 20)}${label()}</button>
+  const link = () => `<button class="secondary full" data-do="member"${member ? ' data-amp-block' : ''}>${icon('golf', 20)}${label()}</button>
     ${usageLink('secondary full')}
     ${legal()}`
-  const creator = () => `<div id="member-intro"><button data-do="member">${icon('golf', 19)}
+  const creator = () => `<div id="member-intro"><button data-do="member"${member ? ' data-amp-block' : ''}>${icon('golf', 19)}
     <span>${member ? member.nickname + ' · 내 멤버십' : '가입 · 로그인 · 골퍼 불러오기'}</span>${icon('chevron', 16)}</button>
     ${member ? '' : InviteGate.pendingFriend() ? '<small>골퍼를 먼저 만들고 로그인해도 돼요.</small>' :
       '<small>가입 없이 시작 가능 · 회원은 골퍼 백업과 친구 초대, 전용 배지까지</small>'}</div>`

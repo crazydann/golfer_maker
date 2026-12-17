@@ -76,8 +76,8 @@ const TourPlay = (() => {
       </div>
       <button class="primary" data-do="tourStrike">${course.par === 3 ? '티샷 치기' : '이 공략으로 그린까지'}</button>
       <div class="tp-note">
-        ${course.par === 3 ? '' : `<div id="tp-route" data-private>${routes[setup.route].description}</div>`}
-        <div data-private><b>★ 주특기</b> ${skill.description}</div>
+        ${course.par === 3 ? '' : `<div id="tp-route">${routes[setup.route].description}</div>`}
+        <div><b>★ 주특기</b> ${skill.description}</div>
         <div><b>${season.name}</b> ${season.description}</div>
       </div>`)
   }

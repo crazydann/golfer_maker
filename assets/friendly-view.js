@@ -272,7 +272,7 @@ const FriendlyView = (() => {
     const room = here()
     if (!room) return lobby()
     panel('대결 기록 삭제', `
-      <h3>${room.me.name} · ${g.life.dateInfo(g.life.koreaDay(room.updated)).md}</h3>
+      <h3 data-amp-block>${room.me.name} · ${g.life.dateInfo(g.life.koreaDay(room.updated)).md}</h3>
       <p>이 기기에서 이 경기만 삭제할까요? 삭제한 기록은 복구할 수 없어요. 이미 공유한 링크와 친구의 기록은 그대로 남아요.</p>
       <button class="secondary full" data-do="friendRoom" data-n="${room.id}">취소</button>
       <button class="friend-remove" data-do="friendDelete">이 경기 삭제</button>`, room)
@@ -443,7 +443,7 @@ const FriendlyView = (() => {
     const title = players.length === 1 ? '친구 초대' : '경기 결과 공유'
     panel(title, `
       <div class="friend-cover">
-        <small>골퍼 메이커 · 3홀 대결</small><h3>${room.me.name} · ${12 + total(room.me)}타</h3>
+        <small>골퍼 메이커 · 3홀 대결</small><h3 data-amp-block>${room.me.name} · ${12 + total(room.me)}타</h3>
         <div class="friend-group">${players.map(face).join('')}</div>
       </div>
       <p>${players.length === 1 ? '함께 칠 친구에게 보내세요. 친구가 보낸 결과 링크를 열면 점수를 모을 수 있어요.'
@@ -531,7 +531,7 @@ const FriendlyView = (() => {
     const previewPlayers = joining ? cards : B.players(B.merge(book, cards, Date.now())[0])
     panel(joining ? '친구의 초대' : '친구의 경기 결과', `
       <div class="friend-cover" data-course="${F.course(host.id)[0].id}">
-        <small>같은 코스 · 3홀 스트로크 플레이</small><h3>${host.name}의 라운드</h3>
+        <small>같은 코스 · 3홀 스트로크 플레이</small><h3 data-amp-block>${host.name}의 라운드</h3>
       </div>
       ${joining ? '' : '<small>결과를 추가한 뒤의 순위표</small>'}
       ${InviteGate.guide()}

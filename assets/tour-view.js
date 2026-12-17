@@ -198,7 +198,7 @@ const TourView = (() => {
         홀마다 더 좋은 기록을 골랐어요. ${team <= T.par ? '파72를 지켰어요!' : '파72까지 ' + (team - T.par) + '타 남았어요.'}</p>` : ''}
       <details><summary data-do="tourScorecard">홀별 타수와 동점 규정 ${icon('down', 18)}</summary>
         <div class="tv-table" data-private><div><span>홀</span><span>파</span><span>나</span><span>친구</span></div>${lines}</div>
-        <p data-private>동타면 18홀에서 그린을 공략한 샷이 핀까지 남긴 거리 합계로 겨뤄요. 짧은 쪽이 이겨요. 같으면 무승부예요.<br>나 ${distance(mine)}${other ? ' · 친구 ' + distance(other) : ''}</p>
+        <p>동타면 18홀에서 그린을 공략한 샷이 핀까지 남긴 거리 합계로 겨뤄요. 짧은 쪽이 이겨요. 같으면 무승부예요.<br>나 ${distance(mine)}${other ? ' · 친구 ' + distance(other) : ''}</p>
       </details>
       <button class="primary" data-do="tourReview">${other ? '승부처와 두 사람의 샷 보기' : '내 샷 복기와 훈련 추천'} ${icon('arrow', 18)}</button>
       <button class="secondary" data-do="tourShare">${other ? '내 카드 돌려보내기' : '친구에게 도전장 보내기'}</button>

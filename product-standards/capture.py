@@ -41,17 +41,77 @@ PROBE = """
 })()
 """
 PRIVATE = "SensitiveMarker391"
+# Use only synthetic, non-customer values, including a standard test card number.
+CARD = "4242424242424242"
+WORKOUT_TIME = "18:49:52.173"
+PUBLIC_LABEL, CHANGED_LABEL = ("연습 샷 치기", "결판 샷 치기") if GOLF else ("정지", "재생")
 INSERT = """
-marker => {
-  const box = document.createElement('div')
-  box.title = marker
-  box.setAttribute('aria-label', marker)
-  box.dataset.private = marker
-  box.innerHTML = '<div class="amp-private">' + marker + '</div><input value="' + marker + '">'
-  box.append(document.createTextNode(marker))
+([golf, label, marker, card, time, extra]) => {
+  const box = document.createElement('aside')
+  box.hidden = true
+  box.innerHTML = `
+    <button ${golf ? 'data-do="fieldStrike"' : 'data-freeze'}><b>${label}</b></button>
+    <input type="range" value="37">
+    <input type="password" value="${marker}">
+    <input type="email" value="${marker}@example.test">
+    <input type="tel" value="${marker}">
+    <input autocomplete="cc-number" value="${card}">
+    <input autocomplete="one-time-code" value="${marker}">
+    <div class="amp-private"><button data-do="fieldCourse">${marker}</button></div>
+    <div data-private="${marker}" title="${marker}" aria-label="${marker}">
+      <span>${marker}</span><input value="${marker}">
+    </div>
+    <a href="#match=${marker}">${golf ? '친구 초대하기' : '운동 도감'}</a>
+    <span>https://example.test/#match=${marker}</span>`
+  // Insert screen-specific boundaries only after the last navigation.
+  if (extra) box.insertAdjacentHTML('beforeend', golf ? `
+    <section id="membership">${marker}</section>
+    <input id="friend-url" readonly value="https://example.test/#match=${marker}">
+    <section id="friendly">
+      <button data-do="friendSetup">작전 대결</button>
+      <div class="friend-player"><button data-do="fieldConfirm">${marker}</button></div>
+      <div class="friend-room">${marker}</div>
+      <div class="friend-cover"><h3>친구와 한 라운드</h3><h3 data-amp-block>${marker}</h3></div>
+      <div class="friend-table">${marker}</div>
+    </section>
+    <div id="online-live">${marker}</div>
+    <div class="player-label">${marker}</div>
+    <div class="shot-link"><b>${marker}</b></div>
+    <div class="gate-title">${marker}</div>
+    <section id="friendly" data-replay-game data-match="${marker}">
+      <button data-do="friendPlay" data-n="1"><b><span>과감</span></b></button>
+      <div data-private><button data-do="fieldRetry">${marker}</button></div>
+    </section>
+    <section id="tour-play">
+      <button data-do="tourPutt" data-n="1">이대로 퍼트하기</button>
+      <div data-private><button data-do="tourDNA">${marker}</button></div>
+    </section>
+    <section id="club-group"><button data-do="clubMission">이번 주 협동 · 공략 바꾸기</button></section>` : `
+    <section id="accountPanel">${marker}</section>
+    <form id="baroForm"><button>${marker}</button></form>
+    <section id="play">${marker}</section>
+    <section id="play" class="play">
+      <div class="in">
+        <div class="pbar"><button id="quit">나가기</button><span id="pCount">${marker}</span></div>
+        <div id="pMain"><div class="fold">
+          <div id="pStage">${marker}</div>
+          <div class="ctrl"><button id="pause"><span>일시정지</span></button></div>
+        </div></div>
+        <div id="pRate">${marker}</div>
+      </div>
+      <div class="in res">${marker}</div>
+    </section>
+    <div class="home-records">${marker}</div>
+    <input id="exerciseQuery" type="search" value="${marker}">
+    <input type="time" step="0.001" value="${time}">`)
   document.body.append(box)
+  return box
 }
 """
+
+
+def add_probe(page, *, extra=False):
+    return page.evaluate_handle(INSERT, [GOLF, PUBLIC_LABEL, PRIVATE, CARD, WORKOUT_TIME, extra])
 
 
 def check_key(value):
@@ -59,15 +119,27 @@ def check_key(value):
 
 
 class Receiver:
-    def __init__(self, *, guest=False, linked=False, capture_guest=False):
+    def __init__(self, *, guest=False, linked=False, capture_guest=False, remote_light=False):
         self.guest = guest
         self.capture = not guest or capture_guest
+        self.remote_light = remote_light
         self.scope = ("guest" if guest else "member") + ("_linked" if linked else "_app")
         self.events = []
         self.frames = []
-        self.captions = set()
+        self.snapshot = set()
+        self.additions = set()
+        self.changes = set()
         self.calls = []
         self.errors = []
+
+    @staticmethod
+    def inspect_node(node, seen):
+        if node["type"] == 3:
+            seen.add(node["textContent"])
+        if node.get("tagName") == "input" and node["attributes"].get("type") == "range":
+            seen.add(("range", node["attributes"].get("value")))
+        for child in node.get("childNodes", ()):
+            Receiver.inspect_node(child, seen)
 
     def intercept(self, route):
         request = route.request
@@ -94,7 +166,8 @@ class Receiver:
             data = gzip.decompress(data)
         payload = json.loads(data) if data else None
         wire = unquote(request.url) + json.dumps(request.headers) + json.dumps(payload)
-        assert PRIVATE not in wire and MEMBER not in wire, "Private text or source UID in request"
+        assert not any(value in wire for value in (PRIVATE, MEMBER, CARD, WORKOUT_TIME)), \
+            "Sensitive fixture data or source UID in request"
         result = {}
         if url.hostname == "cdn.amplitude.com":
             # All pilot purposes start together. Keep external SDK scripts inert
@@ -111,6 +184,8 @@ class Receiver:
             check_key(url.path.split("/")[-1])
             # Leave sample rate at the app default to test the local 100% setting.
             result = {"configs": {"sessionReplay": {"sr_sampling_config": {"capture_enabled": self.capture}}}}
+            if self.remote_light:
+                result["configs"]["sessionReplay"]["sr_privacy_config"] = {"defaultMaskLevel": "light"}
         elif request.url == ENDPOINT:
             assert request.method == "POST"
             check_key(payload["api_key"])
@@ -136,9 +211,14 @@ class Receiver:
             for raw in payload["events"]:
                 frame = json.loads(raw) if isinstance(raw, str) else raw
                 self.frames.append((link, frame["type"]))
-                if frame["type"] == 3 and frame["data"]["source"] == 0:
-                    self.captions.update(add["node"].get("textContent", "")
-                                         for add in frame["data"]["adds"] if add["node"]["type"] == 3)
+                if frame["type"] == 2:
+                    self.inspect_node(frame["data"]["node"], self.snapshot)
+                elif frame["type"] == 3 and frame["data"]["source"] == 0:
+                    for add in frame["data"]["adds"]:
+                        self.inspect_node(add["node"], self.additions)
+                    self.changes.update(text["value"] for text in frame["data"]["texts"])
+                elif frame["type"] == 3 and frame["data"]["source"] == 5:
+                    self.changes.add(("input", frame["data"]["text"]))
         else:
             self.errors.append("unexpected host or path " + str(url.hostname))
             route.abort()
@@ -304,7 +384,7 @@ def exercise(browser):
         close.tap()
         page.locator('.induction-tools' if GOLF else '#settingsPanel').wait_for(state="hidden")
 
-    page.evaluate(INSERT, PRIVATE)
+    add_probe(page)
     assert not receiver.calls, "Network traffic before consent"
     ui.save()
     assert page.evaluate("app => __client.choice()[app] === 15 && !__client.choice().link", APP)
@@ -313,6 +393,7 @@ def exercise(browser):
     # The first settings transition can hide a protected screen before the
     # local Replay SDK has initialized. Wait for actual capture on the home view.
     until(page, lambda: any(t == 2 for _, t in receiver.frames), "SDK did not upload a full snapshot")
+    assert {PUBLIC_LABEL, ("range", "37")} <= receiver.snapshot, "Missing readable controls in member snapshot"
     open_panel()
     check_path(screen, panel)
     until(page, lambda: receiver.properties("control_activated"), "Missing tap event")
@@ -321,7 +402,7 @@ def exercise(browser):
     assert len(taps) == 1 and taps[0]["action_id"] == action and taps[0]["screen_id"] == screen
     close_panel()
     check_path(screen, panel, screen)
-    page.evaluate(INSERT, PRIVATE)
+    add_probe(page)
     open_panel()
     check_path(screen, panel, screen, panel)
     until(page, lambda: any(REPLAY_ID in p for p in receiver.properties("control_activated")),
@@ -374,7 +455,8 @@ def guest_entry(browser, query=""):
                                   has_touch=True, is_mobile=True, reduced_motion="reduce")
     sms = query == "?via=sms"
     private = bool(query and not sms)
-    receiver = Receiver(guest=True, capture_guest=True)
+    # Check both the app defaults (plain visit) and an explicit remote light policy (SMS).
+    receiver = Receiver(guest=True, capture_guest=True, remote_light=sms)
     context.route("**/*", receiver.intercept)
     context.route_web_socket("**/*", lambda socket: socket.close())
     page = context.new_page()
@@ -416,6 +498,8 @@ def guest_entry(browser, query=""):
                 assert not ui.all.is_checked()
             item.tap()
             assert ui.step("accept").is_enabled()
+    if not private:
+        add_probe(page)
     assert not receiver.calls, "Traffic while only drafting consent"
     ui.finish("accept")
     choice = page.evaluate("JSON.parse(localStorage.getItem('portfolio.guest.v4'))")
@@ -436,7 +520,11 @@ def guest_entry(browser, query=""):
     assert not receiver.properties("control_activated"), "Consent controls must remain private"
     until(page, lambda: any(t == 2 for _, t in receiver.frames) and receiver.properties("replay_started"),
           "Missing guest capture with remote recording enabled")
-    page.tap('[data-do=induction]' if GOLF else 'a[href="#exercises"]')
+    assert {PUBLIC_LABEL, ("range", "37")} <= receiver.snapshot, "Missing readable controls in guest snapshot"
+    first_control = page.locator('[data-do=induction]' if GOLF else 'a[href="#exercises"]')
+    label = first_control.inner_text().strip()
+    assert label and label in receiver.snapshot, "The actual first control is unreadable in Replay"
+    first_control.tap()
     until(page, lambda: len(receiver.properties("screen_viewed")) == 2, "Missing first navigation")
     assert len(receiver.properties("service_opened")) == len(receiver.properties("session_started")) == 1
     action, = receiver.properties("control_activated")
@@ -447,30 +535,30 @@ def guest_entry(browser, query=""):
         assert props["visitor_type"] == "guest" and props["entry_type"] == ("sms_link" if sms else "unmarked")
         assert "user_id" not in event and "via=" not in json.dumps(event)
     assert action[REPLAY_ID] in {key for key, _ in receiver.frames}
+    probe = add_probe(page, extra=True)
+    # Exercise rrweb's characterData mutation path, independently of added nodes.
+    # Changing a private sibling in the same batch must not expose its contents.
+    probe.evaluate("""(box, [label, marker]) => {
+        box.querySelector('button b').firstChild.data = label
+        box.querySelector('[data-private] span').firstChild.data = marker + 'Updated'
+        for (const input of box.querySelectorAll('input')) {
+            if (input.type === 'range') input.value = '64'
+            else if (input.type !== 'time') input.value += '1'
+            input.dispatchEvent(new Event('input', {bubbles: true}))
+        }
+    }""", [CHANGED_LABEL, PRIVATE])
+    page.wait_for_timeout(150)
+    page.evaluate("window.dispatchEvent(new Event('blur'))")
+    until(page, lambda: {CHANGED_LABEL, ("input", "64")} <= receiver.changes,
+          "Missing public text mutation or slider adjustment")
+    next_control = page.locator('.induction-tools [data-do="close"]' if GOLF else '#savedOnly')
+    expected = {next_control.inner_text().strip(), PUBLIC_LABEL, ("range", "37")}
     if GOLF:
-        # Use the same action in different privacy boundaries. A blocked area
-        # must not leak even a reconstructed button caption. No live contacts.
-        page.evaluate("""marker => {
-          const probe = document.createElement('aside')
-          probe.hidden = true
-          probe.innerHTML = `<section id="friendly"><button data-do="fieldConfirm">${marker}</button></section>
-            <section id="friendly" data-replay-game data-match="${marker}">
-              <button data-do="friendPlay" data-n="1"><b><span>${marker}</span></b></button>
-              <div data-private><button data-do="fieldRetry">${marker}</button></div>
-            </section>
-            <div class="amp-private"><button data-do="fieldCourse">${marker}</button></div>
-            <section id="tour-play">
-              <button data-do="tourPutt" data-n="${marker}">${marker}</button>
-              <div data-private><button data-do="tourDNA">${marker}</button></div>
-            </section>
-            <section id="club-group"><button data-do="clubMission">${marker}</button></section>
-            <button data-do="fieldStrike" title="${marker}">${marker}</button>`
-          document.body.append(probe)
-        }""", PRIVATE)
-        page.wait_for_timeout(150)
-        page.evaluate("window.dispatchEvent(new Event('blur'))")
-        until(page, lambda: {"과감", "샷 치기", "퍼트", "협동 미션"} <= receiver.captions, "No game action captions")
-        assert not {"결과 확정", "다시 치기", "코스 변경", "골프 DNA"} & receiver.captions
+        expected.update({"친구와 한 라운드", "작전 대결", "과감", "이대로 퍼트하기", "이번 주 협동 · 공략 바꾸기"})
+        assert not {"결과 확정", "다시 치기", "코스 변경", "골프 DNA"} & receiver.additions
+    else:
+        expected.update({"나가기", "일시정지"})
+    assert expected <= receiver.additions, "Replay lost public controls added after navigation"
     assert not receiver.errors, receiver.errors
     context.close()
     print(SERVICE, "verified pilot guest entry and first action", "SMS" if sms else "plain")

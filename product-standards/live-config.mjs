@@ -16,9 +16,17 @@ try {
   const enabled = sampling.capture_enabled !== false
   const minimum = Number(sampling.min_session_duration_ms ?? 0)
   const targeted = Object.keys(config.sr_targeting_config || {}).length > 0
-  const level = enabled && rate === 1 && !minimum && !targeted ? 'notice' : 'warning'
+  // Never print selector values. They can contain application-specific identifiers.
+  const privacy = config.sr_privacy_config || {}
+  const mask = ['light', 'medium', 'conservative'].includes(privacy.defaultMaskLevel)
+    ? privacy.defaultMaskLevel : 'local'
+  const count = key => Array.isArray(privacy[key]) ? privacy[key].length : Number(!!privacy[key])
+  const level = enabled && rate === 1 && !minimum && !targeted &&
+    ['light', 'local'].includes(mask) ? 'notice' : 'warning'
   console.log('::' + level + ' title=Replay configuration::' +
-    [service, 'US', 'enabled=' + enabled, 'sample=' + rate, 'minMs=' + minimum, 'targeted=' + targeted].join(' '))
+    [service, 'US', 'enabled=' + enabled, 'sample=' + rate, 'minMs=' + minimum, 'targeted=' + targeted,
+      'remoteMask=' + mask, 'maskSelectors=' + count('maskSelector'),
+      'blockSelectors=' + count('blockSelector'), 'maskAttributes=' + count('maskAttributes')].join(' '))
 } catch (error) {
   // Configuration service outages must not take the game or workout offline.
   const status = /^HTTP [0-9]{3}$/.test(error.message) ? error.message : 'settings unavailable'

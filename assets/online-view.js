@@ -99,7 +99,7 @@ const OnlineView = (() => {
       const host = doc.players[doc.host]
       const count = Object.keys(doc.players).length
       panel('온라인 대결 초대', `<div class="friend-cover" data-course="${Friendly.course(doc.course)[0].id}">
-        <small>3홀 · ${doc.course === B.courseFor(id) ? '대결 규정' : '이전 규정'} · 현재 ${count}명 / 4명</small><h3>${host.name}의 초대</h3></div>
+        <small>3홀 · ${doc.course === B.courseFor(id) ? '대결 규정' : '이전 규정'} · 현재 ${count}명 / 4명</small><h3 data-amp-block>${host.name}의 초대</h3></div>
         ${InviteGate.guide(B.fragment(id, doc.course))}
         ${liveSeats(Object.values(doc.players))}
         ${count === 4 ? '<p>네 명이 모두 참가했어요.</p>' :
@@ -179,7 +179,7 @@ const OnlineView = (() => {
   function share() {
     const entry = current()
     if (!entry || B.full(entry)) return online()
-    panel('온라인 대결 초대', `<div class="friend-cover"><small>3홀 · 최대 4명</small><h3>${B.seats(entry)[0].name}의 경기</h3></div>
+    panel('온라인 대결 초대', `<div class="friend-cover"><small>3홀 · 최대 4명</small><h3 data-amp-block>${B.seats(entry)[0].name}의 경기</h3></div>
       <p>초대 링크를 보낸 뒤 먼저 쳐도 돼요. 서로의 점수가 자동으로 모입니다.</p>
       <small>링크를 가진 사람은 누구나 기록을 보고 빈자리에 참가할 수 있어요. 함께 칠 친구에게만 보내세요.</small>
       ${MemberView.profile() && entry.me.id === 1 ? '<button class="secondary full" data-do="inviteRoster">내 친구 중에서 초대하기</button>' : ''}

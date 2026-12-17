@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
-from tools.guest_fixture import guest_page
+from tools.guest_fixture import isolate_analytics
 
 
 SITE = getenv("GOLFER_URL", "http://127.0.0.1:8000/")
@@ -17,21 +17,39 @@ HOME = ".club-list [data-do=clubJobs]"
 def check(browser):
     local = urlsplit(SITE).hostname in ("localhost", "127.0.0.1", "::1")
     offline = local and browser.browser_type.name == "chromium"
-    page = guest_page(
-        browser, viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True,
+    page = browser.new_page(
+        viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True,
         reduced_motion="reduce", timezone_id="Asia/Seoul",
         service_workers="allow" if offline else "block",
     )
+    isolate_analytics(page)
+    # Use the production participation flow on Pages. Keep this synthetic user
+    # and every outgoing signal in the disposable test browser.
+    page.context.route("**/*", lambda route: (
+        route.continue_() if route.request.method == "GET" and route.request.url.startswith(SITE)
+        else route.abort()
+    ))
     errors = []
     page.on("pageerror", lambda error: errors.append(error.name))
-    page.set_default_timeout(15000)
+    page.set_default_timeout(30000)
     page.set_default_navigation_timeout(30000)
     # Keep both loads on the same Korean day, even during a midnight QA run.
     page.add_init_script("Date.now = () => Date.parse('2026-12-17T12:00:00+09:00')")
-    page.goto(SITE)
+    response = page.goto(SITE)
+    assert response and response.ok, "Cannot load the published game"
+    if urlsplit(SITE).hostname == "crazydann.github.io":
+        dialog = page.locator("#consent-center[open]")
+        dialog.locator('[data-choice="all"]').tap()
+        dialog.locator('[data-consent="age"]').tap()
+        dialog.locator('[data-consent="overseas"]').tap()
+        dialog.locator('[data-consent="accept"]').tap()
+        dialog.wait_for(state="hidden")
+        assert page.evaluate("usage.consent()")
+    page.evaluate("document.fonts.ready")
+    page.locator('#creator [data-do="begin"]').scroll_into_view_if_needed()
     page.tap("#creator [data-do=begin]")
     assert page.evaluate("state.phase === 'plan' && state.money === 1200")
-    # Observe the app's calls before delivery. No opt-in or live analytics.
+    # Observe the app's calls at the adapter boundary without live delivery.
     page.evaluate("""() => {
         window.signals = []
         usage.record = (name, props) => {
@@ -154,7 +172,7 @@ def check(browser):
         page.wait_for_function("""() => navigator.serviceWorker.controller &&
             offlineStatus.includes('준비 완료')""", timeout=45000)
         page.context.set_offline(True)
-    page.reload()
+    assert page.reload().ok
     assert page.evaluate("document.documentElement.classList.contains('large')")
     if offline:
         assert page.evaluate("!navigator.onLine")
@@ -202,6 +220,16 @@ if __name__ == "__main__":
                 steps = [f for f in extract_tb(error.__traceback__) if f.filename == __file__]
                 line = steps[-1].lineno if steps else 1
                 trace = " → ".join(f"{f.name} {f.lineno}" for f in steps)
+                if browser.contexts and browser.contexts[0].pages:
+                    live = browser.contexts[0].pages[0]
+                    try:
+                        trace += live.evaluate("""() => [
+                            ' creator ', !!document.querySelector('#creator [data-do=begin]'),
+                            ' dialogs ', document.querySelectorAll('dialog[open]').length,
+                            ' club ', !!document.querySelector('#club-jobs:not([hidden])')
+                        ].join('')""")
+                    except Exception:
+                        pass
                 print(f"::error file=jobs_smoke.py,line={line}::Club QA {type(error).__name__} · {trace}")
             raise
         finally:

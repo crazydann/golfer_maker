@@ -145,7 +145,7 @@ const FieldDuel = (() => {
 
   // The book never leaves this browser. Each service account and the guest
   // have independent daily first attempts, club aggregates and checkpoints.
-  const storageKey = () => 'golfer-maker-field-1:' + (MemberView.profile()?.uid || 'guest')
+  const storageKey = () => 'golfer-maker-field-1:' + (MemberView.profile()?.uid || MemberView.localOwner() || 'guest')
   const integer = (n, max) => Number.isInteger(n) && n >= 0 && n <= max
   function valid(book) {
     const p = book?.snapshot?.player

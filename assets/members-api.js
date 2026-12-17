@@ -14,11 +14,30 @@ import {
 // currently open season or social actions to that other account.
 let account = null
 
-export async function ready() {
+// Read the persisted Firebase identity locally, even on an offline PWA launch.
+// Network-dependent token refresh and account reads happen after this check.
+export async function localAccount() {
   const { auth } = service()
   await auth.authStateReady()
   const user = auth.currentUser
   account = user?.isAnonymous ? null : user?.uid ?? null
+  return account
+}
+
+export function sameAccount(uid) {
+  const user = service().auth.currentUser
+  return user?.uid === uid && !user.isAnonymous
+}
+
+export function watchAccount(uid, changed) {
+  return service().auth.onAuthStateChanged(current => {
+    if (current?.uid !== uid || current.isAnonymous) changed()
+  })
+}
+
+export async function ready() {
+  await localAccount()
+  const user = service().auth.currentUser
   // A mail link can update the profile while this phone is away. After a
   // reload the cached token may still predate verification.
   if (account && user.emailVerified && user.providerData.some(p => p.providerId === 'password')

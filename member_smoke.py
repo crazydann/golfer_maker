@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright
 
-from tools.guest_fixture import guest_page
+from tools.guest_fixture import emulator_document, guest_page
 
 
 SITE = getenv("GOLFER_URL", "http://127.0.0.1:8000/").rstrip("/") + "/"
@@ -29,6 +29,7 @@ export const emulator = false
 STAGED_MEMBER = """
 export {validName, errorText} from './members-api.js?validators'
 export const ready = async () => null, login = async () => 'demo', getProfile = async () => null
+export const sameAccount = uid => uid === 'demo'
 export const watchSocial = () => () => {}
 export const nicknameAvailable = () => new Promise(() => {})
 export async function register(nickname) {
@@ -61,6 +62,8 @@ def phone(browser, errors, identity=None, *, large=False, site_config=False, sta
         # Never authenticate or submit game data to the site's configured project.
         dest = urlsplit(route.request.url)
         if dest[:2] == urlsplit(SITE)[:2]:
+            if identity and route.request.resource_type == "document":
+                return emulator_document(route, page)
             if not site_config and dest.path.endswith("/assets/firebase-config.js"):
                 return route.fulfill(content_type="text/javascript", body=DEMO if identity or staged else DISABLED)
             if staged and dest.path.endswith("/assets/members-api.js") and not dest.query:
@@ -259,6 +262,110 @@ def check_registration_steps(browser):
     print("PASS registration without waiting for hint, card after confirmation, backup failure and retry", flush=True)
 
 
+def check_shared_device(browser):
+    if urlsplit(SITE).hostname not in ("localhost", "127.0.0.1"):
+        return
+    errors = []
+    page = phone(browser, errors, large=True, staged=True)
+    page.route("**/assets/members-api.js", lambda route: route.fulfill(content_type="text/javascript", body="""
+        export const ready = async () => sessionStorage.identity
+        export const localAccount = async () => {
+            if (sessionStorage.hold) await new Promise(done => { window.resumeAuth = done })
+            return ready()
+        }
+        export const sameAccount = uid => uid === sessionStorage.identity
+        export const verifiedMember = () => false
+        export const login = async () => sessionStorage.identity = sessionStorage.next
+        export const logout = async () => {
+            if (sessionStorage.failLogout) throw Error('unavailable')
+            delete sessionStorage.identity
+        }
+        export const getProfile = async uid => ({
+            uid, nickname:uid, number:'12345678', changes:0, accepts:true
+        })
+        export const readSave = async () => JSON.parse(sessionStorage.remote || 'null')
+        export const writeSave = async () => { throw Error('unavailable') }
+        export const errorText = () => '연결 안 됨'
+        export const watchSocial = () => () => {}
+    """))
+
+    def logout():
+        tap(page, "memberLogout")
+        page.tap("dialog [data-do=confirmLogout]")
+
+    def login(target):
+        page.evaluate("uid => { sessionStorage.next = uid }", target)
+        page.tap("#creator [data-do=member]")
+        page.tap("dialog [data-do=memberLogin]")
+
+    # Upgrade a v47 member with an unfinished link match and divergent remote save.
+    original = create(page, "안개골퍼")
+    page.tap(HOME)
+    tap(page, "friendStart")
+    page.locator("#friend-tee").wait_for()
+    page.evaluate("""() => {
+        const local = localStorage.getItem(saveKey)
+        sessionStorage.identity = 'one'
+        sessionStorage.hold = 'yes'
+        const remote = JSON.parse(CloudSeason.pack(local, [], 'one'))
+        remote.game.week++
+        sessionStorage.remote = JSON.stringify({rev:2, data:JSON.stringify(remote)})
+        localStorage.setItem('gm-session', 'one')
+        localStorage.setItem('gm-season-sync', JSON.stringify({uid:'one', rev:1}))
+    }""")
+    page.reload()
+    page.wait_for_function("() => !!window.resumeAuth")
+    assert not page.locator("#career").is_visible()
+    assert not page.evaluate("document.body.textContent.includes('안개골퍼')")
+    page.evaluate("delete sessionStorage.hold; resumeAuth()")
+    page.locator(HOME).wait_for()
+    page.wait_for_function("() => !!MemberView.profile() && !document.querySelector('#membership')")
+    assert page.evaluate("localStorage.getItem('golfer-maker-friends-1')") is None
+    assert page.evaluate("state") == original
+    settings(page)
+    page.locator("dialog [data-do=memberRestore]").wait_for()
+    page.evaluate("sessionStorage.failLogout = 'yes'")
+    logout()
+    page.locator("dialog [data-do=memberRetry]").wait_for()
+    assert not page.locator("#career").is_visible()
+    assert page.evaluate("localStorage.getItem('gm-session')") == "!one"
+    page.evaluate("delete sessionStorage.failLogout; delete sessionStorage.remote")
+    page.tap("dialog [data-do=memberRetry]")
+    page.locator("#golfer-name").wait_for()
+    assert page.evaluate("localStorage.getItem('gm-session') || sessionStorage.identity || null") is None
+    assert page.evaluate("localStorage.getItem(saveKey)") is None
+    assert not page.evaluate("FriendlyView.pending() && FriendlyView.teaser().includes('이어하기')")
+    # A second member can leave despite a failed upload, then recover only their own local save.
+    other = create(page, "햇살골퍼")
+    settings(page)
+    page.evaluate("sessionStorage.next = 'two'")
+    tap(page, "memberLogin")
+    page.locator("#sync-state").filter(has_text="연결 안 됨").wait_for()
+    page.tap(CLOSE)
+    page.tap(HOME)
+    page.locator("dialog [data-do=friendStart]").wait_for()
+    assert not page.locator(".friend-room").count()
+    page.tap(CLOSE)
+    settings(page)
+    logout()
+    page.locator("#golfer-name").wait_for()
+    login("one")
+    page.locator(HOME).wait_for()
+    assert page.evaluate("state") == original
+    page.tap(HOME)
+    page.locator(".friend-room").filter(has_text="안개골퍼").wait_for()
+    # Firebase no longer identifies the owner at startup. Never show the old season.
+    page.evaluate("delete sessionStorage.identity")
+    page.reload()
+    page.locator("#golfer-name").wait_for()
+    login("two")
+    page.locator(HOME).wait_for()
+    assert page.evaluate("state") == other
+    assert not errors, errors
+    page.close()
+    print("PASS separate seasons and link matches, locked logout during conflict or sync failure", flush=True)
+
+
 def check_member_activation(browser):
     # Real consent controls with an in-memory receipt and sender. Keep these
     # synthetic opt-ins entirely local, including on the public QA route.
@@ -272,7 +379,7 @@ def check_member_activation(browser):
         tap(page, "memberLogin")
         page.fill("#member-name", "친구골퍼")
         tap(page, "memberRegister")
-        page.wait_for_function("!!window.confirmMember")
+        page.wait_for_function("() => !!window.confirmMember")
         page.evaluate("""() => {
           let granted = false
           window.signals = []
@@ -295,12 +402,12 @@ def check_member_activation(browser):
             page.tap("#consent-center [" + selector + "]")
         page.locator("#consent-center").wait_for(state="detached")
         if not leave:
-            page.wait_for_function("signals.some(([n])=>n==='membership_activated')")
+            page.wait_for_function("() => signals.some(([n])=>n==='membership_activated')")
             page.locator("#member-card").wait_for()
             page.tap(CLOSE)
         page.evaluate("MemberView.open()")
         page.locator("#member-card").wait_for()
-        page.wait_for_function("signals.filter(([n])=>n==='member_card_viewed').length===" + str(1 if leave else 2))
+        page.wait_for_function("() => signals.filter(([n])=>n==='member_card_viewed').length===" + str(1 if leave else 2))
         assert page.evaluate("signals.filter(([n])=>n.startsWith('membership_'))") == (
             [] if leave else [["membership_activated"]])
         assert not errors, errors
@@ -520,7 +627,7 @@ def check_guest_seats(browser, errors, identity, number):
     tap(page, "memberLogin")
     page.locator("#guest-seats").filter(has_text="온라인 경기 1개").wait_for()
     tap(page, "memberKeepGuest")
-    page.wait_for_function("!popup.open")
+    page.wait_for_function("() => !popup.open")
     assert page.evaluate("MemberView.api().guest()") == seat
     assert page.evaluate("localStorage.getItem('gm-session')") is None
     assert page.evaluate("uid => OnlineSync.seats(uid)", seat) == 1
@@ -627,6 +734,13 @@ def check_members(browser):
     assert restored["player"] == golf["player"] and restored["stats"] == golf["stats"]
     restore.wait_for_function("number => MemberView.profile()?.number === number", arg=number)
     assert restore.evaluate("OnlineSync.rooms().length === 1")
+    settings(restore)
+    tap(restore, "memberLogout")
+    restore.tap("dialog [data-do=confirmLogout]")
+    restore.locator("#golfer-name").wait_for()
+    assert restore.evaluate("localStorage.getItem('gm-session')") is None
+    assert restore.evaluate("import('./assets/members-api.js').then(api => api.ready())") is None
+    assert restore.evaluate("OnlineSync.rooms().length === 0")
     assert not errors, errors
     for page in (restore, guest, host):
         page.close()
@@ -645,6 +759,7 @@ if __name__ == "__main__":
                 check_site_login(browser)
                 check_registration_steps(browser)
                 check_member_activation(browser)
+            check_shared_device(browser)
         except Exception:
             trace = traceback.format_exc()
             print("::error::" + (trace[:640] + " " + trace[-480:]).replace("\n", " "))

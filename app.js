@@ -11,7 +11,8 @@ function portrait(player) {
 let graduates = []
 let hasSeason = false
 let creating = null
-const saveKey = 'golfer-maker-season-1'
+const guestSeason = 'golfer-maker-season-1'
+let saveKey = guestSeason
 let savedSnapshot
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const fontKey = 'golfer-maker-large-text'
@@ -42,23 +43,30 @@ let state = g.create(),
 try {
   document.documentElement.classList.toggle('large', localStorage.getItem(fontKey) === 'on')
   autoSwing = localStorage.getItem(swingKey) !== 'off'
-  savedSnapshot = localStorage.getItem(saveKey)
-  const saved = JSON.parse(savedSnapshot)
-  if (saved?.game && saved.game.week >= 1 && saved.game.week <= 12) {
-    if (Array.isArray(saved.graduates))
-      graduates = saved.graduates.map((s) => ({
-        ...s,
-        player: s.player ? g.normalizePlayer(s.player) : null,
-      }))
-    state = saved.game
-    if (state.player) state.player = g.normalizePlayer(state.player)
-    sound = saved.sound !== false
-    hasSeason = true
-  }
-  restoreSound(localStorage.getItem(soundKey))
   restoreMix(localStorage.getItem(mixKey))
 } catch {
   $('save-status').textContent = '저장한 게임을 불러올 수 없어요.'
+}
+function readSeason() {
+  try {
+    savedSnapshot = localStorage.getItem(saveKey)
+    const saved = JSON.parse(savedSnapshot)
+    if (saved?.game && saved.game.week >= 1 && saved.game.week <= 12) {
+      if (Array.isArray(saved.graduates))
+        graduates = saved.graduates.map((s) => ({
+          ...s,
+          player: s.player ? g.normalizePlayer(s.player) : null,
+        }))
+      state = saved.game
+      if (state.player) state.player = g.normalizePlayer(state.player)
+      sound = saved.sound !== false
+      hasSeason = true
+    }
+    restoreSound(localStorage.getItem(soundKey))
+    mix()
+  } catch {
+    $('save-status').textContent = '저장한 게임을 불러올 수 없어요.'
+  }
 }
 // Another tab or a resumed home-screen app may have confirmed the same activity.
 // Check against the entire saved season so a stale editor cannot undo a later claim.
@@ -328,7 +336,6 @@ function changeSound(channel, index) {
     if (channel !== 'music') playCue('preview')
   }
 }
-mix()
 document.addEventListener('click', e => {
   if (e.isTrusted) unlockSound()
 }, true)
@@ -1871,7 +1878,10 @@ function startSeason() {
   scrollToStart()
 }
 
-if (hasSeason) renderCareer()
-else openCreator('new')
-FriendlyView.listen()
-MemberView.listen()
+MemberView.prepare(() => {
+  readSeason()
+  if (hasSeason) renderCareer()
+  else openCreator('new')
+  FriendlyView.listen()
+  MemberView.listen()
+})

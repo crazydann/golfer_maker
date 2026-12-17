@@ -1,0 +1,79 @@
+/* Keep the controls outside the private score and nickname regions. */
+#social .social-heading, .rival-title, .rival-record {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+#social .rival-star {
+  color: var(--muted);
+  font-size: .88rem;
+  gap: 5px;
+}
+#social .rival-star[aria-pressed="true"] { color: var(--gold); }
+#social .rival-star[aria-pressed="true"] path, .social-medallion .glyph path { fill-opacity: 1; }
+.social-medallion { position: relative; }
+.social-medallion .glyph {
+  position: absolute;
+  bottom: -2px;
+  right: -3px;
+  color: var(--gold);
+  background: var(--paper);
+  border-radius: 50%;
+}
+.rival-panel, .rival-share {
+  border: 1px solid var(--rule);
+  background: linear-gradient(150deg, #193830, #102520);
+  border-radius: 18px;
+  padding: 10px 16px 16px;
+}
+.rival-compare, .rival-share { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.rival-share { padding-top: 16px; }
+.rival-title { border-bottom: 1px solid var(--rule); margin-bottom: .5rem; }
+.rival-record { font-size: .94rem; color: var(--muted); }
+.rival-record strong { font-size: 1.03rem; color: var(--green); }
+.rival-compare table {
+  table-layout: fixed;
+  border-collapse: collapse;
+  width: 100%;
+}
+.rival-compare th { font-size: .88rem; font-weight: 560; color: var(--muted); }
+.rival-compare thead th:nth-child(2) { width: 35%; }
+.rival-compare :is(th, td) { padding: 4px 0; }
+.rival-compare tr > :first-child { text-align: left; }
+.rival-compare tr > :last-child { text-align: right; }
+.rival-compare tbody + tbody { border-top: 1px solid var(--rule); }
+.rival-compare tbody + tbody tr:first-child > * { padding-top: 10px; }
+.rival-compare tbody:first-of-type tr:last-child > * { padding-bottom: 10px; }
+.rival-compare td { font: 600 1rem DM, Pretendard, sans-serif; }
+.rival-compare tr > :first-child { --meter: var(--green); }
+.rival-compare tr > :last-child { --meter: var(--gold); }
+.rival-compare th:first-child, .rival-compare th:last-child { color: var(--meter); }
+.rival-meter {
+  display: grid;
+  grid-template-columns: 3ch minmax(0,1fr);
+  align-items: center;
+  gap: 7px;
+}
+.rival-compare td:last-child .rival-meter { grid-template-columns: minmax(0,1fr) 3ch; }
+.rival-compare td:last-child .rival-meter b { order: 2; }
+.rival-meter i {
+  height: 6px;
+  border-radius: 10px;
+  background: linear-gradient(to left, var(--meter) var(--skill), #ffffff20 var(--skill));
+}
+.rival-compare td:last-child i { transform: scaleX(-1); }
+#social .rival-tip {
+  color: #dbf2e6;
+  background: #91f3cc10;
+  padding: .6rem .7rem;
+  border-radius: 11px;
+  text-wrap: pretty;
+}
+@media (max-width: 380px) {
+  .rival-panel, .rival-share { padding-inline: 10px; padding-bottom: 12px; }
+  .rival-meter { gap: 3px; }
+  .rival-compare thead th:nth-child(2) { width: 38%; }
+  .rival-compare th, #social .rival-star { font-size: .83rem; }
+}

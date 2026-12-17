@@ -309,6 +309,23 @@ function createLife({ activities, cost, gain, clamp, events, isMatch, training }
 
   // Forecast and commit share one reducer. Invalid weeks never partially spend gold or energy.
   function preview(s, end = 6, endSlot = 2) {
+    return simulate(s, end, endSlot)
+  }
+
+  // Sleep, earlier activities and completed slots can all change the starting
+  // values. Capture them immediately before the first editable workout.
+  function nextWorkout(s, choice) {
+    const d = start(s)
+    if (s.phase !== 'plan' || d >= 5 || !Number.isInteger(choice) || !activities[choice]) return null
+    const k = calendar(s)[d].training
+    const plan = [...s.plan]
+    plan[d] = choice
+    let before
+    const after = simulate({ ...s, plan }, d, k, snapshot => { before = snapshot })
+    return { d, k, before, after }
+  }
+
+  function simulate(s, end, endSlot, capture) {
     if (!Number.isInteger(endSlot) || endSlot < 0 || endSlot > 2) return { missing: today(s) }
     if (!Number.isInteger(end) || end < 0 || end > 6) return { missing: today(s) }
 
@@ -345,6 +362,8 @@ function createLife({ activities, cost, gain, clamp, events, isMatch, training }
       }
       const until = d === end ? endSlot : 2
       for (let k = slots.length; k <= until; k++) {
+        if (capture && d === end && k === endSlot)
+          capture({ energy, focus: life.focus, fatigue: life.fatigue, stats: [...stats] })
         const id = cell(s, d, plan, k)
         const last = progress([...life.log, { slots }])
         slots.push(id)
@@ -548,6 +567,7 @@ function createLife({ activities, cost, gain, clamp, events, isMatch, training }
     options,
     actions,
     presets,
+    base,
     age,
     sleepGuide,
     sleepEffect,
@@ -561,6 +581,7 @@ function createLife({ activities, cost, gain, clamp, events, isMatch, training }
     progress,
     targets,
     preview,
+    nextWorkout,
     nextWeek,
     edge,
     streaks,

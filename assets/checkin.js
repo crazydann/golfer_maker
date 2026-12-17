@@ -212,6 +212,7 @@ const Checkin = (() => {
       </div>
       <div class="club-details">
         ${profile(target.day)}
+        ${PlayerStats.link()}
         ${session.jobs.length && !session.readyCount ? TrainingView.link(now) : ''}
         <div class="club-choices">${others.map(item).join('')}</div>
         <div class="club-events">
@@ -316,6 +317,7 @@ const Checkin = (() => {
           : remaining % 60000 || 60000
         : Infinity
     const trainingTick = TrainingView.update(now, session)
+    PlayerStats.update(now, session)
     tick = setTimeout(update, Math.min(next, trainingTick, nextLight - now) + 25)
   }
   document.addEventListener('visibilitychange', update)

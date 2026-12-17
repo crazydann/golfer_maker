@@ -443,9 +443,47 @@
       "id:relay-url": {"count": 1, "exclude": "복사 실패 때 표시하는 읽기 전용 주소로 분석 제외"}
     },
     "assets/social-view.js": {
+      "do:socialPin": {"count": 1, "screen": "social", "event": "friend_pin_changed", "stage": "analytics/stages/duels.js", "scenario": "social", "before": ["do:socialPlayer"]},
+      "do:socialFilter": {"count": 1, "screen": "social", "event": "friend_filter_selected", "stage": "analytics/stages/duels.js", "scenario": "social"},
+      "do:socialRecent": {"count": 1, "screen": "social", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "recent"},
+      "do:arenaFriend": {"count": 1, "screen": "social", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "social", "before": ["do:socialPlayer"]},
+      "do:arenaHub": {"count": 1, "screen": "social", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "social"},
+      "do:arenaShareStats": {"count": 1, "screen": "social", "event": "arena_stats_shared", "stage": "analytics/stages/duels.js", "scenario": "social"},
       "do:socialClub": {"count": 1, "screen": "social", "event": "clubhouse_viewed", "stage": "analytics/stages/duels.js", "scenario": "social"},
       "do:socialRelay": {"count": 1, "screen": "social", "event": "relay_lobby_viewed", "stage": "analytics/stages/duels.js", "scenario": "social"},
       "do:socialResume": {"count": 1, "screen": "social", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "social", "before": ["do:socialPlayer"]}
+    },
+    "assets/arena.js": {
+      "do:member": {"count": 1, "screen": "arena_hub", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "arena:guest", "index": -1},
+      "do:tourHub": {"count": 1, "screen": "arena_hub", "event": "tour_lobby_viewed", "stage": "analytics/stages/duels.js", "scenario": "arena:guest"}
+    },
+    "assets/arena-view.js": {
+      "do:arenaHub": {"count": 3, "screen": "friends", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "lobby"},
+      "do:arenaPublic": {"count": 1, "screen": "arena_hub", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "arena:lobby"},
+      "do:arenaWeekly": {"count": 1, "screen": "arena_hub", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "arena:lobby"},
+      "do:arenaDetail": {"count": 1, "screen": "arena_hub", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "arena:lobby"},
+      "do:friends": {"count": 1, "screen": "arena_hub", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "arena:lobby", "index": -1},
+      "do:social": {"count": 1, "screen": "arena_hub", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "arena:lobby", "index": -1},
+      "do:tourHub": {"count": 2, "screen": "arena_setup", "event": "tour_lobby_viewed", "stage": "analytics/stages/duels.js", "scenario": "arena:short"},
+      "do:arenaConfirm": {"count": 1, "screen": "arena_setup", "event": "arena_reserved", "stage": "analytics/stages/duels.js", "scenario": "arena:setup"},
+      "do:arenaJoin": {"count": 1, "screen": "arena_detail", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "arena:invited"},
+      "do:arenaDecline": {"count": 1, "screen": "arena_detail", "event": "arena_declined", "stage": "analytics/stages/duels.js", "scenario": "arena:invited"},
+      "do:arenaCancel": {"count": 1, "screen": "arena_detail", "event": "arena_refunded", "stage": "analytics/stages/duels.js", "scenario": "arena:waiting"},
+      "do:arenaPlay": {"count": 1, "screen": "arena_detail", "event": "tour_setup_viewed", "stage": "analytics/stages/duels.js", "scenario": "arena:play"},
+      "do:arenaSubmit": {"count": 1, "screen": "arena_detail", "event": "arena_score_sent", "stage": "analytics/stages/duels.js", "scenario": "arena:unsent"},
+      "do:arenaReview": {"count": 1, "screen": "arena_detail", "event": "tour_review_viewed", "stage": "analytics/stages/duels.js", "scenario": "arena:complete"},
+      "do:arenaRanks": {"count": 1, "screen": "arena_detail", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "arena:ranks"},
+      "do:arenaFriend": {"count": 1, "screen": "arena_detail", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "arena:complete"}
+    },
+    "assets/player-stats.js": {
+      "do:playerStats": {"count": 1, "screen": "home", "event": "player_stats_viewed", "stage": "analytics/stages/duels.js", "scenario": "statsHome"},
+      "do:statsPreview": {"count": 1, "screen": "player_stats", "event": "activity_previewed", "stage": "analytics/stages/duels.js", "scenario": "stats", "index": 0},
+      "do:set": {"count": 1, "screen": "player_stats", "event": "schedule_changed", "stage": "analytics/stages/duels.js", "scenario": "statsChange"},
+      "do:toSlot": {"count": 1, "screen": "player_stats", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "stats", "index": -1},
+      "do:growth": {"count": 1, "screen": "player_stats", "event": "growth_reviewed", "stage": "analytics/stages/duels.js", "scenario": "stats", "index": -1},
+      "do:training": {"count": 1, "screen": "player_stats", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "stats", "index": -1},
+      "do:shop": {"count": 1, "screen": "player_stats", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "stats", "index": -1},
+      "do:clubStore": {"count": 1, "screen": "player_stats", "event": "club_job_viewed", "stage": "analytics/stages/duels.js", "scenario": "stats", "index": -1}
     },
     "assets/jobs/cafe.js": {
       "data:cf-add": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},

@@ -190,9 +190,9 @@ test('sound settings, online matches and tours send only approved categories and
     ['audio_preferences_changed', 'audio_level', ['off', 'on', 'low', 'medium', 'high']],
     ['online_filter_selected', 'room_filter', ['all', 'playing', 'waiting', 'finished']],
     ['online_status_viewed', 'room_status', ['playing', 'waiting', 'finished', 'syncing', 'inviting']],
-    ['tour_setup_viewed', 'tour_type', ['career', 'daily', 'friendly']],
-    ['tour_round_started', 'tour_type', ['career', 'daily', 'friendly']],
-    ['tour_round_completed', 'tour_type', ['career', 'daily', 'friendly']],
+    ...['tour_setup_viewed', 'tour_round_started', 'tour_round_completed'].map(name =>
+      [name, 'tour_type', ['career', 'daily', 'friendly', 'duel', 'weekly']]),
+    ['arena_settled', 'result_band', ['win', 'loss', 'tie']],
     ['tour_round_resumed', 'half', ['front', 'back']],
     ['tour_round_exited', 'half', ['front', 'back']],
     ['tour_hole_completed', 'hole_index', Array.from({ length: 18 }, (_, i) => i + 1)],

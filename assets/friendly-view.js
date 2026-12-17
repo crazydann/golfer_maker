@@ -71,9 +71,10 @@ const FriendlyView = (() => {
   }
 
   function pending() {
-    return SocialView.pending() || OnlineView.pending() || Relay.pending() || TourView.pending() || book.some(remaining) || FieldDuel.returning()
+    return Arena.pending() || SocialView.pending() || OnlineView.pending() || Relay.pending() || TourView.pending() || book.some(remaining) || FieldDuel.returning()
   }
   function teaser() {
+    if (Arena.pending()) return '18홀 승부 · 내 차례 확인'
     if (SocialView.pending()) return SocialView.teaser()
     if (OnlineView.pending()) return OnlineView.teaser()
     if (TourView.pending()) return '정규 18홀 · 코스 열기'
@@ -110,8 +111,9 @@ const FriendlyView = (() => {
     const full = book.length >= B.limit
     const rooms = [...book.filter(remaining), ...book.filter((r) => !remaining(r))]
     panel('친구 대결', `
+      ${ArenaView.link(Arena.pending())}
       <button class="tv-entry match-tour" data-do="tourHub" data-task="${TourView.pending() ? 'friends' : 'none'}">
-        <span><small>파72 · 친구와 1:1</small><b>정규 18홀</b>
+        <span><small>무료 · 혼자 치기와 카드 공유</small><b>정규 18홀</b>
         <span class="friend-player">${face(state.player)}${playerName()} · Lv.${g.level(state)}</span></span>${icon('chevron', 20)}
       </button>
       ${OnlineView.link()}

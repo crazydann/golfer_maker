@@ -106,6 +106,17 @@ test('invalid properties, destinations and duplicate event names fail', () => {
   for (const name of ['destination','duplicate event','user_email','phone','full_url','audio_buffer']) assert.ok(errors.includes(name))
 })
 
+test('duel settlement permits a single result category and no opponent or ledger fields', () => {
+  const call = "usage.record('arena_settled', { result_band: band })"
+  const file = 'assets/arena.js'
+  assert.deepEqual(inventory({[file]: call}).problems, [])
+  for (const extra of ['opponent', 'balance', 'score', 'payout']) {
+    assert.ok(inventory({[file]: call.replace(' }', ', ' + extra + ' }')}).problems.length)
+  }
+  assert.ok(inventory({[file]: call + call}).problems.length)
+  assert.ok(inventory({'other.js': call}).problems.length)
+})
+
 test('tour delivery allows only a reviewed source and the declared argument', () => {
   const call = "usage.record('tour_setup_viewed', { tour_type: kind(draft) })"
   const file = 'assets/tour-view.js'

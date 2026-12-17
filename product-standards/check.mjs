@@ -38,6 +38,9 @@ const payloads = {
     online_filter_selected: '{ room_filter: filter }',
     online_status_viewed: '{ room_status: status }',
   },
+  'assets/arena.js': {
+    arena_settled: '{ result_band: band }',
+  },
   'assets/tour-play.js': {
     tour_shot_played: '{ ...progress(), par: active.course.par, shot_route: route }',
     tour_putt_played: '{ ...progress(), putt_mode: mode }',
@@ -46,7 +49,7 @@ const payloads = {
   'assets/tour-view.js': {
     tour_setup_viewed: '{ tour_type: kind(draft) }',
     tour_round_started: '{ tour_type: kind(draft) }',
-    tour_round_completed: '{ tour_type: kind({ daily: active.round.daily, other: active.other }) }',
+    tour_round_completed: '{ tour_type: kind({ daily: active.round.daily, other: active.other, arena: active.arena }) }',
     tour_round_resumed: 'progress()',
     tour_round_exited: 'progress()',
     tour_comparison_viewed: '{ result_band: band }',
@@ -96,6 +99,7 @@ export function validate({events, properties, components, actual, baseline, chan
     shot_setup_cancelled: ['shot_stage', 'control_type', 'gesture_type'],
     audio_preferences_changed: ['audio_channel', 'audio_level'],
     online_filter_selected: ['room_filter'], online_status_viewed: ['room_status'],
+    arena_settled: ['result_band'],
     match_hole_played: ['mode', 'strategy', 'use_focus', 'match_rules', 'match_format'],
     match_result_viewed: ['mode', 'result_band', 'match_rules', 'match_format'],
     tour_setup_viewed: ['tour_type'], tour_round_started: ['tour_type'], tour_round_completed: ['tour_type'],
@@ -130,7 +134,7 @@ export function validate({events, properties, components, actual, baseline, chan
     mode: ['link', 'online'], strategy: ['safe', 'bold'],
     use_focus: [false, true], match_rules: ['legacy', 'course'], result_band: ['win', 'tie', 'loss'],
     match_format: ['stroke', 'tactical', 'standard', 'handicap'],
-    tour_type: ['career', 'daily', 'friendly'], putt_mode: ['direct', 'auto'], par: [3, 4, 5], half: ['front', 'back'],
+    tour_type: ['career', 'daily', 'friendly', 'duel', 'weekly'], putt_mode: ['direct', 'auto'], par: [3, 4, 5], half: ['front', 'back'],
     hole_index: Array.from({ length: 18 }, (_, i) => i + 1), shot_route: ['safe', 'attack', 'none'],
   }
   const options = new Set(events.events.filter(e => e.status === 'defined').flatMap(e => contracts[e.name] || []))

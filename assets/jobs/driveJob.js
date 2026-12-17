@@ -95,58 +95,114 @@ function driveJob(root, api) {
     }
   }
   function ball(x, y, r) {
-    const fill = g.createRadialGradient(x - r * 0.44, y - r * 0.5, 0, x, y, r)
-    fill.addColorStop(0, '#fffef7')
-    fill.addColorStop(0.57, '#f7faf6')
-    fill.addColorStop(0.91, '#adbcb7')
-    fill.addColorStop(1, '#6d857e')
-    oval(x, y, r, r, fill, '#102b244e', 0.65)
+    const fill = g.createRadialGradient(x - r * 0.42, y - r * 0.52, r * 0.08, x, y, r)
+    fill.addColorStop(0, '#fffef0')
+    fill.addColorStop(0.55, '#fff')
+    fill.addColorStop(0.8, '#d8e1ec')
+    fill.addColorStop(0.94, '#93a5af')
+    fill.addColorStop(1, '#d2d9ca')
+    oval(x, y, r, r, fill, '#15281e8a', 0.65)
     if (r < 8) return
-    for (let a = -4; a <= 4; a++)
-      for (let b = -4; b <= 4; b++) {
-        const dx = (b + (a % 2) * 0.5) * r * 0.2,
-          dy = a * r * 0.2
-        if (Math.hypot(dx, dy) < r * 0.89) {
-          oval(x + dx, y + dy + 0.45, r * 0.067, r * 0.06, '#ffffff6f')
-          oval(x + dx, y + dy, r * 0.066, r * 0.056, '#39535228')
-        }
+    // Compress the dimple pattern towards the edge of the sphere.
+    for (let j = -5; j <= 5; j++) {
+      const latitude = j * 0.24,
+        radius = r * Math.cos(latitude)
+      for (let i = -5; i <= 5; i++) {
+        const longitude = (i + (j % 2) * 0.5) * 0.26,
+          cx = x + radius * Math.sin(longitude),
+          cy = y + r * Math.sin(latitude),
+          rx = radius * 0.084 * Math.cos(longitude),
+          ry = radius * 0.08
+        oval(cx + 0.25, cy + 0.55, rx, ry, '#ffffff9e')
+        oval(cx, cy, rx, ry, '#24345526')
       }
+    }
   }
-  function club(x, y, s) {
+  function tee(x, y, r, ready) {
+    // Down the target line, with the sun to the left of the tee box.
     g.save()
     g.translate(x, y)
-    g.scale(s, s)
-    g.rotate(-0.14)
-    oval(20, 15, 34, 19, '#0d1d163f')
-    line(6, -12, -240, -106, '#1a2523', 6)
-    line(6, -13, -240, -107, '#e7d5ae', 1.5)
-    line(6, -12, -10, -18, '#10211f', 8)
-    line(-6, -16, -9, -17, '#f0be72', 8)
-    const shell = new Path2D('M-4 -14 C16 -31 43 -28 46 -2 C50 22 31 29 6 24 Q0 24 -2 18 Q-7 1 -4 -14Z')
-    const lustre = g.createLinearGradient(0, -24, 16, 22)
-    ;['#95afb2', '#132523', '#314441', '#081415', '#111c1c'].forEach((c, i) =>
-      lustre.addColorStop(i / 4, c),
-    )
-    g.fillStyle = lustre
-    g.strokeStyle = '#d9c39c'
-    g.lineWidth = 1.4
-    g.fill(shell)
-    g.stroke(shell)
-    g.lineWidth = 1.5
-    g.strokeStyle = '#d4af67'
-    g.stroke(new Path2D('M12 -18 Q38 -20 39 -1 Q42 15 28 19'))
-    line(-3, -11, 0, 19, '#c2cec8', 3)
-    line(0, -10, 3, 18, '#718081', 1)
-    line(7, 4, 12, 0, '#ffe3a4', 1.5)
-    line(12, 0, 7, -4, '#ffe3a4', 1.5)
+    g.scale(r, r)
+    if (ready) {
+      g.save()
+      g.translate(1.55, 1.95)
+      g.scale(1.7, 0.38)
+      const shade = g.createRadialGradient(0, 0, 0, 0, 0, 1)
+      shade.addColorStop(0, '#081708b3')
+      shade.addColorStop(0.65, '#08170880')
+      shade.addColorStop(1, '#08170800')
+      oval(0, 0, 1, 1, shade)
+      g.restore()
+    }
+    line(0, 1.84, 0.92, 1.91, '#07170f99', 0.17)
+    oval(0, 1.84, 0.29, 0.1, '#07170f88')
+    const wood = g.createLinearGradient(-0.13, 0, 0.13, 0)
+    wood.addColorStop(0, '#fff9db')
+    wood.addColorStop(0.62, '#ffdf99')
+    wood.addColorStop(1, '#95582e')
+    g.fillStyle = wood
+    g.fill(new Path2D('M-.32 .94 H.32 Q.12 1.2 .11 1.33 L.08 1.84 H-.08 L-.11 1.33 Q-.12 1.2 -.32 .94'))
+    oval(0, 0.95, 0.32, 0.08, '#fff8da')
     g.restore()
+  }
+  function targetFlag(x, y, unit, wind) {
+    // Keep the rings on the grass plane even on short screens.
+    const rx = unit * 10.2,
+      ry = Math.min(rx * 0.3, h * 0.045)
+    oval(x, y + 1, rx, ry, '#392c123d', '#11231455', 2)
+    for (let k = 3; k > 0; k--)
+      oval(
+        x,
+        y,
+        (rx * k) / 3,
+        (ry * k) / 3,
+        k === 1 ? '#ffb432ea' : '#ffdd5e36',
+        k === 3 ? '#fffceb' : '#ffdc78',
+        k === 3 ? 1.6 : 1,
+      )
+    g.save()
+    g.translate(x, y)
+    const pin = Math.min(h * 0.115, 46)
+    line(0, 0, pin * 0.7, 3, '#38280c61', 1.2)
+    line(0, 0, 0, -pin, '#1f281ead', 2.5)
+    line(-0.35, 0, -0.35, -pin, '#fffef7', 1.5)
+    g.scale(Math.sign(wind) * pin, pin)
+    const cloth = g.createLinearGradient(0, 0, 0.57, 0)
+    cloth.addColorStop(0, '#c52f16')
+    cloth.addColorStop(0.44, '#ff5c34')
+    cloth.addColorStop(0.75, '#d93114')
+    cloth.addColorStop(1, '#ff8053')
+    g.fillStyle = cloth
+    g.strokeStyle = '#fff4cd'
+    g.lineWidth = 0.018
+    const flag = new Path2D('M0 -1 C.22 -1.06 .36 -.84 .59 -.92 L.58 -.62 C.33 -.56 .24 -.78 0 -.68Z')
+    g.fill(flag)
+    g.stroke(flag)
+    g.restore()
+  }
+  function aimLine(x, y, ax, ay, r) {
+    g.save()
+    const length = Math.hypot(ax - x, ay - y)
+    g.translate(x, y)
+    g.rotate(Math.atan2(ax - x, y - ay))
+    line(0, -r - 5, 0, -length + 9, '#122f2899', 2)
+    g.setLineDash([5, 5])
+    line(0, -r - 5, 0, -length + 9, '#fffce7', 1.6)
+    g.restore()
+    oval(ax, ay, 9, 9, '#04251f75', '#04251f55', 1)
+    oval(ax, ay, 7, 7, 'transparent', '#fff', 1.6)
+    for (const s of [-1, 1]) {
+      line(ax + 4 * s, ay, ax + 11 * s, ay, '#fff', 1.5)
+      line(ax, ay + 4 * s, ax, ay + 11 * s, '#fff', 1.5)
+    }
+    oval(ax, ay, 1.3, 1.3, '#fff')
   }
   function draw(t = 0) {
     const d = drills[shot],
       unit = w * 0.013,
       center = w * 0.5
-    const y0 = h * 0.735,
-      r = Math.min(15, w * 0.037),
+    const y0 = h * 0.75,
+      r = Math.min(16, w * 0.041, h * 0.039),
       tx = center + d.x * unit,
       ty = 0.42 * h + 18
     const ax = center + Number(aim.value) * unit,
@@ -154,62 +210,53 @@ function driveJob(root, api) {
     const drift = d.wind * unit,
       land = tx + (ax + drift - tx) * control
     g.clearRect(0, 0, w, h)
-    for (let k = 3; k > 0; k--)
-      oval(
-        tx,
-        ty,
-        k * unit * 3.4,
-        k * unit * 1.14,
-        k === 1 ? '#ffb432db' : '#ffe06652',
-        k === 3 ? '#fffceb' : '#ffdc6f',
-        1.8,
-      )
-    const pin = Math.min(h * 0.11, 45)
-    line(tx, ty, tx, ty - pin, '#ffffeb', 2)
-    g.beginPath()
-    g.moveTo(tx, ty - pin)
-    g.lineTo(tx + Math.sign(d.wind) * pin * 0.59, ty - pin * 0.78)
-    g.lineTo(tx, ty - pin * 0.59)
-    g.closePath()
-    g.fillStyle = '#f24e36'
-    g.fill()
-    g.strokeStyle = '#ffe1b1'
-    g.lineWidth = 0.8
-    g.stroke()
-    oval(center + 13, y0 + r + 9, 23, 4, '#13211987')
-    line(center, y0 + 9, center, y0 + r + 8, '#ffe6b6', 3)
-    line(center - 4, y0 + r, center + 4, y0 + r, '#fff7e4', 3)
+    targetFlag(tx, ty, unit, d.wind)
+    tee(center, y0, r, t === 0)
     if (t === 0) {
-      line(center, y0, ax, ay, '#0a292599', 3)
-      g.setLineDash([5, 5])
-      line(center, y0, ax, ay, '#fffcdf', 2)
-      g.setLineDash([])
-      oval(ax, ay, 7, 7, '#06362f88', '#fff', 2)
-      line(ax - 11, ay, ax + 11, ay, '#fff', 1.2)
-      line(ax, ay - 11, ax, ay + 11, '#fff', 1.2)
-      club(center + r + 11, y0, r / 13)
+      aimLine(center, y0, ax, ay, r)
       ball(center, y0, r)
-    } else {
-      // Project a rising drive and a late crosswind drift onto the landing zone.
-      const point = (p) => [
-        center + (ax - center) * p + drift * p * p - drift * 1.75 * p * (1 - p),
-        y0 + (ay - y0) * p - h * 0.325 * 4 * p * (1 - p),
-      ]
-      g.lineJoin = 'round'
-      g.lineCap = 'round'
-      g.beginPath()
-      g.moveTo(center, y0)
-      for (let k = 1; k <= 72; k++) g.lineTo(...point((t * k) / 72))
-      g.lineWidth = 5
-      g.strokeStyle = '#0b322e66'
-      g.stroke()
-      g.lineWidth = 2.7
-      g.strokeStyle = '#ffda74'
-      g.stroke()
-      if (t === 1) oval(land, ay + 1, 10, 5, '#07261ca8', '#ffefb6', 1.5)
-      else oval(...point(t), 8, 8, '#fff8bf55')
-      ball(...point(t), Math.max(4, r * (1 - t * 1.9)))
+      return
     }
+
+    // Follow the aim at launch and finish exactly on the scored landing point,
+    // including the error reduction from fitted gear.
+    const point = (p) => [
+      center + (ax - center) * p + (land - ax) * p * p,
+      y0 + (ay - y0) * p - h * 0.325 * 4 * p * (1 - p),
+    ]
+    g.save()
+    g.lineJoin = 'round'
+    g.lineCap = 'round'
+    // Trace the projected parabola up to t. The bright tail stays with the
+    // ball, so its descent remains legible on a straight tee shot.
+    const trace = (start) => {
+      const [x, y] = point(start),
+        [endX, endY] = point(t),
+        [mx, my] = point((start + t) / 2)
+      g.beginPath()
+      g.moveTo(x, y)
+      g.quadraticCurveTo(2 * mx - (x + endX) / 2, 2 * my - (y + endY) / 2, endX, endY)
+    }
+    trace(0)
+    g.lineWidth = 4
+    g.strokeStyle = '#0b322e4a'
+    g.stroke()
+    const trail = g.createLinearGradient(0, y0, 0, ay)
+    trail.addColorStop(0, '#ffe3a04d')
+    trail.addColorStop(1, '#ffda74')
+    g.lineWidth = 2
+    g.strokeStyle = trail
+    g.stroke()
+    if (t === 1) {
+      oval(land, ay + 1, 10, 5, '#07261c88', '#ffefb6', 1.5)
+    } else {
+      trace(Math.max(0, t - 0.1))
+      g.strokeStyle = '#fffee6'
+      g.stroke()
+      oval(...point(t), 8, 8, '#fff8bf55')
+    }
+    g.restore()
+    ball(...point(t), Math.max(4, r * (1 - t * 1.9)))
   }
   function preview() {
     if (state !== 'plan') return

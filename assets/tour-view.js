@@ -5,7 +5,7 @@ const TourView = (() => {
   const B = TourBook
   const today = () => Golf.life.koreaDay(Date.now())
   const date = day => Golf.life.dateInfo(day).md
-  const kind = ({ daily, other }) => daily ? 'daily' : other ? 'friendly' : 'career'
+  const kind = ({ daily, other, arena }) => arena ? arena.type : daily ? 'daily' : other ? 'friendly' : 'career'
   const cup = round => T.season(round.day).name
   const label = round => round.daily ? '오늘의 코스' : '내 골퍼'
   const hubButton = '<button class="tv-back" data-do="tourHub">정규 18홀 목록</button>'
@@ -41,6 +41,12 @@ const TourView = (() => {
     }
   }
   function save(round, other) {
+    const arena = draft?.arena || active?.arena
+    if (arena) {
+      if (!Arena.saveRound(arena.id, round)) return false
+      active = { round, arena, other: null }
+      return true
+    }
     try {
       snapshot = B.save(localStorage, key(), snapshot, round, other, today())
       active = B.find(snapshot.rows, round)
@@ -69,7 +75,20 @@ const TourView = (() => {
   }
   function exit() {
     if ($('tour-play') && active && B.open(active)) usage.record('tour_round_exited', progress())
-    active = null
+    active = draft = null
+  }
+  function backToList() {
+    const arena = active?.arena || draft?.arena
+    if (!arena) return hub()
+    exit()
+    Arena.returnTo(arena.id)
+  }
+  function competition(arena, round) {
+    exit()
+    if (round) {
+      active = { round, arena, other: null }
+      resumePlay()
+    } else setup(false, null, arena)
   }
   function hub() {
     exit()
@@ -102,16 +121,16 @@ const TourView = (() => {
     if (!document.hidden) usage.record('tour_lobby_viewed')
   }
 
-  function setup(daily, other = null) {
-    const day = other?.day || today()
-    const seed = other?.seed || (daily ? T.dailySeed(day) : crypto.getRandomValues(new Uint32Array(1))[0] || 1)
-    draft = { day, seed, daily, other, specialty: 0 }
-    const row = B.find(snapshot.rows, draft)
+  function setup(daily, other = null, arena = null) {
+    const day = arena?.day || other?.day || today()
+    const seed = arena?.seed || other?.seed || (daily ? T.dailySeed(day) : crypto.getRandomValues(new Uint32Array(1))[0] || 1)
+    draft = { day, seed, daily, other, specialty: 0, arena }
+    const row = !arena && B.find(snapshot.rows, draft)
     if (row) return resume(snapshot.rows.indexOf(row))
-    if (!B.allowed(snapshot.rows, draft, today())) return blocked('이어 치는 경기가 많아요. 먼저 한 경기를 마쳐 주세요.')
+    if (!arena && !B.allowed(snapshot.rows, draft, today())) return blocked('이어 치는 경기가 많아요. 먼저 한 경기를 마쳐 주세요.')
     const season = T.season(day)
-    const recommended = TourReview.suggest(cards())
-    const note = daily ? '같은 선수와 바람으로 공략을 겨뤄요. 오늘은 처음 시작한 한 경기만 기록해요.'
+    const recommended = arena ? -1 : TourReview.suggest(cards())
+    const note = arena ? '내 골퍼로 같은 코스에 도전해요. 마감 전에 18홀을 마치고 점수를 보내세요.' : daily ? '같은 선수와 바람으로 공략을 겨뤄요. 오늘은 처음 시작한 한 경기만 기록해요.'
       : '지금 내 골퍼의 실력으로 쳐요. 체력과 일정은 그대로예요.'
     show('정규 18홀 · ' + label(draft), `<section class="tv" id="tour-setup">
       <div class="tv-cover" data-quarter="${season.index}"><small>${date(day)}　/　PAR 72</small>
@@ -134,24 +153,27 @@ const TourView = (() => {
   function start() {
     if (!draft || !$('tour-setup')) return
     const { seed, day, daily, specialty, other } = draft
-    if ((!other || daily) && day !== today()) return blocked('한국 자정이 지나 오늘의 코스가 바뀌었어요. 목록에서 새 코스를 선택하세요.')
-    const round = T.create(state, seed, day, daily, specialty, today())
+    if (!draft.arena && (!other || daily) && day !== today()) return blocked('한국 자정이 지나 오늘의 코스가 바뀌었어요. 목록에서 새 코스를 선택하세요.')
+    const round = T.create(state, seed, day, daily, specialty, draft.arena ? Math.max(day, today()) : today())
     if (!round) return blocked('선수 정보를 불러올 수 없어요. 홈에서 선수를 확인해 주세요.')
     if (!save(round, other)) return
     usage.record('tour_round_started', { tour_type: kind(draft) })
     draft = null
     TourPlay.render(round)
   }
+  function resumePlay() {
+    TourPlay.render(active.round, !!active.arena)
+    usage.record('tour_round_resumed', progress())
+  }
   function resume(index) {
     active = snapshot.rows[index]
     if (!active) return hub()
-    if (B.open(active)) {
-      TourPlay.render(active.round)
-      usage.record('tour_round_resumed', progress())
-    } else board()
+    if (B.open(active)) resumePlay()
+    else board()
   }
   function advance() {
     if (!active) return hub()
+    if (T.done(active.round) && active.arena) return backToList()
     if (T.done(active.round)) return board()
     TourPlay.render(active.round, true)
   }
@@ -162,7 +184,7 @@ const TourView = (() => {
   }
   function completed() {
     if (active && T.done(active.round))
-      usage.record('tour_round_completed', { tour_type: kind({ daily: active.round.daily, other: active.other }) })
+      usage.record('tour_round_completed', { tour_type: kind({ daily: active.round.daily, other: active.other, arena: active.arena }) })
   }
 
   function cardLine(name, card) {
@@ -171,6 +193,7 @@ const TourView = (() => {
     return `<div><b>${name}</b><span>${out}</span><span>${gross - out}</span><strong>${gross}</strong></div>`
   }
   function board() {
+    if (active?.arena) return backToList()
     if (!active || B.open(active)) return hub()
     const mine = T.card(active.round)
     const other = active.other
@@ -308,10 +331,15 @@ const TourView = (() => {
   }
 
   return {
-    pending, receive, fromLink, advance, completed, exit, current: () => active?.round, friendly: () => !!active?.other,
+    competition,
+    competitionReview(id, round, other) {
+      active = { arena: { id }, round, other }
+      TourReview.open(round, other, true)
+    },
+    pending, receive, fromLink, advance, completed, exit, current: () => active?.round, competing: () => !!active?.arena, friendly: () => !!active?.other,
     hit: setup => stroke(T.hit, setup), putt: choice => stroke(T.putt, choice),
     actions: {
-      tourHub: hub, tourSetup: n => setup(n === 1), tourStyle: style, tourStart: start,
+      tourHub: backToList, tourSetup: n => setup(n === 1), tourStyle: style, tourStart: start,
       tourResume: resume, tourBoard: board, tourReview: () => TourReview.open(T.card(active.round), active.other),
       tourShare: share, tourSend: () => send(false), tourCopy: () => send(true),
       tourDNA: () => TourReview.dna(cards()), tourAccept: accept,

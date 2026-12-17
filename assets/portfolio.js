@@ -4,6 +4,9 @@ const GolfPortfolio = (() => {
   // Public SDK ingestion key, mk-demo-golfer-maker (934186).
   const config = { projectKey: 'da419d99c2ebd6c415ee694048de5b20', region: 'US' }
   const menus = {
+    '#player-stats': 'player_stats',
+    '#arena-hub': 'arena_hub', '#arena-setup': 'arena_setup',
+    '#arena-detail': 'arena_detail',
     '#club-jobs': 'club_jobs',
     '#membership': 'membership', '#social': 'social', '#online-room': 'online_round', '#online-list': 'online_list',
     '#field-duel': 'field_duel', '#relay': 'relay', '#club-round': 'club_round',
@@ -21,7 +24,7 @@ const GolfPortfolio = (() => {
     '[data-do=pickLife]': 'activity', '[data-do=storyPage]': 'story',
   }
   const progress = { half: ['front', 'back'], hole_index: Array.from({ length: 18 }, (_, i) => i + 1) }
-  const tourType = { tour_type: ['career', 'daily', 'friendly'] }
+  const tourType = { tour_type: ['career', 'daily', 'friendly', 'duel', 'weekly'] }
   const jobs = { job_kind: ['picker', 'wedge', 'cafe', 'drive', 'putt', 'hole'] }
   const jobAreas = ['work', 'golf', 'fit', 'store', 'log', 'play', 'result', 'up', 'item']
   const jobControls = [
@@ -45,10 +48,11 @@ const GolfPortfolio = (() => {
     adjustment_reversed: [false, true],
   }
   const product = {
-    version: '48.0',
+    version: '49.0',
     service: 'golfer-maker', path: '/golfer_maker/',
     marketingEvent: 'pilot_training_home_viewed',
     eventOptions: {
+      arena_settled: { result_band: ['win', 'tie', 'loss'] },
       club_job_viewed: { job_area: jobAreas },
       club_job_action: { job_control: jobControls },
       club_job_feedback: { job_kind: ['drive', 'putt', 'hole'] },
@@ -89,6 +93,10 @@ const GolfPortfolio = (() => {
       },
     },
     events: new Set(`service_opened replay_started session_started
+      player_stats_viewed activity_previewed
+      friend_pin_changed friend_pin_save_failed friend_filter_selected friend_comparison_viewed
+      arena_reserved arena_refunded arena_settled weekly_reward_claimed arena_save_failed
+      arena_invited arena_matched arena_declined arena_score_sent arena_sync_failed arena_stats_shared arena_stats_hidden
       club_job_viewed club_job_action club_job_feedback club_job_started club_job_completed club_job_cancelled
       club_caddie_changed club_equipment_changed club_job_load_failed club_job_save_failed
       audio_preferences_changed audio_preferences_failed
@@ -125,6 +133,9 @@ const GolfPortfolio = (() => {
       link_round_joined match_entry_failed match_invitation_failed score_sync_failed screen_exited
       client_error_observed`.split(/\s+/)),
     actions: new Set(`data:aim data:club data:quick-club data:step data:retake data:shape do:abandon do:album do:answer do:applyPreset do:auto do:autoSwing
+      do:playerStats do:statsPreview do:toSlot do:socialPin do:socialFilter do:socialRecent
+      do:member do:arenaHub do:arenaFriend do:arenaShareStats do:arenaPublic do:arenaWeekly do:arenaJoin do:arenaDetail
+      do:arenaConfirm do:arenaCancel do:arenaDecline do:arenaPlay do:arenaSubmit do:arenaReview do:arenaRanks
       do:clubJobs do:clubStore
       do:begin do:bestShot do:buy do:checkInfo do:choice do:choosePreset do:clear do:close do:coach do:conclude
       do:confirm do:dayReport do:dayTab do:dreams do:edit do:editFavorite do:equip do:filmYear do:friendCopy
@@ -170,6 +181,7 @@ const GolfPortfolio = (() => {
     },
     action(el) {
       if (el.closest('#membership,#member-intro')) return
+      if (el.dataset.do === 'member' && !el.closest('#arena-hub')) return
       if (el.dataset.do) return 'do:' + el.dataset.do
       if (el.id === 'shot-left' || el.id === 'shot-right') return 'data:aim'
       if (el.id && product.actions.has('id:' + el.id)) return 'id:' + el.id

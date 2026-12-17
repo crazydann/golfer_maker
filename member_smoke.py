@@ -535,6 +535,64 @@ def check_guest_seats(browser, errors, identity, number):
     print("PASS Google login asks a guest with an open online match, keeps or leaves it", flush=True)
 
 
+def check_arena(host, guest):
+    """Run the real SDK against the demo project in two isolated browsers."""
+    invitation = token_hex(16)
+    listing = token_hex(16)
+    for page in (host, guest):
+        page.evaluate("""async () => {
+            const api = await import('./assets/arena-api.js')
+            const uid = MemberView.profile().uid
+            const week = ArenaBook.monday(Date.now())
+            const list = () => api.list(uid, week)
+            const find = async id => (await list()).mine.find(r => r.id === id)
+            async function finish(id) {
+                const fixture = await find(id)
+                const { seed, day } = ArenaBook.course(fixture)
+                let r = TourMatch.create(state, seed, day, false, 1)
+                for (let i = 0; i < 18; i++) {
+                    const club = TourMatch.bag(r, i, 0)[1]
+                    r = TourMatch.putt(TourMatch.hit(r, { club, route: 0, shape: 1, aim: 0 }), null)
+                }
+                const card = TourBook.encode(TourMatch.card(r))
+                await api.submit(uid, id, card)
+                await api.submit(uid, id, card)  // response lost after commit
+            }
+            window.fixture18 = { api, uid, week, list, find, finish }
+        }""")
+    a = host.evaluate("fixture18.uid")
+    b = guest.evaluate("fixture18.uid")
+    host.evaluate("""async ([id, other]) => {
+        const { api, uid } = fixture18
+        await api.shareStats(uid, ArenaBook.stats(state.stats, []))
+        await api.create(uid, id, other)
+    }""", [invitation, b])
+    assert guest.evaluate("async id => (await fixture18.find(id)).status", invitation) == "invited"
+    assert guest.evaluate("async id => (await fixture18.api.stats(fixture18.uid, id)).rounds", a) == 0
+    guest.evaluate("id => fixture18.api.join(fixture18.uid, id)", invitation)
+    host.evaluate("id => fixture18.finish(id)", invitation)
+    assert guest.evaluate("async id => Object.keys((await fixture18.find(id)).cards).length", invitation) == 0
+    guest.evaluate("id => fixture18.finish(id)", invitation)
+    for page in (host, guest):
+        assert page.evaluate("""async id => {
+            const r = await fixture18.find(id)
+            return r.done.length === 2 && r.players.every(p => !!ArenaBook.card(r, p))
+        }""", invitation)
+    host.evaluate("() => fixture18.api.shareStats(fixture18.uid, null)")
+    assert guest.evaluate("id => fixture18.api.stats(fixture18.uid, id)", a) is None
+    host.evaluate("id => fixture18.api.create(fixture18.uid, id)", listing)
+    assert guest.evaluate("async id => (await fixture18.list()).open.some(r => r.id === id)", listing)
+    host.evaluate("id => fixture18.api.cancel(fixture18.uid, id)", listing)
+    assert not guest.evaluate("async id => (await fixture18.list()).open.some(r => r.id === id)", listing)
+    assert host.evaluate("""async () => {
+        const { api, uid, week, list } = fixture18
+        await api.enterWeek(uid, week)
+        await api.enterWeek(uid, week)
+        return (await list()).weekly.players.filter(p => p === uid).length
+    }""") == 1
+    print("PASS 18-hole invitation, delayed reveal, public listing, weekly retry and friend stats", flush=True)
+
+
 def check_members(browser):
     if urlsplit(SITE).hostname not in ("localhost", "127.0.0.1"):
         raise ValueError("Member emulator tests must use a local checkout")
@@ -627,6 +685,7 @@ def check_members(browser):
     assert restored["player"] == golf["player"] and restored["stats"] == golf["stats"]
     restore.wait_for_function("number => MemberView.profile()?.number === number", arg=number)
     assert restore.evaluate("OnlineSync.rooms().length === 1")
+    check_arena(host, guest)
     assert not errors, errors
     for page in (restore, guest, host):
         page.close()

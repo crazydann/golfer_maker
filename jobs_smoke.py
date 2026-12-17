@@ -144,6 +144,17 @@ def check(browser):
     assert receipt(1220)["day"]["spent"] == 1
     tap("golf")
     tap("start", 3)
+    # The tee view must have a centered ball and no shaft or club beside it.
+    assert game.locator(".dj-flight").evaluate("""canvas => {
+        const { width: w, height: h } = canvas
+        const ctx = canvas.getContext("2d")
+        const [r, g, b, a] = ctx.getImageData(w / 2, h * 0.75, 1, 1).data
+        if (Math.min(r, g, b, a) < 180) return false
+        const strip = ctx.getImageData(0, h * 0.65, w, h * 0.17).data
+        for (let i = 3; i < strip.length; i += 4)
+            if (strip[i] > 200 && Math.abs((i >> 2) % w - w / 2) > w * 0.08) return false
+        return true
+    }""")
     for _ in range(4):
         game.locator(".dj-go").tap()
     jobs = receipt(1230)

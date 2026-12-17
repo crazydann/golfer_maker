@@ -453,6 +453,32 @@ def exercise(browser):
     print(SERVICE, "verified consent, isolated HTTP V2, screen transitions, taps, masked replay, private URL and logout")
 
 
+def competition_replay(page, receiver):
+    """Inspect real UI mutations. Inject only the transport and synthetic match data."""
+    stage = (ROOT / "analytics/stages/duels.js").read_text(encoding="utf-8")
+    page.route("**/assets/arena-api.js", lambda route: route.fulfill(path=ROOT / "analytics/stages/arena-api.js"))
+    page.locator('.induction-tools [data-do="close"]').tap()
+    for scenario, protected in [
+        ("stats", "#player-stats .ps-condition strong"),
+        ("social", ".rival-compare td b"),
+        ("arena:lobby", ".ar-balance"),
+        ("arena:invited", "#arena-detail .ar-cover small"),
+        ("arena:setup", "#arena-setup .ar-cover h3 span"),
+        ("arena:ranks", ".ar-board td"),
+    ]:
+        page.evaluate(stage, scenario)
+        if scenario == "social":
+            page.locator("[data-do=socialPlayer]").tap()
+        # The receiver rejects the marker anywhere in an HTTP or Replay payload.
+        page.locator(protected).first.evaluate("(node, marker) => node.textContent = marker", PRIVATE)
+        page.wait_for_timeout(100)
+    page.evaluate("window.dispatchEvent(new Event('blur'))")
+    public = {"전체 스탯", "공개 대결 열기", "초대 거절", "결과별 코인 변화", "최종 순위"}
+    until(page, lambda: public <= {s.strip() for s in receiver.additions if isinstance(s, str)},
+          "Missing public labels in arena replay")
+    print(SERVICE, "verified personal stats, rival and arena masking with readable controls")
+
+
 def guest_entry(browser, query=""):
     # Follow a real first visit from the public route. No patched identity or SDK
     # hooks, and the receiver terminates every request locally.
@@ -564,6 +590,8 @@ def guest_entry(browser, query=""):
     else:
         expected.update({"나가기", "일시정지"})
     assert expected <= receiver.additions, "Replay lost public controls added after navigation"
+    if GOLF and sms:
+        competition_replay(page, receiver)
     assert not receiver.errors, receiver.errors
     context.close()
     print(SERVICE, "verified pilot guest entry and first action", "SMS" if sms else "plain")

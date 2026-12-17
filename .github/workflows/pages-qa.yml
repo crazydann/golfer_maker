@@ -98,6 +98,12 @@ jobs:
       - name: Play club jobs and verify shared wallet, daily cap and equipment
         if: matrix.suite == 'mobile'
         run: python jobs_smoke.py
+      - name: Check golfer stats, friend comparisons and asynchronous competition
+        if: matrix.suite == 'season'
+        run: |
+          python player_stats_smoke.py
+          python rival_smoke.py
+          python arena_smoke.py
       - name: Verify gameplay events without sending test data
         if: matrix.suite == 'mobile'
         run: python semantics_smoke.py

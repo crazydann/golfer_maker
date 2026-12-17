@@ -99,6 +99,7 @@ def capture_bindings(browser, bindings):
     try:
         receiver = Receiver(guest=True)
         context.route("**/*", receiver.intercept)
+        context.route("**/assets/arena-api.js", lambda route: route.fulfill(path=staged("analytics/stages/arena-api.js")))
         context.route_web_socket("**/*", lambda socket: socket.close())
         page = context.new_page()
         page.set_default_timeout(10000)
@@ -122,15 +123,20 @@ def capture_bindings(browser, bindings):
 
 def exercise_capture(page, receiver, key, binding):
     """Verify an allowlisted tap and its outcome on the actual HTTP V2 transport."""
+    from capture import until
+    receiver.events.clear()
     page.evaluate(staged(binding["stage"]).read_text(encoding="utf-8"), binding.get("scenario"))
     for control in binding.get("before", []):
         page.locator(selector(control)).tap()
+    if key == "do:socialPin":
+        page.locator(".rival-compare table[data-private]").scroll_into_view_if_needed()
+        until(page, lambda: receiver.properties("friend_comparison_viewed"), "Missing comparison impression")
+        assert len(receiver.properties("friend_comparison_viewed")) == 1
     # Adjustment is enabled only once the course image has loaded.
     if key in ("id:shot-reset", "id:putt-reset"):
         receiver.events.clear()
         page.locator("#" + binding["screen"] + "-hit:enabled").wait_for()
         page.locator('#shot-right' if key == "id:shot-reset" else '[data-aim="1"]').tap()
-        from capture import until
         until(page, lambda: receiver.properties("shot_setup_changed"), "Missing initial adjustment")
     # A screen transition can happen during the click. The action must
     # retain the source screen even if the destination appears immediately.
@@ -155,9 +161,29 @@ def exercise_capture(page, receiver, key, binding):
     assert not receiver.errors, (key, receiver.errors)
     if name == "audio_preferences_changed":
         exercise_audio(page, receiver, key, target)
+    if key == "do:statsPreview":
+        target.tap()
+        until(page, lambda: len(receiver.properties("control_activated")) == 2, "Missing second preview tap")
+        assert len(receiver.properties(name)) == 1
+        assert not receiver.properties("schedule_changed")
+    if key == "do:arenaShareStats":
+        target.tap()
+        until(page, lambda: receiver.properties("arena_stats_hidden"), "Missing sharing revocation")
+        assert len(receiver.properties("arena_stats_shared")) == len(receiver.properties("arena_stats_hidden")) == 1
+    if key == "do:arenaConfirm":
+        until(page, lambda: receiver.properties("arena_matched"), "Registration must confirm the accepted invitation")
+    if key == "do:arenaPlay":
+        assert receiver.properties(name)[0]["tour_type"] == "duel"
+    if key == "do:arenaSubmit":
+        until(page, lambda: receiver.properties("arena_settled"), "Missing saved settlement")
+        page.evaluate("Arena.refresh()")
+        page.evaluate(frames)
+        assert [p["result_band"] for p in receiver.properties("arena_settled")] == ["tie"]
+    if key.startswith("do:arena"):
+        assert "ab" * 16 not in json.dumps(receiver.events), "Raw competition identifier in telemetry"
+        assert not receiver.errors, receiver.errors
     if key == "do:onlineFilter":
         # Re-selecting the same filter is a tap, not another change.
-        from capture import until
         target.tap()
         until(page, lambda: len(receiver.properties("control_activated")) >= 2, "Missing repeat filter tap")
         page.locator("#online-list [data-do=onlineRoom]").tap()

@@ -6,7 +6,11 @@ async scenario => {
     document.querySelector('[data-do=begin]').click()
     const originals = [MemberView, OnlineView, OnlineSync, Arena].map(api => [api, { ...api }])
     window.resetDuels = () => {
+      // QA opens the next dialog before the native close event is dispatched.
+      // Clear any active competition so a later lobby tap starts on its own.
+      TourView.exit()
       popup.close()
+      SocialView.stop()
       if (window.arenaFixture) {
         state.journey = window.arenaFixture.journey
         state.money = window.arenaFixture.money
@@ -75,21 +79,55 @@ async scenario => {
       leaders, players: 8, finished: 8, holes: 18, mine: 73, reward: 10 })
   }
   if (scenario === 'arena:guest') return actions.arenaHub()
-  if (scenario === 'social' || scenario === 'recent' || scenario.startsWith('arena:')) {
+  if (scenario === 'directory:guest') return actions.golfBrowse()
+  if (scenario === 'ghost:guest') return Ghost.open()
+  if (scenario === 'rivals:guest') return actions.loungeRivals()
+  if (scenario === 'social' || scenario === 'recent' || /^(arena|ghost|directory|social):/.test(scenario)) {
     // Supply just the saved roster for this view. The analytics identity
     // remains an isolated guest and the member is never verified.
     const contacts = {
       member: () => ({}), verifiedMember: () => false,
       watchSocial(cb) {
-        cb({ relations: [{ status: 'accepted', pair: ['test', 'other'], from: 'test' }], challenges: [] })
+        const relations = scenario === 'social:empty' || scenario === 'arena:outsider' ? [] :
+          [{ status: 'accepted', pair: ['test', 'other'], from: 'test' }]
+        cb({ relations, challenges: [] })
         return () => {}
       },
       getProfile: async uid => ({ uid, nickname: '동료', number: '22345678', accepts: true }),
     }
-    MemberView.profile = () => ({ uid: 'test', nickname: '친구', number: '12345678' })
+    MemberView.profile = () => ({ uid: 'test', nickname: '친구', number: '12345678', accepts: true })
     MemberView.api = () => contacts
     MemberView.syncArena = async () => true
     window.arenaFixture = { journey: state.journey, money: state.money }
+    if (scenario.startsWith('ghost:') || scenario.startsWith('directory:')) {
+      const card = { seed: 1, day: 19000, daily: false, scores: Array(18).fill(5) }
+      const last = { card, scores: Array(18).fill(4), result: 'win', reward: 4 }
+      const opponent = { uid: 'SyntheticGolfer391', nickname: 'SensitiveMarker391', accepts: true, level: 5,
+        distance: 210, average: 79, rounds: 5, wins: 1, ties: 1, losses: 1, form: 'WDL', updatedAt: Date.now(), ghost: card }
+      if (scenario.startsWith('ghost:')) {
+        const round = TourMatch.create(state, card.seed, card.day, false, 0)
+        const active = scenario === 'ghost:resume' ? { card, round } : null
+        state.journey = { ...state.journey, ghost: { wins: 1, active, last } }
+        if (scenario === 'ghost:result') return Ghost.board()
+        if (scenario === 'ghost:setup') return Ghost.open(opponent)
+        return Ghost.open()
+      }
+      window.arenaFixture.directory = [opponent, ...Array.from({ length: 28 }, (_, i) => ({
+        ...opponent, uid: 'fixture' + i, nickname: '샘플' + i, updatedAt: opponent.updatedAt - i - 1, level: 10 + i,
+      }))]
+      window.arenaFixture.unavailable = scenario === 'directory:failed'
+      if (scenario === 'directory:published') window.arenaFixture.directory.push({ ...opponent, uid: 'test' })
+      if (scenario === 'directory:search') {
+        await actions.golfBrowse()
+        $('golf-query').value = '샘플'
+        $('golf-query').dispatchEvent(new Event('input'))
+        return
+      }
+      if (scenario === 'directory:ghost') return actions.golfGhosts()
+      if (scenario === 'directory:quick') return actions.golfQuick()
+      if (scenario === 'directory:publish' || scenario === 'directory:published') return actions.golfPublish()
+      return actions.golfBrowse()
+    }
     OnlineSync.rooms = () => [{
       uid: 'test', token: 'a'.repeat(32), players: { test: { scores: [] }, other: { scores: [] } }, me: { scores: [] },
     }]
@@ -103,11 +141,12 @@ async scenario => {
       names: { other: 'SensitiveMarker391', test: '나' }, cards: {},
     }
     if (stage === 'waiting') Object.assign(room, { host: 'test', to: 'other', players: ['test'] })
-    if (['play', 'complete', 'unsent'].includes(stage)) room.players.push('test')
+    const complete = ['complete', 'rivals', 'outsider'].includes(stage)
+    if (complete || ['play', 'unsent'].includes(stage)) room.players.push('test')
     if (room.players.includes('test')) {
       const hold = { pending: false }
       state.journey = { ...state.journey, arena: { uid: 'test', holds: { [id]: hold } } }
-      if (['complete', 'unsent'].includes(stage)) {
+      if (complete || stage === 'unsent') {
         const T = TourMatch, course = ArenaBook.course(room)
         let round = T.create(state, course.seed, course.day, false, 0)
         for (let i = 0; i < 18; i++) {
@@ -117,13 +156,15 @@ async scenario => {
         hold.round = round
         room.done.push('other')
         room.cards.other = TourBook.encode(T.card(round))
-        if (stage === 'complete') {
+        if (complete) {
           room.done.push('test')
           room.cards.test = room.cards.other
         }
       }
     }
     state.money = 249
+    if (stage === 'inbox') return actions.arenaInbox()
+    if (stage === 'rivals' || stage === 'outsider') return actions.loungeRivals()
     await actions.arenaHub()
     if (stage === 'lobby') return
     if (stage === 'setup') return actions.arenaJoin(0, 0, id)

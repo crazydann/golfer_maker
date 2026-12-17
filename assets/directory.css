@@ -1,0 +1,147 @@
+/* Keep names and results legible with large text and a narrow phone. */
+.gd { gap: 14px; }
+.gd-head, .gd-person, .gd-check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.gd-head { justify-content: space-between; flex-wrap: wrap; gap: 3px; }
+.gd-head button {
+  color: var(--gold);
+  font-size: .95rem;
+  min-height: 44px;
+  gap: 2px;
+}
+.gd-head small, .gd-row small, .gd-side em { font-size: .83rem; }
+.gd-search { display: flex; position: relative; }
+.gd-search input {
+  appearance: none;
+  font: inherit;
+  color: var(--ink);
+  border: 1px solid #b6d4cc5e;
+  border-radius: 14px;
+  padding: 12px 44px 12px 14px;
+  background: #02191078;
+  min-height: 48px;
+  width: 100%;
+  min-width: 0;
+}
+.gd-search input::-webkit-search-cancel-button { display: none; }
+.gd-search input::placeholder { color: #b4c5be; }
+.gd-search input:focus { outline: 2px solid var(--gold); }
+.gd-search button {
+  position: absolute;
+  right: 0;
+  top: 0;
+  height: 100%;
+  min-width: 44px;
+  color: var(--muted);
+  font-size: 1.5rem;
+}
+.gd-search button[hidden] { display: none; }
+.gd-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  background: #061e19;
+  padding: 4px;
+  border-radius: 14px;
+}
+.gd-switch button {
+  border-radius: 11px;
+  color: var(--muted);
+  font-size: .93rem;
+  min-height: 44px;
+  padding: 6px 2px;
+}
+.gd-switch [aria-pressed=true] {
+  color: #fff1c7;
+  background: #26463e;
+  box-shadow: inset 0 0 0 1px #fff4cc40;
+}
+.gd-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 10px;
+  text-align: left;
+  width: 100%;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--rule);
+  align-items: center;
+  font-weight: 500;
+}
+.gd-row:first-child { padding-top: 5px; }
+.gd-row:active { background: #fff5cb0a; }
+.gd-row + .secondary { margin-top: 16px; width: 100%; }
+.gd-row .glyph { color: var(--gold); }
+.gd-badge {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid #e6cd917a;
+  box-shadow: inset 0 0 0 3px #0f2f2c;
+  background: radial-gradient(ellipse at top left, #497965, #0d3831);
+  color: #fff3cf;
+  font-size: 1.18rem;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.gd-id b { font-size: 1.05rem; line-height: 1.5; }
+.gd-id small { color: var(--gold); }
+.gd-id > span {
+  display: block;
+  font-size: .88rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.gd-side { display: grid; gap: 3px; justify-items: end; }
+.gd-side em { color: #9ddfc8; font-style: normal; }
+.gd-form { display: inline-flex; flex-wrap: wrap; gap: 2px; justify-content: center; }
+.gd-form i {
+  display: grid;
+  place-items: center;
+  font-style: normal;
+  color: #e5e5e0;
+  background: #e5e5e01a;
+  border-radius: 5px;
+  font-size: .78rem;
+  font-weight: 650;
+  min-width: 1.32em;
+  height: 1.55em;
+}
+.gd-form .gd-W { color: #aaf5cc; background: #8fe7bb23; }
+.gd-form .gd-L { color: #ffc6aa; background: #eeac8724; }
+.gd-empty { padding: 10px; text-align: center; display: grid; gap: 12px; }
+.gd-person { padding: 12px; background: linear-gradient(100deg, #284d42, #1b3a33); border-radius: 14px; }
+.gd-person h3 { margin-top: 4px; color: var(--gold); line-height: 1.35; }
+.gd-person .gd-badge { width: 52px; height: 52px; font-size: 1.45rem; }
+.gd table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: .91rem; }
+.gd th, .gd td {
+  padding: 11px 2px;
+  border-bottom: 1px solid var(--rule);
+  line-height: 1.45;
+  text-align: center;
+  vertical-align: middle;
+}
+.gd th { color: var(--muted); font-weight: 500; }
+.gd th:first-child { text-align: left; width: 30%; }
+.gd thead th:not(:first-child) { color: var(--gold); font-weight: 700; }
+.gd-check { padding: 15px 12px; border: 1px solid #ffdd9f70; border-radius: 14px; cursor: pointer; }
+.gd-check input { flex: none; width: 23px; height: 23px; accent-color: var(--gold); }
+.gd-check small { display: block; padding-top: 4px; }
+#golf-status:empty { display: none; }
+@media (min-width: 376px) and (max-width: 420px) {
+  .gd-row { gap: 7px; }
+  .gd-row .gd-badge { width: 36px; height: 36px; font-size: 1rem; }
+}
+@media (max-width: 375px) {
+  .gd-row { gap: 7px; grid-template-columns: minmax(0, 1fr) auto auto; }
+  .gd-row .gd-badge { display: none; }
+  .gd-side { max-width: 7.3rem; }
+}
+@media (max-width: 350px) {
+  .gd-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .gd-row .glyph { display: none; }
+  .gd-side { max-width: 6.7rem; }
+}

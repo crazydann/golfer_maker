@@ -114,6 +114,10 @@ def capture_bindings(browser, bindings):
             exercise_capture(page, receiver, key, binding)
         if nested:
             exercise_club_jobs(page, receiver, nested)
+        if any(key == "do:golfInvite" for key, _ in bindings):
+            exercise_directory(page, receiver)
+        if any(key == "do:ghostResume" for key, _ in bindings):
+            exercise_ghost(page, receiver)
         if any(key == "do:tourStart" for key, _ in bindings):
             exercise_tour(page, receiver)
             exercise_shot_controls(page, receiver)
@@ -197,6 +201,83 @@ def exercise_capture(page, receiver, key, binding):
         assert "e" * 32 not in json.dumps(receiver.events), "Room identifier sent in analytics"
         assert not receiver.errors, receiver.errors
     print("Verified HTTP V2", binding["screen"], key, "→", name)
+
+
+def exercise_ghost(page, receiver):
+    """Run one recorded-opponent round, then reopen the result without settling again."""
+    from capture import until
+    stage = staged("analytics/stages/duels.js").read_text(encoding="utf-8")
+    receiver.events.clear()
+    page.evaluate(stage, "ghost:setup")
+    result = page.evaluate("""() => {
+      TourView.actions.tourStart()
+      const p = TourPlay.actions
+      for (let i = 0; i < 18; i++) {
+        p.tourStrike()
+        p.tourPutt(0)
+        p.tourPutt(0)
+        p.tourNext()
+      }
+      if (!$('ghost-board')) throw Error('Missing ghost scorecard')
+      Ghost.open()
+      Ghost.board()
+      return state.journey.ghost.last.result
+    }""")
+    props = receiver.properties
+    until(page, lambda: len(props("ghost_result_viewed")) == 2 and props("tour_round_completed")
+          and props("ghost_reward_claimed") and props("ghost_settled"), "Missing ghost results")
+    for event in ("tour_setup_viewed", "tour_round_started", "tour_round_completed"):
+        assert [p["tour_type"] for p in props(event)] == ["ghost"], (event, props(event))
+    assert [p["result_band"] for p in props("ghost_settled")] == [result]
+    assert len(props("ghost_reward_claimed")) == 1
+    assert not any(props(e) for e in ("ghost_save_failed", "arena_settled", "arena_score_sent"))
+    assert not receiver.errors, receiver.errors
+    print("Verified HTTP V2 · 18 ghost holes, one reward and two scorecard views")
+
+
+def exercise_directory(page, receiver):
+    """Verify that default browsing, a search, a suggestion and a server confirmation are distinct."""
+    from capture import until
+    stage = staged("analytics/stages/duels.js").read_text(encoding="utf-8")
+    props = receiver.properties
+    receiver.events.clear()
+    page.evaluate(stage, "directory:browse")
+    until(page, lambda: props("golfer_directory_loaded"), "Missing default roster")
+    rows = page.locator('#golf-directory [data-do=golfPlayer]')
+    query = page.locator("#golf-query")
+    assert not query.input_value() and rows.count() >= 2
+    assert not props("golfer_search_applied") and not props("golfer_sort_changed")
+    query.fill("샘플23")
+    until(page, lambda: props("golfer_search_applied"), "Missing applied nickname filter")
+    assert len(props("golfer_search_applied")) == rows.count() == 1
+    page.locator('#golf-directory [data-do=golfClear]').tap()
+    rows.first.tap()
+    until(page, lambda: props("golfer_comparison_viewed"), "Missing public comparison")
+    page.locator('#golf-profile [data-do=golfInvite]').tap()
+    confirm = page.locator('#arena-setup [data-do=arenaConfirm]')
+    confirm.wait_for()
+    assert not any(props(name) for name in ("golfer_invited", "arena_reserved", "arena_invited"))
+    confirm.tap()
+    until(page, lambda: props("golfer_invited") and props("arena_invited") and props("arena_reserved"),
+          "Missing direct invitation confirmation")
+    page.locator("#arena-detail").wait_for()
+    for event in ("golfer_invited", "arena_invited", "arena_reserved"):
+        assert len(props(event)) == 1
+    assert not props("arena_matched")
+    page.evaluate(stage, "directory:quick")
+    until(page, lambda: props("golfer_quick_suggested"), "Missing suggestion")
+    assert len(props("golfer_quick_suggested")) == 1
+    page.evaluate(stage, "directory:failed")
+    until(page, lambda: props("golfer_directory_failed"), "Missing directory read failure")
+    page.evaluate(stage, "directory:publish")
+    page.evaluate("window.arenaFixture.unavailable = true")
+    page.locator('#golf-publication [data-do=golfSave]').tap()
+    until(page, lambda: props("golfer_publish_failed"), "Missing publication failure")
+    assert not props("golfer_profile_published")
+    data = json.dumps(receiver.events, ensure_ascii=False)
+    assert not any(secret in data for secret in ("샘플23", "SyntheticGolfer391", "SensitiveMarker391"))
+    assert not receiver.errors, receiver.errors
+    print("Verified HTTP V2 · public list, search, comparison, direct invite, suggestion and failures")
 
 
 def exercise_club_jobs(page, receiver, bindings):

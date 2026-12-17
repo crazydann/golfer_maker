@@ -100,6 +100,25 @@ const ArenaView = (() => {
     </section>`, true, goBack)
   }
 
+  function inbox(rows) {
+    const group = (title, list) => list.length ? `<div class="ar-group"><h3>${title} · ${list.length}</h3>
+      ${list.map(r => match(r, false)).join('')}</div>` : ''
+    const active = rows.filter(r => !closed(r) && !['open','available','full'].includes(r.status))
+      .sort((a, b) => a.ends - b.ends)
+    const past = rows.filter(closed).sort((a, b) => b.ends - a.ends)
+    const goBack = `<button class="friend-exit" data-do="friends" data-task="none" aria-label="대결 라운지로 돌아가기">${icon('left', 22)}</button>`
+    show('대결함', `<section class="arena" id="arena-inbox">
+      <div class="ar-line"><b>온라인 18홀</b>
+        <button class="ar-refresh" data-do="arenaInbox">${icon('reset', 17)}새로고침</button></div>
+      ${group('받은 초대', active.filter(r => r.status === 'invited'))}
+      ${group('진행 중', active.filter(r => r.status !== 'invited' && r.status !== 'waiting'))}
+      ${group('보낸 초대 · 공개 모집', active.filter(r => r.status === 'waiting'))}
+      ${!active.length ? '<p>지금은 진행 중인 경기나 기다리는 초대가 없어요.</p>' : ''}
+      <button class="secondary" data-do="golfBrowse">전체 골퍼 둘러보기 ${icon('chevron', 18)}</button>
+      ${group('지난 경기', past)}
+    </section>`, true, goBack)
+  }
+
   function prizes() {
     const ranks = ['1위', '2위', '3위', '4~10위', '11~20위']
     return `<div class="ar-sheet"><h3>순위별 수령액</h3>
@@ -108,13 +127,13 @@ const ArenaView = (() => {
       </div>`).join('')}
       <p>완주자만 순위를 매겨요. 동점이면 해당 순위의 보상을 합쳐 똑같이 나눠요. 소수점은 버려요.</p></div>`
   }
-  function setup({ balance, kind, name, ends, id }) {
+  function setup({ balance, kind, name, ends, id, direct }) {
     const cup = kind === 'weekly'
     const fee = cup ? 10 : 3
     const target = name ? `<span data-amp-block>${esc(name)} 님과 1대1</span>` : title({ kind })
-    const label = cup ? '대회 참가' : id ? '대결 참가' : kind === 'friend' ? '친구 초대' : '공개 모집'
+    const label = cup ? '대회 참가' : id ? '대결 참가' : direct ? '대결 신청' : kind === 'friend' ? '친구 초대' : '공개 모집'
     const disclosure = cup ? '회원에게 닉네임·계정 ID와 참가·제출 여부가 보여요. 대회가 끝나면 참가자끼리 공략과 점수를 공유해요.'
-      : kind === 'friend' ? '대결하는 친구에게 닉네임·계정 ID와 참가·제출 여부가 보여요.'
+      : kind === 'friend' ? '상대에게 닉네임·계정 ID와 참가·제출 여부가 보여요.'
         : '모집 중에는 회원에게 닉네임·계정 ID와 참가·제출 여부가 보여요. 참가 후에는 상대만 볼 수 있어요.'
     const allowed = balance >= fee
     show('참가 조건', `<section class="arena" id="arena-setup">
@@ -130,6 +149,7 @@ const ArenaView = (() => {
       <div class="ar-line"><b>참가비 ${money(fee)}</b><span data-amp-block>${allowed ? money(balance) + ' → ' + money(balance - fee) : '보유 ' + money(balance)}</span></div>
       <p>${cup ? '매주 한 번 참가할 수 있어요. 미완주 시 참가비를 돌려드려요.' : '둘 다 완주해야 서로의 공략과 점수가 공개돼요. 한 명이라도 마치지 못하면 전적에서 빼고 참가비를 돌려드려요.'} 이 기기에서 이어 치세요.</p>
       ${kind === 'public' ? '<p>상대가 정해진 공개 경기에서 최근 7일간 두 번째 미완주부터 30분씩 재참가 대기가 늘어요. 최대 2시간이에요.</p>' : ''}
+      ${direct ? '<p>같은 골퍼에게는 24시간에 한 번 신청할 수 있어요. 수락을 기다리는 동안에는 다시 보낼 수 없어요.</p>' : ''}
       <p>${disclosure} G는 현금화할 수 없는 게임 전용 코인이에요.</p>
       ${allowed ? `<button class="primary" data-do="arenaConfirm">${label} · ${money(fee)}${icon('arrow', 19)}</button>`
         : '<p role="alert">참가비가 부족해요.</p><button class="secondary" data-do="tourHub">무료 18홀 치기</button>'}
@@ -187,9 +207,9 @@ const ArenaView = (() => {
       ${['invited', 'open'].includes(r.status) ? `<button class="primary" data-do="arenaJoin" ${field}>참가 조건 보기 · 3 G</button>` : ''}
       ${r.status === 'invited' ? `<button class="secondary" data-do="arenaDecline" ${field}>초대 거절</button>` : ''}
       ${done && mine ? `<button class="primary" data-do="arenaReview" ${field}>홀별 점수와 샷 복기</button>` : ''}
-      ${done && r.kind === 'friend' && r.uid ? `<button class="secondary" data-do="arenaFriend" data-field="${esc(r.uid)}">친구와 다시 도전</button>` : ''}
+      ${done && r.kind === 'friend' && r.uid ? `<button class="secondary" data-do="${SocialView.connection(r.uid) === 'accepted' ? 'arenaFriend' : 'golfPlayer'}" data-field="${esc(r.uid)}" data-amp-block>다시 도전</button>` : ''}
       ${cup ? standings(r) + prizes() : ''}
     </section>`, true, returning())
   }
-  return { link, lobby, setup, detail }
+  return { link, lobby, setup, detail, inbox }
 })()

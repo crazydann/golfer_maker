@@ -276,10 +276,18 @@ export async function register(nickname) {
 async function editProfile(changes) {
   const { uid, db } = member()
   const own = golfDoc(db, 'members', uid)
+  const publicCard = golfDoc(db, 'golfers', uid)
+  // v50 has no directory. Keep edits working during the rules rollout.
+  // update() cannot recreate a listing withdrawn by a concurrent request.
+  const published = await getDocFromServer(publicCard).then(d => d.exists(), error => {
+    if (error.code === 'permission-denied') return false
+    throw error
+  })
   return runTransaction(db, async tx => {
     const old = profile(uid, (await tx.get(own)).data())
     if (!old) throw Error('register')
     const next = { ...old, ...changes }
+    const mirror = published && (await tx.get(publicCard)).exists()
     if (next.nickname !== old.nickname) {
       if (old.changes) throw Error('changed')
       next.changes = 1
@@ -293,6 +301,9 @@ async function editProfile(changes) {
       }
       tx.update(own, { ...changes, changes: 1 })
     } else if (old.accepts !== next.accepts) tx.update(own, changes)
+    if (mirror && (next.nickname !== old.nickname || next.accepts !== old.accepts)) {
+      tx.update(publicCard, { nickname: next.nickname, accepts: next.accepts, updatedAt: serverTimestamp() })
+    }
     return next
   })
 }

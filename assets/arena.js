@@ -28,14 +28,31 @@ const Arena = (() => {
   let rows = [], localStats
   const ownRows = () => owner === account() ? rows : []
   const visible = id => ownRows().find(r => r.id === id)
-  function stats() {
+  function cards(settledOnly = false) {
     let practice = []
     try {
       const key = TourBook.storageKey(account(), localStorage.getItem('gm-session'))
       practice = TourBook.read(localStorage, key).rows.map(entry => entry.round)
     } catch { /* A damaged local practice shelf must not overwrite a scorecard. */ }
-    const league = rooms().filter(r => r.done.includes(account())).map(r => B.card(r, account()))
-    return B.stats(state.stats, [...practice, ...league].filter(Boolean).sort((a, b) => b.day - a.day))
+    const league = rooms().filter(r => r.done.includes(account()) &&
+      (!settledOnly || visible(r.id)?.status === 'complete')).map(r => B.card(r, account()))
+    return [...practice, ...league].filter(Boolean).sort((a, b) => b.day - a.day)
+  }
+  const stats = () => B.stats(state.stats, cards())
+  // Only completed, revealed rounds may contribute to the public snapshot.
+  function personal() {
+    const rounds = cards(true).filter(r => !r.daily && TourMatch.done(r))
+    const summary = B.stats(state.stats, rounds)
+    const recent = ownRows().filter(r => r.result).sort((a, b) => b.ends - a.ends)
+    const latest = rounds[0]
+    const gear = state.clubJobs
+    return {
+      level: g.level(state), average: summary.average, rounds: summary.rounds,
+      distance: Math.round(ClubGear.value(0, gear?.levels?.[0] || 1, ClubGear.bonus(gear?.gear))),
+      ...B.record(recent), form: recent.slice(0, 5).map(r => ({win:'W', tie:'D', loss:'L'})[r.result]).join(''),
+      ghost: latest ? Ghost.card({seed: latest.seed, day: latest.day, daily: false,
+        scores: latest.holes.map(h => h.strokes)}) : null,
+    }
   }
   function recent() {
     const result = new Map()
@@ -88,6 +105,7 @@ const Arena = (() => {
     }
   }
   function reason(error) {
+    if (error?.message === 'cooldown') return '친구가 아닌 같은 골퍼에게는 24시간에 한 번만 신청할 수 있어요. 수락 대기 중인 초대는 대결함에서 확인하세요.'
     if (error?.message === 'storage') return '골퍼 저장을 확인해 주세요. 동기화 후 다시 확인할 수 있어요.'
     if (error?.code === 'permission-denied') return '현재 18홀 대결 서버가 준비 중이에요. 무료 18홀은 바로 즐길 수 있어요.'
     return '경기 상태를 확인할 수 없어요. 연결을 확인한 뒤 새로고침해 주세요.'
@@ -173,7 +191,7 @@ const Arena = (() => {
       if (action && err.message !== 'storage') {
         try { ok = await load(uid) } catch {}
       }
-      if (onScreen()) ok ? lobby('경기 상태가 바뀌었어요. 목록을 다시 확인해 주세요.') : unavailable(message)
+      if (onScreen()) ok ? lobby(err.message === 'cooldown' ? message : '경기 상태가 바뀌었어요. 목록을 다시 확인해 주세요.') : unavailable(message)
     } finally { operation = false }
   }
   function hub() {
@@ -185,20 +203,26 @@ const Arena = (() => {
     if (!row) return hub()
     V.detail(row)
   }
-  function prepare(kind, to, row) {
+  function prepare(kind, to, row, directoryName) {
     if (operation || !ready(owner)) return
     if (kind === 'public' && B.cooldown(ownRows(), data.now)) return hub()
-    const name = to ? SocialView.friendName(to) : row?.name
+    const name = directoryName || (to ? SocialView.friendName(to) : row?.name)
     if (to && !name) return SocialView.actions.social()
-    draft = { uid: owner, kind, to, name, id: row?.id,
+    draft = { uid: owner, kind, to, name, direct: !!directoryName, id: row?.id,
       ends: row?.ends || (kind === 'weekly' ? B.deadline(B.monday(data.now)) : now() + 172800000) }
     V.setup({ ...draft, balance: state.money })
   }
-  function friend(uid) {
-    run(null, () => {
+  function direct(profile) {
+    if (!profile || !profile.uid || SocialView.blocked(profile.uid)) return
+    const accepted = SocialView.connection(profile.uid) === 'accepted'
+    friend(profile.uid, accepted ? null : profile.nickname)
+  }
+  function friend(uid, directoryName) {
+    const resolve = !directoryName && !SocialView.friendName(uid) ? () => SocialView.resolveFriend(uid) : null
+    return run(resolve, () => {
       const entry = rows.find(r => r.kind === 'friend' && r.uid === uid && !B.final(r.status))
       if (entry) detail(entry.id)
-      else prepare('friend', uid)
+      else prepare('friend', uid, null, directoryName)
     })
   }
   function weekly() {
@@ -238,6 +262,7 @@ const Arena = (() => {
       if (!ready(uid)) return
       usage.record('arena_reserved')
       if (request.to) usage.record('arena_invited')
+      if (request.direct) usage.record('golfer_invited')
       if (request.id) usage.record('arena_matched')
     }, () => detail(id))
   }
@@ -296,9 +321,11 @@ const Arena = (() => {
       if (ready(uid)) usage.record('arena_declined')
     }
   })
-  return { refresh, recent, rival, sharing, pending, saveRound, returnTo,
+  return { refresh, recent, rival, sharing, pending, saveRound, returnTo, direct, history: ownRows, personal,
     actions: {
-      arenaHub: hub, arenaFriend: useId(friend), arenaWeekly: weekly, arenaPublic: () => prepare('public'),
+      arenaHub: hub, arenaFriend: useId(friend), arenaPublic: () => prepare('public'),
+      arenaInbox: () => run(null, () => V.inbox(ownRows())),
+      arenaWeekly: () => $('arena-hub') ? weekly() : run(null, weekly),
       arenaDetail: useId(detail), arenaJoin: useId(id => {
         const r = visible(id)
         if (!r || !['invited', 'open'].includes(r.status)) return hub()

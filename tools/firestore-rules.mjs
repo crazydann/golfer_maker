@@ -522,6 +522,109 @@ await commit(b, 403, patch(tournament(week), { players: [a.uid, b.uid, b.uid] })
 await request(c, tournament(week), 200)
 console.log('PASS 18-hole private invites, public seat lock, atomic cards, delayed reveal, weekly boundary and stats opt-in')
 
+// The opt-in directory is independent of registration and private friend stats.
+const golfers = gameRoot + '/golfers'
+const golfer = golfers + '/' + c.uid
+const ghost = { seed: 4294967295, day: 21000, daily: false, scores: Array(18).fill(4) }
+const published = { nickname: r.nickname, accepts: true, level: 3, distance: 200, average: 72, rounds: 1,
+  wins: 4, ties: 1, losses: 2, form: 'WWLDW', ghost }
+const publish = (overrides = {}) => put(golfer, { ...published, ...overrides }, 'updatedAt')
+const browse = { structuredQuery: { from: [{ collectionId: 'golfers' }] } }
+await request(a, golfer, 404)
+await request(a, gameRoot + '/members', 403)
+await commit(a, 403, publish())
+await commit(c, 403, put(golfer, { ...published, updatedAt: 1 }))
+for (const bad of [
+  { nickname: renamed.nickname }, { accepts: false }, { uid: c.uid }, { number: r.number }, { level: 0 },
+  { distance: 501 }, { rounds: 0 }, { average: 0 }, { wins: -1 }, { ties: -1 }, { losses: -1 },
+  { form: 'WDLLWW' }, { form: 'OWN' }, { ghost: { ...ghost, extra: true } }, { ghost: { ...ghost, day: -5 } },
+  { ghost: { ...ghost, seed: 0 } }, { ghost: { ...ghost, daily: 1 } }, { ghost: { ...ghost, scores: [4] } },
+  { ghost: { ...ghost, scores: Array(18).fill(0) } }, { ghost: { ...ghost, scores: Array(18).fill(11) } },
+]) await commit(c, 403, publish(bad))
+await commit(c, 200, publish({ ghost: null, rounds: 0, average: 0, form: '' }))
+await commit(c, 200, publish())
+for (const outsider of [null, guest, pending, await google()]) {
+  await request(outsider, golfer, 403)
+  await request(outsider, queryPath, 403, browse)
+}
+for (const viewer of [a, c, verified]) {
+  const cards = await request(viewer, queryPath, 200, browse)
+  assert.ok(cards.some(row => row.document?.name === base + golfer))
+  if (viewer !== c) assert.ok(!cards.some(row => row.document?.name === base + golfers + '/' + viewer.uid))
+}
+await commit(a, 403, remove(golfer))
+await commit(c, 403, patch(member(c), { accepts: false }))
+const renameC = { ...profile('Draw' + run.slice(1), r.number), changes: 1 }
+await commit(c, 403, ...rename(c, r, renameC))
+console.log('PASS registered-only directory, opt-in, ownership, current identity, bounded snapshot and optional round')
+
+// Only the recipient needs a public card. One sender cannot override an opt-out,
+// either player's block, or renew a pending invite by inventing another room ID.
+const gate = gameRoot + '/arenaInvites/' + a.uid + '~' + c.uid
+const directed = target => [fixture(target, c.uid), put(gate, { room: target.split('/').at(-1) }, 'createdAt')]
+const setAccepts = accepts => commit(c, 200, patch(member(c), { accepts }), publish({ accepts }))
+const strangerPair = [a.uid, c.uid].sort()
+const strangerRel = gameRoot + '/relations/' + strangerPair.join('~')
+const block = user => commit(user, 200, put(strangerRel, { pair: strangerPair, from: user.uid, status: 'blocked' }))
+const directRoom = arena()
+const [offer, throttle] = directed(directRoom)
+await request(a, gate, 404)
+await request(c, gate, 403)
+await commit(a, 403, offer)
+await commit(a, 403, throttle)
+await commit(a, 403, offer, directed(arena())[1])
+await commit(a, 403, offer, put(gate, { room: directRoom.split('/').at(-1), extra: 'x' }, 'createdAt'))
+await commit(c, 200, remove(golfer))
+await commit(a, 403, offer, throttle)
+await setAccepts(false)
+await commit(a, 403, offer, throttle)
+await setAccepts(true)
+for (const user of [a, c]) {
+  await block(user)
+  await commit(a, 403, offer, throttle)
+  await commit(user, 200, remove(strangerRel))
+}
+await commit(a, 200, offer, throttle)
+await request(a, gate, 200)
+await request(b, directRoom, 403)
+await request(b, gate, 403)
+await request(a, gameRoot + '/arenaInvites', 403)
+await commit(a, 403, remove(gate))
+await commit(a, 403, ...directed(arena()))
+await commit(c, 200, remove(golfer))
+await commit(c, 403, admit(directRoom, c, r.nickname))
+await setAccepts(false)
+await commit(c, 403, admit(directRoom, c, r.nickname))
+await setAccepts(true)
+await block(c)
+await commit(c, 403, admit(directRoom, c, r.nickname))
+await commit(c, 200, patch(directRoom, { status: 'declined' }))
+await commit(c, 200, remove(strangerRel))
+await commit(a, 403, ...directed(arena()))
+
+// Age the private marker in the emulator only. A closed invitation can be
+// renewed after a day, a pending invitation must also close or expire.
+async function ageGate(target, hours) {
+  const aged = put(gate, { room: target.split('/').at(-1) })
+  aged.update.fields.createdAt = { timestampValue: new Date(Date.now() - hours * 3600000).toISOString() }
+  await commit({ token: 'owner' }, 200, aged)
+}
+await ageGate(directRoom, 25)
+const secondRoom = arena()
+await commit(a, 200, ...directed(secondRoom))
+await ageGate(secondRoom, 25)
+await commit(a, 403, ...directed(arena()))
+await commit(c, 200, remove(golfer))
+await commit(a, 200, patch(secondRoom, { status: 'cancelled' }))
+await commit(c, 200, publish())
+const thirdRoom = arena()
+await commit(a, 200, ...directed(thirdRoom))
+await commit(c, 200, admit(thirdRoom, c, r.nickname))
+await commit(c, 200, ...rename(c, r, renameC), publish({ nickname: renameC.nickname }))
+await commit(c, 200, remove(golfer))
+await request(a, golfer, 404)
+console.log('PASS nonfriend invitations, decline/cancel, atomic 24h limit, block, opt-out, acceptance and rename')
+
 await commit(a, 200, relation(a, 'blocked'))
 await request(b, stats, 403)
 await commit(a, 200, remove(stats))

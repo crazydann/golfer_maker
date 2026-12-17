@@ -1,0 +1,38 @@
+.ghost-record {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 14px;
+  flex-wrap: wrap;
+  padding-top: 12px;
+  margin-top: 12px;
+  border-top: 1px solid #fff4ce72;
+  font-size: 1rem;
+}
+.ghost-record b,
+#ghost-opponent,
+.ghost-pace b {
+  color: var(--gold);
+}
+.ghost-pace {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  row-gap: 3px;
+  column-gap: clamp(6px, 3vw, 18px);
+  align-items: center;
+  padding: 8px 12px;
+  border: 1px solid #b6dbc740;
+  border-radius: 12px;
+  background: linear-gradient(110deg, #294338, #17332f);
+  color: #ecf7ef;
+  font-size: .91rem;
+  font-variant-numeric: tabular-nums;
+}
+.ghost-pace span:not(:first-child) { text-align: right; }
+@media (max-width: 365px) {
+  .ghost-pace {
+    font-size: .87rem;
+    padding: 7px 8px;
+    column-gap: 6px;
+  }
+}

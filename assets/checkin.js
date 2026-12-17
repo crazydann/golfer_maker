@@ -42,7 +42,7 @@ const Checkin = (() => {
       toSlot: ['calendar', '일정 확인', L.times[k] + ' · ' + name(id)],
       repairSlot: ['calendar', '일정 수정', L.times[k] + ' · 활동을 골라 주세요'],
       training: ['activity', '개인 훈련', TrainingView.teaser(now, session)],
-      friends: ['trophy', '친구 대결', FriendlyView.teaser()],
+      friends: ['trophy', '대결 라운지', FriendlyView.teaser()],
       invite: ['pair', '하루 한 홀', InviteView.teaser(day)],
       near: ['pinFlag', '오늘의 니어핀', target.distance + ' m · 핀 3 m 안에 도전'],
       lesson: ['book', '오늘의 한 수', bonus ? '일곱 번째 도장 · 최대 260 G' : '공략 고르기 · 최대 60 G'],
@@ -217,6 +217,7 @@ const Checkin = (() => {
         <div class="club-choices">${others.map(item).join('')}</div>
         <div class="club-events">
           ${FriendlyView.link()}
+          ${SocialView.link(true)}
           ${primary === 'invite' ? '' : InviteView.link(target.day, true)}
         </div>
         <div class="club-list">

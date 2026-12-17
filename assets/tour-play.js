@@ -26,6 +26,7 @@ const TourPlay = (() => {
 
   function panel(title, body) {
     const { index, course, round } = active
+    const ghost = TourView.ghost()
     const rest = index === 8 && active.phase === 'result'
     // An in-progress approach doesn't count towards the running total.
     const completed = round.holes.filter(h => h.strokes)
@@ -37,8 +38,9 @@ const TourPlay = (() => {
     show(`<span class="tp-hole">${index + 1}<span>/${T.length}홀</span></span> ${title}${tally}`,
       `<section id="tour-play" class="tp-${active.phase}"${TourView.friendly() ? ' data-friendly' : ''}>
         <div class="tp-track" aria-hidden="true" data-private>${track}</div>
+        ${ghost ? Ghost.pace(ghost, round, active.phase === 'result') : ''}
         ${active.phase === 'read' ? '' : headline(course)}${body}
-        <button class="tp-hub" data-do="tourHub">${rest ? '저장하고 쉬기' : '대결 목록으로'}</button></section>`)
+        <button class="tp-hub" data-do="tourHub">${rest ? '저장하고 쉬기' : ghost ? '기록 대결로' : '대결 목록으로'}</button></section>`)
     // A new putt button may land under the preceding strike or read button.
     // Ignore the second tap of a double-tap without blocking keyboard access.
     if (active.phase === 'arrival' || active.phase === 'read') {
@@ -391,7 +393,7 @@ const TourPlay = (() => {
         <div class="tp-score">${scores}</div>
       </div>
       ${index === 8 ? '<div class="tp-caption">9홀 기록을 저장했어요. 지금 쉬어도 10번 홀부터 이어갈 수 있어요.</div>' : ''}
-      <button class="primary" data-do="tourNext">${T.done(round) ? (TourView.competing() ? '18홀 점수 보내기' : '최종 결과 보기') : (index + 2) + '번 홀로'}</button>`)
+      <button class="primary" data-do="tourNext">${T.done(round) ? (TourView.competing() && !TourView.ghost() ? '18홀 점수 보내기' : '최종 결과 보기') : (index + 2) + '번 홀로'}</button>`)
   }
 
   function render(round, next = false) {

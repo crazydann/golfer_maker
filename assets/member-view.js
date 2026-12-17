@@ -532,7 +532,11 @@ const MemberView = (() => {
     SocialView.start()
     await reconcile(interactive, created)
     OnlineSync.refresh(true)
-    if (connected && !creating) Arena.refresh()
+    if (connected && !creating) {
+      Arena.refresh()
+      const uid = profile.uid
+      import('./arena-api.js').then(api => api.touchDirectory?.(uid)).catch(() => {})
+    }
   }
   async function fetchAccount(send = false) {
     if (user && !member) {

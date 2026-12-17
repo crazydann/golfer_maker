@@ -425,8 +425,10 @@ def check_shared_device(browser):
     page.locator(".friend-room").filter(has_text="안개골퍼").wait_for()
     # Firebase no longer identifies the owner at startup. Never show the old season.
     page.evaluate("delete sessionStorage.identity")
-    page.reload()
+    # Owner cleanup can immediately navigate again before this reload's load event.
+    page.reload(wait_until="commit")
     page.locator("#golfer-name").wait_for()
+    assert page.evaluate("localStorage.getItem(saveKey) || localStorage.getItem('gm-session')") is None
     login("two")
     page.locator(HOME).wait_for()
     assert page.evaluate("state") == other
@@ -811,6 +813,72 @@ def check_arena(host, guest):
     print("PASS 18-hole invitation, delayed reveal, public listing, weekly retry and friend stats", flush=True)
 
 
+def check_directory(host, guest, nickname):
+    """The two members from check_arena have now removed their friendship."""
+    a, b = (page.evaluate("fixture18.uid") for page in (host, guest))
+    for page, other in ((host, b), (guest, a)):
+        page.tap(CLOSE)
+        page.wait_for_function("uid => SocialView.connection(uid) === ''", arg=other)
+
+    def published():
+        return host.evaluate("""async other =>
+            (await fixture18.api.directory(fixture18.uid)).find(p => p.uid === other) || null""", b)
+
+    # Playing a round, signing up and friend-only stats sharing are not consent
+    # to list a golfer. An unlisted member can still browse and send a challenge.
+    assert published() is None
+    guest.tap(HOME)
+    tap(guest, "golfBrowse")
+    tap(guest, "golfPublish")
+    tap(guest, "golfSave")
+    wait_events(guest, golfer_profile_published=1, golfer_publish_failed=0)
+    card = published()
+    assert card and card["nickname"] == nickname and card["ghost"] is None
+    assert card["rounds"] == 1 and card["average"] >= 18
+    for accepts in (False, True):
+        guest.evaluate("value => MemberView.api().setInvites(value)", accepts)
+        assert published()["accepts"] is accepts
+
+    host.tap(HOME)
+    tap(host, "golfBrowse")
+    row = host.locator("#golf-directory [data-do=golfPlayer]").filter(has_text=nickname)
+    row.wait_for()
+    assert host.input_value("#golf-query") == "" and row.get_attribute("data-field") == b
+    row.tap()
+    host.locator("#golf-profile").filter(has_text=nickname).wait_for()
+    before = host.evaluate("state.money")
+    tap(host, "golfInvite")
+    host.locator("#arena-setup").filter(has_text=nickname).wait_for()
+    assert host.evaluate("state.money") == before
+    tap(host, "arenaConfirm")
+    host.locator("#arena-detail [data-do=arenaCancel]").wait_for()
+    wait_events(host, arena_invited=1, golfer_invited=1, arena_reserved=1)
+    assert host.evaluate("state.money") == before - 3
+
+    guest.tap(CLOSE)
+    guest.tap(HOME)
+    tap(guest, "arenaInbox")
+    guest.locator("[data-do=arenaDetail]").filter(has_text="받은 초대").tap()
+    tap(guest, "arenaDecline")
+    wait_events(guest, arena_declined=1, arena_reserved=0)
+    tap(host, "arenaHub")
+    wait_events(host, arena_refunded=1)
+    assert host.evaluate("state.money") == before
+    # A decline refunds the fee but does not reset the invitation cooldown.
+    assert host.evaluate("""([id, other]) =>
+        fixture18.api.create(fixture18.uid, id, other).catch(e => e.message)""",
+        [token_hex(16), b]) == "cooldown"
+
+    guest.tap(CLOSE)
+    guest.tap(HOME)
+    tap(guest, "golfBrowse")
+    tap(guest, "golfPublish")
+    tap(guest, "golfHide")
+    wait_events(guest, golfer_profile_hidden=1, golfer_publish_failed=0)
+    assert published() is None
+    print("PASS member publication, nickname browsing, nonfriend 18-hole invite, decline, refund and hiding", flush=True)
+
+
 def check_members(browser):
     if urlsplit(SITE).hostname not in ("localhost", "127.0.0.1"):
         raise ValueError("Member emulator tests must use a local checkout")
@@ -955,10 +1023,11 @@ def check_members(browser):
     host.locator("#social .social-note").filter(has_text="친구 목록을 업데이트했어요").wait_for()
     expect_events(host, friend_relation_failed=1, friend_relation_changed=1, friend_request_sent=1,
                   friendship_confirmed=1)
+    print("PASS a failed friend removal, its retry and one report for each outcome", flush=True)
+    check_directory(host, guest, friend)
     assert not errors, errors
     for page in (guest, host):
         page.close()
-    print("PASS a failed friend removal, its retry and one report for each outcome", flush=True)
 
 
 if __name__ == "__main__":

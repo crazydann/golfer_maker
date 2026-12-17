@@ -141,6 +141,13 @@ service cloud.firestore {
       return signedIn() && exists(/databases/$(database)/documents/services/golfer-maker/members/$(request.auth.uid));
     }
 
+    function directoryPath(uid) {
+      return /databases/$(database)/documents/services/golfer-maker/golfers/$(uid);
+    }
+    function mirrorsMember(card, profile) {
+      return card.nickname == profile.nickname && card.accepts == profile.accepts;
+    }
+
     // A registration creates a card, two private indices and two UID-free
     // availability markers atomically. Sign-in alone cannot reveal a UID.
     match /services/golfer-maker/members/{uid} {
@@ -170,7 +177,9 @@ service cloud.firestore {
       allow create: if self(uid) && validProfile(request.resource.data)
         && request.resource.data.changes == 0;
       allow update: if self(uid) && validProfile(request.resource.data)
-        && validEdit(resource.data, request.resource.data);
+        && validEdit(resource.data, request.resource.data)
+        && (!existsAfter(directoryPath(uid))
+          || mirrorsMember(getAfter(directoryPath(uid)).data, request.resource.data));
     }
 
     function claimsIndex() {
@@ -345,8 +354,52 @@ service cloud.firestore {
       let key = a < b ? a + '~' + b : b + '~' + a;
       return /databases/$(database)/documents/services/golfer-maker/relations/$(key);
     }
-    function golfFriends(a, b) {
-      return getAfter(golfRelation(a, b)).data.status == 'accepted';
+    // Only voluntary v51 cards are listable. Never fall back to listing the
+    // membership index or the private stats collection.
+    match /services/golfer-maker/golfers/{uid} {
+      function within(n, lo, hi) {
+        return n is int && n >= lo && n <= hi;
+      }
+      function validGhost(g) {
+        return g == null || (g is map && g.keys().hasOnly(['seed','day','daily','scores'])
+          && within(g.seed, 1, 4294967295) && within(g.day, 1, 1000000) && g.daily is bool
+          && g.scores is list && g.scores.size() == 18
+          && g.scores.hasOnly([1,2,3,4,5,6,7,8,9,10]));
+      }
+      function validGolfer(p) {
+        return p.keys().hasOnly(['nickname','accepts','level','distance','average','rounds',
+                                 'wins','ties','losses','form','ghost','updatedAt'])
+          && p.updatedAt == request.time && mirrorsMember(p, profileAfter(uid))
+          && within(p.level, 1, 100) && within(p.distance, 0, 500)
+          && within(p.rounds, 0, 1000000) && within(p.average, 0, 180)
+          && (p.rounds == 0 ? p.average == 0 : p.average >= 18)
+          && within(p.wins, 0, 1000000) && within(p.ties, 0, 1000000) && within(p.losses, 0, 1000000)
+          && p.form is string && p.form.matches('^[WDL]{0,5}$') && validGhost(p.ghost);
+      }
+      allow get, list: if registered();
+      allow create, update: if registered() && request.auth.uid == uid && validGolfer(request.resource.data);
+      allow delete: if registered() && request.auth.uid == uid;
+    }
+
+    // One directional marker per pair, committed with the matching invitation.
+    // A decline/cancel cannot reset the clock. No marker for ordinary friends.
+    match /services/golfer-maker/arenaInvites/{key} {
+      function validGate(m, uid) {
+        let path = /databases/$(database)/documents/services/golfer-maker/arena/$(m.room);
+        let r = getAfter(path).data;
+        return m.keys().hasOnly(['room','createdAt']) && m.createdAt == request.time
+          && m.room is string && m.room.matches('^[0-9a-f]{32}$') && !exists(path)
+          && r.host == uid && r.status == 'invited' && r.createdAt == request.time
+          && key == uid + '~' + r.to;
+      }
+      function ready(old) {
+        return request.time >= old.createdAt + duration.value(24, 'h')
+          && (request.time >= old.createdAt + duration.value(48, 'h')
+            || get(/databases/$(database)/documents/services/golfer-maker/arena/$(old.room)).data.status != 'invited');
+      }
+      allow get: if registered() && key.split('~')[0] == request.auth.uid;
+      allow create: if registered() && validGate(request.resource.data, request.auth.uid);
+      allow update: if registered() && ready(resource.data) && validGate(request.resource.data, request.auth.uid);
     }
 
     // Private by default. A block or a removed friendship takes effect on
@@ -378,9 +431,17 @@ service cloud.firestore {
       function ends(r) {
         return r.week == 0 ? r.createdAt + duration.value(48, 'h') : starts(r.week + 7);
       }
-      function invites(a, b) {
+      function direct(a, b, creating) {
+        let key = a + '~' + b;
+        let gate = getAfter(/databases/$(database)/documents/services/golfer-maker/arenaInvites/$(key)).data;
+        return existsAfter(directoryPath(b)) && gate.room == id && (!creating || gate.createdAt == request.time);
+      }
+      function invites(a, b, creating) {
+        let rel = golfRelation(a, b);
+        let status = existsAfter(rel) ? getAfter(rel).data.status : 'none';
         return b is string && b.matches('^[A-Za-z0-9_-]{1,128}$')
-          && b != a && golfFriends(a, b) && profileAfter(b).accepts;
+          && b != a && profileAfter(b).accepts && status != 'blocked'
+          && (status == 'accepted' || direct(a, b, creating));
       }
       function newArena(r, uid) {
         return r.keys().hasOnly(['host','to','week','status','createdAt','listedAt','players','names','done'])
@@ -391,7 +452,7 @@ service cloud.firestore {
           && r.week is int && (r.week == 0
             ? id.matches('^[0-9a-f]{32}$') && (r.to == ''
               ? r.status == 'open' && r.listedAt == request.time
-              : r.status == 'invited' && r.listedAt == null && invites(uid, r.to))
+              : r.status == 'invited' && r.listedAt == null && invites(uid, r.to, true))
             : r.week > 0 && r.week < 1000000 && id == 'w' + string(r.week)
               && r.week % 7 == 4 && starts(r.week) <= request.time && request.time < ends(r)
               && r.to == '' && r.listedAt == null && r.status == 'playing');
@@ -403,7 +464,7 @@ service cloud.firestore {
           && n.players == r.players.concat([uid])
           && n.names.diff(r.names).affectedKeys().hasOnly([uid]) && n.names[uid] == profileAfter(uid).nickname
           && (r.week > 0 ? r.players.size() < 20
-            : (r.status == 'invited' && r.to == uid && invites(r.host, uid))
+            : (r.status == 'invited' && r.to == uid && invites(r.host, uid, false))
               || (r.status == 'open' && (!existsAfter(rel) || getAfter(rel).data.status != 'blocked')));
       }
       function closing(r, n, uid) {

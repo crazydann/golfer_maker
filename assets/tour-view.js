@@ -9,7 +9,7 @@ const TourView = (() => {
   const cup = round => T.season(round.day).name
   const label = round => round.daily ? '오늘의 코스' : '내 골퍼'
   const hubButton = '<button class="tv-back" data-do="tourHub">정규 18홀 목록</button>'
-  const back = '<button class="tv-back" data-do="friends">친구 대결로 돌아가기</button>'
+  const back = '<button class="tv-back" data-do="friends">대결 라운지로 돌아가기</button>'
   const key = () => B.storageKey(MemberView.profile()?.uid, localStorage.getItem('gm-session'))
   const shelf = () => B.read(localStorage, key())
   let snapshot, active, draft, incoming, cached
@@ -43,7 +43,8 @@ const TourView = (() => {
   function save(round, other) {
     const arena = draft?.arena || active?.arena
     if (arena) {
-      if (!Arena.saveRound(arena.id, round)) return false
+      const saved = arena.type === 'ghost' ? Ghost.saveRound(arena, round, active?.round) : Arena.saveRound(arena.id, round)
+      if (!saved) return false
       active = { round, arena, other: null }
       return true
     }
@@ -80,7 +81,9 @@ const TourView = (() => {
   function backToList() {
     const arena = active?.arena || draft?.arena
     if (!arena) return hub()
+    const completed = T.done(active?.round)
     exit()
+    if (arena.type === 'ghost') return completed ? Ghost.board() : Ghost.open()
     Arena.returnTo(arena.id)
   }
   function competition(arena, round) {
@@ -88,7 +91,7 @@ const TourView = (() => {
     if (round) {
       active = { round, arena, other: null }
       resumePlay()
-    } else setup(false, null, arena)
+    } else setup(arena.type === 'ghost' && arena.daily, null, arena)
   }
   function hub() {
     exit()
@@ -130,17 +133,19 @@ const TourView = (() => {
     if (!arena && !B.allowed(snapshot.rows, draft, today())) return blocked('이어 치는 경기가 많아요. 먼저 한 경기를 마쳐 주세요.')
     const season = T.season(day)
     const recommended = arena ? -1 : TourReview.suggest(cards())
+    const ghost = arena?.type === 'ghost'
     const note = arena ? '내 골퍼로 같은 코스에 도전해요. 마감 전에 18홀을 마치고 점수를 보내세요.' : daily ? '같은 선수와 바람으로 공략을 겨뤄요. 오늘은 처음 시작한 한 경기만 기록해요.'
       : '지금 내 골퍼의 실력으로 쳐요. 체력과 일정은 그대로예요.'
-    show('정규 18홀 · ' + label(draft), `<section class="tv" id="tour-setup">
+    show('정규 18홀 · ' + (ghost ? '기록 대결' : label(draft)), `<section class="tv" id="tour-setup">
       <div class="tv-cover" data-quarter="${season.index}"><small>${date(day)}　/　PAR 72</small>
         <h3>${season.name}</h3><p>${season.description}</p></div>
-      <p>${note} ${other ? '친구의 기록은 완주한 뒤에 열려요.' : ''}</p>
+      ${ghost ? Ghost.note(arena) : `<p>${note} ${other ? '친구의 기록은 완주한 뒤에 열려요.' : ''}</p>`}
       <h4>이번 경기의 주특기</h4>
       <div class="tv-styles" data-amp-block>${T.specialties.map((s, i) => `<button data-do="tourStyle" data-n="${i}" aria-pressed="${i === 0}">
         <span><b>${s.name}</b>${recommended === i ? '<em data-private>내 그린 적중률 1위</em>' : ''}<small>${s.description}</small></span></button>`).join('')}</div>
       <small>선택한 구질로 칠 때만 효과가 있어요. 샷과 퍼팅은 한 번 칠 때마다 저장돼요.</small>
-      <button class="primary" data-do="tourStart">첫 홀로 ${icon('arrow', 19)}</button>${hubButton}</section>`)
+      <button class="primary" data-do="tourStart">첫 홀로 ${icon('arrow', 19)}</button>
+      ${ghost ? '<button class="tv-back" data-do="tourHub">기록 대결로 돌아가기</button>' : hubButton}</section>`)
     if (!document.hidden) usage.record('tour_setup_viewed', { tour_type: kind(draft) })
   }
   function style(index) {
@@ -332,6 +337,7 @@ const TourView = (() => {
 
   return {
     competition,
+    ghost: () => active?.arena?.type === 'ghost' ? active.arena : null,
     competitionReview(id, round, other) {
       active = { arena: { id }, round, other }
       TourReview.open(round, other, true)

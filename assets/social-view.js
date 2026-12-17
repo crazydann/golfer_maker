@@ -1,7 +1,7 @@
 'use strict'
 
-// The club list contains only this member's relationships. Resolve public
-// nicknames on demand, without loading a searchable directory of golfers.
+// Friend counts and requests come only from this member’s relationships.
+// A public golfer card never grants friendship or access to shared stats.
 const SocialView = (() => {
   const me = () => MemberView.profile()
   const api = () => MemberView.api()
@@ -28,6 +28,12 @@ const SocialView = (() => {
     return rel?.status === 'pending' && rel.from === uid
   }
   const isFriend = uid => relations.get(uid)?.status === 'accepted'
+  const blocked = uid => owner === me()?.uid && (hidden.has(uid) || relations.get(uid)?.status === 'blocked')
+  const connection = uid => {
+    if (owner !== me()?.uid || blocked(uid)) return ''
+    const status = relations.get(uid)?.status
+    return status === 'accepted' || status === 'pending' ? status : ''
+  }
   const friendName = uid => owner === me()?.uid && isFriend(uid) ? names.get(uid)?.nickname : undefined
   const visible = invite => isFriend(invite.from) && !replying.has(invite.room)
   const inbox = () => [...requests.values()].filter(visible)
@@ -42,6 +48,12 @@ const SocialView = (() => {
   }
   const teaser = () => summary() || (inPlay() ? '친구와 진행 중인 경기' : '친구 찾기 · 대결 초대')
   const action = () => pending() ? 'friends' : 'none'
+  const countLabel = () => {
+    if (!me()) return '0명'
+    if (!ready || owner !== me().uid) return warning || !navigator.onLine ? '—' : '…'
+    return [...relations.keys()].filter(isFriend).length + '명'
+  }
+  const linkHint = () => pending() ? teaser() : !me() ? '가입 후 친구 추가' : '친구 찾기 · 초대'
   // Pins belong to this member on this device. A relationship removed on
   // another device should not reappear as pinned when it is created again.
   const pinsKey = () => 'golfer-maker-pins-1-' + owner
@@ -177,16 +189,16 @@ const SocialView = (() => {
     OnlineView.invitesChanged(token)
   }
   const back = '<button class="social-back" data-do="socialBack">친구 목록으로</button>'
-  const lobby = '<button class="social-back" data-do="friends" data-task="none">친구 대결로 돌아가기</button>'
+  const lobby = `<button class="friend-exit" data-do="friends" data-task="none"
+    aria-label="대결 라운지로 돌아가기">${icon('left', 22)}</button>`
 
-  function link() {
-    if (!OnlineSync.configured()) return ''
-    return `<button class="social-link" data-do="social" data-task="${action()}">
-      ${icon('pair', 23)}<span><b>내 친구</b><small>${teaser()}</small></span>${icon('chevron', 18)}
-      </button>`
+  function link(home = false) {
+    return `<button class="${home ? 'friend-link social-shortcut' : 'social-link'}" data-do="social" data-task="${action()}">
+      ${home ? '' : icon('pair', 23)}<span><b>내 친구 <span class="social-count" data-amp-block>${countLabel()}</span></b>
+      <small data-amp-block>${linkHint()}</small></span>${icon('chevron', 18)}</button>`
   }
-  function panel(title, body) {
-    show(title, `<section id="social"><div role="alert" tabindex="-1"></div>${body}</section>`)
+  function panel(title, body, up = '') {
+    show(title, `<section id="social"><div role="alert" tabindex="-1"></div>${body}</section>`, true, up)
     return $('social')
   }
   function fail(error) {
@@ -204,17 +216,44 @@ const SocialView = (() => {
       const button = popup.querySelector('.social-link')
       if (button) {
         button.dataset.task = action()
-        button.querySelector('small').textContent = teaser()
+        button.querySelector('.social-count').textContent = countLabel()
+        button.querySelector('small').textContent = linkHint()
       }
       if ($('social-list')) drawList()
       updateReply()
       const card = $('social')?.dataset.relation
-      if (card && selected && !busy && card !== relationKey(selected.uid)) player(selected.uid)
+      if (card && selected && !busy) {
+        if (hidden.has(selected.uid)) home('지금은 이 골퍼를 찾을 수 없어요.')
+        else if (card !== relationKey(selected.uid)) player(selected.uid)
+      }
     }
     schedule()
   }
 
+  // A directory card may be opened before the first server snapshot. Do
+  // not treat an unknown relationship as an invitation to send a request.
+  const waiters = new Set()
+  let liveList = false
+  function notifyList(ok) {
+    liveList = ok
+    for (const done of waiters) done(ok)
+  }
+  async function waitForList() {
+    start()
+    if (!owner || !navigator.onLine || document.hidden) return false
+    if (liveList) return true
+    return new Promise(resolve => {
+      const done = ok => {
+        clearTimeout(timer)
+        waiters.delete(done)
+        resolve(ok)
+      }
+      const timer = setTimeout(() => done(false), 10000)
+      waiters.add(done)
+    })
+  }
   function pause() {
+    notifyList(false)
     listener++
     unsubscribe?.()
     unsubscribe = null
@@ -261,6 +300,11 @@ const SocialView = (() => {
         else relations.set(uid, rel)
       }
       restorePins()
+      notifyList(true)
+      if (popup.open) {
+        if ($('golf-directory') || $('golf-profile')) GolferDirectory.relationsChanged()
+        if ($('lounge-rivals')) Lounge.relationsChanged()
+      }
       if (pruneInvites() || (restoring && invited.size)) OnlineView.invitesChanged()
       for (const [key, invite] of invited) watchReply(key, invite)
       for (const uid of sentRequests) {
@@ -329,6 +373,32 @@ const SocialView = (() => {
       const p = await api().getProfile(uid)
       if (!active()) return
       if (!available() || !p) return home('지금은 이 골퍼를 찾을 수 없어요.')
+      names.set(uid, p)
+      player(uid)
+    })
+  }
+  async function resolveFriend(uid) {
+    const account = me()?.uid
+    if (!account || !await waitForList() || owner !== account || !isFriend(uid)) return
+    if (friendName(uid)) return friendName(uid)
+    const p = await api().getProfile(uid)
+    if (owner !== account || !isFriend(uid) || p?.uid !== uid) return
+    names.set(uid, p)
+    return friendName(uid)
+  }
+  function visit(uid) {
+    if (!me()) return MemberView.open()
+    if (busy) return
+    start()
+    roomId = retryRematch = selected = null
+    onlyPins = false
+    if (!uid || uid === owner || blocked(uid)) return home('지금은 이 골퍼를 찾을 수 없어요.')
+    panel('골퍼 정보', '<p role="status">친구 관계를 확인하고 있어요…</p>' + back)
+    return run(async active => {
+      const [ok, p] = await Promise.all([waitForList(), api().getProfile(uid)])
+      if (!active()) return
+      if (!ok) return fail('친구 관계를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.')
+      if (blocked(uid) || p?.uid !== uid) return home('지금은 이 골퍼를 찾을 수 없어요.')
       names.set(uid, p)
       player(uid)
     })
@@ -494,7 +564,10 @@ const SocialView = (() => {
            ${icon('star', 17)}고정만 <span data-amp-block>${pins.size}</span></button>`}
          <button data-do="socialRefresh">새로고침</button></div>
          ${friends.length ? listed(friends) : '<small>고정한 친구가 없어요. ‘고정만’을 다시 눌러 전체 목록을 열고 친구 카드에서 상단 고정을 선택하세요.</small>'}</div>` :
-        !received ? '<small>친구 신청을 수락하면 여기서 바로 대결에 초대할 수 있어요.</small>' : '') +
+        roomId ? '<small>친구가 되면 바로 대결에 초대할 수 있어요.</small>' :
+        `<div class="social-empty"><b data-amp-block>친구 0명</b>
+          <small>신청을 수락하면 이곳에서 실력을 비교하고 함께 라운드할 수 있어요.</small>
+          <button class="secondary" data-do="golfBrowse">전체 골퍼 둘러보기 ${icon('arrow', 19)}</button></div>`) +
       section(sent, '보낸 신청', 'social-outgoing') + section(blocked, '차단 목록', 'social-blocked') +
       (page.length < rows.length ? '<button class="secondary" data-do="socialMore">더 보기</button>' : '') +
       (recent.length ? `<details class="social-recent"><summary data-do="socialRecent">최근 만난 골퍼 ${icon('down', 18)}</summary>
@@ -572,7 +645,7 @@ const SocialView = (() => {
           <b>친구끼리 실력 비교</b>
           <small>기본 능력치 4개와 최근 정규 18홀 최대 10경기의 경기 수, 평균 타수, 그린 적중률, 홀당 퍼트를 친구에게만 공개해요. 새 기록을 반영하려면 공유를 중지한 뒤 다시 공유하세요.</small>
           <button class="secondary" data-do="arenaShareStats" disabled>공유 설정 확인 중</button>
-        </section>${lobby}`}`)
+        </section>`}`, roomId ? '' : lobby)
     drawList()
     refreshDirectory()
   }
@@ -891,6 +964,7 @@ const SocialView = (() => {
   const byField = fn => (_, __, field) => fn(field)
   return {
     start, stop, open, inviteToRoom, friendInvite, link, pending, teaser, joined, outgoing, roomsChanged, friendName,
+    blocked, connection, visit, resolveFriend, waitForList,
     actions: {
       social: open, socialBack: () => home(), socialAdd: add, socialFind: find, socialShare: share,
       socialNative: () => sendLink(true), socialCopy: () => sendLink(false),

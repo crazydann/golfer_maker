@@ -105,8 +105,14 @@ def capture_bindings(browser, bindings):
         page.on("pageerror", lambda error: receiver.errors.append(str(error)))
         page.goto(ORIGIN + SCOPE)
         ConsentForm(page).save()
+        nested = {}
         for key, binding in bindings:
+            if binding.get("frame") == "club-jobs":
+                nested[key] = binding
+                continue
             exercise_capture(page, receiver, key, binding)
+        if nested:
+            exercise_club_jobs(page, receiver, nested)
         if any(key == "do:tourStart" for key, _ in bindings):
             exercise_tour(page, receiver)
             exercise_shot_controls(page, receiver)
@@ -165,6 +171,150 @@ def exercise_capture(page, receiver, key, binding):
         assert "e" * 32 not in json.dumps(receiver.events), "Room identifier sent in analytics"
         assert not receiver.errors, receiver.errors
     print("Verified HTTP V2", binding["screen"], key, "→", name)
+
+
+def exercise_club_jobs(page, receiver, bindings):
+    """Trace real taps inside the iframe through the parent guest's HTTP V2 client."""
+    from capture import until
+    page.evaluate(staged("analytics/stages/duels.js").read_text(encoding="utf-8"), "jobs")
+    receiver.events.clear()
+    page.locator("[data-do=clubJobs]").first.tap()
+    frame = page.frame_locator("#club-jobs")
+    props = receiver.properties
+    seen = set()
+
+    def tap(key, control=None, *, index=0, item=None, keyboard=False):
+        action = control or "tap_" + key.split(":")[1]
+        query = selector(key)
+        if item is not None:
+            query += f'[data-i="{item}"]'
+        node = frame.locator(query + ":visible").nth(index)
+        start = len(props("club_job_action"))
+        if keyboard:
+            node.press("ArrowRight")
+        else:
+            node.tap()
+        until(page, lambda: len(props("club_job_action")) > start, "Missing iframe action " + action)
+        assert [p["job_control"] for p in props("club_job_action")[start:]] == [action], key
+        seen.add(key)
+
+    def receipt():
+        frame.locator(".receipt").wait_for()
+
+    tap("do:sound")
+    tap("do:start", item=0)
+    tap("analytics:picker-stop", "picker_add")
+    tap("analytics:picker-undo", "picker_undo")
+    for i in range(3):
+        tap("analytics:picker-stop", "picker_add", index=i)
+    tap("analytics:picker-start", "picker_start")
+    receipt()
+    tap("do:again")
+    tap("do:back")
+    tap("id:cancel")
+    assert not props("club_job_cancelled")
+    tap("do:back")
+    tap("id:accept")
+    tap("do:start", item=1)
+    for _ in range(15):
+        if frame.locator(".wg-polish").is_visible():
+            break
+        tap("analytics:wedge-assist", "wedge_assist")
+    tap("analytics:wedge-polish", "wedge_polish")
+    receipt()
+    tap("do:work")
+    tap("do:start", item=2)
+    tap("data:cf-remove", "cafe_remove")
+    for i in range(2):
+        tap("data:cf-add", "cafe_add", index=i)
+    tap("data:cf-submit", "cafe_serve")
+    tap("do:back")
+    tap("id:accept")
+
+    tap("do:golf")
+    tap("do:start", item=3)
+    tap("analytics:drive-power", "drive_power")
+    tap("analytics:drive-nudge", "drive_nudge")
+    tap("analytics:drive-aim", "drive_aim", keyboard=True)
+    for action in ["drive_hit", "drive_next", "drive_hit", "drive_review"]:
+        tap("analytics:drive-go", action)
+    receipt()
+    tap("do:golf")
+    tap("do:start", item=4)
+    tap("analytics:advice", "caddie_requested")
+    tap("id:accept")
+    tap("data:delta", "putt_line")
+    tap("data:delta", "putt_length", index=3)
+    tap("analytics:putt-hit", "putt_hit")
+    receipt()
+    tap("do:again")
+    tap("analytics:putt-hit", "putt_hit")
+    receipt()
+    tap("do:golf")
+    tap("do:start", item=5)
+    tap("data:hj-club", "hole_club")
+    tap("data:hj-aim", "hole_aim")
+    tap("data:hj-hit", "hole_shot")
+    receipt()
+
+    tap("do:fit")
+    tap("do:select")
+    tap("do:finish")
+    tap("do:buy")
+    tap("do:trial")
+    tap("do:fit")
+    tap("do:store")
+    tap("analytics:effects", "tap_effects")
+    tap("do:category", item=1)
+    tap("do:item", item=1)
+    tap("analytics:rates", "tap_rates")
+    tap("do:purchase")
+    tap("id:cancel")
+    tap("do:purchase")
+    tap("id:accept")
+    tap("do:equip")
+    tap("do:preview", item=1)
+    tap("do:skin")
+    tap("id:accept")
+    assert not props("club_job_load_failed") and not props("club_job_save_failed")
+    # A local rollback must never generate a successful upgrade.
+    tap("do:purchase")
+    page.evaluate("""() => {
+      const set = Storage.prototype.setItem
+      Storage.prototype.setItem = function(key, value) {
+        if (key === saveKey) {
+          Storage.prototype.setItem = set
+          throw Error('private-club-error')
+        }
+        return set.call(this, key, value)
+      }
+    }""")
+    tap("id:accept")
+    until(page, lambda: props("club_job_save_failed"), "Missing rollback")
+    tap("do:log")
+    tap("do:exit")
+    until(page, lambda: any(p["screen_id"] == "club_jobs" for p in props("screen_exited")), "Missing exit")
+    assert all(entry["event"] == "club_job_action" and key in seen for key, entry in bindings.items()), set(bindings) - seen
+    assert [p["job_kind"] for p in props("club_job_cancelled")] == ["picker", "cafe"]
+    assert [(p["job_kind"], p["job_reward"]) for p in props("club_job_completed")] == [
+        ("picker", "paid"), ("wedge", "paid"), ("drive", "paid"), ("putt", "paid"), ("putt", "free"), ("hole", "paid")]
+    assert [p["job_kind"] for p in props("club_job_feedback")] == ["drive", "drive", "putt", "putt", "hole"]
+    assert [p["caddie_change"] for p in props("club_caddie_changed")] == ["earned", "used", "earned"]
+    assert [p["equipment_change"] for p in props("club_equipment_changed")] == [
+        "club_upgraded", "gear_bought", "gear_unequipped", "skin_bought"]
+    assert [p["action_id"] for p in props("control_activated")] == ["do:clubJobs"]
+    assert len(props("club_job_save_failed")) == len(props("season_save_failed")) == 1
+    assert "private-club-error" not in json.dumps(receiver.events)
+    # A shell without a working game must not report a rendered activity.
+    page.route("**/assets/jobs/index.html", lambda route: route.fulfill(content_type="text/html", body=""))
+    receiver.events.clear()
+    page.locator("[data-do=clubJobs]").first.tap()
+    until(page, lambda: props("club_job_load_failed"), "Missing load failure")
+    assert len(props("club_job_load_failed")) == 1 and not props("club_job_viewed")
+    page.unroute("**/assets/jobs/index.html")
+    page.evaluate("popup.close()")
+    assert not receiver.errors, receiver.errors
+    print("Verified HTTP V2 club activities, rewards, caddie and shop", len(seen), "control IDs")
 
 
 def exercise_audio(page, receiver, key, target):

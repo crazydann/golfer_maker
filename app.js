@@ -630,6 +630,7 @@ function menuBack() {
 let canClose = true
 popup.addEventListener('close', () => {
   if (!popup.open) {
+    ClubJobs.detach()
     TourView.exit()
     stopMilestones()
     menuTrail.length = 0
@@ -689,6 +690,7 @@ function shop() {
   show(
     `${icon('shop', 28)} 상점`,
     `<p>이번 시즌 내내 적용돼요.<br><b>${money(state.money)} 보유</b></p>` +
+      `<button class="option" data-do="clubStore">${icon('shop', 26)}<span><b>프로숍 · 용품 25종</b><br>오늘의 골프 전용</span>${icon('chevron', 18)}</button>` +
       g.gear
         .map((item, i) => {
           const have = state.owned.includes(i)
@@ -1323,6 +1325,8 @@ function newYear() {
   scrollToStart()
 }
 const actions = {
+  clubJobs: () => ClubJobs.open('work'),
+  clubStore: () => ClubJobs.open('store'),
   ...GolfStory.actions,
   ...InviteView.actions,
   ...FriendlyView.actions,

@@ -447,6 +447,84 @@
       "do:socialRelay": {"count": 1, "screen": "social", "event": "relay_lobby_viewed", "stage": "analytics/stages/duels.js", "scenario": "social"},
       "do:socialResume": {"count": 1, "screen": "social", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "social", "before": ["do:socialPlayer"]}
     },
+    "assets/jobs/cafe.js": {
+      "data:cf-add": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "data:cf-remove": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "data:cf-submit": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "listener:click": {"count": 1, "exclude": "실제 동작을 club_job_action으로 기록하므로 위임 리스너는 중복 집계하지 않음"}
+    },
+    "assets/jobs/driveJob.js": {
+      "analytics:drive-aim": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "analytics:drive-go": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "analytics:drive-nudge": {"count": 2, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "analytics:drive-power": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "handler:change": {"count": 1, "exclude": "눈금 조절을 마친 drive_aim 동작을 기록하고 입력값은 제외"},
+      "handler:click": {"count": 3, "exclude": "버튼의 고정 동작으로 club_job_action을 이미 기록해 핸들러를 추가 집계하지 않음"},
+      "handler:input": {"count": 1, "exclude": "눈금 이동 중 실시간 미리보기는 제외하고 조절 완료만 기록"}
+    },
+    "assets/jobs/holeJob.js": {
+      "data:hj-aim": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "data:hj-club": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "data:hj-hit": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "listener:click": {"count": 1, "exclude": "실제 동작을 club_job_action으로 기록하므로 위임 리스너는 중복 집계하지 않음"}
+    },
+    "assets/jobs/host.js": {
+      "do:clubJobs": {"count": 1, "screen": "home", "event": "club_job_viewed", "stage": "analytics/stages/duels.js", "scenario": "jobs"}
+    },
+    "assets/jobs/index.html": {
+      "id:accept": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "id:cancel": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"}
+    },
+    "assets/jobs/main.js": {
+      "analytics:advice": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "analytics:effects": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "analytics:rates": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "do:again": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "do:back": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "do:category": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "do:equip": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "do:exit": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "do:finish": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "do:fit": {"count": 4, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "do:golf": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "do:item": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "do:preview": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "do:purchase": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "do:select": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "do:skin": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "do:sound": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "do:start": {"count": 2, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "do:store": {"count": 3, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "do:trial": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "do:work": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "dynamic:do": {"count": 6, "exclude": "탭·다시 하기·업그레이드 등 조건에 따른 버튼이다. 실제 조작은 열거한 club_job_action으로 검증하고 템플릿 식은 보내지 않음"},
+      "handler:click": {"count": 3, "exclude": "버튼의 고정 동작으로 club_job_action을 이미 기록해 핸들러를 추가 집계하지 않음"},
+      "listener:cancel": {"count": 1, "exclude": "기기 취소 입력은 이미 선택한 취소 버튼과 구분하고 확정한 중단만 집계"},
+      "listener:click": {"count": 1, "exclude": "실제 동작을 club_job_action으로 기록하므로 위임 리스너는 중복 집계하지 않음"},
+      "unkeyed:a": {"count": 1, "exclude": "클럽 활동 주소만 단독으로 열면 참여 동의 전이며 부모 분석 경로가 없어 본게임 바로가기 클릭을 수집하지 않음"}
+    },
+    "assets/jobs/picker.js": {
+      "analytics:picker-start": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "analytics:picker-stop": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "analytics:picker-undo": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "handler:click": {"count": 3, "exclude": "버튼의 고정 동작으로 club_job_action을 이미 기록해 핸들러를 추가 집계하지 않음"},
+      "handler:pointercancel": {"count": 1, "exclude": "개별 손가락 위치와 궤적은 제외하고 유효한 선택이나 닦기 동작만 club_job_action으로 기록"},
+      "handler:pointerdown": {"count": 1, "exclude": "개별 손가락 위치와 궤적은 제외하고 유효한 선택이나 닦기 동작만 club_job_action으로 기록"},
+      "handler:pointermove": {"count": 1, "exclude": "개별 손가락 위치와 궤적은 제외하고 유효한 선택이나 닦기 동작만 club_job_action으로 기록"},
+      "handler:pointerup": {"count": 1, "exclude": "개별 손가락 위치와 궤적은 제외하고 유효한 선택이나 닦기 동작만 club_job_action으로 기록"}
+    },
+    "assets/jobs/puttJob.js": {
+      "analytics:putt-hit": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "data:delta": {"count": 2, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "listener:click": {"count": 2, "exclude": "실제 동작을 club_job_action으로 기록하므로 위임 리스너는 중복 집계하지 않음"}
+    },
+    "assets/jobs/wedge.js": {
+      "analytics:wedge-assist": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "analytics:wedge-polish": {"count": 1, "screen": "club_jobs", "frame": "club-jobs", "event": "club_job_action"},
+      "listener:click": {"count": 2, "exclude": "실제 동작을 club_job_action으로 기록하므로 위임 리스너는 중복 집계하지 않음"},
+      "listener:pointerdown": {"count": 1, "exclude": "개별 손가락 위치와 궤적은 제외하고 유효한 선택이나 닦기 동작만 club_job_action으로 기록"},
+      "listener:pointermove": {"count": 1, "exclude": "개별 손가락 위치와 궤적은 제외하고 유효한 선택이나 닦기 동작만 club_job_action으로 기록"}
+    },
     "assets/training-view.js": {
       "do:trainStyles": {
         "count": 1,
@@ -465,6 +543,7 @@
         "count": 1,
         "event": "golfer_created"
       },
+      "do:clubStore": {"count": 1, "screen": "shop", "event": "club_job_viewed", "stage": "analytics/stages/duels.js", "scenario": "store"},
       "do:musicVolume": {"count": 1, "screen": "settings", "event": "audio_preferences_changed", "stage": "analytics/stages/audio.js", "index": 0},
       "do:volume": {"count": 1, "screen": "settings", "event": "audio_preferences_changed", "stage": "analytics/stages/audio.js", "index": 0},
       "do:sound": {"count": 1, "screen": "settings", "event": "audio_preferences_changed", "stage": "analytics/stages/audio.js"},

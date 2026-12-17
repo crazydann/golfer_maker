@@ -4,6 +4,7 @@ const GolfPortfolio = (() => {
   // Public SDK ingestion key, mk-demo-golfer-maker (934186).
   const config = { projectKey: 'da419d99c2ebd6c415ee694048de5b20', region: 'US' }
   const menus = {
+    '#club-jobs': 'club_jobs',
     '#membership': 'membership', '#social': 'social', '#online-room': 'online_round', '#online-list': 'online_list',
     '#field-duel': 'field_duel', '#relay': 'relay', '#club-round': 'club_round',
     '#club-mission': 'club_mission', '#club-group': 'club_group', '#clubhouse': 'clubhouse',
@@ -21,16 +22,41 @@ const GolfPortfolio = (() => {
   }
   const progress = { half: ['front', 'back'], hole_index: Array.from({ length: 18 }, (_, i) => i + 1) }
   const tourType = { tour_type: ['career', 'daily', 'friendly'] }
+  const jobs = { job_kind: ['picker', 'wedge', 'cafe', 'drive', 'putt', 'hole'] }
+  const jobAreas = ['work', 'golf', 'fit', 'store', 'log', 'play', 'result', 'up', 'item']
+  const jobControls = [
+    'tap_work', 'tap_golf', 'tap_fit', 'tap_store', 'tap_log', 'tap_start', 'tap_again', 'tap_back',
+    'tap_exit', 'tap_accept', 'tap_cancel', 'tap_sound', 'tap_effects', 'tap_rates', 'tap_select',
+    'tap_finish', 'tap_trial', 'tap_buy', 'tap_category', 'tap_item', 'tap_preview', 'tap_equip',
+    'tap_purchase', 'tap_skin', 'caddie_requested',
+    'picker_add', 'picker_remove', 'picker_swap', 'picker_undo', 'picker_start',
+    'wedge_swipe', 'wedge_tap', 'wedge_assist', 'wedge_polish',
+    'cafe_add', 'cafe_remove', 'cafe_retry', 'cafe_serve',
+    'drive_power', 'drive_nudge', 'drive_aim', 'drive_next', 'drive_review', 'drive_hit',
+    'putt_line', 'putt_length', 'putt_hit', 'hole_aim', 'hole_club', 'hole_shot',
+  ]
+  const equipmentChanges = [
+    'club_upgraded', 'gear_bought', 'gear_upgraded', 'gear_equipped', 'gear_unequipped',
+    'skin_bought', 'skin_applied',
+  ]
   const adjustment = {
     control_type: ['aim', 'power', 'club', 'shape', 'reset'],
     gesture_type: ['button', 'drag', 'slider', 'keyboard'],
     adjustment_reversed: [false, true],
   }
   const product = {
-    version: '47.0',
+    version: '48.0',
     service: 'golfer-maker', path: '/golfer_maker/',
     marketingEvent: 'pilot_training_home_viewed',
     eventOptions: {
+      club_job_viewed: { job_area: jobAreas },
+      club_job_action: { job_control: jobControls },
+      club_job_feedback: { job_kind: ['drive', 'putt', 'hole'] },
+      club_job_started: jobs,
+      club_job_cancelled: jobs,
+      club_job_completed: { ...jobs, job_reward: ['paid', 'free'] },
+      club_caddie_changed: { caddie_change: ['earned', 'used'] },
+      club_equipment_changed: { equipment_change: equipmentChanges },
       shot_setup_changed: { ...adjustment, shot_stage: ['approach', 'putt'] },
       tour_setup_changed: { ...adjustment, shot_stage: ['tour_approach', 'tour_putt'] },
       shot_setup_cancelled: {
@@ -63,6 +89,8 @@ const GolfPortfolio = (() => {
       },
     },
     events: new Set(`service_opened replay_started session_started
+      club_job_viewed club_job_action club_job_feedback club_job_started club_job_completed club_job_cancelled
+      club_caddie_changed club_equipment_changed club_job_load_failed club_job_save_failed
       audio_preferences_changed audio_preferences_failed
       pilot_training_home_viewed match_turn_viewed rivalry_turn_viewed match_turn_rematch_sent session_resumed screen_viewed control_activated
       standalone_opened auth_screen_viewed auth_started member_card_viewed cloud_save_failed cloud_save_started
@@ -97,6 +125,7 @@ const GolfPortfolio = (() => {
       link_round_joined match_entry_failed match_invitation_failed score_sync_failed screen_exited
       client_error_observed`.split(/\s+/)),
     actions: new Set(`data:aim data:club data:quick-club data:step data:retake data:shape do:abandon do:album do:answer do:applyPreset do:auto do:autoSwing
+      do:clubJobs do:clubStore
       do:begin do:bestShot do:buy do:checkInfo do:choice do:choosePreset do:clear do:close do:coach do:conclude
       do:confirm do:dayReport do:dayTab do:dreams do:edit do:editFavorite do:equip do:filmYear do:friendCopy
       do:friendDelete do:friendFocus do:friendJoin do:friendMerge do:friendPaste do:friendPlay do:friendRead
@@ -149,6 +178,32 @@ const GolfPortfolio = (() => {
       return Object.keys(el.dataset).map(k => 'data:' + k).find(k => product.actions.has(k))
     },
   }
+  // The embedded games cannot bubble taps to the parent document. Map their
+  // fixed signals here, using the same consent and delivery path as the host.
+  function clubJob(usage, action) {
+    if (typeof action !== 'string' || action.length > 32) return false
+    if (jobControls.includes(action)) return usage.record('club_job_action', { job_control: action })
+    const area = action.endsWith('_view') && action.slice(0, -5)
+    if (jobAreas.includes(area)) return usage.record('club_job_viewed', { job_area: area })
+    const round = /^job_([0-5])_(start|paid|free|exit)$/.exec(action)
+    if (round) {
+      const kind = jobs.job_kind[round[1]]
+      if (round[2] === 'start') return usage.record('club_job_started', { job_kind: kind })
+      if (round[2] === 'exit') return usage.record('club_job_cancelled', { job_kind: kind })
+      return usage.record('club_job_completed', { job_kind: kind, job_reward: round[2] })
+    }
+    if (/^(drive_land|putt_(sunk|missed)|hole_(green|water|bunker|miss))$/.test(action)) {
+      return usage.record('club_job_feedback', { job_kind: action.split('_')[0] })
+    }
+    if (action === 'caddie_earned' || action === 'caddie_used') {
+      return usage.record('club_caddie_changed', { caddie_change: action.slice(7) })
+    }
+    const change = /^club_[0-2]_upgrade$/.test(action) ? 'club_upgraded' : action
+    if (equipmentChanges.includes(change)) return usage.record('club_equipment_changed', { equipment_change: change })
+    if (action === 'load_failed') return usage.record('club_job_load_failed')
+    if (action === 'save_failed') return usage.record('club_job_save_failed')
+    return false
+  }
   function create(settings, currentMember, env, guestReady) {
     return client.create(product, settings, currentMember, env, guestReady)
   }
@@ -158,6 +213,6 @@ const GolfPortfolio = (() => {
       return uid && MemberView.api()?.verifiedMember(uid) ? uid : null
     }, window, () => MemberView.isGuest() && !localStorage.getItem('gm-session'))
   }
-  return { start, create, userId: client.userId, config }
+  return { start, create, clubJob, userId: client.userId, config }
 })()
 if (typeof module !== 'undefined') module.exports = GolfPortfolio

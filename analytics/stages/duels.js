@@ -13,6 +13,8 @@ scenario => {
     }
   }
   window.resetDuels()
+  if (scenario === 'jobs') return
+  if (scenario === 'store') return shop()
   if (scenario === 'putt') return actions.putt()
   if (scenario === 'shot') return actions.signature()
   if (scenario === 'lobby') return FriendlyView.actions.friends()

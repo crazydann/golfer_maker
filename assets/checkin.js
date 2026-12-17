@@ -219,6 +219,7 @@ const Checkin = (() => {
           ${primary === 'invite' ? '' : InviteView.link(target.day, true)}
         </div>
         <div class="club-list">
+          ${ClubJobs.link(now)}
           ${primary === 'training' || session.jobs.length ? '' : TrainingView.link(now)}
           ${ShotBook.home(target.day)}
           ${Clubhouse.collectionLink()}

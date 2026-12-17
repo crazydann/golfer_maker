@@ -11,6 +11,22 @@
     "identity_scope": ["guest_app", "guest_linked", "member_app", "member_linked"],
     "screen_id": "approved_screen",
     "action_id": "approved_control",
+    "job_area": ["work", "golf", "fit", "store", "log", "play", "result", "up", "item"],
+    "job_kind": ["picker", "wedge", "cafe", "drive", "putt", "hole"],
+    "job_reward": ["paid", "free"],
+    "job_control": [
+      "tap_work", "tap_golf", "tap_fit", "tap_store", "tap_log", "tap_start", "tap_again", "tap_back",
+      "tap_exit", "tap_accept", "tap_cancel", "tap_sound", "tap_effects", "tap_rates", "tap_select",
+      "tap_finish", "tap_trial", "tap_buy", "tap_category", "tap_item", "tap_preview", "tap_equip",
+      "tap_purchase", "tap_skin", "caddie_requested",
+      "picker_add", "picker_remove", "picker_swap", "picker_undo", "picker_start",
+      "wedge_swipe", "wedge_tap", "wedge_assist", "wedge_polish",
+      "cafe_add", "cafe_remove", "cafe_retry", "cafe_serve",
+      "drive_power", "drive_nudge", "drive_aim", "drive_next", "drive_review", "drive_hit",
+      "putt_line", "putt_length", "putt_hit", "hole_aim", "hole_club", "hole_shot"
+    ],
+    "caddie_change": ["earned", "used"],
+    "equipment_change": ["club_upgraded", "gear_bought", "gear_upgraded", "gear_equipped", "gear_unequipped", "skin_bought", "skin_applied"],
     "shot_stage": ["approach", "putt", "tour_approach", "tour_putt"],
     "control_type": ["aim", "power", "club", "shape", "reset"],
     "gesture_type": ["button", "drag", "slider", "keyboard"],
@@ -188,7 +204,7 @@
     "visible_ms"
   ],
   "protocol": {
-    "app_version": "47.0",
+    "app_version": "48.0",
     "session_id": "epoch_ms",
     "device_id": "session_uuid_or_linked_guest_uuid_max_24h",
     "[Amplitude] Session Replay ID": "sdk_verified_device_session_pair"

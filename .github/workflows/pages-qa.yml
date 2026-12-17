@@ -95,6 +95,9 @@ jobs:
           "$RUNNER_TEMP/pw/bin/pip" install "playwright==$PLAYWRIGHT_VERSION"
           echo "$RUNNER_TEMP/pw/bin" >> "$GITHUB_PATH"
           ln -s "$(command -v google-chrome)" "$RUNNER_TEMP/pw/bin/chromium"
+      - name: Play club jobs and verify shared wallet, daily cap and equipment
+        if: matrix.suite == 'mobile'
+        run: python jobs_smoke.py
       - name: Verify gameplay events without sending test data
         if: matrix.suite == 'mobile'
         run: python semantics_smoke.py
@@ -162,6 +165,10 @@ jobs:
           persist-credentials: false
       - name: Install the Python binding
         run: python -m pip install "playwright==$PLAYWRIGHT_VERSION"
+      - name: Play club jobs and review the wallet on WebKit
+        env:
+          GOLFER_BROWSER: webkit
+        run: python jobs_smoke.py
       - name: Check live coaching, fine aiming and sound on WebKit
         env:
           GOLFER_BROWSER: webkit

@@ -112,10 +112,12 @@ test('saved match choices are fixed options captured at action time and excluded
   assert.equal(sent.length, 7)
 })
 
-test('the tour sends only each action’s approved category and drops malformed or inherited fields', async () => {
+test('online matches and tours send only each action’s approved category and drop malformed or inherited fields', async () => {
   const { client, sent } = fixture()
   client.setConsent(true)
   const events = [
+    ['online_filter_selected', 'room_filter', ['all', 'playing', 'waiting', 'finished']],
+    ['online_status_viewed', 'room_status', ['playing', 'waiting', 'finished', 'syncing', 'inviting']],
     ['tour_setup_viewed', 'tour_type', ['career', 'daily', 'friendly']],
     ['tour_round_started', 'tour_type', ['career', 'daily', 'friendly']],
     ['tour_round_completed', 'tour_type', ['career', 'daily', 'friendly']],

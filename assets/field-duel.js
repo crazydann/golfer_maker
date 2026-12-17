@@ -194,11 +194,16 @@ const FieldDuel = (() => {
   function map(hole, t, result, { overlay, flight, farX = 0, farY = 0 } = {}) {
     const oval = ([x, y, rx, ry], attrs) =>
       `<ellipse cx="${x}" cy="${-y}" rx="${rx}" ry="${ry}" ${attrs}/>`
-    const terrain = (points, name) => oval(points, `class="fd-${name}"`)
-    const trees = Array.from({ length: 35 }, (_, i) => {
-      const x = ((i * 13) % 17 + 36) * (i % 2 ? -1 : 1)
-      const y = ((i * 29) % 67) - 33
-      return `<use href="#fd-pine" transform="translate(${x} ${y}) scale(${0.6 + i % 4 * 0.18}) rotate(${i * 53})"/>`
+    // Art stays anchored to the layout as the player zooms or changes club.
+    // Every surface uses the exact ellipse tested by land(), including its lip.
+    const paint = (bounds, id) => oval(bounds, `fill="url(#fd-${id})"`)
+    const grove = random(713 + hole.index)
+    const trees = Array.from({ length: 62 }, (_, i) => {
+      const side = i % 2 ? -1 : 1
+      const x = side * Math.round(33 + grove() * 20)
+      const y = Math.round(76 * grove() - 38)
+      const size = (0.54 + grove() * .92).toFixed(2)
+      return `<use href="#fd-pine" transform="translate(${x} ${y}) scale(${size})"/>`
     }).join('')
     const width = Math.max(51, Math.abs(t.x) + 2 * t.sigmaX + 2, Math.abs(result?.x ?? 0) + 5)
     const height = Math.max(32, Math.abs(t.y) + 2 * t.sigmaY + 1,
@@ -216,39 +221,63 @@ const FieldDuel = (() => {
     return `<svg class="fd-map" viewBox="${-edge} ${-edge / 1.55} ${edge * 2} ${edge * 2 / 1.55}"
       role="img" aria-label="그린 위에서 본 핀과 벙커, 워터 해저드. ${overlay ? '공이 날아간 경로' : '점선 타원은 공이 멈출 예상 범위'}">
       <defs>
-        <radialGradient id="fd-turf"><stop stop-color="#659e66"/><stop offset="1" stop-color="#1d543f"/></radialGradient>
-        <radialGradient id="fd-tree" cx=".34" cy=".28" r=".65"><stop stop-color="#498052"/><stop offset=".8" stop-color="#174936"/><stop offset="1" stop-color="#0e352c"/></radialGradient>
+        <radialGradient id="fd-turf" cx=".44" cy=".4" r=".66">
+          <stop stop-color="#9aaf54"/><stop offset=".48" stop-color="#568047"/><stop offset=".8" stop-color="#265838"/><stop offset="1" stop-color="#123d32"/>
+        </radialGradient>
+        <radialGradient id="fd-tree" cx=".28" cy=".2" r=".79">
+          <stop stop-color="#8ba843"/><stop offset=".52" stop-color="#396531"/><stop offset="1" stop-color="#0a3928"/>
+        </radialGradient>
         <g id="fd-pine">
+          <ellipse cx="2.2" cy="2.5" rx="4.4" ry="4.1" fill="#08271c" opacity=".32"/>
           <path fill="url(#fd-tree)" d="M-3 -2Q-4 -4 -2 -3Q0 -6 1 -3Q5 -3 3 -1Q6 1 3 2Q3 5 1 4Q-1 6 -2 3Q-5 3 -4 1Q-6 -1 -3 -2"/>
-          <circle cx="1" cy="-1" r="1.8" fill="#83bb6540"/>
+          <path fill="url(#fd-tree)" d="M-3 0l1.5-1-1-1.5 1.7.5 .5-1.6 .8 1.3 2.2-.2-.8 1.3L3 0 1 1l.5 1.8-1.6-.9L-2 3l.4-2z"/>
         </g>
-        <radialGradient id="fd-lake"><stop stop-color="#165674"/><stop offset=".9" stop-color="#257f98"/><stop offset="1" stop-color="#4cb7b2"/></radialGradient>
-        <pattern id="fd-fair" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(26)">
-          <rect width="8" height="8" fill="#84b96b"/><rect width="4" height="8" fill="#90c773"/>
+        <radialGradient id="fd-lake" cx=".6" cy=".62" r=".6">
+          <stop stop-color="#133f52"/><stop offset=".75" stop-color="#167177"/><stop offset=".93" stop-color="#50a793"/><stop offset="1" stop-color="#286966"/>
+        </radialGradient>
+        <radialGradient id="fd-bunker" cx=".52" cy=".68" r=".66">
+          <stop stop-color="#fff1c8"/><stop offset=".67" stop-color="#e8c792"/><stop offset=".87" stop-color="#be945d"/><stop offset="1" stop-color="#836339"/>
+        </radialGradient>
+        <linearGradient id="fd-sward" x2=".78" y2="1">
+          <stop stop-color="#d0e594"/><stop offset=".62" stop-color="#a0c96f"/><stop offset="1" stop-color="#78aa59"/>
+        </linearGradient>
+        <pattern id="fd-cut" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(29)">
+          <rect width="3.5" height="7" fill="#ecffa2" opacity=".12"/>
+          <rect width="7" height="3.5" fill="#e1ffba" opacity=".08"/>
         </pattern>
-        <pattern id="fd-wave" width="8" height="3" patternUnits="userSpaceOnUse">
-          <path d="M0 1q2 1 4 0" fill="none" stroke="#fff" stroke-width=".18" opacity=".24"/>
+        <pattern id="fd-wave" width="23" height="9" patternUnits="userSpaceOnUse">
+          <path d="M0 1h2l.5.3h2m3-.8h5m-4 .6h1m5 1h7M0 5h5l.6.3h2m1-2h6m1 2h3m-13 2h3m8 .4h5" fill="none" stroke="#b8fff4" stroke-width=".17" opacity=".24"/>
         </pattern>
+        <pattern id="fd-blades" width="6" height="5" patternUnits="userSpaceOnUse">
+          <path d="M0 1l1-.2M1 3l1-.5M2 2l.5-.2M5 4l.4-.1M5 2l.6-.3M2 4l.5-.3" stroke="#122c17" stroke-width=".25" opacity=".17"/>
+          <path d="M2 1l1-.2M4 2l.6-.3M0 4l.5-.3M4 4l.6-.2M3 3l1-.5" stroke="#fffead" stroke-width=".25" opacity=".14"/>
+        </pattern>
+        <path id="fd-lane" d="M-18 85C-9 46 -27 32 -13 8Q0 -8 11 9C26 37 13 48 18 85"/>
       </defs>
-      <rect x="-100" y="-100" width="200" height="200" fill="url(#fd-turf)"/>
-      <g fill="none" stroke="#e6ffa4" stroke-width=".27" opacity=".22">
-        ${[2, 5, 8, 11, 14, 18].map(n => oval(hole.green.map((v,i) => i < 2 ? v : v + n), '')).join('')}
-      </g>
+      <rect x="${-edge}" y="${-edge / 1.55}" width="${edge * 2}" height="${edge * 2 / 1.55}" fill="url(#fd-turf)"/>
+      <path d="M-31 -50C-49 -14 -23 -18 -30 11S-46 21 -36 50M45 -50C14 -5 51 -13 34 4S26 29 35 58" stroke="#dcc598" fill="none" stroke-width="1.25" opacity=".62"/>
       ${trees}
-      <path d="M-18 65Q-28 31 -12 12T8 10Q24 28 14 65" fill="url(#fd-fair)"/>
-      ${oval(hole.green.map((n, i) => i < 2 ? n : n + 1.3), 'fill="#79b368"')}
-      ${terrain(hole.green, 'green')}
-      ${hole.sand.map(bunker => terrain(bunker, 'sand')).join('')}
-      ${terrain(hole.water, 'water')}${oval(hole.water, 'fill="url(#fd-wave)"')}
-      <path d="M-44 25v2h10v-2" fill="none" stroke="white" stroke-width=".5"/>
-      <text x="-39" y="24" fill="white" font-size="4" text-anchor="middle">10m</text>
+      <use href="#fd-lane" fill="#69994a" stroke="#547e38" stroke-width="1"/>
+      <use href="#fd-lane" fill="url(#fd-cut)"/>
+      ${oval(hole.green.map((n, i) => i < 2 ? n : n + 1.6), 'fill="#75a147" stroke="#537f36" stroke-width=".45"')}
+      ${oval(hole.green, 'class="fd-green"')}${paint(hole.green, 'cut')}
+      <rect x="-80" y="-80" width="160" height="160" fill="url(#fd-blades)"/>
+      ${hole.sand.map(bunker => oval(bunker, 'class="fd-sand"')).join('')}
+      ${oval(hole.water, 'class="fd-water"')}${paint(hole.water, 'wave')}
+      <g fill="white" stroke="#06261e" stroke-width=".7" paint-order="stroke">
+        <path d="M-44 25v2h10v-2" fill="none" stroke="white" stroke-width=".5"/>
+        <text x="-39" y="24" font-size="4" text-anchor="middle">10m</text>
+      </g>
       ${overlay ? '' : `${oval([t.x, t.y, 2 * t.sigmaX, 2 * t.sigmaY], 'class="fd-zone"')}
       <path d="${path}" class="fd-arc ${result ? 'fd-hit' : 'fd-guide'}" pathLength="100"/>
       <g transform="translate(${t.x} ${-t.y})" stroke="#17372b" stroke-width=".6">
         <circle r="1.5" fill="#ffecad"/><path d="M-3 0H3M0 -3V3"/>
       </g>`}
-      <ellipse rx="1.4" ry=".9" fill="#1c3026"/><path d="M0 0V-9" stroke="#fff" stroke-width=".62"/>
-      <path d="M0 -9v4l6 -2.2z" fill="#bd3732" stroke="#fff" stroke-width=".24"/>
+      <path d="M0 0l5 4-.5 1.2L9 7l.6-1.2L5 4" fill="#173320" stroke="#173320" stroke-width=".38" opacity=".34"/>
+      <ellipse rx="1.4" ry=".9" fill="#16291d"/>
+      <path d="M0 0V-10" stroke="#173526" stroke-width="1"/>
+      <path d="M0 0V-10" stroke="#fff" stroke-width=".6"/>
+      <path d="M0 -10q1.3-1 3.4.2T7 -10v4.2q-1.6 1-3.6-.2T0 -6z" fill="#cc3d2d" stroke="#fff" stroke-width=".28"/>
       ${overlay ? overlay(edge) : result ? `${flight?.(path, roll) || ''}<g class="fd-arrival">
         <path d="${roll}" stroke="#183528" stroke-width=".6" stroke-dasharray=".8 .6"/>
         <circle cx="${contactX}" cy="${-contactY}" r=".85" fill="#184a40"/>

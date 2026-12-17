@@ -553,7 +553,7 @@ popup.addEventListener('close', () => {
     SwingStudio.stop()
   }
 })
-function show(title, content, dismissible = true) {
+function show(title, content, dismissible = true, up = '') {
   stopMilestones()
   OnlineSync.leave()
   SwingStudio.stop()
@@ -563,7 +563,7 @@ function show(title, content, dismissible = true) {
   const previous = parent
     ? `<button data-do="menuBack" aria-label="${parent.title} 화면으로 돌아가기">${icon('left', 23)}</button>`
     : ''
-  popup.innerHTML = `<div class="dialog-head">${previous}<h2 id="title">${title}</h2>
+  popup.innerHTML = `<div class="dialog-head">${up || previous}<h2 id="title">${title}</h2>
     ${dismissible ? '<button data-do="close" aria-label="닫기">×</button>' : ''}</div>
     <div class="content">${content}</div>`
   if (!creating && state.phase === 'plan') DailyActions.paint(popup)

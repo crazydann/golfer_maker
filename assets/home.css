@@ -59,18 +59,30 @@ nav button[aria-current]::before {
   padding: var(--lead-space) var(--inset) 0;
 }
 .club-hero .cover {
-  height: calc(var(--lead-space) + 174px);
+  height: calc(var(--lead-space) + 136px);
   mask-image: none;
+}
+/* Reuse the cached course art behind the transparent sky of every portrait. */
+.club-home[data-light='dawn'] { --panorama: url(daily/range.webp) 46% center; }
+.club-home[data-light='day'] { --panorama: url(holes/0.webp) center 26%; }
+.club-hero .cover:not(.story-landscape),
+.showcase .cover {
+  background: var(--panorama, url(holes/2.webp) 39% center) / cover var(--paper);
 }
 .club-hero .cover:not(.story-landscape) img,
 .showcase .cover img {
-  filter: saturate(0.77);
+  filter: url('#courseSky') saturate(0.85) sepia(0.08);
+  mask-image: radial-gradient(ellipse 43% 50% at left bottom, transparent 90%, #000);
+}
+.club-hero .cover::before,
+.showcase .cover::before {
+  content: none;
 }
 .club-hero .cover:not(.story-landscape)::after,
 .showcase .cover::after {
   background:
-    linear-gradient(0deg, var(--pine) 0%, #0b1b18d9 14%, #091a1700 51%),
-    linear-gradient(48deg, #071512ee 8%, #08191677 39%, transparent 64%);
+    linear-gradient(0deg, var(--pine), #0b1b18eb 14%, transparent 54%),
+    linear-gradient(34deg, #081812fc 17%, #091717ce 35%, transparent 61%);
 }
 .club-hero .today-link {
   position: absolute;
@@ -80,9 +92,9 @@ nav button[aria-current]::before {
   border-radius: 28px;
   font-size: 0.9rem;
   font-weight: 560;
-  padding: 0 13px;
-  border: 1px solid #f9f1cf52;
-  background: #0a241fe8;
+  padding: 0 12px;
+  border: 1px solid #e4d7ac75;
+  background: #071f1bdb;
   gap: 7px;
   box-shadow: 0 3px 12px #0a18121c;
 }
@@ -91,7 +103,13 @@ nav button[aria-current]::before {
   order: -1;
 }
 .today-link b {
-  color: var(--gold);
+  min-width: 1.68em;
+  margin-right: -5px;
+  padding-inline: 4px;
+  line-height: 1.68;
+  border-radius: 20px;
+  color: var(--pine);
+  background: linear-gradient(150deg, #fff2cc, #dbbf85);
   font-variant-numeric: tabular-nums;
 }
 .club-hero .lead-tag {
@@ -111,9 +129,9 @@ nav button[aria-current]::before {
   margin-inline: 3px;
 }
 .club-hero h2 {
-  margin: 7px 0;
+  margin: 6px 0;
   font-size: clamp(2.1rem, 3.7vw, 3rem);
-  font-weight: 620;
+  font-weight: 670;
   line-height: 1.15;
   text-wrap: balance;
 }
@@ -131,12 +149,12 @@ nav button[aria-current]::before {
   font-weight: 670;
   position: relative;
   min-height: 56px;
-  border-radius: 16px;
+  border-radius: 14px;
   color: #112a20;
   padding: 12px 40px;
   gap: 8px;
-  background: linear-gradient(112deg, #fcf3d8, #e8c88e);
-  box-shadow: inset 0 1px #fffdf2a6, 0 5px 16px #0002;
+  background: linear-gradient(109deg, #f6e1b8, #ffefcc 42%, #e8c88e);
+  box-shadow: inset 0 1px #fff8e2, 0 7px 24px #06161444;
 }
 .club-main .glyph {
   position: absolute;
@@ -147,18 +165,28 @@ nav button[aria-current]::before {
 }
 /* Group progress with the golfer, away from the actionable schedule. */
 #profile {
-  padding: 4px 0 10px;
+  margin: 14px 0 0;
+  padding: 0 15px 12px;
+  border-radius: 16px;
+  border: 1px solid #d8ecc62e;
+  background: linear-gradient(117deg, #19372e, #102924 62%, #152e28);
 }
 #profile .identity {
-  min-height: 52px;
+  min-height: 48px;
   gap: 0 8px;
+}
+#profile .identity > span {
+  margin-left: auto;
 }
 #profile .person {
   gap: 8px;
 }
 #profile .person span {
-  font-size: 0.88rem;
-  color: var(--gold);
+  padding: 4px 6px;
+  font-size: 0.82rem;
+  color: #ffdf9e;
+  background: #efd59514;
+  border-radius: 5px;
 }
 #profile .person .glyph {
   color: var(--muted);
@@ -177,7 +205,7 @@ nav button[aria-current]::before {
   margin: 0 5px;
 }
 #profile .ratings {
-  padding: 6px 0 0;
+  padding: 3px 0 0;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px clamp(12px, 3.6vw, 23px);
@@ -185,18 +213,22 @@ nav button[aria-current]::before {
 #profile .rating {
   display: grid;
   grid-template-columns: 1fr auto;
-  gap: 7px 3px;
+  gap: 6px 3px;
   text-align: left;
 }
 #profile .rating > span {
   font-size: 0.88rem;
-  font-weight: 490;
+  font-weight: 540;
+}
+#profile .rating b {
+  font-size: 1.24rem;
+  font-weight: 600;
 }
 .rating i {
   grid-column: 1/-1;
   height: 4px;
   border-radius: 4px;
-  background: linear-gradient(90deg, var(--green) var(--value), #bcefd320 var(--value));
+  background: linear-gradient(90deg, #c5edce, #76cfad var(--value), #99c9b324 var(--value));
 }
 #profile .next-trait {
   grid-column: 1/-1;
@@ -204,6 +236,8 @@ nav button[aria-current]::before {
   justify-content: space-between;
   flex-wrap: wrap;
   line-height: 1.25;
+  padding-top: 10px;
+  border-top: 1px solid #c6efcc25;
 }
 #profile .next-trait span {
   font-size: 0.86rem;
@@ -224,9 +258,7 @@ nav button[aria-current]::before {
 .club-choices {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  padding-block: 14px;
-  border-top: 1px solid var(--rule);
-  margin-top: 5px;
+  padding-block: 16px;
   row-gap: 10px;
 }
 .club-row {
@@ -246,7 +278,7 @@ nav button[aria-current]::before {
 }
 .club-row .glyph {
   stroke-width: 1.5;
-  color: var(--green);
+  color: var(--gold);
 }
 .club-row span {
   display: grid;
@@ -306,8 +338,27 @@ nav button[aria-current]::before {
   gap: 5px;
   white-space: nowrap;
 }
+.club-home .club-events > button {
+  min-height: 80px;
+  border-radius: 14px;
+  border-color: #ffe3ab70;
+  text-shadow: 0 1px 4px #0009;
+  background:
+    linear-gradient(90deg, #041511bb, #16352e46),
+    linear-gradient(180deg, #0b170f00, #08251fe8),
+    var(--course, url(holes/2.webp)) 42% 48% / cover;
+}
+.club-home .club-events b {
+  padding-right: 12px;
+}
+.club-home .club-events small {
+  text-wrap: balance;
+}
 .club-list {
   padding: 6px 0;
+}
+.club-details > .training-link {
+  margin: 12px 0 0;
 }
 .club-list > button,
 .record-menu > button {
@@ -323,6 +374,9 @@ nav button[aria-current]::before {
   border-radius: 0;
   color: var(--ink);
 }
+.club-list > button {
+  min-height: 72px;
+}
 .club-list > button + button,
 .record-menu > button + button {
   border-top: 1px solid var(--rule);
@@ -333,6 +387,15 @@ nav button[aria-current]::before {
   height: 28px;
   color: var(--green);
   flex: none;
+}
+.club-list > button > :first-child {
+  width: 38px;
+  height: 38px;
+  padding: 5px;
+  color: #bbe7d4;
+  background: linear-gradient(130deg, #174235, #142e29);
+  border-radius: 10px;
+  border: 1px solid #a9e1c539;
 }
 .club-list button > .glyph:last-child,
 .record-menu button > .glyph:last-child {
@@ -369,8 +432,10 @@ nav button[aria-current]::before {
 .club-links {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  border-block: 1px solid var(--rule);
-  padding: 15px 0;
+  background: #132923;
+  border: 1px solid #ebffd71c;
+  border-radius: 15px;
+  padding: 13px 0;
 }
 .club-links button {
   position: relative;
@@ -389,7 +454,7 @@ nav button[aria-current]::before {
 }
 .club-links button > .glyph:first-child {
   display: block;
-  color: var(--ink);
+  color: var(--gold);
   width: 20px;
   height: 20px;
 }
@@ -538,8 +603,10 @@ nav button[aria-current]::before {
   border-radius: 50%;
   overflow: hidden;
   border: 1px solid #ebd3a1aa;
+  background: linear-gradient(110deg, #496961, #253d37);
 }
 #draft-portrait {
+  filter: url('#courseSky');
   width: 100%;
   height: 100%;
   transform: scale(2.2);
@@ -549,32 +616,38 @@ nav button[aria-current]::before {
   .club-home {
     --inset: var(--panel);
     --available: calc(100svh - env(safe-area-inset-top) - var(--nav));
-    --lead-space: clamp(170px, min(71vw, var(--available) - 448px), 385px);
+    --lead-space: clamp(170px, min(65vw, var(--available) - 478px), 385px);
     display: block;
   }
   .club-hero .today-link {
     top: calc(var(--head) + 4px);
   }
   .club-hero .cover {
-    height: calc(var(--lead-space) + 151px);
-  }
-  .cover::before {
-    background: #86e8ca;
+    height: calc(var(--lead-space) + 114px);
   }
   .club-hero .cover:not(.story-landscape)::after,
   .showcase .cover::after {
     background:
-      linear-gradient(180deg, #061916f7 0%, #081e19c4 7%, transparent 23%),
-      linear-gradient(0deg, var(--pine), #0b1b18de 14%, transparent 50%),
-      linear-gradient(39deg, #041713f5 13%, #0a211e6b 38%, transparent 62%);
+      linear-gradient(180deg, #051813ed, #061b1797 14%, transparent 31%),
+      linear-gradient(0deg, var(--pine), #0b1b18eb 14%, transparent 54%),
+      linear-gradient(34deg, #081812fc 17%, #091717ce 35%, transparent 61%);
   }
   .club-details {
-    padding: 5px var(--inset) 0;
+    padding: 0 var(--inset);
+  }
+  nav {
+    border-color: #accbb936;
+    background: linear-gradient(180deg, #132a25, #0c211d);
+    box-shadow: 0 -8px 26px #010b091f;
+  }
+  nav button[aria-current] {
+    background: radial-gradient(ellipse at top, #f2d99f1a, transparent 70%);
   }
   nav button[aria-current]::before {
     bottom: auto;
     top: -1px;
-    width: 34px;
+    width: 44px;
+    background: linear-gradient(90deg, transparent, var(--gold) 30%, var(--gold) 70%, transparent);
   }
   .club-main {
     margin-top: 16px;
@@ -621,6 +694,15 @@ nav button[aria-current]::before {
     scroll-padding-top: 68px;
   }
 }
+@media (max-width: 500px) {
+  #profile .rating {
+    grid-template-columns: 1fr;
+    justify-items: start;
+  }
+  #profile .rating i {
+    width: 100%;
+  }
+}
 @media (max-width: 420px) {
   h1 {
     font-size: 14px;
@@ -630,13 +712,6 @@ nav button[aria-current]::before {
   h1 svg {
     width: 28px;
     height: 28px;
-  }
-  #profile .rating {
-    grid-template-columns: 1fr;
-    justify-items: start;
-  }
-  #profile .rating i {
-    width: 100%;
   }
   .club-choices .club-row {
     font-size: 0.97rem;
@@ -652,14 +727,18 @@ nav button[aria-current]::before {
     flex-direction: row;
   }
 }
+@media (max-width: 380px) {
+  .club-hero .today-link {
+    padding-inline: 9px;
+    gap: 5px;
+  }
+}
 @media (max-width: 355px), (max-width: 460px) and (max-height: 705px) {
   h1 {
     font-size: 12px;
     letter-spacing: 0.08em;
   }
   .club-hero .today-link {
-    gap: 5px;
-    padding: 0 10px;
     font-size: 0.82rem;
   }
   .club-hero .cover {
@@ -674,7 +753,14 @@ nav button[aria-current]::before {
     font-size: 1.72rem;
   }
   .club-choices {
-    padding-block: 10px;
+    padding-block: 12px;
+  }
+  #profile {
+    margin-top: 10px;
+    padding-inline: 10px;
+  }
+  .club-home .club-events b {
+    padding-right: 0;
   }
   .club-choices .club-row {
     font-size: 0.9rem;

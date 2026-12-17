@@ -19,6 +19,10 @@ const narrative = x => typeof x === 'string' && x.trim().length >= 4
 const payloads = {
   'vendor/amplitude/client.js': { control_activated: 'control' },
   'app.js': { match_hole_played: 'match', match_result_viewed: 'result' },
+  'assets/online-view.js': {
+    online_filter_selected: '{ room_filter: filter }',
+    online_status_viewed: '{ room_status: status }',
+  },
   'assets/tour-play.js': {
     tour_shot_played: '{ ...progress(), par: active.course.par, shot_route: route }',
     tour_putt_played: '{ ...progress(), putt_mode: mode }',
@@ -69,6 +73,7 @@ export function validate({events, properties, components, actual, baseline, chan
   check(['golfer-maker','baro-align'].includes(service) && project === 'mk-demo-' + service, 'Wrong destination')
   const defined = properties.defined
   const contracts = service === 'golfer-maker' ? {
+    online_filter_selected: ['room_filter'], online_status_viewed: ['room_status'],
     match_hole_played: ['mode', 'strategy', 'use_focus', 'match_rules', 'match_format'],
     match_result_viewed: ['mode', 'result_band', 'match_rules', 'match_format'],
     tour_setup_viewed: ['tour_type'], tour_round_started: ['tour_type'], tour_round_completed: ['tour_type'],
@@ -76,6 +81,8 @@ export function validate({events, properties, components, actual, baseline, chan
     tour_shot_played: ['half', 'hole_index', 'par', 'shot_route'], tour_putt_played: ['half', 'hole_index', 'putt_mode'], tour_comparison_viewed: ['result_band'],
   } : {}
   const allowed = {
+    room_filter: ['all', 'playing', 'waiting', 'finished'],
+    room_status: ['playing', 'waiting', 'finished', 'syncing', 'inviting'],
     mode: ['link', 'online'], strategy: ['safe', 'bold'],
     use_focus: [false, true], match_rules: ['legacy', 'course'], result_band: ['win', 'tie', 'loss'],
     match_format: ['stroke', 'tactical', 'standard', 'handicap'],

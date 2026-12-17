@@ -572,13 +572,24 @@ def check_members(browser):
 
     tap(host, "socialPlayer")
     tap(host, "socialSend")
-    host.locator("#online-room").wait_for()
+    waiting = host.locator(".online-summary[data-status=waiting]").filter(has_text="수락 대기")
+    waiting.wait_for()
     guest.locator("dialog [data-do=socialJoin] i.bang").wait_for()
+    # Viewing and closing an invitation must not send a decline.
+    tap(guest, "socialJoin")
+    guest.locator("dialog [data-do=onlineJoin]").wait_for()
+    tap(guest, "onlineReject")
+    guest.locator("#online-list").wait_for()
+    tap(guest, "friends")
+    tap(guest, "social")
+    guest.locator("dialog [data-do=socialJoin] i.bang").wait_for()
+    waiting.wait_for()
     tap(guest, "socialJoin")
     guest.locator("dialog [data-do=onlineJoin]").wait_for()
     assert host.locator("#online-room .online-seat").count() == 1
     tap(guest, "onlineJoin")
     host.locator("#online-room .online-seat[data-id='2']").wait_for()
+    host.locator(".online-summary[data-status=playing]").wait_for()
     for i in range(1, 4):
         shot(host, i, i % 2)
         guest.locator(f"#online-room .online-seat[data-id='1'][data-holes='{i}']").wait_for()
@@ -589,6 +600,7 @@ def check_members(browser):
     for page in (host, guest):
         board = page.locator("#online-room .friend-standing")
         board.nth(1).wait_for()
+        page.locator(".online-summary[data-status=finished]").wait_for()
         scores.append(board.evaluate_all("rows => rows.map(r => [r.dataset.id, r.dataset.total])"))
     assert len(scores[0]) == 2 and scores[0] == scores[1]
     print("PASS private invitation and live three-hole standings on two phones", flush=True)

@@ -81,6 +81,7 @@ const FriendlyView = (() => {
     if (open) return open.me.playoff !== undefined ? '3홀 작전 정하기' : `${open.me.scores.length + 1}번 홀 이어하기`
     if (Relay.pending()) return '릴레이 이어 치기'
     if (FieldDuel.returning()) return '오늘의 나라면? · 첫 도전'
+    if (OnlineSync.rooms().length) return OnlineView.teaser()
     if (!book.length) return '정규 18홀 · 빠른 3홀'
     return book[0].others.length ? '순위표 보기' : '친구 초대하기'
   }
@@ -109,23 +110,19 @@ const FriendlyView = (() => {
     const full = book.length >= B.limit
     const rooms = [...book.filter(remaining), ...book.filter((r) => !remaining(r))]
     panel('친구 대결', `
-      <div class="friend-cover">
-        <small>친구와 협력 · 개인 대결</small>
-        <h3>친구와 한 라운드</h3>
-        <div class="friend-player">${face(state.player)}<b>${playerName()} · Lv.${g.level(state)}</b></div>
-      </div>
-      ${rooms.length && remaining(rooms[0]) ? cardList(rooms[0]) : ''}
-      <button class="tv-entry" data-do="tourHub" data-task="${TourView.pending() ? 'friends' : 'none'}">
-        <span><b>정규 18홀</b><small>파72 · 내 골퍼와 오늘의 코스</small></span>${icon('chevron', 20)}
+      <button class="tv-entry match-tour" data-do="tourHub" data-task="${TourView.pending() ? 'friends' : 'none'}">
+        <span><small>파72 · 친구와 1:1</small><b>정규 18홀</b>
+        <span class="friend-player">${face(state.player)}${playerName()} · Lv.${g.level(state)}</span></span>${icon('chevron', 20)}
       </button>
-      <div class="friend-hub">
-        <button data-do="relay" data-task="${Relay.pending() ? 'friends' : 'none'}"><b>릴레이 골프</b><small>${Relay.pending() ? '내 차례 이어 치기' : '한 공을 번갈아 치기'}</small></button>
-        <button data-do="fieldDaily" data-task="${FieldDuel.returning() ? 'friends' : 'none'}"><b>오늘의 나라면?</b><small>${FieldDuel.pending() ? '같은 조건으로 한 샷' : '오늘의 기록 확인'}</small></button>
-        <button data-do="fieldDuel" data-n="0"><b>공략 연습</b><small>클럽 선택과 구질</small></button>
-        <button data-do="clubhouse"><b>클럽하우스</b><small>주간 협동과 월례회</small></button>
-      </div>
-      ${SocialView.link()}
       ${OnlineView.link()}
+      ${SocialView.link()}
+      ${rooms.length && remaining(rooms[0]) ? cardList(rooms[0]) : ''}
+      <div class="friend-hub">
+        <button data-do="relay" data-task="${Relay.pending() ? 'friends' : 'none'}">${icon('relay', 22)}<b>릴레이 골프</b><small>${Relay.pending() ? '내 차례 이어 치기' : '한 공을 번갈아 치기'}</small></button>
+        <button data-do="fieldDaily" data-task="${FieldDuel.returning() ? 'friends' : 'none'}">${icon('sunrise', 22)}<b>오늘의 나라면?</b><small>${FieldDuel.pending() ? '같은 조건으로 한 샷' : '오늘의 기록 확인'}</small></button>
+        <button data-do="fieldDuel" data-n="0">${icon('target', 22)}<b>공략 연습</b><small>클럽 선택과 구질</small></button>
+        <button data-do="clubhouse">${icon('trophy', 22)}<b>클럽하우스</b><small>주간 협동과 월례회</small></button>
+      </div>
       <h3 class="friend-sub">빠른 대결 <small>3홀 · 2~4명</small></h3>
       ${rooms.length ? remaining(rooms[0]) ? '' : cardList(rooms[0]) :
         '<p>먼저 3홀을 치고 친구에게 링크를 보내세요. 같은 코스에서 합계 타수가 적은 선수가 이겨요.</p>'}
@@ -290,7 +287,8 @@ const FriendlyView = (() => {
       const [birdie, par, bogey] = chances[i]
       return `<button data-do="${mode}Play" data-task="friends" data-n="${i}" data-day="${index}">
         <b><span>${i ? '과감' : '안전'}</span>${title}</b>
-        <small>버디 ${birdie}% · 파 ${par}% · 보기 ${bogey}%</small></button>`
+        <small>버디 ${birdie}% · 파 ${par}% · 보기 ${bogey}%</small>
+        <span aria-hidden="true" class="match-odds" style="--birdie:${birdie}%;--par:${par}%"></span></button>`
     }).join('')
   }
   function tee(room) {
@@ -520,9 +518,11 @@ const FriendlyView = (() => {
   }
   async function copy() {
     const field = $('friend-url')
+    const matchId = $('friendly').dataset.match
     const outcome = shareOutcome()
     try {
       await navigator.clipboard.writeText(field.value)
+      if (matchId) OnlineSync.rememberLink(matchId, 'copied')
       outcome('success')
       if (field.isConnected) $('friend-copy-note').textContent = '링크를 복사했어요. 친구에게 붙여 넣어 주세요.'
     } catch (error) {
@@ -532,10 +532,12 @@ const FriendlyView = (() => {
   }
   async function send() {
     const field = $('friend-url')
+    const matchId = $('friendly').dataset.match
     const outcome = shareOutcome()
     try {
       // A single URL can be pasted into an installed app from a messenger.
       await navigator.share({ title: '골퍼 메이커 · 친구 대결', url: field.value })
+      if (matchId) OnlineSync.rememberLink(matchId, 'shared')
       outcome('success')
     } catch (err) {
       outcome(err.name)

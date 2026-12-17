@@ -56,6 +56,13 @@ def check(browser):
     assert page.evaluate("new Date(Date.now()).getDate()") == 30
     label(home, "12월31일", "목요일")
 
+    # A change in Seoul's course light must preserve the selected action and save.
+    lead = page.locator(".club-main").element_handle()
+    for time, light in (("04:59", "dusk"), ("05:00", "dawn"), ("10:00", "day"), ("16:00", "dusk")):
+        resume("2026-12-31T" + time)
+        assert page.locator(".club-home").get_attribute("data-light") == light
+        assert lead.evaluate("button => button.isConnected") and saved() == initial
+
     resume("2026-12-31T23:59")
     page.tap("[data-do=schedule]")
     label(daily, "12월31일", "목요일")

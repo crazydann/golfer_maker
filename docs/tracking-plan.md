@@ -44,16 +44,16 @@
 
 ## 이벤트 관리
 
-`analytics/events.json`의 `defined`에는 실제 호출과 허용 목록이 모두 있는 156개 이름이 있다. 배포와 실제 수신은 따로 확인한다. `planned`는 검토 중인 앱 이벤트 후보로 이 테스트의 수집 범위에서 제외한다. 실험과 가이드·설문은 아래의 SDK 기본 이름을 사용한다. 화면에 없던 광고의 노출이나 권한 없는 계정 동작을 집계하지 않는다. `proposedProperties`는 후보이고 허용 속성은 `analytics/properties.json`에 정의한다.
+`analytics/events.json`의 `defined`에는 실제 호출과 허용 목록이 모두 있는 158개 이름이 있다. 배포와 실제 수신은 따로 확인한다. `planned`는 검토 중인 앱 이벤트 후보로 이 테스트의 수집 범위에서 제외한다. 실험과 가이드·설문은 아래의 SDK 기본 이름을 사용한다. 화면에 없던 광고의 노출이나 권한 없는 계정 동작을 집계하지 않는다. `proposedProperties`는 후보이고 허용 속성은 `analytics/properties.json`에 정의한다.
 
 - `service_opened`는 페이지에서 처음으로 전송에 동의한 상태가 확인된 시점이다. `session_started`는 새 페이지와 30분 이상 활동이 없던 뒤 첫 활동에 기록한다. 연결한 비회원의 공통 기기 ID는 여러 세션에 나타날 수 있다. 회원 유지율, 비회원 세션 수, 연결된 임시 기기 수를 분리한다.
 - `screen_viewed`와 `screen_exited`는 화면이 실제 전환될 때 기록한다. 같은 화면의 재렌더링을 반복 집계하지 않는다. `control_activated`는 사용자가 조작한 사실만 기록한다. 시간이 지났어도 받지 않은 훈련과 실제 수령을 구분한다.
 - `replay_started`는 캡처 시작과 SDK 연결 ID를 확인한 시점이다. 참여 후 측정 대상 세션의 100%가 목표다. 원격 중지·표본 비율·최소 길이·타기팅과 실제 재생은 따로 확인한다. [가림 범위와 SDK 빌드](../tools/replay-sdk/README.md)를 참고한다. 쿼리나 초대 코드가 있는 주소, 인증 폼과 개인 기록은 리플레이에서 제외한다. SDK와 원격 가림 단계 누락 시 `light`를 사용해 일반 안내 문구와 공개 조작 상태를 표시한다. 이메일·전화번호 가림 해제 예외는 없다.
 - 가상 광고 팝업이나 새 실험이 추가될 때 요청·실제 노출·반응을 구분한다. 가이드·설문 SDK가 직접 보내는 이벤트가 있는지 먼저 대조한다.
 
-### v42 전송 검증
+### v43 전송 검증
 
-앱 이벤트와 Web Experiment, Guides & Surveys 신호의 HTTP V2 이벤트 최상위에 `app_version=42.0`을 넣는다. 기존 스키마와 동의 버전을 유지한다. 릴리스 값은 가이드 대상 조건으로 보내지 않으며 과거 누락값을 추정하지 않는다.
+앱 이벤트와 Web Experiment, Guides & Surveys 신호의 HTTP V2 이벤트 최상위에 `app_version=43.0`을 넣는다. 기존 스키마와 동의 버전을 유지한다. 릴리스 값은 가이드 대상 조건으로 보내지 않으며 과거 누락값을 추정하지 않는다.
 
 전송 직전에 동의와 계정, 세션, 온라인 상태를 다시 확인하고 신호별로 허용한 필드명과 형식, 값만 통과시킨다. 리플레이 연결에는 현재 세션에서 확인된 SDK 값만 허용한다. 합성 시험 요청은 `insert_id`로 대조한다. 영구 일련번호를 저장하지 않으며 전송하지 못한 이벤트를 다른 계정에 넘기지 않는다.
 
@@ -78,7 +78,22 @@ v39부터 `match_hole_played`는 내 홀 결과를 기기에 저장했을 때, `
 
 - `match_setup_viewed` → `decisive_shot_played` → `match_plan_submitted`로 작전 대결의 설정, 동점에 대비한 샷, 제출을 구분한다. 한 번에 3홀을 제출하면 저장 성공 때 제출 1건과 홀 3건을 기록한다. 미리보기와 집중 취소는 저장한 공략에 포함하지 않는다. `link_round_completed`와 `online_round_completed`는 내 완주다. 서버 동기화는 `score_sync_finished`와 `score_sync_failed`로 따로 본다.
 - 과감한 공략의 비율은 공략 속성이 있는 저장 홀 중 `bold`의 비율로 계산한다. 이전 버전의 속성 없는 기록은 분리한다. 결과별 조회 수에는 같은 경기의 재열람이 포함되므로 이를 고유 경기 수와 실제 승률로 해석하지 않는다. 상대, 방 코드, 타수, 캐릭터의 성장 수치와 계정 간 대응표를 수집하지 않는다.
-- `friends`, `online_round`, `relay`, `field_duel`, `clubhouse`, `club_group`, `club_round`, `social`의 `screen_viewed`와 `screen_exited`를 비교한다. `control_activated`의 `screen_id`는 버튼을 누른 화면이다. 새로 열린 화면의 이벤트로 이동 성공을 확인한다.
+- `friends`, `online_list`, `online_round`, `relay`, `field_duel`, `clubhouse`, `club_group`, `club_round`, `social`의 `screen_viewed`와 `screen_exited`를 비교한다. `control_activated`의 `screen_id`는 버튼을 누른 화면이다. 새로 열린 화면의 이벤트로 이동 성공을 확인한다.
+
+### 온라인 대결 목록과 상태
+
+v43부터 온라인 대결 목록은 `screen_id=online_list`로 구분한다. 이전에는 친구 대결의 `friends`에 포함됐다. 목록 진입은 `screen_viewed`, 필터를 누른 횟수는 `control_activated`의 `do:onlineFilter`, 실제 필터 변경은 `online_filter_selected`로 확인한다. 기본 표시, 같은 필터를 다시 누르거나 명단이 자동으로 바뀐 경우에는 변경을 기록하지 않는다.
+
+|이벤트|허용 속성|값의 의미|
+|---|---|---|
+|`online_filter_selected`|`room_filter`|`all` 전체, `playing` 진행, `waiting` 대기, `finished` 완료|
+|`online_status_viewed`|`room_status`|`playing` 진행, `waiting` 친구 대기, `finished` 참가자 전원 완주, `syncing` 동기화, `inviting` 친구 초대 단계|
+
+목록은 수락이나 친구 참가·완주를 기다리는 경기를 대기로 분류한다. 수락 대기 중에도 먼저 칠 수 있으면 빨간 점과 다음 홀을 표시한다. 전송 중이거나 내 플레이가 남은 나머지 경기는 진행으로 분류한다.
+
+경기 상세에서 상태 안내의 절반 이상이 보일 때 기록하며 같은 상태의 연속 갱신은 제외한다. 다시 연 화면이나 상태 변경 후에는 한 번 더 셀 수 있다. `finished`는 참가자가 둘 이상이고 모두의 점수 전송을 마쳤으며 기다리는 앱 초대가 없는 상태다. 빈자리에 친구가 합류하면 진행 상태가 달라질 수 있다. 상태 노출로 초대 전달·수락이나 고유 경기 수를 추정하지 않는다. 경기와 상대의 식별자, 응답 내역, 이름, 점수와 순위는 보내지 않는다.
+
+7일간 목록을 본 세션 중 `do:onlineRoom`을 거쳐 `online_status_viewed`까지 도달한 비율과 그 뒤 공략을 저장하거나 순위표를 본 비율을 상태별로 살핀다. 참여 조건, 동기화 오류, 다른 경기를 연 경우가 섞일 수 있으니 `score_sync_failed`와 `match_entry_failed`도 함께 확인한다.
 
 ### 두 선수가 마친 경기의 승부 요약
 

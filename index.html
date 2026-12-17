@@ -115,6 +115,14 @@
     <script src="pwa.js" defer></script>
   </head>
   <body>
+    <!-- The same portrait can sit over each course. Only its mint sky fades out. -->
+    <svg aria-hidden="true" focusable="false" width="0" height="0" style="position:absolute">
+      <defs>
+        <filter id="courseSky" color-interpolation-filters="sRGB">
+          <feColorMatrix type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  7 -4 -3 1 1.8" />
+        </filter>
+      </defs>
+    </svg>
     <div id="game-scroll">
       <header>
         <div class="wrap topbar">

@@ -31,6 +31,9 @@ const icon = (() => {
       ) + circle(12, 12, 3.25),
     sound: line('M2.5 9h4l5-4.5v15l-5-4.5h-4Z M15 8.5a5.3 5.3 0 0 1 0 7 M18.3 5a10 10 0 0 1 0 14'),
     muted: line('M2.5 9h4l5-4.5v15l-5-4.5h-4Z M16 9l6 6m0-6-6 6'),
+    online: circle(12,12,9.4) + line('M3 12h18 M12 2.6q-8 9.4 0 18.8 8-9.4 0-18.8Z'),
+    relay: line('M3 10a9 9 0 0 1 16-4l1 2m0-5v5h-5 M21 14a9 9 0 0 1-16 4l-1-2m0 5v-5h5') + circle(12,12,2),
+    clock: circle(12, 12, 9.3) + line('M12 6.5V12l4 2.5'),
     calendar: line(
       'M5.5 5h13q2 0 2 2v12q0 2-2 2h-13q-2 0-2-2V7q0-2 2-2Z M8 2v5m8-5v5 M4 10h16 M8 14h2m4 0h2m-8 3.5h2',
     ),

@@ -104,6 +104,8 @@
     {"name": "match_joined", "status": "defined", "group": "대결", "trigger": "서버에서 참가 자리 확보", "proposedProperties": ["mode", "join_lag_band", "role"], "guard": "수락 버튼과 실제 합류 구분"},
     {"name": "match_hole_played", "status": "defined", "group": "대결", "trigger": "친구 대결에서 내 홀 결과를 기기에 저장", "properties": ["mode", "strategy", "use_focus", "match_rules", "match_format"], "proposedProperties": ["hole_index"], "guard": "저장 성공마다 한 번. 공략 미리보기, 상대 업데이트, 서버 동기화 및 재시도 제외"},
     {"name": "link_round_completed", "status": "defined", "group": "대결", "trigger": "링크 대결에서 내 3홀을 완료", "proposedProperties": ["role", "score_band"], "guard": "결과 링크 발송과 구분"},
+    {"name": "online_filter_selected", "status": "defined", "group": "대결", "trigger": "온라인 대결 목록에서 사용자가 필터를 변경하고 새 목록을 표시", "properties": ["room_filter"], "proposedProperties": [], "guard": "기본 표시, 같은 필터 재선택, 자동 갱신 제외. 경기 수와 식별자 제외"},
+    {"name": "online_status_viewed", "status": "defined", "group": "대결", "trigger": "온라인 경기 상세에서 상태 안내가 절반 이상 보인 시점", "properties": ["room_status"], "proposedProperties": [], "guard": "같은 화면의 연속된 같은 상태는 한 번만 기록. 초대 대상, 방, 이름과 점수 제외. 고유 경기 수와 구분"},
     {"name": "online_round_completed", "status": "defined", "group": "대결", "trigger": "온라인에서 내 3홀을 기기에 기록", "proposedProperties": ["role", "score_band", "pending_sync"], "guard": "서버 전송 완료와 구분"},
     {"name": "score_sync_finished", "status": "defined", "group": "대결", "trigger": "온라인 대결 내 점수 전송 후 미전송 점수가 없음", "proposedProperties": ["outcome", "latency_bucket", "holes_synced"], "guard": "일괄 동기화 요청 단위. 재조회·상대 점수 갱신 제외"},
     {"name": "leaderboard_viewed", "status": "defined", "group": "대결", "trigger": "친구 대결에서 2인 이상 순위표의 두 번째 행이 절반 이상 표시", "proposedProperties": ["mode", "entry_point", "complete_band"], "guard": "열린 순위표당 한 번. 점수 갱신 제외"},

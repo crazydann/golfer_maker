@@ -53,7 +53,7 @@
     navigator.serviceWorker.controller?.postMessage('golfer-maker:check-assets')
   }
   window.AppUpdates.watch({
-    version: 42, probe: 'golfer-maker:check-assets', reply: 'golfer-maker:assets',
+    version: 43, probe: 'golfer-maker:check-assets', reply: 'golfer-maker:assets',
     idle: () => !creating && !popup.open && !$('career').hidden && state.phase === 'plan' &&
       !$('save-status').textContent && !MemberView.updating() && !OnlineSync.hasReservation(),
     status: ready => setOfflineStatus(ready ? '오프라인 플레이 준비 완료' : '인터넷에 연결하고 최신 버전을 불러와 주세요.'),

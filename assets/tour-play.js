@@ -25,10 +25,19 @@ const TourPlay = (() => {
   }
 
   function panel(title, body) {
-    const { index, course } = active
+    const { index, course, round } = active
     const rest = index === 8 && active.phase === 'result'
-    show(`${index + 1}/${T.length}홀 · ${title}`,
-      `<section id="tour-play">${headline(course)}${body}
+    // An in-progress approach doesn't count towards the running total.
+    const completed = round.holes.filter(h => h.strokes)
+    const total = completed.reduce((sum, h) => sum + h.strokes - h.par, 0)
+    const tally = completed.length && active.phase !== 'result'
+      ? `<small class="tp-tally" data-private><span>누적 </span>${score(total)}</small>` : ''
+    const track = Array.from({ length: T.length }, (_, i) =>
+      `<i class="${i < completed.length ? 'played' : i === index ? 'playing' : ''}"></i>`).join('')
+    show(`<span class="tp-hole">${index + 1}<span>/${T.length}홀</span></span> ${title}${tally}`,
+      `<section id="tour-play">
+        <div class="tp-track" aria-hidden="true" data-private>${track}</div>
+        ${headline(course)}${body}
         <button class="tp-hub" data-do="tourHub">${rest ? '저장하고 쉬기' : '대결 목록으로'}</button></section>`)
   }
 
@@ -39,7 +48,7 @@ const TourPlay = (() => {
     const coverage = 1 - ((1 - plan.tail) * Math.exp(-2) + plan.tail * Math.exp(-0.5))
     return `<div class="tp-target">
       <div class="tp-map">${FieldDuel.model.map(course, plan)}
-        <b>그린 공략 · ${course.distance}m</b></div>
+        <b>${icon('pinFlag', 16)}핀까지 ${course.distance}m</b></div>
       <div class="tp-numbers" aria-live="polite" aria-atomic="true">
         <span>그린<b>${rate(f.green)}</b></span><span>벙커<b>${rate(f.sand)}</b></span>
         <span>물<b>${rate(f.water)}</b></span><span>홀 예상<b>${f.strokes.toFixed(2)}타</b></span>
@@ -70,9 +79,9 @@ const TourPlay = (() => {
           ${i === round.specialty ? '<span class="tp-star" aria-hidden="true" data-private>★</span><span class="tp-sr" data-private>주특기</span>' : ''}${s.name}</button>`).join('')}
       </div>
       <div class="tp-step" role="group" aria-label="조준">
-        <button data-do="tourAim" data-n="-2" aria-label="왼쪽으로 2m">←</button>
+        <button data-do="tourAim" data-n="-2" aria-label="왼쪽으로 2m">${icon('left', 22)}</button>
         <span aria-live="polite" data-private>조준 · <b id="tp-aim">${direction(setup.aim)}</b></span>
-        <button data-do="tourAim" data-n="2" aria-label="오른쪽으로 2m">→</button>
+        <button data-do="tourAim" data-n="2" aria-label="오른쪽으로 2m">${icon('chevron', 22)}</button>
       </div>
       <button class="primary" data-do="tourStrike">${course.par === 3 ? '티샷 치기' : '이 공략으로 그린까지'}</button>
       <div class="tp-note">
@@ -188,40 +197,50 @@ const TourPlay = (() => {
       ${animate('cx', p => x(p.x) + dx)}${animate('cy', p => y(p.z) + dy)}
       ${animate('r', p => radius * (1 - p.drop))}
     </circle>`
-    const contours = Array.from({ length: 10 }, (_, i) => {
-      const offset = (i - 1) * 24
+    const contours = Array.from({ length: 13 }, (_, i) => {
+      const offset = (i - 1) * 19
       return `<path d="M-10 ${offset - drift * 20}q180 ${grade * 50} 360 ${drift * 40}"/>`
     }).join('')
-    const slope = drift || grade ? `<g fill="none" stroke="#f8ffe4" stroke-width="1.55" opacity=".73" stroke-linecap="round">
-      ${[43, 297].map(left => `<g transform="translate(${left} 96) rotate(${Math.atan2(grade * 2, drift) * 180 / Math.PI})">
-        <path d="M-16 -5l5 5 -5 5m10 -10l5 5 -5 5m10 -10l5 5 -5 5"/></g>`).join('')}
+    const slope = drift || grade ? `<g fill="none" stroke="#f8ffe4" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      ${[42, 298].map(left => `<g transform="translate(${left} 96) rotate(${Math.atan2(grade * 2, drift) * 180 / Math.PI})">
+        <circle r="17" fill="#173b2f" fill-opacity=".52" stroke-opacity=".42" stroke-width="1"/>
+        <path d="M-8 0H8M2 -6L8 0L2 6"/></g>`).join('')}
     </g>` : ''
     return `<svg class="tp-green" viewBox="0 0 340 192" role="img"
       aria-label="${stroke ? '첫 퍼트의 경로' : '조준선과 공이 흐르는 방향'} · ${readText(green)}">
       <defs>
         <radialGradient id="tp-grass" cx=".38" cy=".27" r=".87">
-          <stop stop-color="#90ba69"/><stop offset=".6" stop-color="#578b54"/><stop offset="1" stop-color="#265842"/>
+          <stop stop-color="#9fbe67"/><stop offset=".6" stop-color="#5e924d"/><stop offset="1" stop-color="#275940"/>
         </radialGradient>
         <radialGradient id="tp-cover" cx=".32" cy=".27" r=".72">
           <stop stop-color="white"/><stop offset=".54" stop-color="#fffef6"/><stop offset="1" stop-color="#b7c4ba"/>
         </radialGradient>
-        <pattern id="tp-mow" width="46" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(30)">
-          <rect width="23" height="12" fill="#ddfabb" opacity=".075"/>
+        <pattern id="tp-mow" width="64" height="64" patternUnits="userSpaceOnUse" patternTransform="rotate(32)">
+          <rect width="32" height="64" fill="#e4fbb2" opacity=".064"/>
+          <rect width="64" height="32" fill="#dbedb1" opacity=".058"/>
         </pattern>
+        <pattern id="tp-grain" width="17" height="21" patternUnits="userSpaceOnUse">
+          <path d="M0 4l1-1M5 2l1-2M9 8l1-1m-3 0l1 2m5-7l1 1M16 8l-1-2M5 13l-2 1M7 15l1 1M12 13l1-2M15 14l1 2M10 19l2-2M1 18l1 1" stroke="#ffffbb" opacity=".16"/>
+          <path d="M1 8l1-2M10 4l2-1M7 5l-1-2M13 9l2-1M7 11l1-2M4 15l1-1M12 17l2-2M7 20l-2-1M16 18l-1 2" stroke="#183c27" opacity=".18"/>
+        </pattern>
+        <linearGradient id="tp-cup" x2="0" y2="1">
+          <stop stop-color="#071713"/><stop offset=".68" stop-color="#1c3829"/><stop offset=".7" stop-color="#adba9d"/><stop offset="1" stop-color="#f7f6d8"/>
+        </linearGradient>
       </defs>
       <rect width="340" height="192" fill="url(#tp-grass)"/>
       <rect width="340" height="192" fill="url(#tp-mow)"/>
-      <g fill="none" stroke="#e6ffc7" stroke-width="1" opacity=".34">${contours}</g>
+      <rect width="340" height="192" fill="url(#tp-grain)"/>
+      <g fill="none" stroke="#f1f7c7" stroke-width="1" opacity=".31">${contours}</g>
       ${slope}
-      <circle cx="170" cy="${pin}" r="${cup / 2}" fill="#0c241b" stroke="#e6f1cd" stroke-width="1.3"/>
-      <path d="M161.5 ${pin}a8.5 8.5 0 0 0 17 0" fill="none" stroke="#9cb9ab" stroke-width="1.6"/>
+      <circle cx="170" cy="${pin}" r="${cup / 2 + 2}" fill="#163821" fill-opacity=".42" stroke="#def3a3" stroke-opacity=".6"/>
+      <circle cx="170" cy="${pin}" r="${cup / 2}" fill="url(#tp-cup)" stroke="#254d29" stroke-width="1.2"/>
       ${stroke ? `<polyline points="${steps.map(p => x(p.x).toFixed(2) + ',' + y(p.z).toFixed(2)).join(' ')}"
           fill="none" stroke="#fffcd6" stroke-opacity=".64" stroke-width="1.5" stroke-linecap="round"
           stroke-dasharray="${lengths.at(-1)}">
           ${animate('stroke-dashoffset', (_, i) => lengths.at(-1) - lengths[i])}
         </polyline>`
         : `<path d="M170 170L${target} ${pin}" stroke="white" stroke-width="1.7" stroke-dasharray="4 6"/>
-          <circle cx="${target}" cy="${pin}" r="4.8" stroke="#fff7c1" fill="#264c33" stroke-width="1.8"/>`}
+          <circle cx="${target}" cy="${pin}" r="3.3" stroke="#302916" fill="#ffe4a0" stroke-width="1.1"/>`}
       ${ball(2, 2.4, '#0829168a') + ball(0, 0, 'url(#tp-cover)')}
     </svg>`
   }
@@ -239,14 +258,14 @@ const TourPlay = (() => {
       </div>
       <div class="tp-caption">${green.drift || green.grade ? '화살표는 공이 흐르는 방향이에요. ' : ''}점선은 처음 보낼 방향만 보여 줘요.</div>
       <div class="tp-step" role="group" aria-label="퍼트 방향">
-        <button data-do="tourLine" data-n="-0.5" aria-label="왼쪽으로 반 컵">←</button>
+        <button data-do="tourLine" data-n="-0.5" aria-label="왼쪽으로 반 컵">${icon('left', 22)}</button>
         <span data-private aria-live="polite">방향 · <b id="tp-line">홀 중앙</b></span>
-        <button data-do="tourLine" data-n="0.5" aria-label="오른쪽으로 반 컵">→</button>
+        <button data-do="tourLine" data-n="0.5" aria-label="오른쪽으로 반 컵">${icon('chevron', 22)}</button>
       </div>
       <div class="tp-step" role="group" aria-label="평지 기준 퍼트 세기">
-        <button data-do="tourPace" data-n="-0.1" aria-label="10cm 짧게">−</button>
+        <button data-do="tourPace" data-n="-0.1" aria-label="10cm 짧게">${icon('minus', 20)}</button>
         <span data-private aria-live="polite">세기 · <b id="tp-power">${metres(green.distance)}</b></span>
-        <button data-do="tourPace" data-n="0.1" aria-label="10cm 길게">+</button>
+        <button data-do="tourPace" data-n="0.1" aria-label="10cm 길게">${icon('plus', 20)}</button>
       </div>
       <button class="primary" data-do="tourPutt" data-n="1">이대로 퍼트하기</button>${delegate}`)
     readAdjust('power', 0)
@@ -285,8 +304,9 @@ const TourPlay = (() => {
     const scores = Array.from({ length: 9 }, (_, column) => {
       const i = (index < 9 ? 0 : 9) + column
       const h = round.holes[i]
+      const mark = !h ? 'pending' : h.strokes < h.par ? 'under' : h.strokes > h.par ? 'over' : 'par'
       return `<div ${i === index ? 'aria-current="step"' : ''}>
-        ${i + 1}<span class="tp-sr">홀</span><b>${h ? h.strokes + '<span class="tp-sr">타</span>' : '—'}</b></div>`
+        ${i + 1}<span class="tp-sr">홀</span><b class="${mark}">${h ? h.strokes + '<span class="tp-sr">타 · 파' + h.par + '</span>' : '—'}</b></div>`
     }).join('')
     const stage = index === 8 ? '전반 9홀 완료' : T.done(round) ? '정규 18홀 완료' : index < 9 ? '전반 스코어' : '후반 스코어'
     panel('홀 결과', `<div class="tp-target" data-private>

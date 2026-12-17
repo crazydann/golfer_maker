@@ -22,7 +22,8 @@
 }
 .social-cover {
   background:
-    linear-gradient(95deg, #081f1bf5 4%, #0c281fc4 50%, #04151250),
+    linear-gradient(105deg, #081f1bf5 4%, #0c281fbe 53%, #04151227),
+    linear-gradient(0deg, #061b16a8, transparent 80%),
     url(daily/morning.webp) center 65% / cover;
   border-radius: 18px;
   color: #fff9e8;
@@ -34,6 +35,7 @@
   color: inherit;
   margin-block: 6px;
   font-size: 1.47rem;
+  text-wrap: balance;
 }
 .social-pair, .social-search {
   display: grid;
@@ -118,6 +120,29 @@
 
 /* Pair cards compare published strokes, with the same layout at larger text sizes. */
 #social .social-muted { color: var(--muted); font-weight: 500; }
+#social .social-reply:empty { display: none; }
+#social .social-reply, #social .social-reply-badge {
+  font-weight: 600;
+  color: var(--gold);
+}
+#social .social-reply-badge {
+  font-size: .87rem;
+  padding: .24rem .45rem;
+  border: 1px solid #ecca8638;
+  border-radius: 8px;
+  background: #f1cf900d;
+}
+@media (max-width: 380px) {
+  #social .social-cover h3 { font-size: 1.22rem; }
+  #social .social-row:has(> strong) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 5px 11px;
+  }
+  #social .social-row:has(> strong) .social-medallion { grid-row: span 2; }
+  #social .social-row > strong { grid-column: 2; justify-self: start; }
+  #social .social-row:has(> strong) .glyph { grid-area: 1 / 3 / 3 / 4; }
+}
 #social .social-options,
 #social .social-activity,
 #social .social-recap {

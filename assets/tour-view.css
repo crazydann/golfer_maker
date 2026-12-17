@@ -100,13 +100,18 @@
   flex-direction: column;
   align-items: start;
   padding: 14px;
-  background: #ecd491;
-  color: #15342c;
+  color: #fff0c9;
+  border: 1px solid #ebcf929e;
+  background: linear-gradient(123deg, #47462e, #283c2e);
   text-align: left;
 }
-.tv-choices button small { color: inherit; }
-.tv-choices button + button { background: #acddd0; }
-.tv-choices .glyph { align-self: end; margin-top: 8px; }
+.tv-choices button small { color: #e3e8d8; }
+.tv-choices button + button {
+  color: #c2f3dc;
+  background: linear-gradient(123deg, #224e42, #193930);
+  border-color: #a5d2b978;
+}
+.tv-choices .glyph { align-self: end; margin-top: 6px; }
 .tv-choices small { flex: 1; }
 .tv-row span:first-child { flex: 1; }
 .tv-row .glyph, .tv-entry .glyph { flex-shrink: 0; }

@@ -28,7 +28,7 @@ scenario => {
   if (scenario === 'field') return FieldDuel.open(0)
   if (scenario === 'daily') return FieldDuel.daily()
   if (scenario === 'playoff') return FieldDuel.playoff(1, () => {})
-  if (['club', 'round', 'online'].includes(scenario)) {
+  if (['club', 'round', 'online', 'onlineList'].includes(scenario)) {
     OnlineSync.configured = () => true
     OnlineSync.enter = async () => { throw Error('offline') }
     if (scenario !== 'club') {
@@ -36,14 +36,15 @@ scenario => {
         id, name, gender: 'male', look: 0, body: 0, level: 1, picks: [0, 0, 0], scores: [-1, 1, 0], focus: -1,
       })
       const entry = {
-        uid: 'me', token: 'test', players: { me: mock(1, '가'), rival: mock(2, '나') }, updated: Date.now(),
+        uid: 'me', token: 'e'.repeat(32), players: { me: mock(1, '가'), rival: mock(2, '나') }, updated: Date.now(),
       }
+      entry.course = 1234
+      entry.me = entry.players.me
       OnlineSync.rooms = () => [entry]
-      if (scenario === 'online') {
-        entry.course = 1234
-        entry.me = entry.players.me
+      if (scenario === 'online' || scenario === 'onlineList') {
         OnlineSync.byToken = () => entry
         OnlineSync.watch = () => {}
+        if (scenario === 'onlineList') return OnlineView.actions.online()
         return OnlineView.room(entry.token)
       }
     }

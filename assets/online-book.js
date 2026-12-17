@@ -150,6 +150,27 @@ const OnlineBook = (() => {
   const seats = entry => Object.entries(entry.players)
     .map(([uid, p]) => project(uid === entry.uid ? entry.me : p)).sort((a, b) => a.id - b.id)
 
+  // My last shot, an invitation and a completed match are independent.
+  // A room can gain another player even after everyone currently in it finished.
+  function progress(entry, invites = {}, shared = false) {
+    const players = Object.values(entry.players)
+    const count = players.length
+    const done = players.filter(p => p.scores.length === 3).length
+    const sent = invites.pending || invites.accepted || invites.checking || invites.error
+    const solo = count === 1
+    const mine = pending(entry)
+    let status
+    if (dirty(entry)) status = 'syncing'
+    else if (solo && !sent && !shared) status = 'inviting'
+    // Extra invitations are private to the host. All players must agree
+    // when the current field has finished, even with a spare seat.
+    else if (solo || (!mine && done < count)) status = 'waiting'
+    else status = mine ? 'playing' : 'finished'
+    const group = status === 'finished' ? 'finished' :
+      status === 'waiting' || !mine ? 'waiting' : 'playing'
+    return { status, group, count, done, mine }
+  }
+
   // Count only results both players can see, independently of anyone still playing.
   function opponents(book, uid) {
     if (!validUid(uid) || !valid(book)) return []
@@ -169,6 +190,6 @@ const OnlineBook = (() => {
     return [...rows.values()]
   }
 
-  return { limit, token, courseFor, fragment, project, verify, valid, begin, play, sync, put, dirty, pending, full, seats, opponents }
+  return { limit, token, courseFor, fragment, project, verify, valid, begin, play, sync, put, dirty, pending, full, seats, progress, opponents }
 })()
 if (typeof module !== 'undefined') module.exports = OnlineBook

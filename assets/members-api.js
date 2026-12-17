@@ -408,6 +408,23 @@ export async function challenge(to, room) {
   })
 }
 
+// The host can read an individual sent invitation, never list the outbox.
+// A local write or offline cache hit is not a reply from another golfer.
+export function watchChallenge(to, room, changed, failed) {
+  const { db, uid } = member()
+  if (!validRoom(room) || !validId(to) || uid === to) throw Error('invalid')
+  const ref = golfDoc(db, 'challenges', room + '~' + to)
+  return onSnapshot(ref, { includeMetadataChanges: true }, snap => {
+    if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return
+    if (account !== uid || service().auth.currentUser?.uid !== uid) return failed(Error('identity'))
+    const invitation = snap.data()
+    if (!invitation) return changed('absent')
+    if (invitation.from !== uid || invitation.to !== to || invitation.room !== room ||
+        !['pending', 'accepted', 'declined'].includes(invitation.status)) return failed(Error('invalid'))
+    changed(invitation.status)
+  }, failed)
+}
+
 export async function respond(room, status) {
   if (!validRoom(room) || !['accepted', 'declined'].includes(status)) throw Error('invalid')
   const { db, uid } = member()

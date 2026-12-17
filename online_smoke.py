@@ -162,11 +162,19 @@ def check(browser):
     tap(host, "online")
     tap(host, "onlineCreate")
     progress(host, 1, 0)
+    host.locator(".online-summary[data-status=inviting]").filter(has_text="시작 전").wait_for()
     tap(host, "onlineShare")
     address, fragment = urldefrag(host.input_value("#friend-url"))
     assert address == SITE and re.fullmatch("match=v2-[0-9a-f]{32}", fragment), "Expected a room token only"
     invite = address + "#" + fragment
+    if not EMULATOR:
+        # A successful OS action does not prove a friend received the URL.
+        host.evaluate("Object.defineProperty(navigator, 'clipboard', {value:{writeText:async()=>{}}, configurable:true})")
+        tap(host, "friendCopy")
+        host.locator('#friend-copy-note').filter(has_text='복사했어요').wait_for()
     tap(host, "onlineRoom")
+    if not EMULATOR:
+        host.locator(".online-summary[data-status=inviting]").filter(has_text="복사한 링크").wait_for()
 
     guest = phone(browser, invite, GUEST, rooms, errors)
     guest_save = season(guest)
@@ -174,7 +182,15 @@ def check(browser):
     assert host.locator(ROOM + " .online-seat").count() == 1, "An invitation isn't consent to join"
     if not EMULATOR:
         guest.evaluate("window.interruptJoin = true")
+    tap(host, "online")
+    host.locator('.online-room-link[data-status=inviting]').wait_for()
+    assert host.locator('.match-golfer strong').inner_text() == '–'
+    # A late session refresh for the same user must not unwatch the list.
+    host.evaluate("OnlineSync.useAccount(null)")
     tap(guest, "onlineJoin")
+    # The list must update without re-opening the room or manually refreshing.
+    host.locator('.online-room-link[data-status=playing]').filter(has_text=GUEST).wait_for()
+    tap(host, "onlineRoom")
     if not EMULATOR:
         # The server reserved a seat, but this phone never saw the acknowledgement.
         guest.locator("dialog [role=alert]").filter(has_text=re.compile("연결|인터넷")).wait_for()
@@ -221,6 +237,7 @@ def check(browser):
     # Finishing alone clears only that phone's invitation to play.
     host.locator(HOME + " i.bang").wait_for(state="detached")
     assert guest.locator(HOME + " i.bang").count() == 1
+    host.locator(".online-summary[data-status=waiting]").filter(has_text="친구 경기 중").wait_for()
     assert host.locator(ROOM + " .friend-standing").count() == 0
     host.locator(ROOM + " .turn-pending").filter(has_text="마지막 홀").wait_for()
     assert host.locator(ROOM + " .turn-chart circle").count() == 2
@@ -228,14 +245,25 @@ def check(browser):
     if not EMULATOR:
         guest.context.set_offline(True)
         guest.wait_for_function("!navigator.onLine")
+    tap(host, "online")
+    host.locator("[data-do=onlineFilter][data-field=waiting]").tap()
+    host.locator('.online-room-link[data-status=waiting]').filter(has_text='친구 2/3홀').wait_for()
+    assert not host.locator('.online-room-link .bang').count()
     shot(guest, 3, 0)
     if not EMULATOR:
+        guest.locator(".online-summary[data-status=syncing]").wait_for()
         guest.locator(ROOM + " .friend-sub").filter(has_text="임시 순위").wait_for()
         assert not guest.locator(ROOM + " .turn-verdict").count()
         guest.context.set_offline(False)
+    host.locator("[data-do=onlineFilter][data-field=finished]").filter(has_text="1").wait_for()
+    assert host.locator(".online-room-link").count() == 0
+    host.locator("[data-do=onlineFilter][data-field=finished]").tap()
+    host.locator('.online-room-link[data-status=finished]').filter(has_text="대결 완료").tap()
     totals = [progress(host, n, 3) for n in (1, 2)]
     for i, (page, before, opponent) in enumerate([(host, host_save, GUEST), (guest, guest_save, HOST)]):
         page.locator(HOME + " i.bang").wait_for(state="detached")
+        page.locator(".online-summary[data-status=finished]").wait_for()
+        assert page.locator(".match-holes b").count() == 3
         rows = page.locator(ROOM + " .friend-standing")
         rows.nth(1).wait_for()
         page.locator(ROOM + " .friend-turn[data-private] .turn-verdict").wait_for()

@@ -64,6 +64,18 @@ test('match metadata is restricted to a single reviewed call and its fixed prope
   assert.match(errors, /Unreviewed event properties on demo_done/)
 })
 
+test('room status and filter events require reviewed expressions and no room identifiers', () => {
+  const file = 'assets/online-view.js'
+  for (const call of [
+    "usage.record('online_filter_selected', { room_filter: filter })",
+    "usage.record('online_status_viewed', { room_status: status })",
+  ]) {
+    assert.deepEqual(inventory({[file]: call}).problems, [])
+    assert.ok(inventory({[file]: call.replace(' }', ', token }')}).problems.length)
+    assert.ok(inventory({'app.js': call}).problems.length)
+  }
+})
+
 test('invalid properties, destinations and duplicate event names fail', () => {
   const f = fixture()
   f.events.events.push(f.events.events[0])

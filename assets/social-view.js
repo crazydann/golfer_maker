@@ -39,6 +39,102 @@ const SocialView = (() => {
   }
   const teaser = () => summary() || (inPlay() ? '친구와 진행 중인 경기' : '친구 찾기 · 대결 초대')
   const action = () => pending() ? 'friends' : 'none'
+  // Only this account's confirmed in-app sends are recoverable. Never infer
+  // an invitation from the number of players or an exported link. Keep the
+  // document keys here on this device, not in the season or public room.
+  const outboxKey = () => 'golfer-maker-sent-1-' + owner
+  const outboxLimit = OnlineBook.limit * (Friendly.size - 1)
+  function saveOutbox() {
+    try {
+      if (invited.size) localStorage.setItem(outboxKey(), JSON.stringify([...invited.keys()]))
+      else localStorage.removeItem(outboxKey())
+    } catch { /* The open page can still follow this invitation in memory. */ }
+  }
+  function restoreOutbox() {
+    try {
+      const keys = JSON.parse(localStorage.getItem(outboxKey()))
+      if (Array.isArray(keys)) for (const key of keys.slice(-outboxLimit)) {
+        if (typeof key !== 'string' || !/^[0-9a-f]{32}~[A-Za-z0-9_-]{1,128}$/.test(key)) continue
+        const [token, to] = key.split('~')
+        if (!invited.has(key)) invited.set(key, { token, to })
+      }
+    } catch { /* Missing device history does not affect play. */ }
+  }
+  function waitingSeat(entry, to) {
+    return entry && entry.uid === owner && entry.me.id === 1 && !OnlineBook.full(entry) &&
+      !entry.players[to] && isFriend(to)
+  }
+  function outgoing(entry) {
+    const counts = { pending: 0, accepted: 0, declined: 0, checking: 0, error: 0 }
+    for (const { token, to, status } of invited.values()) {
+      if (token !== entry.token || !waitingSeat(entry, to)) continue
+      counts[status || 'checking']++
+      // Only a cached public nickname belongs in the private match card.
+      // Opening the match list must not initiate profile lookups.
+      const friend = names.get(to)
+      if (status === 'pending' && !counts.nickname && friend?.nickname && friend.number !== '—')
+        counts.nickname = esc(friend.nickname)
+    }
+    return counts
+  }
+  function forgetInvite(key) {
+    invited.get(key)?.stop?.()
+    invited.delete(key)
+  }
+  function watchReply(key, invite) {
+    if (invite.stop || invite.status === 'accepted' || invite.status === 'declined' ||
+        document.hidden || !navigator.onLine) return
+    const version = listener
+    const current = () => version === listener && invited.get(key) === invite && owner === me()?.uid
+    const changed = status => {
+      if (!current() || invite.status === 'accepted' || invite.status === 'declined') return
+      // A failed retry also ends its subscription.
+      if (status === invite.status && status !== 'error') return
+      if (status === 'absent') {
+        forgetInvite(key)
+        saveOutbox()
+      } else {
+        invite.status = status
+        if (status !== 'pending') {
+          invite.stop?.()
+          invite.stop = null
+        }
+      }
+      repaint()
+      OnlineView.invitesChanged(invite.token)
+      // A reply can precede a roster snapshot when the host left the room.
+      if (status === 'accepted') OnlineSync.refresh(true)
+    }
+    const failed = () => changed('error')
+    try { invite.stop = api().watchChallenge(invite.to, invite.token, changed, failed) }
+    catch { failed() }
+  }
+  function pruneInvites() {
+    const count = invited.size
+    for (const [key, { token, to }] of invited) {
+      if (!waitingSeat(OnlineSync.byToken(token), to)) forgetInvite(key)
+    }
+    if (count === invited.size) return false
+    saveOutbox()
+    return true
+  }
+  function roomsChanged() {
+    if (!ready || !owner) return
+    pruneInvites()
+    if (popup.open && $('social-list')) drawList()
+    updateReply()
+  }
+  function trackInvitation(token, to, status) {
+    if (!waitingSeat(OnlineSync.byToken(token), to)) return
+    const key = token + '~' + to
+    if (invited.has(key)) return
+    const invite = { token, to, status }
+    while (invited.size >= outboxLimit) forgetInvite(invited.keys().next().value)
+    invited.set(key, invite)
+    saveOutbox()
+    watchReply(key, invite)
+    OnlineView.invitesChanged(token)
+  }
   const back = '<button class="social-back" data-do="socialBack">친구 목록으로</button>'
   const lobby = '<button class="social-back" data-do="friends" data-task="none">친구 대결로 돌아가기</button>'
 
@@ -70,6 +166,7 @@ const SocialView = (() => {
         button.querySelector('small').textContent = teaser()
       }
       if ($('social-list')) drawList()
+      updateReply()
       const card = $('social')?.dataset.relation
       if (card && selected && !busy && card !== relationKey(selected.uid)) player(selected.uid)
     }
@@ -80,6 +177,10 @@ const SocialView = (() => {
     listener++
     unsubscribe?.()
     unsubscribe = null
+    for (const invite of invited.values()) {
+      invite.stop?.()
+      invite.stop = null
+    }
   }
   function stop() {
     pause()
@@ -100,17 +201,21 @@ const SocialView = (() => {
     const version = ++listener
     unsubscribe = api().watchSocial(data => {
       if (version !== listener) return
+      const restoring = !ready
+      if (restoring) restoreOutbox()
       ready = true
       warning = ''
       const previous = [...requests.keys()]
-      const outgoing = [...relations.keys()].filter(uid => relations.get(uid).status === 'pending' && !incoming(uid))
+      const sentRequests = [...relations.keys()].filter(uid => relations.get(uid).status === 'pending' && !incoming(uid))
       relations.clear()
       requests.clear()
       for (const rel of data.relations) {
         const uid = rel.pair.find(id => id !== owner)
         if (uid && (rel.status !== 'blocked' || rel.from === owner)) relations.set(uid, rel)
       }
-      for (const uid of outgoing) {
+      if (pruneInvites() || (restoring && invited.size)) OnlineView.invitesChanged()
+      for (const [key, invite] of invited) watchReply(key, invite)
+      for (const uid of sentRequests) {
         if (isFriend(uid) && !document.hidden) usage.record('friendship_confirmed')
       }
       for (const invite of data.challenges) {
@@ -212,9 +317,23 @@ const SocialView = (() => {
       if (!room || room.uid !== owner) return '경기 없음'
       if (room.players[uid]) return '참가 중'
       if (OnlineBook.full(room)) return '정원 마감'
-      if (invited.get(roomId)?.has(uid)) return '초대 보냄'
+      const invite = invited.get(roomId + '~' + uid)
+      if (invite) return replyLabel(invite)
     }
     return p.accepts ? '' : '초대 끔'
+  }
+  function replyLabel(invite) {
+    return { accepted: '수락 완료', declined: '초대 거절', pending: '수락 대기', error: '확인 필요' }[invite.status] || '확인 중'
+  }
+  function lastInvite(uid) {
+    return [...invited.values()].reverse().find(invite => invite.to === uid)
+  }
+  function updateReply() {
+    // Keep the open rival card and its analytics observers intact.
+    const note = popup.querySelector('.social-reply')
+    if (!note || !selected || !popup.open) return
+    const invite = roomId ? invited.get(roomId + '~' + selected.uid) : lastInvite(selected.uid)
+    note.textContent = invite ? '보낸 초대 · ' + replyLabel(invite) : roomId ? unavailable(selected.uid, selected) : ''
   }
   function card(uid, invite) {
     const p = names.get(uid)
@@ -236,12 +355,16 @@ const SocialView = (() => {
     const { next, record } = friends && !roomId ? series(uid) : {}
     const off = friends && unavailable(uid, p)
     const play = next && playable(next)
+    const sentInvite = friends && !roomId && lastInvite(uid)
     const status = !friends ? '' : next ? play ? '이어보기' : '진행 중' :
-      off || (roomId ? '초대' : record ? '재대결' : '대결')
+      sentInvite ? replyLabel(sentInvite) : off || (roomId ? '초대' : record ? '재대결' : '대결')
     const detail = !friends ? rel.status === 'pending' ? '수락 대기 중' : '차단한 친구' :
-      record || (next ? '함께하는 첫 경기' : roomId || off ? '' : '첫 대결을 시작해 보세요')
+      sentInvite && next ? '보낸 초대 · ' + replyLabel(sentInvite) :
+        record || (next ? '함께하는 첫 경기' : roomId || off || sentInvite ? '' : '첫 대결을 시작해 보세요')
+    const reply = sentInvite || (roomId && invited.get(roomId + '~' + uid))
     return `<button class="social-row" data-do="socialPlayer" data-field="${field}" data-task="${play ? 'friends' : 'none'}">
-      ${person(p, detail)}${status ? `<strong class="${off && !next ? 'social-muted' : ''}">${status}</strong>` : ''}${icon('chevron', 18)}</button>`
+      ${person(p, detail)}${status ? `<strong ${reply && !next ? 'class="social-reply-badge" data-amp-block' :
+        off && !next ? 'class="social-muted"' : ''}>${status}</strong>` : ''}${icon('chevron', 18)}</button>`
   }
 
   // Load only the current page. A roster update never reopens a closed
@@ -463,7 +586,8 @@ const SocialView = (() => {
   function withFriend(p, history) {
     const { next, rounds, record } = history
     const off = unavailable(p.uid, p)
-    if (off && roomId) return `<small>${off} · 다른 친구를 선택해 주세요.</small>`
+    const reply = '<small class="social-reply" role="status" data-amp-block></small>'
+    if (off && roomId) return reply + '<small>다른 친구를 선택해 주세요.</small>'
     const label = roomId ? '이 경기에 초대하기' : record ? '재대결 신청하기' : '3홀 대결 초대하기'
     const send = off ? '<small>지금은 초대를 받지 않는 친구예요.</small>' :
       `<button class="${next ? 'secondary' : 'primary'}" data-do="socialSend">${icon('flag', 20)}${label}</button>
@@ -473,7 +597,7 @@ const SocialView = (() => {
       ${icon('play', 18)}${OnlineBook.pending(next) ? next.me.scores.length + 1 + '번 홀 이어치기' :
         OnlineBook.dirty(next) ? '점수 전송 확인하기' : '친구 진행 상황 보기'}</button>` : ''
     const regroup = rounds.length >= 2 && rounds.slice(0, 2).every(r => r.margin < 0)
-    return resume + send + recap(rounds) + (off ? '' : relay(regroup))
+    return resume + reply + send + recap(rounds) + (off ? '' : relay(regroup))
   }
   function player(uid) {
     const p = names.get(uid)
@@ -502,6 +626,7 @@ const SocialView = (() => {
         <button class="social-danger" data-do="socialBlock">차단</button>
       </div></details>${back}`)
     page.dataset.relation = relationKey(uid)
+    updateReply()
     if (history.record) observeMilestone(page.querySelector('.social-form'), page,
       () => usage.record('rivalry_viewed'))
     const verdict = page.querySelector('.turn-verdict')
@@ -560,9 +685,14 @@ const SocialView = (() => {
       if (!active()) return
       const current = sameAudience()
       const rematch = retryRematch === p.uid
+      const sender = owner
       try { await api().challenge(p.uid, token) }
       catch (error) {
         if (current()) usage.record('match_invitation_failed')
+        // A challenge sent before this device tracked replies can be
+        // rediscovered on retry. Its existence says nothing about the reply.
+        if (error.message === 'invited' && sender === owner && owner === me()?.uid)
+          trackInvitation(token, p.uid)
         if (!active()) return
         player(p.uid)
         return fail((invitedRoom ? '' : '경기는 만들었지만 초대를 보내지 못했어요. ') + api().errorText(error))
@@ -576,9 +706,8 @@ const SocialView = (() => {
           }
         }
       }
-      if (owner === me()?.uid && roomId === token) {
-        if (!invited.has(token)) invited.set(token, new Set())
-        invited.get(token).add(p.uid)
+      if (sender === owner && owner === me()?.uid) {
+        trackInvitation(token, p.uid, 'pending')
         retryRematch = null
       }
       if (active()) OnlineView.room(token)
@@ -587,11 +716,17 @@ const SocialView = (() => {
 
   const byField = fn => (_, __, field) => fn(field)
   return {
-    start, stop, open, inviteToRoom, friendInvite, link, pending, teaser, joined, decline,
+    start, stop, open, inviteToRoom, friendInvite, link, pending, teaser, joined, outgoing, roomsChanged,
     actions: {
       social: open, socialBack: () => home(), socialAdd: add, socialFind: find, socialShare: share,
       socialNative: () => sendLink(true), socialCopy: () => sendLink(false),
-      socialRefresh: () => { names.clear(); warning = ''; start(); drawList() },
+      socialRefresh: () => {
+        names.clear()
+        warning = ''
+        start()
+        for (const [key, invite] of invited) if (invite.status === 'error') watchReply(key, invite)
+        drawList()
+      },
       socialMore: () => { limit += pageSize; drawList() },
       socialPlayer: byField(player), socialSend: send,
       socialClub: () => Clubhouse.open(),

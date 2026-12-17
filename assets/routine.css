@@ -14,7 +14,10 @@
   grid-auto-flow: column;
 }
 .schedule-tabs {
-  border-bottom: 1px solid var(--rule);
+  padding: 3px;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: 15px;
 }
 .schedule-tabs button,
 .move-training button,
@@ -25,14 +28,13 @@
   gap: 4px;
 }
 .schedule-tabs button {
-  min-height: 48px;
-  margin-bottom: -1px;
-  border-bottom: 2px solid transparent;
-  font-size: 1.08rem;
+  min-height: 44px;
+  border-radius: 11px;
+  font-size: 1rem;
 }
 .schedule-tabs button[aria-pressed='true'] {
-  color: var(--lime);
-  border-color: currentColor;
+  color: var(--pine);
+  background: linear-gradient(110deg, #fff0cd, #e8c88e);
   font-weight: 630;
 }
 .plan-links {
@@ -65,7 +67,7 @@
   position: relative;
   color: var(--ink);
   border: 1px solid var(--rule);
-  border-radius: 24px;
+  border-radius: 12px;
   flex-direction: column;
   gap: 2px;
   min-height: 53px;
@@ -84,7 +86,7 @@
   color: #ffa694;
 }
 .day-strip button[aria-pressed='true'] {
-  background: var(--lime);
+  background: linear-gradient(150deg, #fff0cd, var(--gold));
   border-color: var(--lime);
   color: var(--pine);
   font-weight: 680;
@@ -210,6 +212,10 @@
   color: var(--lime);
   font-weight: 650;
 }
+.life-entry.up-next {
+  background: linear-gradient(90deg, transparent, #e7ce8f0f 14%, #e7ce8f0f 86%, transparent);
+  border-color: #edd9a741;
+}
 .day-prediction {
   display: grid;
   justify-content: stretch;
@@ -219,7 +225,8 @@
   padding: 14px 16px;
 }
 .day-prediction:not(.problem) {
-  background: var(--mint);
+  background: linear-gradient(117deg, #19372e, #102924 62%, #152e28);
+  border: 1px solid #d8ecc62e;
 }
 .day-prediction.problem {
   width: 100%;
@@ -352,9 +359,10 @@
   min-height: 135px;
   padding: 19px 22px;
   border-radius: 16px;
+  border: 1px solid #f6db9e54;
   overflow: hidden;
   background:
-    linear-gradient(95deg, #0b221cf0, #0b221c94 54%, #10332f12),
+    linear-gradient(95deg, #0b221cf0, #0b221ca8 54%, #10332f22),
     linear-gradient(0deg, #0d19169c, transparent 65%),
     url(daily/range.webp) center 58% / cover;
   color: #fff;
@@ -382,10 +390,10 @@
   flex: none;
   min-height: 48px;
   padding: 10px 18px;
-  background: #f7f8f0;
+  background: linear-gradient(109deg, #fff3d6, #eed29f);
   color: var(--pine);
   gap: 7px;
-  border-radius: 28px;
+  border-radius: 13px;
   font-size: 1rem;
   font-weight: 620;
 }

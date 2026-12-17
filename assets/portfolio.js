@@ -4,7 +4,7 @@ const GolfPortfolio = (() => {
   // Public SDK ingestion key, mk-demo-golfer-maker (934186).
   const config = { projectKey: 'da419d99c2ebd6c415ee694048de5b20', region: 'US' }
   const menus = {
-    '#membership': 'membership', '#social': 'social', '#online-room': 'online_round',
+    '#membership': 'membership', '#social': 'social', '#online-room': 'online_round', '#online-list': 'online_list',
     '#field-duel': 'field_duel', '#relay': 'relay', '#club-round': 'club_round',
     '#club-mission': 'club_mission', '#club-group': 'club_group', '#clubhouse': 'clubhouse',
     '#tour-review': 'tour_review', '#tour-dna': 'tour_dna', '#tour-play': 'tour_play',
@@ -22,7 +22,7 @@ const GolfPortfolio = (() => {
   const progress = { half: ['front', 'back'], hole_index: Array.from({ length: 18 }, (_, i) => i + 1) }
   const tourType = { tour_type: ['career', 'daily', 'friendly'] }
   const product = {
-    version: '42.0',
+    version: '43.0',
     service: 'golfer-maker', path: '/golfer_maker/',
     marketingEvent: 'pilot_training_home_viewed',
     eventOptions: {
@@ -35,6 +35,8 @@ const GolfPortfolio = (() => {
       tour_shot_played: { ...progress, par: [3, 4, 5], shot_route: ['safe', 'attack', 'none'] },
       tour_putt_played: { ...progress, putt_mode: ['direct', 'auto'] },
       tour_comparison_viewed: { result_band: ['win', 'tie', 'loss'] },
+      online_filter_selected: { room_filter: ['all', 'playing', 'waiting', 'finished'] },
+      online_status_viewed: { room_status: ['playing', 'waiting', 'finished', 'syncing', 'inviting'] },
       match_hole_played: {
         mode: ['link', 'online'], strategy: ['safe', 'bold'],
         use_focus: [false, true], match_rules: ['legacy', 'course'],
@@ -74,7 +76,7 @@ const GolfPortfolio = (() => {
       relay_lobby_viewed relay_link_rejected relay_link_declined
       daily_challenge_started daily_challenge_completed decisive_shot_played club_notes_viewed
       field_save_failed field_snapshot_saved field_session_started field_session_cancelled
-      online_round_completed score_sync_finished leaderboard_viewed golfer_creation_cancelled season_save_failed
+      online_filter_selected online_status_viewed online_round_completed score_sync_finished leaderboard_viewed golfer_creation_cancelled season_save_failed
       practice_load_failed share_cancelled share_failed friend_relation_failed link_round_created
       link_round_joined match_entry_failed match_invitation_failed score_sync_failed screen_exited
       client_error_observed`.split(/\s+/)),
@@ -96,7 +98,7 @@ const GolfPortfolio = (() => {
       do:gateLater do:growth do:guide do:highlight do:home do:induction do:inductionBack do:inductionClear
       do:inductionConfirm do:inductionPick do:install do:invite do:invitePlay do:inviteRoster do:journey do:lesson
       do:lifeDone do:lifeSlot do:lifeStart do:manageLife do:markers do:menuBack do:moveWorkout do:near do:newYear
-      do:older do:online do:onlineCreate do:onlineDelete do:onlineFocus do:onlineInvite do:onlineJoin
+      do:older do:online do:onlineCreate do:onlineDelete do:onlineFilter do:onlineFocus do:onlineInvite do:onlineJoin
       do:onlinePlay do:onlineReject do:onlineRemove do:onlineRoom do:onlineShare do:pickDream do:pickLife
       do:player do:practice do:preview do:proceed do:putt do:records do:repairSlot do:replay do:replayFavorite
       do:reset do:rest do:restart do:roll do:saveLook do:schedule do:select do:selectDay do:set do:settings

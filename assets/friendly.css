@@ -652,3 +652,260 @@
 .friend-leg button[aria-pressed="true"] b::before { content: '✓ ' }
 #friendly .friend-leg button[aria-pressed="true"] small { color: inherit }
 .large .friend-hub { grid-template-columns: minmax(0,1fr) }
+
+/* A shared clubhouse palette, from the match menu to the scorecard. */
+.content:has(#friendly) {
+  padding: 14px clamp(12px,4.2vw,22px) 18px;
+}
+#friendly {
+  --match-foil: #f5dbab;
+  --match-rule: #cde5d927;
+  --match-glaze: linear-gradient(118deg,#244439,#17312b);
+  overflow-wrap: anywhere;
+  gap: 12px;
+}
+.friend-face {
+  background: radial-gradient(ellipse at 50% 6%, #efdba9, #8d9f7d 65%, #274638);
+  box-shadow: 0 0 0 2px #102924aa;
+  border-color: #f6e3b598;
+}
+.friend-face img { filter: url('#courseSky'); }
+#friendly .match-tour, .match-hero {
+  background:
+    linear-gradient(87deg, #071c18f5, #11282482 48%, #1729170a),
+    linear-gradient(0deg,#14271980,transparent 75%),
+    url(holes/2.webp) center 55% / cover;
+  border: 1px solid #ebd29b5e;
+  border-radius: 18px;
+  color: #fffcf3;
+  padding: 16px;
+  margin: 0;
+}
+#friendly .match-tour {
+  min-height: 144px;
+  text-align: left;
+  text-shadow: 0 1px 6px #041812cc;
+}
+#friendly :is(.match-tour,.match-hero) small {
+  color: var(--match-foil);
+  font-weight: 610;
+  margin: 0;
+}
+.match-tour .friend-player { margin-top: 14px; font-size: .9rem; }
+#friendly .match-tour b {
+  display: block;
+  font-size: 1.57rem;
+  letter-spacing: -.04em;
+}
+#friendly .match-tour > .glyph {
+  box-sizing: content-box;
+  padding: 7px;
+  background: #13281dbb;
+  border: 1px solid #ffe7b470;
+  border-radius: 50%;
+}
+#friendly .online-gate, #friendly .social-link {
+  padding: 11px 14px;
+  border-radius: 15px;
+  gap: 12px;
+  background: var(--match-glaze);
+  color: var(--ink);
+  border: 1px solid #e8d09e4d;
+}
+#friendly .social-link { background: #d3e9df07; border-color: var(--match-rule); }
+:is(.online-gate,.social-link) > .glyph:first-child, .friend-hub button .glyph { color: var(--match-foil); }
+#friendly .online-gate b, #friendly .social-link b { font-size: 1.06rem; }
+#friendly .online-gate small, .friend-hub button small { color: #cfdfd6; }
+#friendly .friend-hub button {
+  padding: 12px;
+  border-color: var(--match-rule);
+  background: linear-gradient(118deg,#cde5d909,#b4e6a804);
+}
+#friendly .friend-hub button b { display: block; color: var(--ink); margin-top: 7px; }
+#friendly .friend-hub button small { margin-top: 1px; }
+#friendly .friend-hub button .glyph { stroke-width: 1.5px; }
+
+/* Online scorebook. Keep the last update, the match state and my score separate. */
+.match-hero {
+  background:
+    linear-gradient(93deg,#081f1bee,#081e1452 82%),
+    url(holes/0.webp) center 60% / cover;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 17px 14px;
+}
+.match-hero .friend-player { font-size: .94rem; margin-top: 10px; gap: 8px; }
+:is(.match-hero,.match-tour) .friend-face { width: 32px; height: 32px; }
+#friendly .match-hero .primary {
+  font-size: .91rem;
+  width: auto;
+  min-height: 46px;
+  padding: 9px 12px;
+  gap: 5px;
+  border-radius: 13px;
+  box-shadow: inset 0 1px #fff9df, 0 3px 10px #09181130;
+}
+#online-list { gap: 10px; }
+.match-filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0,1fr));
+  border-radius: 14px;
+  padding: 3px;
+  background: #091c19;
+  border: 1px solid var(--match-rule);
+}
+.match-filters button {
+  border-radius: 11px;
+  font-size: .89rem;
+  gap: 5px;
+  color: var(--muted);
+  text-align: center;
+}
+.match-filters span { font: 600 .82rem DM, sans-serif; }
+.match-filters [aria-pressed=true] {
+  color: #fff5dc;
+  background: #2c4941;
+  box-shadow: inset 0 0 0 1px #eff8d825;
+}
+.match-filters [aria-pressed=true] span { color: var(--match-foil); }
+.match-empty {
+  background: #b7cebe08;
+  text-align: center;
+  padding: 24px 18px;
+  border-radius: 16px;
+  color: var(--muted);
+}
+.match-list { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+.online-room-link, .online-summary {
+  --accent: #eed0a0;
+  --wash: #f7d29612;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  background: linear-gradient(121deg, #d2f6e009, #e3f4ea03);
+  border: 1px solid var(--match-rule);
+  border-radius: 16px;
+  padding: 12px 14px;
+}
+:is(.online-room-link, .online-summary)[data-status=playing] {
+  --accent: #a4f1cf;
+  --wash: #91eabc14;
+  background: var(--match-glaze);
+  border-color: #a3f0c950;
+}
+:is(.online-room-link, .online-summary)[data-status=finished] {
+  --accent: #c9dee8;
+  --wash: #accaef17;
+}
+:is(.online-room-link, .online-summary)[data-status=syncing] {
+  --accent: #ffbda1;
+  --wash: #f3aa8d1c;
+}
+.match-line {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.match-badge {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1.3;
+  gap: 5px;
+  padding: 5px 9px;
+  border-radius: 20px;
+  background: var(--wash);
+  color: var(--accent);
+  font-size: .86rem;
+  font-weight: 640;
+}
+.online-room-link .match-badge .glyph { order: 0; }
+.match-line time { font-size: .8rem; color: #adc0b9; }
+.match-golfer { flex-wrap: nowrap; gap: 8px; }
+.match-title { flex: 1; min-width: 0; }
+.match-title b { line-height: 1.24; }
+#friendly .match-title small { font-size: .86rem; line-height: 1.33; }
+.match-pin {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  color: #fff5d9;
+  border: 1px solid #f8e3a85c;
+  border-radius: 50%;
+  background: linear-gradient(#0d251b47,#0b1c16a3), var(--picture,url(holes/0.webp)) center/cover;
+}
+.match-pin[data-course="1"] { --picture: url(holes/1.webp); }
+.match-pin[data-course="2"] { --picture: url(holes/2.webp); }
+.match-golfer strong { font: 620 1.28rem DM, sans-serif; color: var(--ink); }
+.match-golfer > .glyph { color: var(--muted); }
+.online-room-link > .bang {
+  position: absolute;
+  top: 11px;
+  right: auto;
+  left: 10px;
+  box-shadow: 0 0 0 2px #1c392f;
+}
+#friendly .match-warning { color: #ffcca5; }
+.online-summary { gap: 6px; }
+.online-summary > small { line-height: 1.48; }
+#online-room:has([data-status=finished]) .online-share { order: 1; }
+#online-room .friend-tools { order: 2; }
+#online-room .online-share { color: var(--match-foil); border-color: #eccc8940; }
+#friendly .online-seat { min-height: 54px; }
+#friendly .online-seat strong { font-family: DM, sans-serif; }
+@media (max-width: 365px) {
+  #friendly .match-tour { padding: 13px; min-height: 120px; }
+  .match-filters button { flex-direction: column; gap: 1px; padding-block: 3px; }
+  .match-hero { padding: 13px; }
+  #friendly .match-hero .primary { width: 100%; }
+  .online-room-link, .online-summary { padding: 11px; }
+  .match-golfer { gap: 5px; }
+  .match-golfer .friend-face, .match-pin { width: 31px; height: 31px; }
+  .match-golfer .friend-face + .friend-face { display: none; }
+  .online-room-link .match-line time { font-size: .75rem; }
+}
+.dialog-head:has(.friend-exit) { padding-left: 8px; }
+.dialog-head .friend-exit { color: var(--match-foil, #f5dbab); }
+.dialog-head:has(.friend-exit) h2 { flex: 1; }
+#online-room .friend-tools { justify-content: center; }
+#online-room:has(.online-seat[data-id="2"], .friend-standing) .online-share { order: 1; }
+#online-room .friend-tools { order: 2; }
+.match-score {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 17px 14px;
+}
+.match-holes {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  max-width: 185px;
+  min-width: 145px;
+  padding: 8px 4px;
+  background: #081916ae;
+  border: 1px solid var(--match-rule);
+  border-radius: 12px;
+  text-align: center;
+}
+.match-holes span + span { border-left: 1px solid var(--match-rule); }
+.match-holes b { display: block; font-size: .86rem; }
+.match-holes [data-par="-1"] { color: var(--green); }
+.match-holes [data-par="1"] { color: #ffc3a3; }
+#friendly .match-holes small { font: 540 .76rem DM,sans-serif; }
+#friendly .friend-lines button { grid-template-columns: minmax(0,1fr); }
+.match-odds {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right,#9be6bf var(--birdie),#cadad4a8 var(--birdie) calc(var(--birdie) + var(--par)),#e8a68a 0);
+  margin-top: 3px;
+}

@@ -20,7 +20,10 @@ const OnlineSync = (() => {
   const problems = new Map()
   let book = [], saved, broken = false, configured = false
   let joining = null, reserving = false, recovery
-  let connection, watching, stop, callback, lastRefresh = 0, watchVersion = 0
+  let connection, watching, callback, lastRefresh = 0, watchVersion = 0
+
+  const subscriptions = new Map()
+  const list = 'list'
 
   function load() {
     try {
@@ -57,10 +60,14 @@ const OnlineSync = (() => {
 
   function useAccount(uid) {
     if (reserving) throw Error('pending')
-    leave()
     connection = null
     lastRefresh = 0
-    if (uid === account) return
+    if (uid === account) {
+      // The saved session can finish signing in after this view opened.
+      if (watching) watch(watching)
+      return
+    }
+    leave()
     const destination = uid ? guestKey + '-' + uid : guestKey
     // A guest who links an account keeps the seats claimed with that UID.
     // Entries from an earlier anonymous user stay in the guest book and
@@ -270,6 +277,16 @@ const OnlineSync = (() => {
     sends.set(id, task)
     return task
   }
+  // The share sheet and clipboard only confirm the local action. They
+  // cannot confirm delivery. Keep the action off the public roster.
+  function rememberLink(id, action) {
+    const entry = byToken(id)
+    if (!entry || entry.linkAction === 'shared' || entry.linkAction === action) return
+    try {
+      write(book.map(e => e === entry ? { ...entry, linkAction: action } : e))
+      callback?.(id)
+    } catch { /* An optional hint must not turn a successful share into an error. */ }
+  }
   function play(id, index, pick, focus) {
     const entry = B.play(byToken(id), index, pick, focus)
     if (!entry) throw Error('stale')
@@ -280,28 +297,42 @@ const OnlineSync = (() => {
 
   function pause() {
     watchVersion++
-    stop?.()
-    stop = null
+    for (const unsubscribe of subscriptions.values()) unsubscribe()
+    subscriptions.clear()
   }
   function leave() {
     pause()
     watching = null
   }
-  async function watch(id) {
+  // Observe the bounded book only while the list is open. A single room
+  // continues to use one listener. Never poll in the background.
+  async function watch(id = list) {
     pause()
     const version = watchVersion
     watching = id
-    if (!navigator.onLine || document.hidden) return
-    try {
-      const api = await client()
-      if (version !== watchVersion || !byToken(id)) return
-      if (api.uid !== byToken(id).uid) throw Error('identity')
-      stop = api.watch(id, doc => {
-        if (version !== watchVersion) return
-        try { receive(id, doc) } catch (e) { failed(id, e) }
-      }, e => { if (version === watchVersion) failed(id, e) })
-      flush(id)
-    } catch (e) { if (version === watchVersion) failed(id, e) }
+    if (!navigator.onLine || document.hidden || (!book.length && !joining)) return
+    if (id === list && joining) await refresh()
+    const wanted = id === list ? book.filter(e => !(B.full(e) && B.progress(e).status === 'finished'))
+      : book.filter(e => e.token === id)
+    if (version !== watchVersion || !wanted.length) return
+    let api
+    try { api = await client() }
+    catch (error) {
+      if (version === watchVersion) for (const e of wanted) failed(e.token, error)
+      return
+    }
+    for (const { token } of wanted) {
+      if (version !== watchVersion || !byToken(token)) continue
+      try {
+        if (api.uid !== byToken(token).uid) throw Error('identity')
+        const unsubscribe = api.watch(token, doc => {
+          if (version !== watchVersion) return
+          try { receive(token, doc) } catch (e) { failed(token, e) }
+        }, e => { if (version === watchVersion) failed(token, e) })
+        subscriptions.set(token, unsubscribe)
+        flush(token)
+      } catch (e) { failed(token, e) }
+    }
   }
   async function refresh(force = false) {
     if ((!book.length && !joining) || !navigator.onLine || document.hidden || !configured) return
@@ -314,7 +345,7 @@ const OnlineSync = (() => {
     }
     for (const entry of book) {
       const id = entry.token
-      if (id === watching) continue
+      if (id === watching || watching === list) continue
       if (B.full(entry) && Object.values(entry.players).every(p => p.scores.length === 3)) continue
       try {
         const api = await client()
@@ -329,21 +360,25 @@ const OnlineSync = (() => {
     setup.then(() => refresh())
     function resume() {
       if (document.hidden) return pause()
-      if (watching) watch(watching)
+      if (watching) {
+        callback?.(watching)
+        watch(watching)
+      }
       refresh(true)
     }
     document.addEventListener('visibilitychange', resume)
     window.addEventListener('online', resume)
-    window.addEventListener('offline', () => callback?.(watching))
+    window.addEventListener('offline', () => { pause(); callback?.(watching) })
     window.addEventListener('storage', event => {
       if (event.key !== key && event.key != null) return
       load()
       callback?.(watching)
+      if (watching === list) watch(list)
     })
   }
 
   return {
-    setup, useAccount, restore, listen, byToken, preview, enter, play, watch, leave, refresh, errorText, seats,
+    setup, useAccount, restore, listen, rememberLink, byToken, preview, enter, play, watch, leave, refresh, errorText, seats,
     rooms: () => book, problem: id => problems.get(id),
     hasReservation: () => !!joining || reserving || !!recovery || sends.size > 0 || broken,
     configured: () => configured, enabled: () => configured || book.length > 0,

@@ -139,6 +139,21 @@ def exercise_capture(page, receiver, key, binding):
     assert [(p["action_id"], p["screen_id"]) for p in taps] == [(key, binding["screen"])], (key, taps)
     assert len(receiver.properties(name)) == 1, (key, name, receiver.properties(name))
     assert not receiver.errors, (key, receiver.errors)
+    if key == "do:onlineFilter":
+        # Re-selecting the same filter is a tap, not another change.
+        from capture import until
+        target.tap()
+        until(page, lambda: len(receiver.properties("control_activated")) >= 2, "Missing repeat filter tap")
+        page.locator("#online-list [data-do=onlineRoom]").tap()
+        page.locator("#online-room .online-summary").scroll_into_view_if_needed()
+        until(page, lambda: receiver.properties("online_status_viewed")
+              and any(p["screen_id"] == "online_round" for p in receiver.properties("screen_viewed"))
+              and any(p["screen_id"] == "online_list" for p in receiver.properties("screen_exited")),
+              "Missing match status or list-to-room transition")
+        assert [p["room_filter"] for p in receiver.properties(name)] == ["finished"]
+        assert [p["room_status"] for p in receiver.properties("online_status_viewed")] == ["finished"]
+        assert "e" * 32 not in json.dumps(receiver.events), "Room identifier sent in analytics"
+        assert not receiver.errors, receiver.errors
     print("Verified HTTP V2", binding["screen"], key, "→", name)
 
 

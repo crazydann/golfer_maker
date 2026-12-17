@@ -58,7 +58,8 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
       const match = { mode: 'online', strategy: 'bold', use_focus: true, match_rules: 'course', match_format: 'standard' }
       const result = { mode: 'online', result_band: 'tie', match_rules: 'course', match_format: 'standard' }
       const tour = { tour_type: 'daily', putt_mode: 'direct', par: 4, half: 'back', hole_index: 13, shot_route: 'attack' }
-      const privateData = { uid, email: 'private@example.test', ...location, ...match, ...result, ...tour,
+      const room = { room_filter: 'finished', room_status: 'inviting' }
+      const privateData = { ...room, uid, email: 'private@example.test', ...location, ...match, ...result, ...tour,
         aim: 5, score: 3, specialty: 1, nickname: 'private-member', seed: 1024 }
       if (restricted.has(name)) {
         assert.equal(await client.record(name, privateData), false)
@@ -84,6 +85,8 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
         event_type: name, user_id: userId, time, insert_id, session_id, device_id, app_version,
         event_properties: { service, schema_version: 1, display_mode: display,
           entry_type: 'unmarked', visitor_type: 'member', identity_scope: 'member_app',
+          ...(golf && name === 'online_filter_selected' && { room_filter: room.room_filter }),
+          ...(golf && name === 'online_status_viewed' && { room_status: room.room_status }),
           ...(golf && name === 'match_hole_played' && match),
           ...(golf && name === 'match_result_viewed' && result),
           ...(golf && ['tour_setup_viewed', 'tour_round_started', 'tour_round_completed'].includes(name) &&

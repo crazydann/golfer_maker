@@ -18,7 +18,7 @@
 | `event_properties.service` | 골퍼 메이커는 `golfer-maker`를 사용합니다. 다른 앱도 자체 서비스 이름을 소문자 영문과 하이픈으로 고정합니다. |
 | `event_properties.schema_version` | 숫자 `1`입니다. |
 | `event_properties.display_mode` | 홈 화면 실행은 `standalone`, 일반 브라우저는 `browser`입니다. |
-| `app_version` | HTTP V2 이벤트 최상위의 앱별 배포 버전입니다. 골퍼 메이커 v42는 `42.0`을 보냅니다. 동의 버전과 구분하며 과거의 누락값은 비워 둡니다. |
+| `app_version` | HTTP V2 이벤트 최상위의 앱별 배포 버전입니다. 골퍼 메이커 v43은 `43.0`을 보냅니다. 동의 버전과 구분하며 과거의 누락값은 비워 둡니다. |
 | `insert_id` | 이벤트마다 새 UUID를 부여합니다. |
 | `time` | 이벤트 시각을 Unix 밀리초 정수로 기록합니다. |
 
@@ -48,6 +48,8 @@
 | `friend_accepted` | 받은 친구 신청의 수락이 서버에 저장됐을 때 |
 | `match_invitation_sent` | 특정 친구에게 대결 초대를 등록했을 때 |
 | `link_round_completed` | 결과 공유 방식의 3홀을 내가 끝냈을 때 |
+| `online_filter_selected` | 온라인 대결 목록에서 필터를 바꿨을 때 |
+| `online_status_viewed` | 경기 상세의 상태 안내가 절반 이상 보였을 때 |
 | `online_round_completed` | 온라인 대결의 마지막 샷을 내 기기에 기록했을 때 |
 
 ## 주간 활동 비교

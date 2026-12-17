@@ -52,19 +52,19 @@
   border-radius: 16px 16px 0 0;
 }
 .fd-green {
-  fill: #b7d886;
+  fill: url(#fd-sward) #b7d886;
 }
 .fd-guide-text b {
   color: var(--gold);
 }
 .fd-sand {
-  fill: #f5dfaf;
-  stroke: #876f415c;
+  fill: url(#fd-bunker) #f5dfaf;
+  stroke: #83643185;
   stroke-width: .7px;
 }
 .fd-water {
   fill: url(#fd-lake);
-  stroke: #ccdfb9;
+  stroke: #c3d593;
   stroke-width: .5px;
 }
 .fd-zone {

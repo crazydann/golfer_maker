@@ -299,6 +299,15 @@ const Checkin = (() => {
       if (progress) progress.style.width = 100 * Math.max(0, Math.min(1, fraction)) + '%'
     }
     const midnight = (L.koreaDay(now) + 1) * 24 * HOUR - 9 * HOUR
+    // Use the check-in clock for the course light, without replacing the controls.
+    let nextLight = midnight
+    if (el.classList.contains('club-home')) {
+      const start = midnight - 24 * HOUR
+      const hour = (now - start) / HOUR
+      const light = hour < 5 || hour >= 16 ? 'dusk' : hour < 10 ? 'dawn' : 'day'
+      if (el.dataset.light !== light) el.dataset.light = light
+      nextLight = start + [5, 10, 16, 24].find(h => h > hour) * HOUR
+    }
     const next =
       remaining > 0
         ? remaining <= 60000
@@ -306,7 +315,7 @@ const Checkin = (() => {
           : remaining % 60000 || 60000
         : Infinity
     const trainingTick = TrainingView.update(now, session)
-    tick = setTimeout(update, Math.min(next, trainingTick, midnight - now) + 25)
+    tick = setTimeout(update, Math.min(next, trainingTick, nextLight - now) + 25)
   }
   document.addEventListener('visibilitychange', update)
   window.addEventListener('pageshow', update)

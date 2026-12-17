@@ -12,7 +12,7 @@ from tools.guest_fixture import capture_events
 # Replace only the member and match transport. Do not send test accounts or
 # test analytics to a deployed project, even when exercising published Pages.
 TRANSPORT = """
-export const stats = async () => null
+export const stats = async () => fixture.sync || null
 export const list = async () => ({
   now:Date.now(), mine:structuredClone(fixture.games), open:[], weekly:null, weeks:[],
 })
@@ -120,6 +120,22 @@ def check_publication(page):
     assert not page.evaluate("fixture.profiles.some(p => p.uid === 'account_qa')")
     page.tap(CLOSE)
 
+    # Browsing can finish while the match history is still unavailable. A late
+    # reply must never publish the partial record or reload the roster.
+    page.tap(HOME)
+    page.evaluate("() => { fixture.sync = new Promise(resolve => { fixture.release = resolve }) }")
+    tap(page, "golfBrowse")
+    page.locator("#golf-count").filter(has_text="24명").wait_for()
+    tap(page, "golfPublish")
+    page.locator("#golf-publication [data-do=golfRetry]").wait_for()
+    assert not page.locator("[data-do=golfSave]").count()
+    before = page.evaluate("signals.filter(([e]) => e === 'golfer_directory_loaded').length")
+    page.evaluate("() => fixture.release(null)")
+    page.locator("#golf-publication [data-do=golfSave]").wait_for()
+    assert page.evaluate("signals.filter(([e]) => e === 'golfer_directory_loaded').length") == before
+    assert not page.evaluate("fixture.profiles.some(p => p.uid === 'account_qa')")
+    page.tap(CLOSE)
+
 
 def check(browser):
     errors = []
@@ -149,6 +165,7 @@ def check(browser):
     assert query.evaluate("el => !!el.closest('[data-amp-block]')")
     assert rows.evaluate_all("rows => rows.every(el => el.closest('[data-amp-block]'))")
     count = rows.count()
+    assert count == 10
     tap(page, "golfMore")
     assert rows.count() > count
     page.tap("#golf-directory [data-do=golfSort][data-field=recent]")
@@ -159,17 +176,21 @@ def check(browser):
     query.fill("연습중23")
     wait_events(page, golfer_search_applied=1)
     assert rows.count() == 1 and "연습중23" in rows.first.inner_text()
+    rows.first.tap()
+    tap(page, "golfBack")
+    assert query.input_value() == "연습중23" and rows.count() == 1
     query.fill("없는골퍼")
     wait_events(page, golfer_search_applied=2)
     assert not rows.count()
     tap(page, "golfClear")
     assert rows.count() == count and not query.input_value()
+    seen = page.evaluate("signals.filter(([e]) => e === 'golfer_comparison_viewed').length")
     rows.filter(has_text="한강골퍼").tap()
     profile = page.locator("#golf-profile")
     profile.filter(has_text="한강골퍼").wait_for()
     assert "190" in profile.inner_text() and "78" in profile.inner_text()
     profile.locator("table[data-amp-block]").scroll_into_view_if_needed()
-    wait_events(page, golfer_comparison_viewed=1)
+    wait_events(page, golfer_comparison_viewed=seen + 1)
     assert page.locator("#golf-profile [data-do=golfInvite]").is_enabled()
     tap(page, "golfAdd")
     page.locator("#social [data-do=socialRequest]").wait_for()

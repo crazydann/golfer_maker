@@ -1,394 +1,543 @@
-"""Golfer Maker original score. Offline renderer: Python, NumPy, SciPy and ffmpeg.
-Run this file with no arguments to rebuild all six loops and three stingers.
-There are no sample, MIDI or soundfont inputs.
+"""Birdie Club. Six synchronized arrangements of the same 24-bar score.
+Offline only. Requires NumPy, SciPy, FFmpeg, libfluidsynth and TimGM6mb.
+TimGM6mb by Tim Brechbill and David Bolton is used locally for instrument
+voices. Only the rendered recordings are distributed with the game.
+Run without arguments to build all loops and their listening preview.
 """
-from functools import lru_cache
-from pathlib import Path
+
+import ctypes as c
+import ctypes.util
 import subprocess
-import sys
-import wave
+from collections import defaultdict
+from pathlib import Path
 
 import numpy as np
-from scipy import signal
+from scipy import signal as sg
 
 OUT = Path(__file__).resolve().parents[2] / 'assets' / 'sound'
-SR = 32000
-TAU = 2 * np.pi
-PC = {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}
-rng = np.random.default_rng(1)
+SR = 44100
+BPM = 126
+BEAT = 60 / BPM
+BARS = 24
+FRAMES = round(4 * BARS * BEAT * SR)
+# Fold releases over the downbeat instead of cutting off the room at the join.
+LENGTH = FRAMES + round(1.5 * SR)
+rng = np.random.default_rng(7396)
+tau = 2 * np.pi
 
 
-def pitch(note):
-    return (int(note[-1]) + 1) * 12 + PC[note[0]] + note.count('#') - note.count('b')
+def clock(length):
+    return np.arange(round(SR * length)) / SR
 
 
-def time(length):
-    return np.arange(round(length * SR)) / SR
+def sm(x):
+    return np.sin(np.clip(x, 0, 1) * np.pi / 2) ** 2
 
 
-def band(x, lo, hi):
-    return signal.sosfilt(signal.butter(2, [lo, hi], fs=SR, btype='bandpass', output='sos'), x)
+def band(y, lo=25, hi=18500, degree=2):
+    return sg.sosfilt(sg.butter(degree, [lo, hi], btype='bandpass', fs=SR, output='sos'), y, axis=0)
+
+
+def rms(y):
+    return np.sqrt(np.mean(y * y) + 1e-15)
+
+
+def scale(y):
+    n = len(y) // 882 * 882
+    if n == 0:
+        return rms(y)
+    env = np.mean(y[:n].reshape(n // 882, -1) ** 2, axis=1)
+    keep = env[env > np.max(env) * 0.005]
+    return np.sqrt(np.percentile(keep, 78) + 1e-12) if len(keep) else 1
+
+
+def db(v):
+    return 10 ** (v / 20)
+
+
+def midi(note):
+    if isinstance(note, str):
+        return (
+            (int(note[-1]) + 1) * 12
+            + dict(C=0, D=2, E=4, F=5, G=7, A=9, B=11)[note[0]]
+            + note.count('#')
+            - note.count('b')
+        )
+    return note
+
+
+def notes(s):
+    return [midi(x) for x in s.split()]
+
+
+def mixin(buf, x, at, vol=1, pan=0):
+    i = round(SR * at)
+    if i < 0:
+        x = x[-i:]
+        i = 0
+    q = buf[i : i + len(x)]
+    if not len(q):
+        return
+    y = x[: len(q)]
+    if y.ndim < 2:
+        y = y[:, None]
+    q += y * vol * np.sqrt([1 - pan, 1 + pan])
+
+
+def ambience(x, decay=1.05, early=0.014):
+    t = clock(decay * 1.2)
+    out = np.zeros_like(x)
+    for a in range(2):
+        ir = band(rng.normal(size=len(t)), 240, 8000)
+        ir *= sm((t - early) / 0.023) * np.exp(-6 * t / decay)
+        ir /= np.linalg.norm(ir)
+        for t0, w in [(early, 0.43), (0.049, 0.31), (0.096, 0.22), (0.136, 0.15)]:
+            ir[int((t0 + a * 0.009) * SR)] += w
+        out[:, a] = sg.fftconvolve(ir, x.mean(1))[: len(x)]
+    return out
+
+
+class Player:
+    # Local instrumental timbres, independent parts, with post-production per stem.
+    def __init__(self):
+        lib = c.CDLL(ctypes.util.find_library('fluidsynth'))
+        V = c.c_void_p
+        I = c.c_int
+        S = c.c_char_p
+        N = c.c_double
+
+        def bind(name, result, *args):
+            f = getattr(lib, name)
+            f.restype = result
+            f.argtypes = list(args)
+            return f
+
+        st = bind('new_fluid_settings', V)()
+        for name, x in [('synth.sample-rate', SR), ('synth.gain', 0.65)]:
+            bind('fluid_settings_setnum', I, V, S, N)(st, name.encode(), x)
+        for name, x in [
+            ('synth.reverb.active', 0),
+            ('synth.chorus.active', 0),
+            ('synth.threadsafe-api', 0),
+        ]:
+            bind('fluid_settings_setint', I, V, S, I)(st, name.encode(), x)
+        sy = bind('new_fluid_synth', V, V)(st)
+        sf = bind('fluid_synth_sfload', I, V, S, I)(sy, b'/usr/share/sounds/sf2/TimGM6mb.sf2', 1)
+        if sf < 0:
+            raise RuntimeError("Install the timgm6mb-soundfont package")
+        self.close_synth = bind('delete_fluid_synth', None, V)
+        self.close_settings = bind('delete_fluid_settings', None, V)
+        self.settings = st
+        self.sy = sy
+        self.sf = sf
+        self.select = bind('fluid_synth_program_select', I, V, I, I, I, I)
+        self.on = bind('fluid_synth_noteon', I, V, I, I, I)
+        self.off = bind('fluid_synth_noteoff', I, V, I, I)
+        self.render = bind('fluid_synth_write_float', I, V, I, V, I, I, V, I, I)
+        self.clear = bind('fluid_synth_all_sounds_off', I, V, I)
+
+    def close(self):
+        self.close_synth(self.sy)
+        self.close_settings(self.settings)
+
+    def produce(self, events, length, program):
+        sy = self.sy
+        self.clear(sy, -1)
+        ch = 9 if program < 0 else 0
+        self.select(sy, ch, self.sf, 128 if program < 0 else 0, max(0, program))
+        commands = []
+        for t, n, d, v in events:
+            on = max(0, int((0.1 + t) * SR))
+            commands.append((on, 1, n, v))
+            commands.append((on + int(d * SR), 0, n, v))
+        buf = np.zeros((length + int(SR * 0.1), 2), dtype=np.float32)
+        now = 0
+        for at, gate, n, v in sorted(commands) + [(len(buf), -1, 0, 0)]:
+            if at > len(buf):
+                at = len(buf)
+            if at > now:
+                self.render(sy, at - now, buf.ctypes.data, 2 * now, 2, buf.ctypes.data, 2 * now + 1, 2)
+                now = at
+            if gate == 1:
+                self.on(sy, ch, n, v)
+            elif gate == 0:
+                self.off(sy, ch, n)
+        return buf[int(0.1 * SR) :].astype(float)
 
 
 def noise(t, lo, hi):
-    out = band(rng.standard_normal(len(t)), lo, hi)
-    return out / max(.001, out.std())
+    x = band(rng.normal(size=len(t)), lo, hi)
+    return x / rms(x)
 
 
-def ease(x):
-    return .5 - .5 * np.cos(np.pi * np.clip(x, 0, 1))
+def drum(kind):
+    t = clock(1)
+    if kind == 'thump':
+        a = np.sin(tau * (53 * t + 2.01 * (1 - np.exp(-t / 0.014)) + 0.32 * (1 - np.exp(-t / 0.002))))
+        return np.tanh(1.6 * a) * np.exp(-t / 0.094) + 0.32 * noise(t, 1700, 8100) * np.exp(-t / 0.004)
+    if kind == 'snap':
+        a = noise(t, 750, 10700)
+        env = sum(np.exp(-np.maximum(0, t - e) / 0.008) * (t > e) for e in [0, 0.009, 0.015, 0.025])
+        return a * (env * 0.44 + 0.36 * np.exp(-t / 0.082)) + 0.54 * np.sin(
+            tau * (196 * t + 0.6 * (1 - np.exp(-t / 0.012)))
+        ) * np.exp(-t / 0.063)
+    if kind == 'tick':
+        return noise(t, 6300, 17200) * np.exp(-t / 0.025)
+    if kind == 'shaker':
+        return noise(t, 4400, 13900) * sm(t / 0.022) * np.exp(-t / 0.043)
+    if kind == 'wash':
+        return noise(t, 1900, 13500) * sm(t / 0.004) * np.exp(-t / 0.29)
 
 
-@lru_cache(maxsize=180)
-def voice(kind, midi, variant):
-    """Render whole notes with different attacks. The performance damps the tail."""
-    f = 440 * 2 ** ((midi - 69 + .008 * variant) / 12)
-    t = time(6 if kind in ('string', 'bell') else 3.8)
-    phase = TAU * f * t
-    if kind == 'string':
-        # Slow, unsynchronised bows, with changing overtone strength.
-        out = np.zeros(len(t))
-        for cents in (-8, -2, 4, 9):
-            p = rng.random() * TAU
-            a = phase * 2 ** (cents / 1200) + p + .18 * np.sin(TAU * rng.uniform(4,5) * t + p)
-            a += .31 * np.sin(TAU * .8 * t + p)
-            tone = np.sin(a) + .29 * np.sin(2*a) + .18 * np.sin(3*a) + .07 * np.sin(4*a)
-            out += tone * (.43 + .06*np.sin(3*t + p))
-        return out * ease(t/.58) * np.exp(-t/6)
-    if kind == 'keys':
-        # The tine starts bright and relaxes into a mellow, slowly beating dyad.
-        body = .94 * np.sin(phase + (.4+.046*variant)*np.exp(-t/.18)*np.sin(2*phase))
-        body += .20 * np.sin(phase * 1.0018) + .13 * np.sin(2*phase) * np.exp(-t/.55)
-        body += .048 * noise(t, 380, 1900)*np.exp(-t/.024)
-        return np.tanh(body) * ease(t/.007) * np.exp(-t/1.36)
-    if kind == 'bell':
-        out = np.sin(phase) + .34*np.sin(phase*2.003)*np.exp(-t/.88)
-        out += .09*np.sin(phase*3.99)*np.exp(-t/.19)
-        return out * ease(t/.013) * np.exp(-t/1.38)
-    # Stretched partials, split courses, soundboard knock and finger contact.
-    weights, decay, contact, stretch = {
-        'felt': ([1,.54,.24,.20,.065,.09,.045,.024], 1.43, .065, .00014),
-        'nylon': ([1,.52,.25,.055,.14,.092,.034,.032,.026], .84, .11, .000037),
-        'bass': ([1,.79,.44,.19,.13,.08,.035,.051,.03], .89, .079, .00010),
-        'mute': ([1,.54,.37,.09,.16,.046], .145, .091, .00006),
-    }[kind]
-    decay *= np.clip((330 / f)**.34, .6, 1.22)
-    out = np.zeros(len(t))
-    for i, strength in enumerate(weights, 1):
-        p = phase * i * np.sqrt(1 + stretch * (i*i-1))
-        p += .048*i*(1-np.exp(-t/.028))
-        partial = np.sin(p)
-        if kind == 'felt':
-            partial = .59*partial + .41*np.sin(p*1.0016+.22)
-        out += strength * partial * np.exp(-t * i**.81 / decay)
-    out += noise(t, 230, 2600) * contact * np.exp(-t/.018)
-    out += np.sin(TAU*(112 if kind == 'bass' else 203)*t) * .21 * np.exp(-t/.032)
-    return .82 * out * ease(t/(.006 if kind == 'felt' else .0025))
+events = defaultdict(list)
+hits = {k: drum(k) for k in ('thump', 'snap', 'shaker', 'tick', 'wash')}
+beat_track = np.zeros((LENGTH, 2))
+nsteps = []
 
 
-@lru_cache(maxsize=32)
-def kit(kind, variant):
-    t = time(.62)
-    if kind == 'kick':
-        s = np.sin(TAU*(63*t + 1.62*(1-np.exp(-t/.021)))) * np.exp(-t/.087)
-        s += noise(t, 150, 1300)*.19*np.exp(-t/.012)
-    elif kind == 'rim':
-        s = sum(np.sin(TAU*f*t)*np.exp(-t/d)*a for f,d,a in
-                [(375,.016,.75),(827,.021,.21),(1170,.013,.31),(2089,.007,.2)])
-        s += noise(t, 430, 4100)*.4*np.exp(-t/.024)
-    elif kind == 'brush':
-        s = noise(t, 780, 4900)*np.exp(-((t-.138)/.092)**2)*ease(t/.075)
-    else:
-        s = noise(t, 5600, 12500)*np.exp(-t/(.043 if variant else .026))*ease(t/.007)
-    return s * ease(t/.002)
+def put(k, beat, n, d, v=100, shift=0):
+    if isinstance(n, str) and ' ' in n:
+        n = notes(n)
+    for p in n if isinstance(n, (tuple, list)) else [n]:
+        events[k].append(
+            (
+                beat * BEAT + shift + rng.normal(0, 0.0025),
+                int(midi(p)),
+                d * BEAT,
+                int(np.clip(v + rng.normal(0, 2), 2, 127)),
+            )
+        )
 
 
-class Mix:
-    def __init__(self, bpm, bars, swing=0):
-        self.beat = 60/bpm
-        self.bus = np.zeros((2, round(SR*bars*4*self.beat)))
-        self.swing = swing
-        self.bars = bars
+def hit(beat, num, vel=95):
+    put('kit', beat, num, 0.28, vel)
 
-    def add(self, seconds, mono, gain, pan):
-        # Fold the previous performance's note and reverb tails over the downbeat.
-        stereo = mono[None,:] * gain * np.sqrt(np.array([[1-pan],[1+pan]]))
-        left = round(seconds*SR) % self.bus.shape[1]
-        pivot = min(len(mono), self.bus.shape[1] - left)
-        self.bus[:,left:left+pivot] += stereo[:,:pivot]
-        if self.bars >= 1:
-            self.bus[:,:len(mono)-pivot] += stereo[:,pivot:]
 
-    def play(self, kind, b, note, length, gain, pan=0, late=0):
-        midi = pitch(note) if isinstance(note,str) else note
-        clip = voice(kind, midi, int(rng.integers(2)))
-        fade = {'string':.85,'keys':.28,'bell':.52,'felt':.34,'nylon':.2}.get(kind,.085)
-        hold = length*self.beat
-        sound = clip[:round(SR*(hold+fade))].copy()
-        n = min(len(sound),round(SR*fade))
-        sound[-n:] *= ease(np.linspace(1,0,n))
-        offset = self.swing if b%1 == .5 else 0
-        at = (b+offset)*self.beat + late + rng.normal(0,.006)
-        self.add(at,sound,gain*rng.uniform(.92,1.06),pan)
+def extra(k, beat, v=1, p=0, offset=0):
+    mixin(beat_track, hits[k], beat * BEAT + offset, v, p)
 
-    def chord(self, kind, b, notes, length, gain, pan, spread=.03):
-        for i,midi in enumerate(notes):
-            self.play(kind,b,midi,length,gain/(1+.08*i),pan+.09*i,spread*i)
 
-    def hit(self, b, drum, gain, pan=0):
-        offset = self.swing if b%1 == .5 else 0
-        self.add((b+offset)*self.beat+rng.normal(0,.007),kit(drum,int(rng.integers(4))),gain,pan)
+def kick(beat, vel=1):
+    extra('thump', beat, vel)
+    hit(beat, 36, round(102 * vel))
+    nsteps.append(beat)
 
-    def room(self, decay, wet):
-        # Decorrelated, frequency-dependent late field plus a few early returns.
-        t = time(decay * 1.3)
-        for ch in range(2):
-            ir = band(rng.standard_normal(len(t)),190,5800)
-            ir *= np.exp(-6*t/decay)*ease((t-.024)/.041)
-            ir /= np.linalg.norm(ir)
-            for dt,level in ((.019,.44),(.052,-.23),(.084,.21)):
-                ir[int(SR*(dt+.007*ch))] += level
-            echo = signal.fftconvolve(self.bus[ch],ir)
-            self.bus[ch] += wet * echo[:self.bus.shape[1]]
-            if self.bars >= 1:
-                self.bus[ch,:len(ir)-1] += wet * echo[self.bus.shape[1]:]
 
-    def write(self, name, target=.124, peak=.72, loop=True):
-        x = self.bus
-        x -= x.mean(axis=1,keepdims=True)
-        x *= target / np.sqrt(np.mean(x*x))
-        x = np.tanh(x*.88) / .88
-        x *= min(1,peak/np.max(abs(x))) if loop else peak/np.max(abs(x))
-        n = round(SR*.0015)
-        x[:,:n] *= ease(np.linspace(0,1,n))
-        x[:,-n:] *= ease(np.linspace(1,0,n))
-        raw=(x.T*32767).round().astype('<i2').tobytes()
-        if loop:
-            output = OUT/(name+'.mp3')
-            subprocess.run(['ffmpeg','-v','error','-y','-f','s16le','-ar',str(SR),'-ac','2',
-                            '-i','pipe:0','-c:a','libmp3lame','-b:a','112k',
-                            '-map_metadata','-1','-write_xing','1',str(output)],input=raw,check=True)
+def snare(beat, vel=1):
+    extra('snap', beat, 0.8 * vel, 0, 0.004)
+    hit(beat, 40, round(118 * vel))
+
+
+def rhythm():
+    for measure in range(BARS):
+        i = measure % 12
+        bar = measure * 4
+        light = i in (6, 7)
+        if i in (0, 2, 4, 8, 10, 11):
+            hit(bar, 49 if i % 4 == 0 else 57, 92 if i % 4 == 0 else 78)
+            extra('wash', bar, 0.048)
+        if i == 11:
+            for j in (0, 0.75, 1.5):
+                kick(bar + j, 0.9)
+                hit(bar + j, 45 if not j else 47)
+            snare(bar + 1.5)
+            # A short fill picks up the answering chorus or the next loop.
+            for j, n in enumerate([50, 48, 45, 43]):
+                hit(bar + 3 + j * 0.25, n, 57 + 10 * j)
+            continue
+        if light:
+            kicks = [0, 2.5] if i == 6 else [0]
         else:
-            with wave.open(str(OUT/(name+'.wav')), 'wb') as wav:
-                wav.setparams((2,2,SR,0,'NONE',''))
-                wav.writeframes(raw)
-        print('%-11s %5.1fs    rms %4.1f dB   peak %4.1f dB' % (
-              name,x.shape[1]/SR,10*np.log10(np.mean(x*x)),20*np.log10(np.max(abs(x)))),flush=True)
-
-
-def sting(name):
-    # The same D–F#–A–E contour recurs in the clubhouse and the score reveal.
-    notes, spacing, peak, seconds = {
-        'confirm': ('D4 A4 E5',.036,.24,.74),
-        'birdie': ('D4 F#4 A4 E5',.083,.34,1.46),
-        'reward': ('B3 D4 F#4 A4 D5 E5 A5',.078,.42,2.18),
-    }[name]
-    mix=Mix(60,seconds/4)
-    for i,note in enumerate(notes.split()):
-        mix.play('nylon' if name=='confirm' else 'felt',.018+i*spacing,note,
-                 seconds*.38,.64 if i==0 else .46,-.24+i*.078)
-    if name!='confirm':
-        mix.play('bell',.05+i*spacing,note,.54,.19,.28)
-        mix.play('keys',.03,'D3',seconds*.46,.54,.06)
-    mix.room(.76,.23)
-    mix.bus *= ease(np.linspace(0,1,mix.bus.shape[1])/.009) * ease(np.linspace(1,0,mix.bus.shape[1])/.45)
-    mix.write(name,.083,peak,False)
-
-
-# Bass and upper voicings, with common tones held through the changes.
-HARMONY = {
-    'D': 'D2 F#3 A3 C#4 E4', 'D6': 'D2 F#3 A3 B3 E4',
-    'D/F#': 'F#2 D3 A3 D4 E4', 'A/C#': 'C#2 E3 A3 B3 E4',
-    'Bm': 'B1 F#3 A3 C#4 D4', 'Bm7': 'B1 F#3 A3 D4 F#4',
-    'G': 'G2 F#3 A3 B3 D4', 'G6': 'G2 G3 B3 D4 E4',
-    'Em': 'E2 E3 G3 B3 D4', 'Em9': 'E2 G3 B3 D4 F#4',
-    'A': 'A1 G3 A3 D4 E4', 'A7': 'A1 G3 B3 C#4 E4',
-    'F#m': 'F#2 E3 A3 C#4 F#4', 'F#7': 'F#2 E3 A#3 C#4 F#4',
-    'C': 'C2 G3 B3 D4 E4', 'Am': 'A1 G3 B3 C4 E4',
-    'G/A': 'A1 G3 B3 D4 F#4', 'B7': 'B1 F#3 A3 C4 D#4',
-    'E': 'E2 E3 G#3 B3 D4', 'A6': 'A1 E3 A3 B3 F#4',
-}
-
-
-def lead(mix, kind, parts, gain, pan, offset=0):
-    # Each phrase is a two-bar line. Leave breaths between responses.
-    for i,phrase in enumerate(parts):
-        for token in phrase.split():
-            beat,note,duration=token.split('/')
-            at = offset + i*8 + float(beat)
-            mix.play(kind, at, note, float(duration), gain, pan)
-
-
-def pulse(mix, b, pattern):
-    k = mix.hit
-    bossa = pattern=='bossa'
-    drive = pattern=='drive'
-    for j in range(2):
-        beat = b+2*j
-        k(beat,'kick',.33 if drive else .25)
-        if bossa or drive or j:
-            k(beat+1.5,'kick',.16 if not drive else .23)
-        if not bossa or j:
-            k(beat+1,'rim',.13 if drive else .098,.13)
-        k(beat+.76,'brush',.009 if drive else .014,-.34)
-        for i in range(4):
-            k(beat+i*.5,'hat',(.030,.049,.020,.037)[i],.38)
-        if drive:
-            k(beat+.75,'hat',.021,-.32)
-            k(beat+1.75,'rim',.039,-.22)
-    if bossa:
-        k(b+.5,'rim',.067,.13)
-        k(b+2,'rim',.048,.13)
-
-
-def leaves(mix, strength):
-    # Slow gusts and distant birds. Smooth the gust field through the loop seam.
-    t=time(mix.bars*mix.beat*4)
-    for i in (0,1):
-        gust=1+.30*np.sin(TAU*(3+i)*t/t[-1])+.17*np.sin(TAU*11*t/t[-1])
-        breeze=(noise(t,180,690)*.51+noise(t,1480,6500)*.19)
-        mix.bus[i] += strength*gust*breeze
-    for b,p in [(6,.58),(39,-.5)]:
-        for i,(start,hz,end) in enumerate([(0,2810,2300),(.18,2290,3140),(.31,2950,2410)]):
-            t=time(.137)
-            a=hz*t+(end-hz)*t*t/(2*t[-1])
-            voice=np.sin(TAU*a+.42*np.sin(130*t))*np.sin(np.pi*t/t[-1])**2
-            mix.add(b*mix.beat+start,voice,.92*strength,p)
-
-
-def compose(name):
-    # One related family of melodies, different grooves and arrangements.
-    bpm, swing, changes = {
-        'clubhouse':(76,.065,'D Bm Em9 A7 F#m Bm G A C G D/F# B7 Em9 A D6 A7'),
-        'practice':(98,.039,'G D/F# Em9 A7 G F#m Bm7 D6 Em D/F# G E Em9 A7 D D6'),
-        'fairway':(72,0,'D6 G D/F# A6 Bm G Em A D G C G Bm7 D/F# G A'),
-        'match':(100,.012,'Bm G D A/C# Bm G6 Em F#7 Bm D/F# G A Em9 G Bm F#7'),
-        'green':(60,0,'D6 G D/F# A6 Bm7 Em9 G6 A'),
-        'podium':(88,.035,'D6 A/C# Bm7 G D/F# Em9 A D G D/F# Em A7'),
-    }[name]
-    changes=changes.split()
-    mix=Mix(bpm,len(changes),swing)
-    for i,harmony in enumerate(changes):
-        b=i*4
-        root,*chord=[pitch(n) for n in HARMONY[harmony].split()]
-        fifth=root+7
-        if '/' in harmony: fifth=chord[1]-12
-        if name in ('clubhouse','practice','match'):
-            groove={'clubhouse':'bossa','practice':'shuffle','match':'drive'}[name]
-            if i!=len(changes)-1 or name!='clubhouse':
-                pulse(mix,b,groove)
-            mix.play('bass',b,root,1.25,.44)
-            mix.play('bass',b+2,fifth,.85,.35)
-            if i%4 in (0,2):
-                mix.play('bass',b+3.5,root+12,.38,.21)
-        if name=='clubhouse':
-            mix.chord('keys',b,chord,1.34,.21,-.31)
-            mix.chord('keys',b+1.5,chord[1:],.5,.12,-.22,.011)
-            mix.chord('keys',b+(2.5 if i%2 else 3),chord[:-1],.54,.17,-.2,.017)
-            if 8<=i<14:
-                mix.chord('string',b,chord[1:3],3.62,.078,.27)
-        elif name=='practice':
-            mix.chord('keys',b,chord,2.85,.15,-.32)
-            for j,p in enumerate((0,2,3,1,2)):
-                mix.play('mute', b+(0,.5,1.5,2.5,3.5)[j],chord[p],.27,
-                         (.15,.21,.18,.23,.12)[j],.24)
-            if i in (3,7,11,15):
-                mix.hit(b+3.25,'rim',.049,-.31)
-                mix.hit(b+3.5,'rim',.074,-.14)
-        elif name=='match':
-            mix.chord('string',b,(chord[0],chord[2]),3.75,.115,-.19)
-            for j,p in enumerate((0,1,2,1,0,1,3,1)):
-                mix.play('mute', b+j*.5,chord[p]+(12 if 8<=i<12 else 0),.31,
-                         .14 if j%2 else .21,.28 if j%2 else -.28)
-            mix.chord('felt',b+1.5,chord[1:],.77,.145,-.25,.012)
-        elif name=='fairway':
-            mix.chord('string',b-.24,chord[0:3],3.7,.079,-.21)
-            mix.play('bass',b,root,2.6,.29)
-            for j,p in enumerate((0,2,1,3,2,1)):
-                mix.play('nylon',b+(0,.5,1,2,2.5,3.5)[j],chord[p],1.26,.127,.28)
-            if 8<=i<15:
-                mix.hit(b,'kick',.125)
-                mix.hit(b+1.78,'brush',.009,-.28)
-        elif name=='green':
-            mix.chord('string',b-.35,chord[:3],3.84,.054,-.28,.11)
-            mix.play('keys',b,root+12,2.68,.118,-.07)
-            if i%2==0:
-                mix.play('bell',b+1.5,chord[-1]+12,2.3,.048,.32)
+            kicks = [[0, 0.75, 2, 2.75], [0, 1.5, 2.5, 3.75]][i % 2]
+        for a in kicks:
+            kick(bar + a, 0.64 if light else 0.85 if a % 1 else 1)
+        if not light:
+            for j in (1, 3):
+                snare(bar + j, 1 if j == 3 else 0.94)
+        else:
+            hit(bar + 2, 37, 70)
+        for j in range(8):
+            a = j / 2
+            off = 0.014 if j % 2 else 0
+            if light and j % 2 == 0:
+                continue
+            hat = 46 if (j in (3, 7) and not light) else 42
+            hit(
+                bar + a,
+                hat,
+                (70 if hat != 46 else 61) + (6 if j % 2 else 0) + (-18 if light else 0),
+            )
+            extra('tick', bar + a, 0.088 if j % 2 else 0.058, 0.23, off)
+            if not light:
+                extra('shaker', bar + a + 0.25, 0.04, -0.31, 0.012)
+        if i in (1, 3, 5, 7, 9):
+            if i in (7, 9):
+                for j, n in enumerate([50, 48, 45, 43]):
+                    hit(bar + 3 + j * 0.25, n, 67 + 9 * j)
             else:
-                mix.play('felt',b+.25,chord[2],1.65,.079,.09)
-                mix.play('felt',b+2,chord[1],1.68,.061,-.03)
+                hit(bar + 2.75, 38, 48)
+                hit(bar + 3.5, 38, 78)
+                hit(bar + 3.75, 38, 61)
+
+
+def seq(k, s, beat, vel, trans=0, offset=0):
+    for event in s.split():
+        a, n, d = event.split('/')
+        put(k, beat + float(a), midi(n) + trans, float(d), vel + (4 if float(d) > 0.5 else 0), offset)
+
+
+def write_parts():
+    rhythm()
+    changes = [
+        ('Bb1', 'D4 F4 A4 C5'),
+        ('C2', 'E4 G4 Bb4 D5'),
+        ('A1', 'C4 E4 G4 B4'),
+        ('D2', 'C4 F#4 A4 E5'),
+        ('G1', 'Bb3 D4 F4 A4'),
+        ('C2', 'Bb3 E4 G4 D5'),
+        ('F1', 'A3 D4 G4 C5'),
+        ('F1', 'A3 Eb4 G4 C5'),
+        ('Bb1', 'D4 F4 A4 C5'),
+        ('C2', 'E4 G4 Bb4 D5'),
+        ('F1', 'A3 C4 D4 G4'),
+        ('F1', 'A3 D4 G4 C5'),
+    ]
+    # Melody notation within each bar is beat / note / duration in beats.
+    hooks = [
+        '0/F4/.39 .75/Bb4/.2 1/D5/.34 1.5/C5/.84 2.75/A4/.2 3/F4/.35 3.5/G4/.36',
+        '0/G4/.65 .75/E4/.19 1/F4/.23 1.5/G4/.42 2.5/C5/.32 3/Bb4/.38 3.5/G4/.23',
+        '0/E4/.42 .75/A4/.19 1/C5/.31 1.5/B4/.77 2.75/A4/.19 3/G4/.26 3.5/E4/.25',
+        '0/F#4/.83 1/A4/.37 1.5/C5/.45 2.25/D5/.17 2.5/E5/.18 2.75/C5/.21 3/A4/.53',
+        '0/G4/.4 .75/Bb4/.2 1/D5/.32 1.5/F5/.85 2.75/E5/.2 3/D5/.31 3.5/Bb4/.22',
+        '0/G4/.45 .75/Bb4/.24 1/C5/.29 1.5/E5/.42 2.5/D5/.26 3/C5/.54',
+        '0/A4/.74 1/C5/.44 1.5/G4/.53 2.5/F4/1',
+        '.5/A4/.39 1/C5/.3 1.5/Eb5/.48 2.5/C5/.25 3/A4/.38 3.5/F4/.42',
+        '0/F4/.39 .75/Bb4/.2 1/D5/.32 1.5/C5/.84 2.75/A4/.2 3/F4/.35 3.5/G4/.37',
+        '0/E4/.44 .5/G4/.4 1/Bb4/.34 1.5/C5/.35 2/D5/.19 2.25/E5/.21 2.5/F5/.39 3/G5/.45',
+        '0/A5/.65 .75/G5/.21 1/F5/.4 1.5/C5/.41 2/A4/.28 2.75/C5/.19 3/D5/.34 3.5/E5/.31',
+        '0/F5/.37 .75/C5/.36 1.5/F5/1.68',
+    ]
+    # A second chorus answers the horns with electric piano and mallets.
+    hooks += [
+        '0/D5/.54 1/Bb4/.25 1.5/F4/.33 2.5/G4/.36 3/A4/.52',
+        '.5/G4/.41 1/E4/.26 1.5/D4/.38 2/E4/.25 2.75/G4/.51 3.5/Bb4/.29',
+        '0/C5/.66 1/E5/.26 1.5/B4/.63 2.75/G4/.29 3/A4/.63',
+        '0/A4/.37 .75/C5/.24 1.5/D5/.37 2.5/E5/.29 3/F#5/.38 3.5/A4/.24',
+        '0/Bb4/.55 .75/D5/.22 1/F5/.67 2.5/D5/.39 3/A4/.65',
+        '.5/G4/.35 1/Bb4/.31 1.5/D5/.37 2.5/C5/.66 3.5/Bb4/.32',
+        '0/A4/1.31 1.5/G4/.68 2.5/D4/.22 3/F4/.66',
+        '.5/G4/.4 1/A4/.24 1.5/C5/.46 2.5/Eb5/.35 3/F5/.49 3.5/A4/.26',
+        hooks[0],
+        hooks[9],
+        hooks[10],
+        '0/F5/.42 .75/C5/.34 1.5/F5/.81 3/Eb5/.29 3.5/C5/.38',
+    ]
+    for measure, (r, voicing) in enumerate(changes * 2):
+        i = measure % 12
+        a = 4 * measure
+        root = midi(r)
+        h = notes(voicing)
+        if i not in (6, 7) and not 12 <= measure < 20:
+            seq('brass', hooks[measure], a, 104)
+            seq('sax', hooks[measure], a, 101, -12, 0.013)
         else:
-            mix.play('bass',b,root,1.94,.32)
-            mix.chord('string',b-.2,chord,3.45,.117,-.31)
-            mix.chord('keys',b,chord,2,.155,-.32)
-            mix.chord('nylon',b+2.5,chord[1:],1.36,.118,.18,.052)
-            mix.hit(b+1.68,'brush',.012,.38)
-            mix.hit(b,'kick',.245)
-            mix.hit(b+2.5,'kick',.11)
-    if name=='clubhouse':
-        lead(mix,'nylon',[
-            '.5/F#4/.64 1.5/A4/.52 2/E5/1.55 4.5/D5/.8 5.5/B4/1.34',
-            '0/B4/.6 .75/A4/.41 1.5/F#4/1.1 3/G4/.56 4.5/E4/1.5',
-            '1/A4/.54 1.5/C#5/.44 2/E5/.65 3/F#5/1.1 5/D5/.78 6/B4/1.25',
-            '.5/A4/.7 1.5/F#4/1.16 3/G4/.44 4/E4/1.6 7/D4/.56',
-            '0/G4/.95 1/E4/.6 2/D4/1 4/B3/.7 5/D4/.73 6/A4/.92',
-            '.5/F#4/1.38 2/A4/.65 3/C#5/.6 4/B4/.75 5.5/F#4/1.6',
-            '0/G4/.7 1/B4/.42 1.5/E5/1.6 4/D5/.91 5/C#5/1.58',
-            '0/A4/.63 1/F#4/.42 1.5/E4/.4 2/D4/1.68 6.5/E4/.75',
-        ],.3,.13)
-    elif name=='practice':
-        lead(mix,'felt',[
-            '.5/D5/.6 1.5/B4/.44 2/A4/.59 3/B4/.5 4.5/A4/1.05 6/F#4/.67',
-            '0/G4/.45 .5/A4/.58 1.5/B4/.72 3/D5/.43 4/C#5/1 5/E5/.56 6/A4/.56',
-            '.5/D5/.63 1.5/B4/.41 2/A4/.58 3/B4/.43 4.5/C#5/.64 5.5/F#5/.54 6/E5/.92',
-            '0/D5/1 1/B4/.5 2/F#4/.6 4/A4/.63 4.75/B4/.46 5.5/D5/.82',
-            '0/E4/.41 1/G4/.4 2/B4/.6 3/A4/.38 4/D5/1.17 6/A4/.54',
-            '0/B4/.45 .5/D5/.64 1.5/A4/.6 3/G4/.6 4/G#4/.7 5/B4/.75 6/E5/1.18',
-            '.5/D5/.8 1.5/B4/.45 2/G4/.66 3/B4/.4 4/A4/.94 5/E4/.44 6/C#4/.92',
-            '0/D4/.81 1/F#4/.48 1.5/A4/.45 2/E5/1.4 4/D5/1.7',
-        ],.28,-.07)
-    elif name=='fairway':
-        lead(mix,'felt',[
-            '.5/D4/1.2 2/F#4/.7 3/A4/1.27 5/B4/.62 6/D5/1.24',
-            '0/A4/1.35 2/F#4/.8 3/D4/.72 4/E4/2.2',
-            '1/F#4/.74 2/A4/.66 3/B4/.48 4/D5/1.68 6/A4/1.27',
-            '.5/G4/1.4 2/E4/1.44 5/D4/1.4',
-            '0/F#4/1 1/A4/.72 2/E5/1.7 4/D5/.94 5/B4/1.54',
-            '0/G4/.68 1/A4/.52 2/E4/1.6 4/D4/.66 5/B3/.62 6/D4/1.27',
-            '0/B3/1.38 2/D4/1 3/F#4/.6 4/A4/2.13',
-            '1/B4/.77 2/D5/1.04 4/A4/1.32 6/E4/.91',
-        ],.265,-.11)
-        leaves(mix,.016)
-    elif name=='match':
-        lead(mix,'keys',[
-            '0/F#4/.67 1.5/B4/.44 2/D5/1.05 4.5/B4/1.2 6/A4/.52',
-            '0/F#4/.65 1.5/A4/.46 2/E5/1.24 4.5/C#5/1 6/E4/.8',
-            '0/F#4/.66 1.5/B4/.44 2/D5/1 4.5/G4/.77 5.5/B4/.5 6/D5/.76',
-            '0/E5/.71 1/D5/.86 2/B4/1 4/A#4/1.18 6/F#4/.88',
-            '.5/B4/.5 1.5/D5/.6 2/F#5/1 4/E5/.71 5/D5/.73 6/A4/.87',
-            '1/B4/.63 2/D5/.86 3/B4/.77 4.5/A4/.58 6/E4/1.5',
-            '0/G4/.53 1.5/B4/.61 2/D5/.82 4.5/B4/.87 6/G4/.58',
-            '0/F#4/1.24 2/D4/.91 4/C#4/1.38 6/A#3/.55',
-        ],.33,-.07)
-    elif name=='podium':
-        lead(mix,'felt',[
-            '0/D4/.64 .75/F#4/.43 1.5/A4/.45 2/E5/1.5 4/C#5/1 5/A4/.63 6/E4/1.25',
-            '0/F#4/.88 1/B4/.62 2/D5/1.7 4.5/B4/.51 5.5/G4/1.37',
-            '0/A4/.63 1/D5/.56 2/F#5/1.53 4/E5/1.2 6/B4/.92',
-            '0/A4/1.34 2/E4/.79 3/C#4/.56 4/D4/2',
-            '.5/G4/.61 1.5/A4/.51 2/B4/1 3/D5/.54 4/A4/1.51 6/F#4/.95',
-            '0/E4/.72 1/G4/.61 2/B4/.88 3/D5/.61 4/C#5/1 5/A4/.72 6/E4/1',
-        ],.32,.12)
-    else:
-        lead(mix,'felt',[
-            '.5/F#4/2.1 3/A4/.98 4/E5/2.52',
-            '.5/D5/1.7 2.5/A4/2.1 6/F#4/1.55',
-            '1/B4/1.7 3/D5/.95 4/E5/2.1 6.5/B4/.94',
-            '1/A4/1.81 3/F#4/.91 5/E4/2.4',
-        ],.114,.16)
-        leaves(mix,.009)
-    mix.room(2.95 if name in ('green','fairway','podium') else 1.58, .247 if name=='green' else .173)
-    mix.write(name,{'green':.067,'fairway':.107}.get(name,.126))
+            seq('keyslead', hooks[measure], a, 100)
+        if i in (1, 3, 4, 5, 8, 9, 10, 11) and not 12 <= measure < 20:
+            seq('lead', hooks[measure], a, 88, 0, 0.007)
+        if i == 11:
+            rh = [(0, 0, 0.36), (0.75, 7, 0.4), (1.5, 0, 1.9)]
+        elif i in [6, 7]:
+            rh = [(0, 0, 1.47), (1.5, 7, 0.67), (2.5, 12, 0.33), (3, 7, 0.67)]
+        elif i % 2:
+            rh = [
+                (0, 0, 0.67),
+                (0.75, 0, 0.22),
+                (1, 12, 0.24),
+                (1.5, 7, 0.61),
+                (2.5, 12, 0.41),
+                (3, 7, 0.39),
+                (3.5, midi(changes[i + 1][0]) - root + 1, 0.39),
+            ]
+        else:
+            rh = [
+                (0, 0, 0.64),
+                (0.75, 12, 0.26),
+                (1.5, 7, 0.33),
+                (2, 0, 0.48),
+                (2.75, 12, 0.26),
+                (3, 10 if i == 4 else 9, 0.22),
+                (3.5, 7, 0.29),
+            ]
+        for j, k, d in rh:
+            put('bass', a + j, root + k, d, 100 if j % 1 == 0 else 90)
+        for j in ([0, 0.75, 1.5] if i == 11 else ([0, 2.5] if i in (6, 7) else [0, 1.5, 2.25, 3.5])):
+            put('keys', a + j, h, 2 if i == 11 and j > 1 else 0.52 if j % 1 == 0 else 0.26, 91)
+        if i in (6, 7):
+            continue
+        for j in ([0, 0.75, 1.5] if i == 11 else [0.5, 1.25, 1.75, 2.5, 3, 3.25]):
+            put(
+                'guitar',
+                a + j,
+                h[1:],
+                0.116 if j % 1 != 0.5 else 0.19,
+                88 if j % 1 == 0.5 else 66,
+                0.01,
+            )
+            if j in (0.5, 2.5):
+                put('gtr2', a + j, [x - 12 for x in h], 0.16, 77)
+        for j in (0, 1.5, 3):
+            if i in (4, 5, 8, 9, 10) and j in (0, 3) or i == 11 and j != 3:
+                put(
+                    'brasslo', a + j, [x - 12 for x in h[:3]], 0.34 if i != 11 or j != 1.5 else 1.37, 95
+                )
+    for measure in range(BARS):
+        a = measure * 4
+        i = measure % 12
+        root, voicing = changes[i]
+        h = notes(voicing)
+        for j in (0, 1.5, 2.5):
+            put(
+                'softbass',
+                a + j,
+                midi(root) + (7 if j == 1.5 else 12 if j else 0),
+                1.18 if j == 0 else 0.64,
+                82,
+            )
+        put('brush', a, 36, 0.31, 68)
+        put('brush', a + 2, 37, 0.2, 61)
+        for j in (0.5, 1.5, 2.5, 3.5):
+            put('brush', a + j, 42, 0.21, 55)
+        for j in range(8):
+            put(
+                'strings',
+                a + j / 2,
+                h[[0, 2, 1, 3, 0, 2, 3, 2][j]] - 12,
+                0.32,
+                88 if j % 2 == 0 else 76,
+            )
+        for j in (0, 1.5, 3):
+            put('swell', a + j, [h[0], h[2]], 0.76 if j == 0 else 0.45, 85)
+        seq('full', hooks[measure], a, 95)
+        # Wider gaps between phrases leave space for the swing and the putt.
+        if i % 2 == 0:
+            seq('answer', hooks[measure], a, 86)
+        for j in (0, 2.5):
+            put('bed', a + j, h, 2.2 if j == 0 else 1.24, 70)
+        for j in (0, 0.75, 1.5, 2.5, 3.25):
+            put('clav', a + j, h[:2], 0.13, 90 if not j else 74, 0.008)
+
+
+def render_stems(player):
+    def part(k, program, v, pan=0, low=90, high=14900, dist=0):
+        x = player.produce(events[k], LENGTH, program) if program is not None else beat_track
+        if dist:
+            x = np.tanh(x / scale(x) * dist)
+        x = band(x, low, high)
+        return x * (db(v) / scale(x)) * np.sqrt([1 - pan, 1 + pan])
+
+    drums = part('kit', -1, -18.4, low=43) + part('beat', None, -17.6, low=41)
+    horns = (
+        part('brass', 56, -20.4, -0.13, 290)
+        + part('sax', 66, -23, 0.16, 158)
+        + part('lead', 57, -28, 0.27, 228)
+    )
+    stabs = part('brasslo', 61, -27, 0.12, 151)
+    vibes = part('keyslead', 11, -20, 0.02, 195)
+    keys = part('keys', 4, -24, -0.39, 153)
+    guitar = part('guitar', 28, -28, 0.44, 295) + part('gtr2', 27, -27.3, 0.14, 238)
+    bass = part('bass', 36, -16.8, 0, 40, 7040, 0.47)
+    rim = part('brush', -1, -20.4, low=45)
+    soft = part('softbass', 33, -19, 0, 44, 4200)
+    warm = part('bed', 4, -24, -0.18, 148)
+    mallets = part('answer', 11, -22, 0.15, 240, 9800)
+    nylon = part('full', 24, -20, 0.07, 154)
+    clav = part('clav', 7, -24, 0.28, 265)
+    organ = part('full', 17, -22, -0.12, 220, 10200)
+    strings = part('strings', 45, -22, 0.19, 128)
+    section = part('swell', 48, -24, 0.22, 224)
+    bells = part('full', 9, -27, -0.25, 550)
+    # Lead, rhythm section, bass, accompaniment, room send, mastering level.
+    return {
+        'clubhouse': (horns + stabs + vibes, drums, bass, keys + guitar, 0.18, 0.137),
+        'practice': (
+            organ + 0.68 * nylon + 0.51 * stabs,
+            0.96 * drums,
+            bass,
+            clav + 0.88 * guitar + 0.62 * keys,
+            0.13,
+            0.13,
+        ),
+        'fairway': (
+            nylon + 0.48 * mallets,
+            rim + 0.37 * drums,
+            soft,
+            warm + 0.92 * guitar + 0.26 * clav,
+            0.19,
+            0.11,
+        ),
+        'match': (
+            0.7 * horns + stabs + 0.82 * vibes,
+            drums + 0.32 * rim,
+            bass,
+            strings + 0.64 * keys + 0.7 * section,
+            0.12,
+            0.133,
+        ),
+        'green': (mallets + 0.24 * nylon, 0.62 * rim, 0.8 * soft, warm + 0.21 * keys, 0.25, 0.081),
+        'podium': (
+            horns + 1.32 * stabs + 0.93 * vibes + bells,
+            drums,
+            bass,
+            section + 0.9 * keys + 0.55 * guitar,
+            0.2,
+            0.137,
+        ),
+    }
+
+
+def export(name, mel, drums, bass, pads, depth, level):
+    space = ambience(mel + 0.68 * pads, 0.97) * depth
+    grooves = np.ones(LENGTH)
+    envelope = 0.17 * np.exp(-clock(0.4) / 0.048)
+    for beat in nsteps:
+        start = round(beat * BEAT * SR)
+        grooves[start : start + len(envelope)] -= envelope
+    score = band(drums + (bass + mel + pads + space) * grooves[:, None], 34, 17800)
+    score[: LENGTH - FRAMES] += score[FRAMES:]
+    score = score[:FRAMES]
+    score = np.tanh(score / scale(score) * 0.263)
+    score *= min(level / rms(score), 0.83 / np.max(abs(score)))
+    edge = sm(np.linspace(0, 1, round(SR * 0.002)))[:, None]
+    score[: len(edge)] *= edge
+    score[-len(edge) :] *= edge[::-1]
+    subprocess.run(
+        [
+            'ffmpeg',
+            '-v',
+            'error',
+            '-y',
+            '-f',
+            's16le',
+            '-ar',
+            str(SR),
+            '-ac',
+            '2',
+            '-i',
+            'pipe:0',
+            '-map_metadata',
+            '-1',
+            '-c:a',
+            'libmp3lame',
+            '-b:a',
+            '128k',
+            '-write_xing',
+            '1',
+            str(OUT / (name + '.mp3')),
+        ],
+        input=np.rint(score * 32767).astype('<i2').tobytes(),
+        check=True,
+    )
+    print(name, FRAMES / SR, rms(score), np.max(abs(score)), flush=True)
 
 
 def preview(names):
@@ -397,23 +546,37 @@ def preview(names):
     filters = []
     for i, name in enumerate(names):
         args.extend(['-i', str(OUT / f'{name}.mp3')])
-        filters.append(f'[{i}]atrim=end=7,asetpts=PTS-STARTPTS,'
-                       f'afade=t=in:d=0.12,afade=t=out:st=6.4:d=0.6[s{i}]')
+        filters.append(
+            f'[{i}]atrim=end=7,asetpts=PTS-STARTPTS,'
+            f'afade=t=in:d=0.12,afade=t=out:st=6.4:d=0.6[s{i}]'
+        )
     inputs = ''.join(f'[s{i}]' for i in range(len(names)))
     filters.append(f'{inputs}concat=n={len(names)}:v=0:a=1')
     destination = OUT.parents[1] / 'preview' / 'score.mp3'
     destination.parent.mkdir(exist_ok=True)
-    subprocess.run(args + ['-filter_complex', ';'.join(filters), '-codec:a', 'libmp3lame',
-                           '-b:a', '144k', str(destination)], check=True)
+    subprocess.run(
+        args
+        + [
+            '-filter_complex',
+            ';'.join(filters),
+            '-codec:a',
+            'libmp3lame',
+            '-b:a',
+            '144k',
+            str(destination),
+        ],
+        check=True,
+    )
 
 
-if __name__=='__main__':
-    OUT.mkdir(parents=True,exist_ok=True)
-    scenes=['confirm','birdie','reward','clubhouse','practice','fairway','match','green','podium']
-    for title in sys.argv[1:] or scenes:
-        rng = np.random.default_rng(951+scenes.index(title))
-        voice.cache_clear()
-        kit.cache_clear()
-        (sting if title in scenes[:3] else compose)(title)
-    if len(sys.argv) == 1:
-        preview(scenes[3:])
+if __name__ == '__main__':
+    OUT.mkdir(parents=True, exist_ok=True)
+    write_parts()
+    player = Player()
+    try:
+        scores = render_stems(player)
+    finally:
+        player.close()
+    for name, mix in scores.items():
+        export(name, *mix)
+    preview(scores)

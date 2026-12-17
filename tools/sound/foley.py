@@ -94,6 +94,8 @@ class Take:
         if not (np.isfinite(magnitude) and magnitude > 0 and 0 < peak < 1):
             raise ValueError(f'Invalid output for {name}')
         pcm = np.rint(stereo * (peak * 32767 / magnitude)).astype(np.int16)
+        if name is None:
+            return pcm
         wavfile.write(OUT / f'{name}.wav', RATE, pcm)
         at = np.argmax(np.max(abs(pcm), axis=1)) / RATE
         print(f'{name:8} {len(pcm)/RATE:.3f} s   peak {peak:.2f} at {at*1000:6.2f} ms')
@@ -210,7 +212,7 @@ def wood():
     s.texture(.3, .23, 1690, 5020, .17, 1.6)
     s.body(.4, .56, [(311, 4.2, .69), (522, 3.6, .53), (965, 2.4, -.26)], .14)
     s.texture(8, .18, 230, 1490, .44, 2.3)
-    s.finish('wood', .18, .26)
+    return s.finish(None, .18, .26)
 
 
 if __name__ == '__main__':
@@ -222,4 +224,3 @@ if __name__ == '__main__':
     ground(False)
     ground(True)
     water()
-    wood()

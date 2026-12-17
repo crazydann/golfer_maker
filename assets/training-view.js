@@ -339,7 +339,10 @@ const TrainingView = (() => {
   function start(index, displayed) {
     const now = Date.now()
     if (displayed !== day(now) || !Training.start(state, index, now)) return open()
-    if (save()) usage.record('training_started')
+    if (save()) {
+      usage.record('training_started')
+      playCue('start')
+    }
     render()
     open(index)
   }

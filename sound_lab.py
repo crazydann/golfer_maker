@@ -9,9 +9,9 @@ from shutil import which
 
 from playwright.sync_api import sync_playwright
 
-CLIPS = ("driver", "iron", "putt", "cup", "grass", "sand", "water", "wood", "confirm", "birdie", "reward")
+CLIPS = ("driver", "iron", "putt", "cup", "grass", "sand", "water", "wood", "start", "confirm", "birdie", "reward")
 MUSIC = ("clubhouse", "practice", "fairway", "match", "green", "podium")
-TESTS = ("preview", "late", "overlap", "burst", "muted", "cancel", "stop", "blocked", "pending")
+TESTS = ("birdie-drop", "preview", "late", "overlap", "burst", "muted", "cancel", "stop", "blocked", "pending")
 MIXER = """
 window.makeGraph = (output, name) => {
   const sources = [], tracks = []
@@ -27,6 +27,11 @@ window.makeGraph = (output, name) => {
     decodeAudioData(...args) { return output.decodeAudioData(...args) }
     createBufferSource() {
       const source = output.createBufferSource()
+      const start = source.start.bind(source)
+      source.start = (...args) => {
+        source.started = args
+        return start(...args)
+      }
       sources.push(source)
       return source
     }
@@ -52,7 +57,7 @@ window.makeGraph = (output, name) => {
 RENDER = """
 async ([name, rate, exportPcm]) => {
   const output = new OfflineAudioContext(2, 3 * rate, rate)
-  const { audio, wake, tracks } = makeGraph(output, name)
+  const { audio, wake, tracks, sources } = makeGraph(output, name)
   audio.setMusic(0)
   audio.setLevel(['overlap', 'burst'].includes(name) ? 1 : 0.65)
   audio.unlock()
@@ -74,6 +79,9 @@ async ([name, rate, exportPcm]) => {
     cancel = audio.impact(0.15, 'driver')
     pause = output.suspend(0.111)
   } else audio.cue(name)
+  if (name === 'birdie-drop' &&
+      (sources.length !== 2 || Math.abs(sources[1].started[0] - sources[0].started[0] - 0.395) > 0.001))
+    throw new Error('Birdie should follow the cup')
 
   const rendered = output.startRendering()
   if (pause) {
@@ -179,6 +187,8 @@ async rate => {
   await change
   audio.setLevel(0)
   await audio.scene('green')
+  const [when, offset] = sources.filter(s => s.loop).at(-1).started
+  if (!(Math.abs(when - offset) < 1 / rate)) throw new Error('Scene change lost the beat')
   await output.resume()
   await stop
   audio.stop()
@@ -227,10 +237,11 @@ async () => {
     }
     const late = audio.scene('clubhouse')
     await audio.scene('green')
+    const green = sources[0].buffer
     await audio.scene('match')
     release()
     await late
-    if (sources.length !== 1 || Math.abs(sources[0].buffer.duration - 32) > 0.1)
+    if (sources.length !== 1 || sources[0].buffer !== green)
       throw Error('Stale scene replaced the green')
   } finally {
     window.fetch = original
@@ -271,7 +282,7 @@ def check(page, rate, export):
     assert results["confirm"]["peak"] < results["birdie"]["peak"] < results["iron"]["peak"]
     for name in MUSIC:
         r = page.evaluate(RENDER_MUSIC, [name, rate])
-        assert r["seconds"] > 20 and r["width"] > 0.01, (name, r)
+        assert abs(r["seconds"] - 96 * 60 / 126) < 0.03 and r["width"] > 0.01, (name, r)
         assert 0.03 < r["rms"] < 0.2 and r["peak"] < 0.98, (name, r)
         assert r["seam"] < 0.02 and r["gap"] < 0.35, (name, r)
         assert 0.01 < r["level"] < 0.2 and r["residual"] < 0.0001, (name, r)

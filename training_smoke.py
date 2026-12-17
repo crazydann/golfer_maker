@@ -217,9 +217,17 @@ def check(browser):
     assert page.locator(pick).count() == 5
     tap(select)
     assert saved() == initial
+    # Attempting the same active training twice must play just one start cue.
+    page.evaluate("""() => {
+        window.trainingCues = []
+        const cue = CourseAudio.cue
+        CourseAudio.cue = name => { trainingCues.push(name); return cue(name) }
+    }""")
     waiting = begin(1)
     due = page.locator("#training .training-time").inner_text()
     assert "오늘 23:41" in due and "한국 시간" in due, due
+    page.evaluate("i => actions.trainStart(i, Training.day(Date.now()))", index)
+    assert page.evaluate("trainingCues") == ["start"]
     tap(back)
     marked(detail)
     assert saved() == waiting

@@ -30,7 +30,7 @@ def check(browser):
       AudioBufferSourceNode.prototype.start = function (...args) {
         const result = start.apply(this, args)
         if (this.loop) {
-          started.music.push(this.buffer.duration)
+          started.music.push({when: args[0], offset: args[1], duration: this.buffer.duration})
           playingLoops++
           this.addEventListener('ended', () => playingLoops--, {once: true})
         } else started.effects.push(this.buffer.duration)
@@ -156,6 +156,9 @@ def check(browser):
     action("putt")
     page.wait_for_function("n => started.music.length > n && playingLoops === 1", arg=before_green)
     assert "green.mp3" in tracks, tracks
+    previous, current = page.evaluate("started.music.slice(-2)")
+    expected = (previous["offset"] + current["when"] - previous["when"]) % current["duration"]
+    assert abs(current["offset"] - expected) < 0.001, (previous, current)
     tap("#putt-hit")
     assert page.evaluate("started.effects") == []
     assert page.evaluate("playingLoops === 1")

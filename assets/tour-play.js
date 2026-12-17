@@ -359,14 +359,16 @@ const TourPlay = (() => {
     if (T.done(TourView.current())) TourView.completed()
     render(TourView.current())
     // Only the first putt is animated. A tap-in counted in the summary has no drop.
-    const { putts, result } = active.hole
+    const { putts, result, strokes, par } = active.hole
+    const drop = strokes < par ? 'birdie-drop' : 'cup'
     if (!putts) {
-      if (result.lie !== 'green') playCue('cup') // Holed the automatic recovery.
+      if (result.lie !== 'green') playCue(drop) // Holed the automatic recovery.
+      else if (strokes < par) playCue('birdie') // The ball already dropped at arrival.
       return
     }
-    if (reducedMotion.matches && putts === 1) return playCue('cup')
+    if (reducedMotion.matches && putts === 1) return playCue(drop)
     playCue('putt')
-    if (putts === 1) Field.cueAtEnd(popup.querySelector('.tp-green animate[attributeName="r"]'), 'cup')
+    if (putts === 1) Field.cueAtEnd(popup.querySelector('.tp-green animate[attributeName="r"]'), drop)
   }
 
   const actions = {

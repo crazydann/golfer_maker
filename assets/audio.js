@@ -2,12 +2,14 @@
 
 // Original sounds rendered by tools/sound. All playback shares one mobile audio session.
 const CourseAudio = (() => {
-  const cues = ['driver', 'iron', 'putt', 'cup', 'grass', 'sand', 'water', 'wood', 'confirm', 'birdie', 'reward']
+  const cues = ['driver', 'iron', 'putt', 'cup', 'grass', 'sand', 'water', 'wood', 'start', 'confirm', 'birdie', 'reward']
   const scores = ['clubhouse', 'practice', 'fairway', 'match', 'green', 'podium']
-  const clips = new Map(), loading = new Map(), active = new Map(), positions = new Map()
+  const clips = new Map(), loading = new Map(), active = new Map()
   const retiring = new Set()
   const noop = () => {}
   let context, bus, music, duck, waking, track, desired
+  // All six Birdie Club arrangements share the same 24 bars at 126 BPM.
+  let pausedAt = 0
   let level = 0.65, musicLevel = 0.18
   // Independent of the random draws for the golfer's results.
   let seed = Date.now() | 1
@@ -74,9 +76,9 @@ const CourseAudio = (() => {
 
   function fadeOut(seconds) {
     if (!track) return
-    const { source, envelope, name, origin } = track
+    const { source, envelope, origin } = track
     const now = context.currentTime
-    positions.set(name, (now - origin) % source.buffer.duration)
+    pausedAt = (now - origin) % source.buffer.duration
     envelope.gain.setTargetAtTime(0, now, seconds / 6)
     source.stop(now + seconds)
     retiring.add(track)
@@ -106,11 +108,12 @@ const CourseAudio = (() => {
       source.loop = true
       const envelope = gain(duck, 0)
       source.connect(envelope)
-      const offset = positions.get(name) || 0
       const now = context.currentTime
+      // Sample the playhead after decoding so a slow fetch cannot shift the beat.
+      const offset = (track ? now - track.origin : pausedAt) % buffer.duration
       source.start(now, offset)
       fadeOut(0.9)
-      envelope.gain.setTargetAtTime(1, now, 0.22)
+      envelope.gain.setTargetAtTime(1, now, 0.15)
       const next = { name, source, envelope, origin: now - offset }
       source.onended = () => {
         retiring.delete(next)
@@ -167,7 +170,7 @@ const CourseAudio = (() => {
       if (!buffer || active.get(name) !== cancel || context.state !== 'running' || elapsed > 0.35) return remove()
       try {
         const lead = name === 'driver' || name === 'iron' ? 0.15 : 0
-        const rate = ['confirm', 'birdie', 'reward'].includes(name) ? 1 : 1 + 0.012 * scatter()
+        const rate = ['wood', 'start', 'confirm', 'birdie', 'reward'].includes(name) ? 1 : 1 + 0.012 * scatter()
         const remaining = Math.max(0, delay - elapsed)
         const now = context.currentTime
         when = now + Math.max(0, remaining - lead / rate)
@@ -209,6 +212,11 @@ const CourseAudio = (() => {
     return play(name, Number.isFinite(leadSeconds) ? leadSeconds : 0)
   }
   function cue(name) {
+    if (name === 'birdie-drop') {
+      const cup = play('cup')
+      const chime = play('birdie', 0.395)
+      return () => { cup(); chime() }
+    }
     if (name === 'preview') return play('confirm')
     return cues.includes(name) ? play(name) : noop
   }

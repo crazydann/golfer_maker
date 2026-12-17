@@ -130,7 +130,8 @@ def check(browser):
         page.on("response", lambda r: errors.append((r.status, r.url)) if r.status >= 400 else None)
         for path in [
             "", "sw.js", "app.js", "firestore.rules", "setup.html",
-            "preview/field.mp3", "preview/score.mp3", "preview/practice.mp4", "preview/swing.mp4",
+            "preview/field.mp3", "preview/score.mp3", "preview/birdie-club.mp3",
+            "preview/practice.mp4", "preview/swing.mp4",
         ]:
             response = context.request.get(urljoin(SITE, path), headers={"Cache-Control": "no-cache"})
             assert response.ok, (response.status, response.url)

@@ -1,7 +1,7 @@
 // Only handle this game's files. Other projects on the same Pages origin are independent.
 const root = self.registration.scope
 const prefix = 'golfer-maker:' + root + ':'
-const version = 45
+const version = 46
 const cacheName = prefix + version
 const shell = [
   './',
@@ -32,6 +32,7 @@ const shell = [
   'assets/sound/putt.wav',
   'assets/sound/reward.wav',
   'assets/sound/sand.wav',
+  'assets/sound/start.wav',
   'assets/sound/water.wav',
   'assets/sound/wood.wav',
   'vendor/auto-update.js',

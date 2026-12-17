@@ -1,0 +1,188 @@
+/* Keep the two social shortcuts together, even on days without an invitation. */
+.club-home .club-events .invite-link {
+  grid-column: 1 / -1;
+  min-height: 66px;
+}
+.club-home .club-events .social-shortcut {
+  --course: url(daily/morning.webp);
+}
+.club-home .club-events .friend-link b {
+  flex-wrap: wrap;
+}
+.social-count {
+  color: #f9dfa8;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  font-size: .9rem;
+  font-weight: 620;
+}
+
+/* One featured route and a compact, divided menu. */
+.lounge,
+.lounge-grid,
+.lounge-rival,
+.lounge-empty,
+.social-empty {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.lounge-hero {
+  min-height: 134px;
+  justify-content: space-between;
+  text-align: left;
+  border-radius: 19px;
+  padding: 17px 18px;
+  color: #fffbed;
+  border: 1px solid #f5d8a570;
+  background:
+    linear-gradient(90deg, #071e17ee, #071c15ad 43%, #0f22130d 88%),
+    linear-gradient(0deg, #09251d7d, transparent 67%),
+    url(holes/1.webp) center 55% / cover;
+  text-shadow: 0 1px 5px #041612b0;
+}
+.lounge-hero > span {
+  font-weight: 500;
+  font-size: .94rem;
+}
+#friendly .lounge-hero small {
+  display: block;
+  color: var(--match-foil);
+  font-weight: 630;
+  letter-spacing: .025em;
+}
+.lounge-hero b {
+  display: block;
+  font-size: 1.65rem;
+  letter-spacing: -.04em;
+  line-height: 1.25;
+  margin: 4px 0 6px;
+}
+.lounge-hero .glyph {
+  box-sizing: content-box;
+  padding: 10px;
+  border-radius: 50%;
+  background: #f5ddaa;
+  color: #0e2922;
+}
+.lounge-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  border-radius: 17px;
+  background: var(--match-glaze);
+  border: 1px solid var(--match-rule);
+}
+#friendly .lounge-grid > button {
+  position: relative;
+  display: grid;
+  justify-content: start;
+  align-content: start;
+  gap: 5px;
+  padding: 13px 15px;
+  text-align: left;
+  color: var(--ink);
+  background: transparent;
+  border-radius: 13px;
+  border: 0;
+}
+#friendly .lounge-grid > button::after {
+  content: '';
+  position: absolute;
+  inset: 0 -1px -1px 0;
+  border-right: 1px solid var(--match-rule);
+  border-bottom: 1px solid var(--match-rule);
+  pointer-events: none;
+}
+#friendly .lounge-grid > button:nth-child(even)::after { border-right: 0; }
+#friendly .lounge-grid > button:nth-last-child(-n+2)::after { border-bottom: 0; }
+#friendly .lounge-grid > button > .glyph:first-child {
+  color: var(--match-foil);
+  stroke-width: 1.55;
+}
+#friendly .lounge-grid .social-link > .glyph:last-of-type { display: none; }
+.lounge-grid .bang {
+  position: absolute;
+  top: 13px;
+  right: 13px;
+}
+#friendly .lounge-grid b {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 1.06rem;
+  letter-spacing: -.02em;
+}
+#friendly .lounge-grid small {
+  display: block;
+  margin-top: 1px;
+  font-size: .87rem;
+  color: #c3d9cf;
+}
+#friendly .lounge .arena-link {
+  background: #d3e9df06;
+  border-color: var(--match-rule);
+}
+#friendly .lounge .arena-link small { color: var(--muted); }
+#friendly .lounge + .friend-sub {
+  margin: 6px 0 0;
+  font-size: 1.06rem;
+  color: var(--ink);
+}
+
+.lounge-rival,
+.lounge-empty,
+.social-empty {
+  padding: 16px;
+  border: 1px solid #d9c4954d;
+  border-radius: 17px;
+  background: linear-gradient(116deg, #1f3d32, #162d26);
+}
+.lounge-empty,
+.social-empty {
+  justify-items: center;
+  text-align: center;
+  padding-block: 21px;
+  gap: 8px;
+}
+.lounge-empty .glyph:first-child { color: var(--gold); }
+.lounge-empty button,
+.social-empty button {
+  margin-top: 7px;
+  width: 100%;
+}
+.lounge-pair {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 5px 15px;
+  flex-wrap: wrap;
+}
+.lounge-pair strong { color: var(--gold); }
+.lounge-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+@media (max-width: 360px) {
+  #friendly .lounge-grid > button { padding: 11px; }
+  #friendly .lounge-grid small { font-size: .83rem; }
+  #friendly .lounge-grid b { font-size: 1rem; }
+  .lounge-rival { padding: 12px; }
+}
+@media (max-width: 385px) {
+  .large .club-events,
+  .large .lounge-grid { grid-template-columns: minmax(0, 1fr); }
+  .large #friendly .lounge-grid > button {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+  }
+  .large #friendly .lounge-grid > button:not(:last-child)::after {
+    border-right: 0;
+    border-bottom: 1px solid var(--match-rule);
+  }
+  .large .lounge-actions { grid-template-columns: minmax(0, 1fr); }
+}

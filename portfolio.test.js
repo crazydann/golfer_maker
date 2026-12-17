@@ -191,7 +191,8 @@ test('sound settings, online matches and tours send only approved categories and
     ['online_filter_selected', 'room_filter', ['all', 'playing', 'waiting', 'finished']],
     ['online_status_viewed', 'room_status', ['playing', 'waiting', 'finished', 'syncing', 'inviting']],
     ...['tour_setup_viewed', 'tour_round_started', 'tour_round_completed'].map(name =>
-      [name, 'tour_type', ['career', 'daily', 'friendly', 'duel', 'weekly']]),
+      [name, 'tour_type', ['career', 'daily', 'friendly', 'duel', 'weekly', 'ghost']]),
+    ['ghost_settled', 'result_band', ['win', 'loss', 'tie']],
     ['arena_settled', 'result_band', ['win', 'loss', 'tie']],
     ['tour_round_resumed', 'half', ['front', 'back']],
     ['tour_round_exited', 'half', ['front', 'back']],

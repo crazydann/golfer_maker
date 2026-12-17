@@ -202,7 +202,7 @@ class Receiver:
             data = gzip.decompress(data)
         payload = json.loads(data) if data else None
         wire = unquote(request.url) + json.dumps(request.headers) + json.dumps(payload)
-        assert not any(value in wire for value in (PRIVATE, MEMBER, CARD, WORKOUT_TIME)), \
+        assert not any(value in wire for value in (PRIVATE, MEMBER, CARD, WORKOUT_TIME, "SyntheticGolfer391")), \
             "Sensitive fixture data or source UID in request"
         # The only reviewed occurrence is the top-level member HTTP V2 user_id.
         expected = 1 if request.url == ENDPOINT and not self.guest else 0
@@ -533,6 +533,13 @@ def competition_replay(page, receiver):
     for scenario, protected in [
         ("stats", "#player-stats .ps-condition strong"),
         ("social", ".rival-compare td b"),
+        ("arena:rivals", ".lounge-rival h3"),
+        ("directory:browse", "#golf-results .gd-row"),
+        ("directory:quick", "#golf-profile tbody td"),
+        ("directory:published", "#golf-publication .gd-check small"),
+        ("ghost:hub", ".ghost-record b"),
+        ("ghost:setup", "#ghost-opponent"),
+        ("ghost:result", "#ghost-board .tv-table strong"),
         ("arena:lobby", ".ar-balance"),
         ("arena:invited", "#arena-detail .ar-cover small"),
         ("arena:setup", "#arena-setup .ar-cover h3 span"),
@@ -543,12 +550,15 @@ def competition_replay(page, receiver):
             page.locator("[data-do=socialPlayer]").tap()
         # The receiver rejects the marker anywhere in an HTTP or Replay payload.
         page.locator(protected).first.evaluate("(node, marker) => node.textContent = marker", PRIVATE)
+        if scenario == "directory:browse":
+            page.locator("#golf-query").fill(PRIVATE)
+            page.locator("#golf-query").press("Enter")
         page.wait_for_timeout(100)
     page.evaluate("window.dispatchEvent(new Event('blur'))")
-    public = {"전체 스탯", "공개 대결 열기", "초대 거절", "결과별 코인 변화", "최종 순위"}
+    public = {"전체 스탯", "공개 대결 열기", "초대 거절", "결과별 코인 변화", "최종 순위", "실력 비슷한 순"}
     until(page, lambda: public <= {s.strip() for s in receiver.additions if isinstance(s, str)},
           "Missing public labels in arena replay")
-    print(SERVICE, "verified personal stats, rival and arena masking with readable controls")
+    print(SERVICE, "verified personal stats, rivals, discovery, ghost and arena masking with readable controls")
 
 
 def guest_entry(browser, query="", standalone=False):

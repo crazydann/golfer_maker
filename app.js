@@ -732,7 +732,7 @@ function records() {
   const shot = g.signature.profile(state)
   const tiles = [
     ['growth', icon('trend', 24), '특기와 성장', nextSpecialty()],
-    ['friends', icon('pair', 24), '친구 대결', FriendlyView.teaser()],
+    ['friends', icon('pair', 24), '대결 라운지', FriendlyView.teaser()],
     ['shotBook', icon('wind', 24), '나의 샷 노트', shot ? shot.title + ' Lv.' + shot.level : '첫 주특기 기록하기'],
     ['markers', Clubhouse.playerPin(), '볼 마커 컬렉션', Club.owned(state).length + ' / ' + Club.markers.length + '개 수집'],
   ]
@@ -1353,6 +1353,9 @@ const actions = {
   ...MemberView.actions,
   ...SocialView.actions,
   ...Arena.actions,
+  ...Ghost.actions,
+  ...GolferDirectory.actions,
+  ...Lounge.actions,
   ...PlayerStats.actions,
   ...InviteGate.actions,
   ...Induction.actions,
@@ -1617,9 +1620,9 @@ function guideDialog() {
         <p>한 종목을 7일, 14일 쉬면 실전 감각이 한 단계씩 떨어져요. 배운 레벨은 유지돼요. 1분 복습이나 관련 일정 한 번으로 회복할 수 있어요.</p>
         <p>능력치가 55, 70, 85에 도달하면 특기가 올라요. 홈에서 ‘성장 보기’를 눌러 다음 목표를 확인하세요.</p>`)}
       ${topic('trophy', '친구와 3홀 대결하기', `
-        <p>홈에서 ‘친구 대결’을 열고 먼저 3홀을 치세요. 초대 링크를 친구에게 보내면 각자 키운 선수로 같은 코스에서 겨룰 수 있어요.</p>
+        <p>홈에서 ‘대결 라운지’를 열고 먼저 3홀을 치세요. 초대 링크를 친구에게 보내면 각자 키운 선수로 같은 코스에서 겨룰 수 있어요.</p>
         <p>친구가 경기를 마치면 결과 링크를 받아 열고 내 순위표에 추가하세요. 단체 채팅방에서는 최신 순위표 링크를 다시 공유하면 최대 4명이 같은 결과를 볼 수 있어요.</p>
-        <p>홈 화면에 설치한 앱에서 플레이 중이라면 ‘친구 대결 → 링크 입력’에 받은 링크를 붙여 넣으세요.</p>`)}
+        <p>홈 화면에 설치한 앱에서 플레이 중이라면 ‘대결 라운지 → 초대·결과 링크 입력’에 받은 링크를 붙여 넣으세요.</p>`)}
       ${topic('pair', '하루 한 홀과 원포인트 레슨', `
         <p>‘하루 한 홀’에서 가상 동반자 서진과 9홀을 돌아보세요. 비긴 홀의 깃발은 다음 홀로 넘어가요. 며칠 쉬어도 기록은 그대로예요.</p>
         <p>‘오늘의 한 수’를 푼 뒤 원포인트 레슨을 받아 보세요. 게임 속 한 주에 한 번, 고른 장면에서 직접 치면 파워·정확도·퍼팅 중 하나가 1 올라요. 다음 일정의 시간과 체력은 그대로예요.</p>`)}

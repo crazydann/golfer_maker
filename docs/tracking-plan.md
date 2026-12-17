@@ -52,7 +52,7 @@
 
 ## 이벤트 관리
 
-`analytics/events.json`의 `defined`에는 실제 호출과 허용 목록이 모두 있는 190개 이름이 있다. 배포와 실제 수신은 따로 확인한다. `planned`는 검토 중인 앱 이벤트 후보로 이 테스트의 수집 범위에서 제외한다. 실험과 가이드·설문은 아래의 SDK 기본 이름을 사용한다. 화면에 없던 광고의 노출이나 권한 없는 계정 동작을 집계하지 않는다. `proposedProperties`는 후보이고 허용 속성은 `analytics/properties.json`에 정의한다.
+`analytics/events.json`의 `defined`에는 실제 호출과 허용 목록이 모두 있는 205개 이름이 있다. 배포와 실제 수신은 따로 확인한다. `planned`는 검토 중인 앱 이벤트 후보로 이 테스트의 수집 범위에서 제외한다. 실험과 가이드·설문은 아래의 SDK 기본 이름을 사용한다. 화면에 없던 광고의 노출이나 권한 없는 계정 동작을 집계하지 않는다. `proposedProperties`는 후보이고 허용 속성은 `analytics/properties.json`에 정의한다.
 
 - `service_opened`는 페이지에서 처음으로 전송에 동의한 상태가 확인된 시점이다. `session_started`는 새 페이지와 30분 이상 활동이 없던 뒤 첫 활동에 기록한다. 연결한 비회원의 공통 기기 ID는 여러 세션에 나타날 수 있다. 회원 유지율, 비회원 세션 수, 연결된 임시 기기 수를 분리한다.
 - `screen_viewed`와 `screen_exited`는 화면이 실제 전환될 때 기록한다. 같은 화면의 재렌더링을 반복 집계하지 않는다. `control_activated`는 사용자가 조작한 사실만 기록한다. 시간이 지났어도 받지 않은 훈련과 실제 수령을 구분한다.
@@ -69,11 +69,11 @@
 
 히트맵에는 홈, 하루 일정, 주간 훈련만 포함한다. 이전 세션은 소급 집계하지 않는다. 실제 수신 여부는 새 리플레이와 히트맵에서 각각 확인한다. `replay_started`는 녹화 시작을 뜻한다.
 
-### v50 전송 검증
+### v51 전송 검증
 
 홈 화면 앱과 브라우저의 재접속은 동의 후 `service_opened`의 `app_version`과 `display_mode`로 구분해 본다. 자동 갱신으로 새 페이지가 열리면 실행이 한 번 더 집계될 수 있다. 같은 페이지에 복귀한 `session_resumed`와 합산해 고유 방문 수로 해석하지 않는다. 설치 확인과 다운로드 완료는 브라우저 QA에서 검증한다.
 
-앱 이벤트와 Web Experiment, Guides & Surveys 신호의 HTTP V2 이벤트 최상위에 `app_version=50.0`을 넣는다. 기존 이벤트 스키마를 유지하고 회원 안내에 새 동의 버전을 적용한다. 릴리스 값은 가이드 대상 조건으로 보내지 않으며 과거 누락값을 추정하지 않는다.
+앱 이벤트와 Web Experiment, Guides & Surveys 신호의 HTTP V2 이벤트 최상위에 `app_version=51.0`을 넣는다. 기존 분석 참여 조건을 유지한다. 공개 골퍼 등록은 회원이 직접 결정하며 분석 참여와 분리한다. 릴리스 값은 가이드 대상 조건으로 보내지 않으며 과거 누락값을 추정하지 않는다.
 
 전송 직전에 동의와 계정, 세션, 온라인 상태를 다시 확인하고 신호별로 허용한 필드명과 형식, 값만 통과시킨다. 리플레이 연결에는 현재 세션에서 확인된 SDK 값만 허용한다. 합성 시험 요청은 `insert_id`로 대조한다. 영구 일련번호를 저장하지 않으며 전송하지 못한 이벤트를 다른 계정에 넘기지 않는다.
 
@@ -91,13 +91,28 @@
 |---|---|
 |친구 관리|고정만 보기와 전체 보기 전환은 `friend_filter_selected`다. 고정·해제의 기기 저장 성공은 `friend_pin_changed`, 실패는 `friend_pin_save_failed`다. 최근 만난 골퍼와 전체 순위 펼치기·접기는 각각 `do:socialRecent`, `do:arenaRanks`다.|
 |실력 비교|공유 또는 해제 요청이 저장되면 `arena_stats_shared` 또는 `arena_stats_hidden`이다. 비교표가 절반 이상 보이면 `friend_comparison_viewed`를 화면당 한 번 기록한다. 친구 카드 진입과 구분한다.|
-|참가비와 개설·참가|참가비 차감 뒤 개설·참가 응답까지 확인되면 `arena_reserved`다. 그중 친구 초대 등록은 `arena_invited`, 일대일 모집에 합류한 참가자는 `arena_matched`도 기록한다. 세 건수를 더하지 않는다.|
+|참가비와 개설·참가|참가비 차감 뒤 개설·참가 응답까지 확인되면 `arena_reserved`다. 그중 친구 또는 공개 골퍼를 지정한 초대 등록은 `arena_invited`, 일대일 모집에 합류한 참가자는 `arena_matched`도 기록한다. 세 건수를 더하지 않는다.|
 |정규 라운드|대결 준비·시작·기기 완주는 기존 `tour_setup_viewed` → `tour_round_started` → `tour_round_completed`에서 `tour_type=duel` 일대일과 `weekly` 주간 대회로 구분한다. 홀·샷·퍼팅·재개·복기는 기존 투어와 합산된다.|
 |기록 전송과 정산|완주한 점수 전송 성공은 `arena_score_sent`다. 두 사람이 완주한 일대일의 기기 정산은 `arena_settled`의 `result_band=win\|tie\|loss`다. 주간 대회 보상을 기기에 저장하면 `weekly_reward_claimed`다.|
 |거절·취소·반환|초대 거절 확정은 `arena_declined`, 취소 요청은 `do:arenaCancel`이다. `arena_refunded`는 미완주·만료나 참가 실패 후에도 발생할 수 있는 기기 반환이다.|
 |오류|기기 저장 오류는 `arena_save_failed`, 대결 요청 또는 후속 갱신 처리 실패는 `arena_sync_failed`다. 한 조작의 저장·동기화·시즌 오류가 함께 잡힐 수 있다.|
 
 정산은 다음 접속 때 여러 건이 함께 처리될 수 있다. 두 사람이 각각 확인할 수 있으며 같은 경기의 고유 ID는 보내지 않는다. 정산 결과의 분포는 회원이 실제로 확인한 결과의 표본이다. 이를 고유 경기 수나 모든 회원의 공식 승률로 해석하지 않는다. 이름·상대·능력치·순위·타수·잔액·지급액·인증 정보·주소는 이벤트 속성에 넣지 않는다.
+
+### 전체 골퍼 탐색과 비동기 대결
+
+v51부터 홈에서 친구가 없어도 `do:social`로 친구 명단을 열 수 있다. 대결 메뉴의 기존 `screen_id=friends`는 유지하고 상대별 전적은 `lounge_rivals`, 대결함은 `arena_inbox`로 구분한다. `screen_viewed`와 `screen_exited`는 화면 단위로, `control_activated`는 원래 화면과 고정된 `action_id`로 본다. 닫기와 뒤로 가기는 화면 이탈이며 요청 실패나 서버 취소로 세지 않는다.
+
+|관심 행동|판단 기준|
+|---|---|
+|목록을 먼저 보고 고르는가|전체 골퍼 탐색은 `do:golfBrowse`, 탐색 화면은 `golf_directory`다. 조회 성공은 `golfer_directory_loaded`이며 빈 목록, 빠른 추천과 공개 설정을 위한 조회도 포함한다. 기본 목록만 보려면 `do:golfBrowse` 직후의 성공으로 한정한다. 실패는 `golfer_directory_failed`, 재시도는 `do:golfRetry`다. 검색 전에 `do:golfPlayer`까지 도달한 세션을 별도로 본다.|
+|검색과 정렬이 필요한가|`golfer_search_applied`는 검색을 적용한 횟수다. 검색어와 개별 키 입력은 제외한다. 정렬 변경은 `golfer_sort_changed`, 더 보기는 `do:golfMore`, 검색 지우기는 `do:golfClear`다.|
+|추천을 보고 비교하는가|`do:golfQuick` 뒤 추천 카드 화면을 그린 시점은 `golfer_quick_suggested`, 다음 추천 요청은 `do:golfNext`다. `golf_profile` 진입과 비교표가 절반 이상 보이는 시점인 `golfer_comparison_viewed`를 분리한다. 친구 명단의 `friend_comparison_viewed`와 구분한다.|
+|내 카드가 게시됐는가|`golf_publication`에서 서버 저장 성공은 `golfer_profile_published`, 내리기 성공은 `golfer_profile_hidden`, 실패는 `golfer_publish_failed`다. 기록 대결 허용 조작은 `id:golf-share-ghost`로 구분하고 선택값은 전송하지 않는다. 같은 사람이 여러 번 갱신할 수 있다. 공개 회원 수는 이 이벤트로 추정하지 않는다.|
+|현재 친구가 아닌 골퍼와 대결하는가|`do:golfInvite`는 요청 화면 진입 조작이다. 초대 등록 성공은 `golfer_invited`로 집계하며 `arena_invited`에도 포함한다. 이전의 친구 전용 초대 건수와 비교할 때에는 공개 골퍼 초대 건수를 뺀다. 수락·거절과 등록은 다른 사람의 행동이므로 개인별 전환으로 연결하지 않는다.|
+|상대 기록에 도전하는가|`ghost_hub_viewed`는 기록 대결 메뉴, `do:golfPlayGhost`는 도전 조작이다. 준비·시작·완주는 기존 투어 이벤트에서 `tour_type=ghost`로 구분한다. 재개는 `do:ghostResume`이다. 실제 결과 저장은 `ghost_settled`의 `result_band=win\|tie\|loss`, 보상 저장은 `ghost_reward_claimed`, 저장 실패는 `ghost_save_failed`다. `ghost_result_viewed`는 재열람을 포함한다.|
+
+7일 동안 `do:golfBrowse`로 진입해 목록을 불러온 세션 중 검색 없이 골퍼를 연 비율, 추천 카드를 표시한 세션 중 비교표를 본 비율, 기록 대결을 시작한 사람 중 7일 이내 완주한 비율을 본다. 같은 사람의 여러 경기를 구분하는 식별자를 전송하지 않으므로 마지막 지표는 사람 단위다. 카드·UID·검색어·목록 길이·전적·입력값과 코인 정보는 수집하지 않는다. 공개 여부와 관계없이 다른 골퍼의 이름과 기록은 리플레이에서 보호한다.
 
 ### 클럽 활동과 프로숍
 
@@ -203,7 +218,7 @@ v40부터 정규 18홀은 `tour_` 이벤트로 본다. 기존 3홀 대결, 개�
 
 다음 속성은 지정한 이벤트에서만 사용한다.
 
-- `tour_type`은 준비·시작·완주 시점의 경기 종류다. `daily`는 오늘의 코스이며 친구 카드로 참여해도 동일하다. 일반 코스는 상대 카드가 연결되면 `friendly`, 없으면 `career`다. 진행 중에 친구 카드를 연결할 수 있어 경기 종류가 달라질 수 있다. v49부터 기존 세 유형의 추세 비교에는 `duel`과 `weekly`를 제외한다.
+- `tour_type`은 준비·시작·완주 시점의 경기 종류다. `daily`는 오늘의 코스이며 친구 카드로 참여해도 동일하다. 일반 코스는 상대 카드가 연결되면 `friendly`, 없으면 `career`다. 진행 중에 친구 카드를 연결할 수 있어 경기 종류가 달라질 수 있다. 기존 세 유형의 추세 비교에는 v49의 `duel`과 `weekly`, v51의 `ghost`를 제외한다.
 - `hole_index`는 공략·퍼트·홀 저장 때 1부터 18까지의 홀 번호다. `half`는 해당 홀의 전반(`front`)과 후반(`back`)을 구분한다. 나가기와 이어 치기에서는 다음에 칠 홀을 기준으로 하므로 9홀을 마치고 쉬면 후반이다. `par`는 공략 시 해당 홀의 기준 타수 3, 4, 5 중 하나다. `shot_route`는 공략 저장 때 선택한 안전 경로 `safe`, 공격 경로 `attack`, 경로 선택이 없는 파3의 `none`이다. 공격 경로 비율의 분모에서는 파3를 뺀다. `putt_mode`는 직접 치면 `direct`, 선수에게 맡기면 `auto`다.
 - `result_band`는 비교한 경기의 동점 규정까지 적용한 내 결과 `win`, `tie`, `loss` 중 하나다. 승패별 조회 수에는 재열람이 포함된다. 고유 경기 수나 실제 승률을 뜻하지 않는다. 모임별 달성 횟수나 초대별 참가율도 식별자를 연결해 추정하지 않는다.
 - 이탈을 살필 때는 홀 번호별로 공략 저장과 홀 완료, 다음 홀 진입 전 나가기와 이어 치기 건수를 함께 비교한다. 같은 사람이 여러 경기를 열 수 있으므로 건수 차이만으로 포기한 경기 수를 계산하지 않는다.

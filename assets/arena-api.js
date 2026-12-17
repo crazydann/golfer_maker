@@ -21,9 +21,8 @@ function check(condition) {
 
 // Reuse the bundled SDK's query listener. Dispose on the first server snapshot,
 // including empty results, or on timeout when a browser is offline.
-function rows(db, field, op, value) {
+function serverRows(q) {
   return new Promise((resolve, reject) => {
-    const q = query(collection(db, root, 'arena'), where(field, op, value))
     const stop = onSnapshot(q, { includeMetadataChanges: true }, snap => {
       if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return
       clearTimeout(timeout)
@@ -37,6 +36,52 @@ function rows(db, field, op, value) {
       stop()
       reject(Error('unavailable'))
     }, 12000)
+  })
+}
+
+function rows(db, field, op, value) {
+  return serverRows(query(collection(db, root, 'arena'), where(field, op, value)))
+}
+
+// Only explicit publications can be listed. Registration and friend-only
+// stats remain separate. The profile transaction keeps name and invites fresh.
+export async function directory(uid) {
+  const db = database(uid)
+  const docs = await serverRows(collection(db, root, 'golfers'))
+  database(uid)
+  return docs.map(d => {
+    const p = d.data()
+    return { ...p, uid: d.id, updatedAt: Math.floor(p.updatedAt.toMillis()) }
+  })
+}
+
+export async function publishGolfer(uid, value) {
+  const db = database(uid)
+  const target = doc(db, root, 'golfers', uid)
+  await runTransaction(db, async tx => {
+    database(uid)
+    if (value === null) return tx.delete(target)
+    const { nickname, accepts } = (await tx.get(doc(db, root, 'members', uid))).data()
+    database(uid)
+    const { level, distance, average, rounds, wins, ties, losses, form, ghost } = value
+    tx.set(target, { nickname, accepts, level, distance, average, rounds, wins, ties, losses, form,
+      ghost: ghost ? { seed: ghost.seed, day: ghost.day, daily: ghost.daily, scores: ghost.scores } : null,
+      updatedAt: serverTimestamp() })
+  })
+  database(uid)
+}
+
+// Activity is intentionally coarse. A retry after unpublishing never
+// recreates a profile or touches its stats or shared round.
+export async function touchDirectory(uid) {
+  const db = database(uid)
+  const target = doc(db, root, 'golfers', uid)
+  await runTransaction(db, async tx => {
+    const p = (await tx.get(target)).data()
+    database(uid)
+    if (p && Date.now() >= p.updatedAt.toMillis() + day / 4) {
+      tx.update(target, { updatedAt: serverTimestamp() })
+    }
   })
 }
 
@@ -149,6 +194,25 @@ async function change(uid, id, action, to = '', week = 0, card = '') {
     const invited = to && (await tx.get(doc(db, root, 'members', to))).data()
     database(uid)
     check(profile && (!to || invited?.accepts))
+    if (to) {
+      const pair = [uid, to].sort().join('~')
+      const relation = (await tx.get(doc(db, root, 'relations', pair))).data()
+      check(uid !== to && relation?.status !== 'blocked')
+      if (relation?.status !== 'accepted') {
+        check((await tx.get(doc(db, root, 'golfers', to))).exists())
+        const gate = doc(db, root, 'arenaInvites', uid + '~' + to)
+        const prior = (await tx.get(gate)).data()
+        if (prior) {
+          const age = Date.now() - prior.createdAt.toMillis()
+          if (age < day || (age < 2 * day && (await tx.get(room(db, prior.room))).data()?.status === 'invited')) {
+            throw Error('cooldown')
+          }
+        }
+        database(uid)
+        tx.set(gate, { room: id, createdAt: serverTimestamp() })
+      }
+    }
+    database(uid)
     const names = { ...old?.names, [uid]: profile.nickname }
     if (to) names[to] = invited.nickname
     if (old) {

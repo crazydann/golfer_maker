@@ -5,6 +5,20 @@ export const stats = async (uid, other) => uid === other ? window.arenaFixture.s
   power: 70, accuracy: 77, putting: 74, stamina: 68, average: 77, gir: 60, putts: 190, rounds: 5,
 }
 export const shareStats = async (_, value) => { window.arenaFixture.shared = value }
+export const directory = async () => {
+  if (window.arenaFixture.unavailable) throw Error('offline')
+  return window.arenaFixture.directory || []
+}
+export const publishGolfer = async (uid, value) => {
+  if (window.arenaFixture.unavailable) throw Error('offline')
+  const rows = window.arenaFixture.directory.filter(p => p.uid !== uid)
+  if (value) rows.unshift({ ...value, uid, nickname: '나', accepts: true, updatedAt: Date.now() })
+  window.arenaFixture.directory = rows
+}
+export const create = async (uid, id, to) => {
+  window.arenaFixture.room = { id, createdAt: Date.now(), host: uid, to, players: [uid], done: [],
+    names: { [uid]: '나', [to]: 'SensitiveMarker391' }, cards: {} }
+}
 export const join = async uid => { room().players.push(uid) }
 export const decline = async () => { room().status = 'declined' }
 export const cancel = async () => { room().status = 'cancelled' }

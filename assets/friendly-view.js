@@ -88,11 +88,12 @@ const FriendlyView = (() => {
   }
 
   function pending() {
-    return Arena.pending() || SocialView.pending() || OnlineView.pending() || Relay.pending() || TourView.pending() || book.some(remaining) || FieldDuel.returning()
+    return Arena.pending() || Ghost.pending() || SocialView.pending() || OnlineView.pending() || Relay.pending() || TourView.pending() || book.some(remaining) || FieldDuel.returning()
   }
   function teaser() {
     if (Arena.pending()) return '18홀 승부 · 내 차례 확인'
     if (SocialView.pending()) return SocialView.teaser()
+    if (Ghost.pending()) return '기록 대결 이어 치기'
     if (OnlineView.pending()) return OnlineView.teaser()
     if (TourView.pending()) return '정규 18홀 · 코스 열기'
     const open = book.find(remaining)
@@ -105,7 +106,7 @@ const FriendlyView = (() => {
   }
   function link() {
     return `<button class="friend-link" data-do="friends">
-      <span><b>친구 대결</b><small>${teaser()}</small></span>${icon('chevron', 18)}
+      <span><b>대결 라운지</b><small data-amp-block>${teaser()}</small></span>${icon('chevron', 18)}
     </button>`
   }
   function cardList(room) {
@@ -124,17 +125,18 @@ const FriendlyView = (() => {
   }
   function lobby() {
     load()
-    if (readError) return panel('친구 대결', '<p role="alert">이 기기의 대결 기록을 읽을 수 없어요. 브라우저 저장 설정을 확인해 주세요. 육성 기록은 그대로예요.</p>' + back())
+    if (readError) return panel('대결 라운지', Lounge.menu() +
+      '<p role="alert">이 기기의 3홀 기록을 읽을 수 없어요. 브라우저 저장 설정을 확인해 주세요. 육성 기록은 그대로예요.</p>' + back())
     const full = book.length >= B.limit
     const rooms = [...book.filter(remaining), ...book.filter((r) => !remaining(r))]
-    panel('친구 대결', `
-      ${ArenaView.link(Arena.pending())}
+    panel('대결 라운지', `
+      ${Lounge.menu()}
+      <h3 class="friend-sub">자유 라운드 <small>혼자 또는 친구와</small></h3>
       <button class="tv-entry match-tour" data-do="tourHub" data-task="${TourView.pending() ? 'friends' : 'none'}">
         <span><small>무료 · 혼자 치기와 카드 공유</small><b>정규 18홀</b>
         <span class="friend-player">${face(state.player)}${playerName()} · Lv.${g.level(state)}</span></span>${icon('chevron', 20)}
       </button>
       ${OnlineView.link()}
-      ${SocialView.link()}
       ${rooms.length && remaining(rooms[0]) ? cardList(rooms[0]) : ''}
       <div class="friend-hub">
         <button data-do="relay" data-task="${Relay.pending() ? 'friends' : 'none'}">${icon('relay', 22)}<b>릴레이 골프</b><small>${Relay.pending() ? '내 차례 이어 치기' : '한 공을 번갈아 치기'}</small></button>
@@ -142,7 +144,7 @@ const FriendlyView = (() => {
         <button data-do="fieldDuel" data-n="0">${icon('target', 22)}<b>공략 연습</b><small>클럽 선택과 구질</small></button>
         <button data-do="clubhouse">${icon('trophy', 22)}<b>클럽하우스</b><small>주간 협동과 월례회</small></button>
       </div>
-      <h3 class="friend-sub">빠른 대결 <small>3홀 · 2~4명</small></h3>
+      <h3 class="friend-sub">링크 대결 <small>3홀 · 2~4명</small></h3>
       ${rooms.length ? remaining(rooms[0]) ? '' : cardList(rooms[0]) :
         '<p>먼저 3홀을 치고 친구에게 링크를 보내세요. 같은 코스에서 합계 타수가 적은 선수가 이겨요.</p>'}
       ${full ? '<p>경기 보관함이 가득 찼어요. 지난 경기를 열어 삭제하면 새로 시작할 수 있어요.</p>'

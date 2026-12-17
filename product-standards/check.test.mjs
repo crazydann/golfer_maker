@@ -106,15 +106,28 @@ test('invalid properties, destinations and duplicate event names fail', () => {
   for (const name of ['destination','duplicate event','user_email','phone','full_url','audio_buffer']) assert.ok(errors.includes(name))
 })
 
-test('duel settlement permits a single result category and no opponent or ledger fields', () => {
-  const call = "usage.record('arena_settled', { result_band: band })"
-  const file = 'assets/arena.js'
-  assert.deepEqual(inventory({[file]: call}).problems, [])
-  for (const extra of ['opponent', 'balance', 'score', 'payout']) {
-    assert.ok(inventory({[file]: call.replace(' }', ', ' + extra + ' }')}).problems.length)
+test('duel and ghost settlements permit a single result category and no opponent or ledger fields', () => {
+  for (const kind of ['arena', 'ghost']) {
+    const call = `usage.record('${kind}_settled', { result_band: band })`
+    const file = `assets/${kind}.js`
+    assert.deepEqual(inventory({[file]: call}).problems, [])
+    for (const extra of ['opponent', 'balance', 'score', 'payout', 'card']) {
+      assert.ok(inventory({[file]: call.replace(' }', ', ' + extra + ' }')}).problems.length)
+    }
+    assert.ok(inventory({[file]: call + call}).problems.length)
+    assert.ok(inventory({'other.js': call}).problems.length)
   }
-  assert.ok(inventory({[file]: call + call}).problems.length)
-  assert.ok(inventory({'other.js': call}).problems.length)
+})
+
+test('directory actions never accept search terms, sort values or player data', () => {
+  for (const name of ['golfer_directory_loaded', 'golfer_search_applied', 'golfer_sort_changed',
+    'golfer_comparison_viewed', 'golfer_quick_suggested', 'golfer_invited']) {
+    const check = arg => inventory({'assets/directory.js': `usage.record('${name}'${arg})`}).problems
+    assert.deepEqual(check(''), [])
+    for (const extra of ['query', 'uid', 'nickname', 'order', 'stats']) {
+      assert.ok(check(', { ' + extra + ' }').length)
+    }
+  }
 })
 
 test('tour delivery allows only a reviewed source and the declared argument', () => {

@@ -5,8 +5,10 @@ const GolfPortfolio = (() => {
   const config = { projectKey: 'da419d99c2ebd6c415ee694048de5b20', region: 'US' }
   const menus = {
     '#player-stats': 'player_stats',
+    '#golf-directory': 'golf_directory', '#golf-profile': 'golf_profile', '#golf-publication': 'golf_publication',
+    '#lounge-rivals': 'lounge_rivals', '#ghost-hub': 'ghost_hub', '#ghost-board': 'ghost_board',
     '#arena-hub': 'arena_hub', '#arena-setup': 'arena_setup',
-    '#arena-detail': 'arena_detail',
+    '#arena-detail': 'arena_detail', '#arena-inbox': 'arena_inbox',
     '#club-jobs': 'club_jobs',
     '#membership': 'membership', '#social': 'social', '#online-room': 'online_round', '#online-list': 'online_list',
     '#field-duel': 'field_duel', '#relay': 'relay', '#club-round': 'club_round',
@@ -24,7 +26,7 @@ const GolfPortfolio = (() => {
     '[data-do=pickLife]': 'activity', '[data-do=storyPage]': 'story',
   }
   const progress = { half: ['front', 'back'], hole_index: Array.from({ length: 18 }, (_, i) => i + 1) }
-  const tourType = { tour_type: ['career', 'daily', 'friendly', 'duel', 'weekly'] }
+  const tourType = { tour_type: ['career', 'daily', 'friendly', 'duel', 'weekly', 'ghost'] }
   const jobs = { job_kind: ['picker', 'wedge', 'cafe', 'drive', 'putt', 'hole'] }
   const jobAreas = ['work', 'golf', 'fit', 'store', 'log', 'play', 'result', 'up', 'item']
   const jobControls = [
@@ -48,10 +50,11 @@ const GolfPortfolio = (() => {
     adjustment_reversed: [false, true],
   }
   const product = {
-    version: '50.0',
+    version: '51.0',
     service: 'golfer-maker', path: '/golfer_maker/',
     marketingEvent: 'pilot_training_home_viewed',
     eventOptions: {
+      ghost_settled: { result_band: ['win', 'tie', 'loss'] },
       arena_settled: { result_band: ['win', 'tie', 'loss'] },
       club_job_viewed: { job_area: jobAreas },
       club_job_action: { job_control: jobControls },
@@ -95,6 +98,9 @@ const GolfPortfolio = (() => {
     events: new Set(`service_opened replay_started session_started
       player_stats_viewed activity_previewed
       friend_pin_changed friend_pin_save_failed friend_filter_selected friend_comparison_viewed
+      golfer_directory_loaded golfer_directory_failed golfer_search_applied golfer_sort_changed
+      golfer_profile_published golfer_profile_hidden golfer_publish_failed golfer_quick_suggested golfer_comparison_viewed golfer_invited
+      ghost_hub_viewed ghost_result_viewed ghost_settled ghost_reward_claimed ghost_save_failed
       arena_reserved arena_refunded arena_settled weekly_reward_claimed arena_save_failed
       arena_invited arena_matched arena_declined arena_score_sent arena_sync_failed arena_stats_shared arena_stats_hidden
       club_job_viewed club_job_action club_job_feedback club_job_started club_job_completed club_job_cancelled
@@ -134,6 +140,9 @@ const GolfPortfolio = (() => {
       client_error_observed`.split(/\s+/)),
     actions: new Set(`data:aim data:club data:quick-club data:step data:retake data:shape do:abandon do:album do:answer do:applyPreset do:auto do:autoSwing
       do:playerStats do:statsPreview do:toSlot do:socialPin do:socialFilter do:socialRecent
+      do:loungeRivals do:arenaInbox do:golfQuick do:golfBrowse do:golfGhosts do:golfPublish do:golfSort
+      do:golfPlayer do:golfMore do:golfClear do:golfInvite do:golfAdd do:golfPlayGhost do:golfSave do:golfHide
+      do:golfBack do:golfRetry do:golfNext id:golf-share-ghost do:ghostHub do:ghostResume do:ghostBoard
       do:member do:arenaHub do:arenaFriend do:arenaShareStats do:arenaPublic do:arenaWeekly do:arenaJoin do:arenaDetail
       do:arenaConfirm do:arenaCancel do:arenaDecline do:arenaPlay do:arenaSubmit do:arenaReview do:arenaRanks
       do:clubJobs do:clubStore
@@ -181,7 +190,7 @@ const GolfPortfolio = (() => {
     },
     action(el) {
       if (el.closest('#membership,#member-intro')) return
-      if (el.dataset.do === 'member' && !el.closest('#arena-hub')) return
+      if (el.dataset.do === 'member' && !el.closest('#arena-hub,#ghost-hub,#golf-directory,#lounge-rivals')) return
       if (el.dataset.do) return 'do:' + el.dataset.do
       if (el.id === 'shot-left' || el.id === 'shot-right') return 'data:aim'
       if (el.id && product.actions.has('id:' + el.id)) return 'id:' + el.id

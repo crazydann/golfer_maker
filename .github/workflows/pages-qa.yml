@@ -110,6 +110,8 @@ jobs:
           python player_stats_smoke.py
           python rival_smoke.py
           python arena_smoke.py
+          python directory_smoke.py
+          python ghost_smoke.py
       - name: Verify gameplay events without sending test data
         if: matrix.suite == 'mobile'
         run: python semantics_smoke.py
@@ -168,7 +170,7 @@ jobs:
   webkit:
     needs: release
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 18
     # The browser libraries in this image match the pinned Python package.
     container: mcr.microsoft.com/playwright/python:v1.62.0-noble
     steps:
@@ -177,6 +179,12 @@ jobs:
           persist-credentials: false
       - name: Install the Python binding
         run: python -m pip install "playwright==$PLAYWRIGHT_VERSION"
+      - name: Browse the roster and complete an 18-hole ghost match on WebKit
+        env:
+          GOLFER_BROWSER: webkit
+        run: |
+          python directory_smoke.py
+          python ghost_smoke.py
       - name: Play club jobs and review the wallet on WebKit
         env:
           GOLFER_BROWSER: webkit

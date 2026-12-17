@@ -2,6 +2,7 @@
 
 from os import getenv
 from shutil import which
+import traceback
 
 from playwright.sync_api import sync_playwright
 
@@ -170,5 +171,9 @@ if __name__ == "__main__":
         chromium = playwright.chromium.launch(executable_path=which("chromium"))
         try:
             check_daily_week(chromium)
+        except Exception:
+            trace = traceback.format_exc().strip().replace("%", "%25").replace("\n", " ").replace("\r", " ")
+            print(f"::error file=daily_smoke.py::{trace[-1100:]}", flush=True)
+            raise
         finally:
             chromium.close()

@@ -18,13 +18,13 @@ HOST = "바닷길친구들"
 GUEST = "마지막홀버디"
 
 
-def phone(browser, url, errors, large=False):
+def phone(browser, url, errors, large=False, *, reduced_motion="reduce"):
     width, height = (320, 620) if large else (390, 844)
     # Each player has a fresh browser context and storage.
     page = guest_page(
         browser,
         viewport={"width": width, "height": height}, is_mobile=True, has_touch=True,
-        reduced_motion="reduce", timezone_id="Asia/Seoul",
+        reduced_motion=reduced_motion, timezone_id="Asia/Seoul",
     )
     def record_error(error):
         # Identify teardown failures separately from gameplay assertions.

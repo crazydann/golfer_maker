@@ -10,11 +10,13 @@ from friendly_smoke import SITE, phone, season, tap
 
 def check(browser, large):
     errors = []
-    page = phone(browser, SITE, errors, large)
+    # Load with the actual device preference. WebKit may defer a change made
+    # after navigation until after the replay markup has already been built.
+    page = phone(browser, SITE, errors, large, reduced_motion="reduce" if large else "no-preference")
+    assert page.evaluate("reducedMotion.matches") == large, ("motion preference", large)
     page.fill("#golfer-name", "복기선수")
     tap(page, "[data-do=begin]")
     original = season(page)
-    page.emulate_media(reduced_motion="reduce" if large else "no-preference")
     page.evaluate("""() => {
         // Generate both sides through the real simulator and the same public
         // projection a recipient uses. No private golfer is required for a replay.
@@ -36,7 +38,10 @@ def check(browser, large):
     cards = page.evaluate("window.cards")
     assert page.locator("#tr-holes button").count() == 18
     assert page.locator(".tr-map[data-private] .tr-trace").count() == 2
-    assert bool(page.locator(".tr-trace animateMotion").count()) != large
+    # SVG local names retain their case even in HTML documents.
+    motions = page.locator(".tr-trace").evaluate_all("""traces => traces.map(trace =>
+        trace.getElementsByTagNameNS('http://www.w3.org/2000/svg', 'animateMotion').length)""")
+    assert all(bool(count) != large for count in motions), ("shot motion", large, motions)
     tap(page, '#tr-holes [data-n="17"]')
     assert page.locator('button[aria-label="다음 홀"]').is_disabled()
     assert "투온" in page.locator(".tr-entry.tr-p1").inner_text()

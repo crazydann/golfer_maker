@@ -2,9 +2,10 @@
 
 from os import getenv
 from shutil import which
+from traceback import extract_tb
 from urllib.parse import urlsplit
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 from tools.guest_fixture import guest_page
 
@@ -45,6 +46,11 @@ def check(browser):
             selector += f'[data-i="{index}"]'
         game.locator(selector + ":visible").first.tap()
 
+    def open_jobs():
+        page.tap(HOME)
+        game.locator("#nav [data-do=work]").wait_for()
+        game.locator("body").evaluate("() => document.fonts.ready.then(() => true)")
+
     def fits():
         assert page.locator("#popup").evaluate("el => el.scrollWidth <= el.clientWidth")
         assert game.locator("body").evaluate("() => document.documentElement.scrollWidth <= innerWidth")
@@ -68,7 +74,7 @@ def check(browser):
             game.locator(".pk-stop").nth(spot).tap()
         game.locator(".pk-go").tap()
 
-    page.tap(HOME)
+    open_jobs()
     cart()
     assert receipt(1210)["day"]["earned"] == 10
     tap("work")
@@ -128,7 +134,10 @@ def check(browser):
     tap("exit")
     page.locator("#popup").wait_for(state="hidden")
     assert saved(1230)["day"]["earned"] == 30
-    assert page.locator(".balance[data-do=shop]").inner_text().strip() == "1,230 G"
+    # The native close event that removes the frame and redraws the balance
+    # follows the change in the dialog's visibility on some browsers.
+    page.locator("#club-jobs").wait_for(state="detached")
+    expect(page.locator(".balance[data-do=shop]")).to_have_text("1,230 G")
     events = page.evaluate("signals")
     assert [props for name, props in events if name == "club_job_completed"] == [
         {"job_kind": kind, "job_reward": reward} for kind, reward in (
@@ -149,7 +158,7 @@ def check(browser):
     assert page.evaluate("document.documentElement.classList.contains('large')")
     if offline:
         assert page.evaluate("!navigator.onLine")
-    page.tap(HOME)
+    open_jobs()
     game.locator("[data-do=start]").first.wait_for()
     assert game.locator("html.large").count() == 1
     fits()
@@ -186,5 +195,14 @@ if __name__ == "__main__":
                    else pw.chromium.launch(executable_path=which("chromium")))
         try:
             check(browser)
+        except Exception as error:
+            if getenv("GITHUB_ACTIONS"):
+                # GitHub retains annotations even when runner logs are unavailable.
+                # Only emit static test line numbers, never game or browser data.
+                steps = [f for f in extract_tb(error.__traceback__) if f.filename == __file__]
+                line = steps[-1].lineno if steps else 1
+                trace = " → ".join(f"{f.name} {f.lineno}" for f in steps)
+                print(f"::error file=jobs_smoke.py,line={line}::Club QA {type(error).__name__} · {trace}")
+            raise
         finally:
             browser.close()

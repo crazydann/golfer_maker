@@ -236,17 +236,22 @@ def check(browser):
     expect(match_plan_submitted=0, match_hole_played=0, match_result_viewed=0)
     tap('[data-do="friendSubmit"]')
     row = page.locator(".friend-table .friend-standing").nth(1)
+    verdict = page.locator(".friend-turn[data-private] .turn-verdict")
     offer = page.locator("#friend-board [data-do=memberBenefits]")
     row.scroll_into_view_if_needed()
     page.wait_for_function("signals.some(([name]) => name === 'match_result_viewed')")
+    verdict.scroll_into_view_if_needed()
+    page.wait_for_function("signals.some(([name]) => name === 'match_turn_viewed')")
     offer.scroll_into_view_if_needed()
     page.wait_for_function("signals.some(([name]) => name === 'membership_offer_viewed')")
     # Scrolling between the two impressions must neither drop nor double either.
     row.scroll_into_view_if_needed()
+    verdict.scroll_into_view_if_needed()
     offer.scroll_into_view_if_needed()
     page.evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
     expect(match_plan_submitted=1, match_hole_played=3, link_round_completed=1,
-           leaderboard_viewed=1, match_result_viewed=1, membership_offer_viewed=1, membership_offer_opened=0)
+           leaderboard_viewed=1, match_result_viewed=1, match_turn_viewed=1,
+           membership_offer_viewed=1, membership_offer_opened=0)
     assert page.evaluate("signals.find(([name]) => name === 'match_result_viewed')[1]") == {
         "mode": "link", "match_rules": "course", "match_format": "standard", "result_band": "tie"
     }

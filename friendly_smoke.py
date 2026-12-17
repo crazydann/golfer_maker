@@ -88,6 +88,8 @@ def board(page, count):
     page.locator("#friend-board").wait_for()
     rows = page.locator("#friend-board .friend-standing")
     assert rows.count() == count, rows.all_text_contents()
+    turns = page.locator("#friend-board .friend-turn[data-private] .turn-verdict")
+    assert turns.count() == int(count == 2)
     return rows.evaluate_all("""rows => rows.map(r => ({
         id: Number(r.dataset.id), total: Number(r.dataset.total), place: Number(r.dataset.place)
     }))""")
@@ -179,6 +181,7 @@ def check(browser):
     tap(host, "dialog [data-do=friendRead]")
     assert par_labels(host) == order
     assert host.locator("#friendly .friend-standing").count() == 2
+    assert not host.locator(".friend-turn").count(), "Do not present unmerged scores as a completed round"
     assert host.locator(".friend-team strong").inner_text() == team
     assert host.evaluate("JSON.parse(localStorage['golfer-maker-friends-1'])[0].others") == []
     tap(host, "dialog [data-do=friendMerge]")
@@ -244,6 +247,7 @@ def check_plan(browser):
     assert not guest.locator(".friend-standing").count()
     commit_plan(guest)
     standings = board(guest, 2)
+    assert "니어핀까지 동점" in guest.locator(".turn-verdict").inner_text()
     assert [row["place"] for row in standings] == [1, 1]
     reply, cards = share(guest)
     assert cards[0]["scores"] == cards[1]["scores"]

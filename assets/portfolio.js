@@ -22,7 +22,9 @@ const GolfPortfolio = (() => {
   const progress = { half: ['front', 'back'], hole_index: Array.from({ length: 18 }, (_, i) => i + 1) }
   const tourType = { tour_type: ['career', 'daily', 'friendly'] }
   const product = {
+    version: '42.0',
     service: 'golfer-maker', path: '/golfer_maker/',
+    marketingEvent: 'pilot_training_home_viewed',
     eventOptions: {
       tour_setup_viewed: tourType,
       tour_round_started: tourType,
@@ -43,7 +45,8 @@ const GolfPortfolio = (() => {
         match_format: ['stroke', 'tactical', 'standard', 'handicap'],
       },
     },
-    events: new Set(`service_opened replay_started session_started session_resumed screen_viewed control_activated
+    events: new Set(`service_opened replay_started session_started
+      pilot_training_home_viewed match_turn_viewed rivalry_turn_viewed match_turn_rematch_sent session_resumed screen_viewed control_activated
       standalone_opened auth_screen_viewed auth_started member_card_viewed cloud_save_failed cloud_save_started
       cloud_save_finished restore_finished guest_match_warning_viewed guest_match_login_continued
       guest_match_login_cancelled creator_viewed golfer_option_changed coaching_step_completed

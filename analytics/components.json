@@ -327,8 +327,7 @@
       "unkeyed:summary": 1
     },
     "index.html": {
-      "do:install": 1,
-      "do:update": 1
+      "do:install": 1
     },
     "setup.html": {
       "handler:click": 2,

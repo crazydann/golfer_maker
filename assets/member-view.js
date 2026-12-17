@@ -110,6 +110,7 @@ const MemberView = (() => {
   }
   function flush() {
     clearTimeout(timeout)
+    timeout = null
     if (syncing) return syncing
     if (!connected || conflict || !member) return
     if (!navigator.onLine) return showNote('기기에 저장됨 · 인터넷 연결 후 동기화')
@@ -659,6 +660,7 @@ const MemberView = (() => {
     document.addEventListener('visibilitychange', () => { if (document.hidden) flush() })
   }
   return {
+    updating: () => !!(busy || task || syncing || timeout || conflict),
     profile: () => member, api: () => service, isGuest: () => !member && !user,
     creator, changed, open, link, listen, honor,
     actions: {

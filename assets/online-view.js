@@ -131,6 +131,8 @@ const OnlineView = (() => {
     const seats = B.seats(entry)
     const ready = seats.filter(p => p.scores.length === 3)
     const ranked = !B.pending(entry) && ready.length > 1
+    const pair = !B.pending(entry) && seats.length === 2
+    const recap = pair && !B.dirty(entry) ? V.turnCard(entry.me, seats.find(p => p.id !== entry.me.id)) : ''
     const unranked = ranked ? seats.filter(p => p.scores.length < 3) : seats
     const status = S.problem(entry.token) || (!navigator.onLine ? '오프라인 · 재연결 시 자동 전송' :
       B.dirty(entry) ? '점수 전송 중…' : '경기 현황')
@@ -139,9 +141,9 @@ const OnlineView = (() => {
       </div>
       ${unranked.length ? `<div class="online-seats">${liveSeats(unranked, entry.me)}</div>` : ''}
       ${seats.length === 4 && ready.length < 4 ? '<small>네 명이 완주하면 1·3번 대 2·4번 팀 베스트볼도 볼 수 있어요.</small>' : ''}
-      ${ranked ? `<h3 class="friend-sub">완주자 순위</h3>${V.standings(ready, entry.me, entry.course)}` : ''}
+      ${ranked ? `<h3 class="friend-sub">${pair && B.dirty(entry) ? '내 점수 전송 전 · 임시 순위' : '완주자 순위'}</h3>${V.standings(ready, entry.me, entry.course, recap)}` : recap}
       ${ranked && seats.length === ready.length ? '<button class="secondary full" data-do="clubhouse">클럽하우스 · 팀전과 스킨스 보기</button>' : ''}
-      ${!B.pending(entry) && seats.length > ready.length ? '<small>친구가 완주하면 순위표에 반영돼요.</small>' : ''}`
+      ${!recap && !B.pending(entry) && seats.length > ready.length ? '<small>친구가 완주하면 순위표에 반영돼요.</small>' : ''}`
   }
   function tee(entry) {
     const others = B.seats(entry).filter(p => p.id !== entry.me.id)

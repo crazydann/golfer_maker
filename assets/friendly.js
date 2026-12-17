@@ -148,6 +148,27 @@ const Friendly = (() => {
     return [0, 1, 2].map((i) => Math.min(...group.map((player) => player.scores[i])))
   }
 
-  return { handicap, size, course, start, odds, play, rank, bestBall }
+  // Only a pair can have a single lead. Compare raw scores after each shared
+  // hole, then use the same allowance and tiebreak ordering as the standings.
+  function turningPoint(me, other) {
+    if (!validScores(me?.scores) || !validScores(other?.scores) || me.scores.length !== 3) return null
+    let lead = 0
+    const leads = other.scores.map((shot, i) => (lead += shot - me.scores[i]))
+    if (leads.length < 3) return { leads, kind: 'waiting' }
+    const net = lead + ((me.allowance ?? 0) - (other.allowance ?? 0)) / 2
+    const [first, second] = rank([me, other])
+    const outcome = second.place === 1 ? 'tie' : first.seat === me ? 'win' : 'loss'
+    if (!net && me.playoff !== undefined) return { leads, kind: 'playoff', outcome }
+    if (lead !== net) return { leads, kind: 'adjusted', outcome, net }
+    // Walk back from the finish to find when the lasting lead (or final
+    // tie) began. A comeback can pass through a tied hole.
+    const side = Math.sign(lead)
+    let at = 2
+    while (at && Math.sign(leads[at - 1]) === side) at--
+    const kind = !lead ? 'draw' : leads.some(n => side * n < 0) ? 'comeback' : 'lead'
+    return { leads, kind, outcome, at }
+  }
+
+  return { handicap, size, course, start, odds, play, rank, bestBall, turningPoint }
 })()
 if (typeof module !== 'undefined') module.exports = Friendly

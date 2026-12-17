@@ -222,12 +222,24 @@ def check(browser):
     host.locator(HOME + " i.bang").wait_for(state="detached")
     assert guest.locator(HOME + " i.bang").count() == 1
     assert host.locator(ROOM + " .friend-standing").count() == 0
+    host.locator(ROOM + " .turn-pending").filter(has_text="마지막 홀").wait_for()
+    assert host.locator(ROOM + " .turn-chart circle").count() == 2
+    assert not host.locator(ROOM + " .turn-verdict").count()
+    if not EMULATOR:
+        guest.context.set_offline(True)
+        guest.wait_for_function("!navigator.onLine")
     shot(guest, 3, 0)
+    if not EMULATOR:
+        guest.locator(ROOM + " .friend-sub").filter(has_text="임시 순위").wait_for()
+        assert not guest.locator(ROOM + " .turn-verdict").count()
+        guest.context.set_offline(False)
     totals = [progress(host, n, 3) for n in (1, 2)]
     for i, (page, before, opponent) in enumerate([(host, host_save, GUEST), (guest, guest_save, HOST)]):
         page.locator(HOME + " i.bang").wait_for(state="detached")
         rows = page.locator(ROOM + " .friend-standing")
         rows.nth(1).wait_for()
+        page.locator(ROOM + " .friend-turn[data-private] .turn-verdict").wait_for()
+        assert page.locator(ROOM + " .turn-chart circle").count() == 3
         ranking = rows.evaluate_all("rs => rs.map(r => [+r.dataset.id, +r.dataset.total, +r.dataset.place])")
         assert len(ranking) == 2 and sorted(r[0] for r in ranking) == [1, 2]
         for seat, total, place in ranking:

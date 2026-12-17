@@ -12,6 +12,7 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 SERVICE = json.loads((ROOT / "analytics/events.json").read_text())["service"]
+APP_VERSION = json.loads((ROOT / "analytics/properties.json").read_text())["protocol"]["app_version"]
 GOLF = SERVICE == "golfer-maker"
 ORIGIN = "https://crazydann.github.io"
 SCOPE = "/golfer_maker/" if GOLF else "/baro-align/"
@@ -190,7 +191,11 @@ class Receiver:
             assert request.method == "POST"
             check_key(payload["api_key"])
             assert "referer" not in request.headers
+            assert set(payload) == {"api_key", "events"} and len(payload["events"]) == 1
+            fields = {"device_id", "session_id", "time", "insert_id", "app_version", "event_type", "event_properties"}
             for event in payload["events"]:
+                assert set(event) == (fields if self.guest else fields | {"user_id"})
+                assert event["app_version"] == APP_VERSION and "app_version" not in event["event_properties"]
                 if self.guest:
                     assert "user_id" not in event, "Guest linked to an account"
                 else:

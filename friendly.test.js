@@ -141,6 +141,46 @@ test('invalid ids, game states and malformed or mismatched cards are rejected', 
   assert.deepEqual(seat, friendly.start(s, 1, 2, now))
 })
 
+test('a pending friend only exposes the holes both have finished', () => {
+  const mine = { id: 1, scores: [0, 0, -1] }
+  const other = { id: 2, scores: [-1, 0] }
+  assert.deepEqual(friendly.turningPoint(mine, other), { kind: 'waiting', leads: [-1, -1] })
+  assert.deepEqual(friendly.turningPoint(mine, { scores: [] }), { kind: 'waiting', leads: [] })
+  assert.equal(friendly.turningPoint(other, mine), null)
+  assert.equal(friendly.turningPoint(mine, { scores: [2] }), null)
+  assert.equal(friendly.turningPoint(mine, null), null)
+})
+
+test('turning points follow the lasting lead, even through a tied middle hole', () => {
+  const mine = { id: 1, scores: [0, 0, -1] }
+  const other = { id: 2, scores: [-1, 0, 1] }
+  assert.deepEqual(friendly.turningPoint(mine, other),
+    { kind: 'comeback', leads: [-1, -1, 1], outcome: 'win', at: 2 })
+  assert.deepEqual(friendly.turningPoint(other, mine),
+    { kind: 'comeback', leads: [1, 1, -1], outcome: 'loss', at: 2 })
+  assert.deepEqual(friendly.turningPoint(mine, { id: 2, scores: [-1, 1, 0] }),
+    { kind: 'comeback', leads: [-1, 0, 1], outcome: 'win', at: 2 })
+  assert.deepEqual(friendly.turningPoint(mine, { id: 2, scores: [1, -1, 0] }),
+    { kind: 'lead', leads: [1, 0, 1], outcome: 'win', at: 2 })
+  assert.deepEqual(friendly.turningPoint(mine, { id: 2, scores: [-1, 0, 0] }),
+    { kind: 'draw', leads: [-1, -1, 0], outcome: 'tie', at: 2 })
+  assert.deepEqual(friendly.turningPoint(mine, { ...mine, id: 2 }),
+    { kind: 'draw', leads: [0, 0, 0], outcome: 'tie', at: 0 })
+})
+
+test('handicap and playoff can both overturn the raw lead without changing the scorecard', () => {
+  const me = { id: 2, scores: [0, 0, -1], playoff: 220, allowance: 0 }
+  const other = { id: 1, scores: [0, 0, 0], playoff: 50, allowance: 3 }
+  const cards = reload([me, other])
+  assert.deepEqual(friendly.turningPoint(me, other),
+    { kind: 'adjusted', leads: [0, 0, 1], outcome: 'loss', net: -.5 })
+  assert.deepEqual(friendly.turningPoint(me, { ...other, allowance: 2 }),
+    { kind: 'playoff', leads: [0, 0, 1], outcome: 'loss' })
+  assert.deepEqual(friendly.turningPoint(me, { ...other, allowance: 2, playoff: 220 }),
+    { kind: 'playoff', leads: [0, 0, 1], outcome: 'tie' })
+  assert.deepEqual([me, other], cards)
+})
+
 test('stroke rankings are stable across arrival order, tied scores share place, and best ball uses every hole', () => {
   const players = [
     { id: 2, scores: [0, -1, 0] },

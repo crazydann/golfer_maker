@@ -1,7 +1,7 @@
 // Only handle this game's files. Other projects on the same Pages origin are independent.
 const root = self.registration.scope
 const prefix = 'golfer-maker:' + root + ':'
-const version = 41
+const version = 42
 const cacheName = prefix + version
 const shell = [
   './',
@@ -17,6 +17,7 @@ const shell = [
   'engine.js',
   'app.js',
   'assets/audio.js',
+  'vendor/auto-update.js',
   'pwa.js',
   'manifest.webmanifest',
   'assets/fonts/archivo.woff2',
@@ -161,20 +162,11 @@ self.addEventListener('activate', (event) => {
   )
 })
 
-// Revalidate on every load so a deployment can change JS or CSS without changing this worker.
+// Switch the installed shell together. A newer network file must not replace
+// one module in an older, still playable release.
 async function load(request, key) {
   const cache = await caches.open(cacheName)
-  let response
-  try {
-    response = await fetch(request, { cache: 'no-cache' })
-    if (response.ok && !response.redirected) {
-      await cache.put(key, response.clone()).catch(() => {})
-      return response
-    }
-  } catch {
-    // A failed request can still be served from the last working copy.
-  }
-  return (await cache.match(key)) || response || Response.error()
+  return (await cache.match(key)) || fetch(request, { cache: 'no-cache' })
 }
 
 self.addEventListener('fetch', (event) => {

@@ -13,6 +13,12 @@ const SocialView = (() => {
   const pageSize = 10
   let owner, unsubscribe, listener = 0, ready = false, warning = ''
   let limit = pageSize, selected, roomId, retryRematch, busy = false
+  // Match an impression to this in-memory friend object only. Do not persist
+  // any lookup table or attach the opponent or day to the event.
+  let recapDays = new WeakMap()
+  const forgetRecaps = () => { recapDays = new WeakMap() }
+  window.addEventListener('consentchange', forgetRecaps)
+  window.addEventListener('offline', forgetRecaps)
   const esc = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;').replaceAll('"', '&quot;')
   const incoming = uid => {
@@ -85,6 +91,7 @@ const SocialView = (() => {
     requests.clear()
     replying.clear()
     invited.clear()
+    forgetRecaps()
   }
   function start() {
     if (owner !== me()?.uid) stop()
@@ -184,6 +191,7 @@ const SocialView = (() => {
       <div class="social-form"><b>최근 전적</b>${rounds.slice(0, 5).map(r =>
         `<span data-result="${r.result}">${r.result}</span>`).join('')}</div>
       <small>둘 다 완주한 보관 경기 · 최근 갱신순</small>
+      ${Object.keys(room.players).length === 2 ? FriendlyView.turnCard(mine, other) : ''}
       <table><caption>최근 경기 복기 · ${outcome}</caption>
         <thead><tr><th scope="col">홀</th>${holes.map(h =>
           `<th scope="col">${h.number}번<small>파 ${h.par}</small></th>`).join('')}<th scope="col">합계</th></tr></thead>
@@ -496,6 +504,12 @@ const SocialView = (() => {
     page.dataset.relation = relationKey(uid)
     if (history.record) observeMilestone(page.querySelector('.social-form'), page,
       () => usage.record('rivalry_viewed'))
+    const verdict = page.querySelector('.turn-verdict')
+    if (verdict && p.accepts) observeMilestone(verdict, verdict, () => {
+      if (!usage.consent() || !navigator.onLine || owner !== me()?.uid || !isFriend(uid)) return
+      recapDays.set(p, g.life.koreaDay(Date.now()))
+      usage.record('rivalry_turn_viewed')
+    })
   }
   function change(uid, action, message) {
     return run(async active => {
@@ -533,6 +547,7 @@ const SocialView = (() => {
     if (!p || !isFriend(p.uid) || unavailable(p.uid, p)) return home('친구와 경기 상태를 다시 확인해 주세요.')
     const invitedRoom = roomId
     return run(async active => {
+      const sawRecap = recapDays.get(p)
       let token = invitedRoom
       if (!token) {
         retryRematch = series(p.uid).record ? p.uid : null
@@ -554,7 +569,12 @@ const SocialView = (() => {
       }
       if (current()) {
         usage.record('match_invitation_sent')
-        if (rematch) usage.record('rematch_started')
+        if (rematch) {
+          usage.record('rematch_started')
+          if (sawRecap === g.life.koreaDay(Date.now()) && recapDays.get(p) === sawRecap) {
+            usage.record('match_turn_rematch_sent')
+          }
+        }
       }
       if (owner === me()?.uid && roomId === token) {
         if (!invited.has(token)) invited.set(token, new Set())

@@ -1,5 +1,6 @@
 """Exercise timed skill training, claiming and recovery on a small phone."""
 
+from importlib import import_module
 from os import getenv
 from shutil import which
 import traceback
@@ -7,6 +8,84 @@ import traceback
 from playwright.sync_api import sync_playwright
 
 from tools.guest_fixture import guest_page
+
+
+def check_training_guide(browser):
+    # The member, pending SDK and HTTP receiver stay entirely inside this fixture.
+    capture = import_module("product-standards.capture")
+    receiver = capture.Receiver()
+    context = browser.new_context(service_workers="block", viewport={"width": 320, "height": 620},
+                                  has_touch=True, is_mobile=True, reduced_motion="reduce")
+    context.route("**/*", receiver.intercept)
+    context.route_web_socket("**/*", lambda socket: socket.close())
+    page = context.new_page()
+    page.on("pageerror", lambda error: receiver.errors.append(str(error)))
+    page.set_default_timeout(10000)
+    page.add_init_script("""
+        window.now = Date.parse('2026-12-15T11:00:00+09:00')
+        Date.now = () => window.now
+        window.ProductReplay = {start:async()=>false, stop(){}}
+        window.guides = {ready:true, events:[]}
+        window.ProductEngagement = {start(options) {
+            guides.wake = options.onReady
+            return {get ready(){return guides.ready}, visible(){}, forward(e){guides.events.push(e)}}
+        }}
+    """)
+    page.goto(capture.ORIGIN + capture.SCOPE)
+    page.evaluate("""uid => {
+        window.__member = uid
+        localStorage.setItem('gm-session', uid)
+        __client.activate()
+    }""", capture.MEMBER)
+    capture.ConsentForm(page).save()
+    page.tap("[data-do=begin]")
+    page.wait_for_function("typeof guides.wake === 'function'")
+    trigger = "pilot_training_home_viewed"
+    assert not page.evaluate("name => usage.record(name)", trigger)
+    page.evaluate("""() => {
+        actions.training()
+        for (let i = 0; i < 5; i++) actions.trainStart(i, Training.day(now))
+        window.now += 60000
+        actions.skillPick(0)
+    }""")
+
+    def collect(index):
+        page.evaluate("i => actions.training(i)", index)
+        page.tap("#training [data-do=trainClaim]:enabled")
+        page.locator("#training .training-earned").wait_for()
+
+    def close():
+        page.tap("#popup [data-do=close]")
+        page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))")
+
+    # Neither a new session nor another dialog can inherit a prior result.
+    collect(0)
+    page.evaluate("usage.reset(); usage.activate()")
+    close()
+    collect(1)
+    page.evaluate("actions.trainStyles()")
+    close()
+    assert not receiver.properties(trigger)
+
+    # Two parallel claims, one return. An unready SDK must not count the view.
+    page.evaluate("guides.ready = false")
+    collect(2)
+    collect(3)
+    close()
+    assert not receiver.properties(trigger)
+    page.evaluate("guides.ready = true; guides.wake()")
+    capture.until(page, lambda: receiver.properties(trigger), "No eligible training return")
+    collect(4)
+    close()
+    page.evaluate("guides.wake()")
+    assert len(receiver.properties(trigger)) == 1
+    assert page.evaluate("name => guides.events.filter(e => e.event_type === name)", trigger) == [
+        {"event_type": trigger, "event_properties": {
+            "service": "golfer-maker", "schema_version": 1, "display_mode": "browser"
+        }}]
+    assert not receiver.errors, receiver.errors
+    context.close()
+    print("PASS training guide · current member, same home, delayed SDK, session change and parallel claims")
 
 
 def check(browser):
@@ -389,6 +468,7 @@ if __name__ == "__main__":
                    else pw.chromium.launch(executable_path=which("chromium")))
         try:
             check(browser)
+            check_training_guide(browser)
         except Exception:
             trace = traceback.format_exc()
             print("::error::" + trace[:700].replace("\n", " ") + " " + trace[-420:].replace("\n", " "))

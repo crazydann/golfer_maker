@@ -1,4 +1,4 @@
-"""Upgrade a live mobile save from --from-ref (default HEAD^) to this checkout."""
+"""Upgrade a mobile save from --from-ref to this checkout, then stage a local next release."""
 
 import argparse
 import hashlib
@@ -57,6 +57,67 @@ class Server(ThreadingHTTPServer):
 
 def version(directory):
     return re.search(r"const version = (\d+)", (directory / "sw.js").read_text())[1]
+
+
+def staged_release(current, target):
+    """Serve a distinguishable next shell without changing the checkout."""
+    target.mkdir(parents=True)
+    old = version(current)
+    new = str(int(old) + 1)
+    for src in current.iterdir():
+        dest = target / src.name
+        if src.name == "sw.js":
+            dest.write_text(src.read_text().replace(f"const version = {old}", f"const version = {new}"))
+        elif src.name == "pwa.js":
+            source, count = re.subn(rf"\bversion:\s*{old}\b", f"version: {new}", src.read_text())
+            assert count == 1, "The service worker and page must agree on the version"
+            dest.write_text(source)
+        elif src.name == "index.html":
+            marker = f'<meta name="upgrade-probe" content="{new}">'
+            dest.write_text(src.read_text().replace("</head>", marker + "</head>"))
+        elif not src.name.startswith("."):
+            dest.symlink_to(src, target_is_directory=src.is_dir())
+    return new
+
+
+def reconnect(page):
+    page.context.set_offline(True)
+    page.wait_for_function("!navigator.onLine")
+    page.context.set_offline(False)
+
+
+def check_auto_update(page, site, release, before):
+    # Observe the real worker acknowledgement, not just a newer cache name.
+    page.evaluate("""() => {
+        navigator.serviceWorker.addEventListener('message', event => {
+            if (event.source === navigator.serviceWorker.controller &&
+                event.data?.type === 'golfer-maker:assets' && event.data.ready)
+                window.__readyRelease = event.data.version
+        })
+    }""")
+    reconnect(page)
+    page.wait_for_function("version => window.__readyRelease === version", arg=int(release))
+    key = ready(page, site, release)
+    # Wait longer than both the 5 s quiet period and the 2 s retry interval.
+    page.wait_for_timeout(7500)
+    assert page.is_visible("#near-hit") and not page.is_visible("#update")
+    assert saved(page) == before, "Installing a worker interrupted a shot"
+    page.tap("dialog .dialog-head [data-do=close]")
+    page.tap("[data-do=settings]")
+    page.tap("[data-do=restart]")
+    page.fill("#golfer-name", "수정중")
+    page.wait_for_timeout(7500)
+    assert page.input_value("#golfer-name") == "수정중", "Update discarded unsaved edits"
+    assert page.evaluate("!popup.open && !document.hidden && !document.querySelector('[name=upgrade-probe]')")
+
+    # Cancelling the draft leaves an idle home. No update button or reload call.
+    with page.expect_event("load"):
+        page.tap("[data-do=abandon]")
+    assert page.locator("meta[name=upgrade-probe]").get_attribute("content") == release
+    assert ready(page, site, release) == key and saved(page) == before
+    assert not page.is_visible("#update")
+    print(f"PASS automatic v{release} · held during a shot and editing, reloaded on idle Home")
+    return key
 
 
 def ready(page, site, release):
@@ -173,19 +234,34 @@ def check(page, temp, ref):
 
             folder = current.parent
             watched = ("index.html", "app.js", "style.css", "pwa.js")
-            if any((previous / f).read_bytes() != (current / f).read_bytes() for f in watched):
-                # A resumed home-screen app offers an update without disrupting play.
-                page.context.set_offline(True)
-                page.context.set_offline(False)
+            automatic = (previous / "vendor/auto-update.js").is_file()
+            current_auto = (current / "vendor/auto-update.js").is_file()
+            changed = any((previous / f).read_bytes() != (current / f).read_bytes() for f in watched)
+            if automatic and old != new:
+                with page.expect_event("load"):
+                    reconnect(page)
+            elif not automatic and changed:
+                # Already-open v41 and earlier pages still run the legacy prompt.
+                reconnect(page)
                 page.wait_for_selector("#update:visible")
                 assert saved(page) == before
                 with page.expect_event("load"):
                     page.tap("#update")
             else:
                 # Documentation-only pushes do not need a new worker or a prompt.
+                assert not changed, "An automatic shell update requires a new worker version"
                 page.reload()
             key = ready(page, site, new)
             assert saved(page) == before, "Update changed the save"
+            print(f"PASS {ref} v{old} → v{new} · save and mute preserved")
+            if current_auto:
+                assert page.evaluate("typeof window.AppUpdates?.watch === 'function'")
+                future = temp / "future" / SCOPE
+                new = staged_release(current, future)
+                page.tap("[data-do=near]")
+                page.wait_for_selector("#near-hit")
+                folder = future.parent
+                key = check_auto_update(page, site, new, before)
             assert not errors, errors
         finally:
             server.shutdown()
@@ -195,6 +271,8 @@ def check(page, temp, ref):
     response = page.reload()
     assert response.from_service_worker
     ready(page, site, new)
+    if current_auto:
+        assert page.locator("meta[name=upgrade-probe]").get_attribute("content") == new
     assert saved(page) == before, "Offline reload changed the save"
     cached = page.evaluate("async key => (await (await caches.open(key)).keys()).map(r => r.url)", key)
     for url in page.eval_on_selector_all("script[src], link[rel=stylesheet]", "els => els.map(e => e.src || e.href)"):
@@ -290,7 +368,7 @@ def check(page, temp, ref):
     ready(page, site, new)
     assert saved(page) == after, "Offline shot was lost"
     assert not errors, errors
-    print(f"PASS {ref} v{old} → v{new} · save, mute, {len(cached)} cached files, offline shot and favorite")
+    print(f"PASS v{new} · save, mute, {len(cached)} cached files, offline shot and favorite")
 
 
 if __name__ == "__main__":

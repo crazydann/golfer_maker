@@ -344,6 +344,37 @@ const TrainingView = (() => {
     open(index)
   }
 
+  // Only the current training dialog can qualify its own return to Home.
+  // Neither a saved receipt nor a later sign-in can replay this opportunity.
+  let pendingGuide, offeredSession
+  function guideAfterClaim() {
+    pendingGuide?.abort()
+    const session = usage.memberGuideSession?.()
+    const panel = $('training')
+    if (!session || offeredSession === session || !panel || !popup.open ||
+        !Routine.isToday() || document.hidden || location.hash || location.search) return
+
+    const guard = new AbortController()
+    pendingGuide = guard
+    const cancel = () => guard.abort()
+    const once = { once: true, signal: guard.signal }
+    document.addEventListener('visibilitychange', cancel, once)
+    window.addEventListener('offline', cancel, once)
+    window.addEventListener('pagehide', cancel, once)
+    window.addEventListener('hashchange', cancel, once)
+    popup.addEventListener('close', () => {
+      cancel()
+      const sameHome = () => !popup.open && panel.isConnected && !creating && state.phase === 'plan' &&
+        Routine.isToday() && !staleSeason() && usage.memberGuideSession() === session
+      if (!sameHome()) return
+      usage.onMemberGuideView('home', () => {
+        if (!sameHome() || offeredSession === session) return
+        offeredSession = session
+        void usage.record('pilot_training_home_viewed')
+      })
+    }, once)
+  }
+
   function claim(index) {
     const now = Date.now()
     const { rows } = read(state, now)
@@ -354,6 +385,7 @@ const TrainingView = (() => {
       usage.record('training_claimed')
       if (!result.restore) usage.record('skill_level_changed')
       milestones()
+      guideAfterClaim()
     }
     playCue('confirm')
     render()

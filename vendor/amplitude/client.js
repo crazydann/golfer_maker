@@ -8,6 +8,59 @@ const ProductUsage = (() => {
   }
   const guest = Symbol('guest')
   const replayID = '[Amplitude] Session Replay ID'
+  // Separate the SDK's channel from product events. Keep in sync with the
+  // positive contracts in tools/engagement-sdk/web.mjs and guides.mjs.
+  const uuid = v => typeof v === 'string' && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(v)
+  const count = v => Number.isSafeInteger(v) && v >= 0
+  const experimentKey = v => typeof v === 'string' && /^[a-zA-Z0-9_.:-]{1,128}$/.test(v)
+  const guideKey = v => typeof v === 'string' && /^[a-z0-9][a-z0-9_-]{0,79}$/.test(v)
+  const prefix = '[Guides-Surveys] '
+  const guideSignal = /^(?:Engagement Booted|(?:Guide|Survey) (?:Viewed|Completed|Engaged|Dismissed|Rage Closed|Snoozed|Step Completed|Step Skipped)|Survey (?:Submitted|Abandoned)|Guide (?:Tooltip Icon Viewed|Checklist Expand State Changed)|Error(?:: Pin Target Not Found)?)$/
+  const guideFields = {
+    Key: guideKey, 'Variant ID': v => count(v) || guideKey(v), 'Step ID': count,
+    'Question UUID': uuid, 'Lifecycle UUID': uuid, 'Step Index': count,
+    'Action Index': count, 'History Version': count, Version: v => v === '1',
+    'Is Last Step': v => typeof v === 'boolean', 'Was Completed Via CTA': v => typeof v === 'boolean',
+  }
+  const response = prefix + 'Survey Response'
+  const closedChoice = v => Array.isArray(v) && v.length === 1 && ['예', '아니요', 'yes', 'no'].includes(v[0])
+  function validSDK(name, fields) {
+    if (name === '$exposure' || name === '$impression') {
+      return experimentKey(fields.flag_key) && experimentKey(fields.variant) &&
+        Object.entries(fields).every(([k, v]) =>
+          ['flag_key', 'variant', 'experiment_key'].includes(k) && experimentKey(v))
+    }
+    if (typeof name !== 'string' || !name.startsWith(prefix) || !guideSignal.test(name.slice(prefix.length))) return false
+    for (const [key, value] of Object.entries(fields)) {
+      if (!key.startsWith(prefix)) return false
+      const field = key.slice(prefix.length)
+      if (Object.hasOwn(guideFields, field) && guideFields[field](value)) continue
+      // A response, if present, must be the exact pair made by guideEvent.
+      if (name !== prefix + 'Survey Submitted') return false
+      const answer = fields[response]
+      if (count(answer) && answer <= 10 && [response, response + ' Number'].includes(key) &&
+          fields[response + ' Number'] === answer) continue
+      if (closedChoice(answer) && [response, response + ' Array'].includes(key) &&
+          closedChoice(fields[response + ' Array']) && answer[0] === fields[response + ' Array'][0]) continue
+      return false
+    }
+    return true
+  }
+  // Snapshot before awaiting the account digest. Only SDK keys can be merged;
+  // never let an integration replace a common field or install a toJSON hook.
+  function sdkSnapshot(values) {
+    if (!values || typeof values !== 'object' || Array.isArray(values)) return
+    const copy = Object.create(null)
+    for (const [key, value] of Object.entries(values)) {
+      if (!key.startsWith(prefix) && !['flag_key', 'variant', 'experiment_key'].includes(key)) return
+      if (Array.isArray(value)) {
+        if (value.length !== 1) return
+        copy[key] = [value[0]]
+      } else copy[key] = value
+    }
+    return copy
+  }
+
   const validUid = uid => typeof uid === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(uid)
   async function userId(uid, webCrypto = globalThis.crypto, scope = 'portfolio:v1:golfer-maker-mvp') {
     if (!validUid(uid)) throw Error('identity')
@@ -455,6 +508,7 @@ const ProductUsage = (() => {
     }
     function stopEngagement() {
       cancelGuideView()
+      if (session) session.guideToken = null
       const active = experience
       experience = null
       // The visual tag is a singleton. Never transfer a previous player's
@@ -472,6 +526,14 @@ const ProductUsage = (() => {
     }
     function eligible(s) {
       return current(s) && Date.now() - s.last < 1800000 && guideAllowed(s.uid)
+    }
+    // An offer may wait for a dialog to close, never for a new session.
+    // Expose only an opaque in-memory token to compare at those two moments.
+    function memberGuideSession() {
+      const s = session, age = s && Date.now() - s.last
+      if (!s?.active || s.uid === guest || age < 0 || age >= 1800000 ||
+          !current(s) || !(permission(s.uid) & MARKETING)) return null
+      return s.guideToken ??= Object.freeze({})
     }
     // An existing Golf receipt can still be syncing when the member returns
     // home. Only this already opted-in view can wait for its own verification.
@@ -510,7 +572,7 @@ const ProductUsage = (() => {
           service, projectKey, deviceId: s.device, userId: id, sessionId: s.id, allowed,
           onReady: observeView,
           signal: active.controller.signal,
-          emit(event) { if (allowed()) void deliver(event.event_type, undefined, { active, event }) },
+          emit(event) { if (allowed() && event) void deliver(event.event_type, undefined, { active, event }) },
         })
         // An event from the initial paint may predate SDK loading. Forward the
         // current screen only to local triggers, without sending HTTP V2 twice.
@@ -580,6 +642,32 @@ const ProductUsage = (() => {
       session.last = now
       return session
     }
+    // Check the complete HTTP V2 event after all SDK, screen, release and
+    // replay data have been added. Fail closed on an unreviewed field or type.
+    function approved(entry, s, native) {
+      const { event_type: name, event_properties: props, user_id, device_id, session_id, time,
+        insert_id, app_version, ...unknown } = entry
+      if (Object.keys(unknown).length || !uuid(insert_id) || !uuid(device_id) || device_id !== s.device ||
+          !count(session_id) || session_id !== s.id || !count(time) || time < session_id ||
+          (s.uid === guest ? user_id !== undefined : typeof user_id !== 'string' || !/^[a-f0-9]{64}$/.test(user_id)) ||
+          (app_version !== undefined && (typeof app_version !== 'string' || !/^v?\d{1,6}(?:\.\d{1,6}){0,3}$/.test(app_version)))) return false
+      const { service: productName, schema_version, display_mode, visitor_type, identity_scope,
+        entry_type, [replayID]: link, ...fields } = props
+      if (productName !== service || schema_version !== 1 || !['browser', 'standalone'].includes(display_mode) ||
+          !['sms_link', 'unmarked'].includes(entry_type) || visitor_type !== (s.uid === guest ? 'guest' : 'member') ||
+          identity_scope !== visitor_type + (s.link ? '_linked' : '_app') ||
+          (link !== undefined && link !== s.device + '/' + s.id)) return false
+      if (native) return validSDK(name, fields)
+      if (!events.has(name)) return false
+      const view = ['screen_viewed', 'screen_exited', 'control_activated'].includes(name)
+      for (const [key, value] of Object.entries(fields)) {
+        if (view && key === 'screen_id' && screens.has(value)) continue
+        if (name === 'control_activated' && key === 'action_id' && actions.has(value)) continue
+        const options = product.eventOptions?.[name]
+        if (!options || !Object.hasOwn(options, key) || !options[key].includes(value)) return false
+      }
+      return true
+    }
     let pilotView
     const record = (name, detail) => deliver(name, detail)
     async function deliver(name, detail, native) {
@@ -587,6 +675,8 @@ const ProductUsage = (() => {
       const cancel = () => request.abort()
       try {
         if (!native && !events.has(name)) return false
+        const sdk = native && sdkSnapshot(native.event.event_properties)
+        if (native && !sdk) return false
         const uid = account(), opening = name === 'service_opened'
         const promotion = name === product.marketingEvent
         if (promotion && (!pilotView || session !== pilotView || !(permission(uid) & MARKETING))) return false
@@ -625,7 +715,7 @@ const ProductUsage = (() => {
             !(permission(uid) & MARKETING) || screen(env.document) !== s.screen)) return false
         if (native) {
           if (experience !== native.active || !eligible(s)) return false
-          Object.assign(props, native.event.event_properties)
+          Object.assign(props, sdk)
         } else if (destination && destination === experience && eligible(s)) {
           // Never echo an SDK event, a private screen or a Replay identifier.
           destination.sdk.forward({ event_type: name, event_properties: { ...props } })
@@ -641,11 +731,13 @@ const ProductUsage = (() => {
         const entry = {
           user_id: id, device_id: s.device, session_id: s.id,
           event_type: name, time, insert_id: webCrypto.randomUUID(), event_properties: props,
+          app_version: product.version,
         }
+        if (!approved(entry, s, native) || revision !== version || !current(s)) return false
         request = new AbortController()
-        sending.add(request)
         parent = (native?.active || (promotion && destination))?.controller?.signal
         if (parent?.aborted) return false
+        sending.add(request)
         parent?.addEventListener('abort', cancel, { once: true })
         const result = await env.fetch(endpoints[region], {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -729,7 +821,7 @@ const ProductUsage = (() => {
       engagementEnabled: () => !!(permission(account()) & ENGAGE), setEngagement,
       marketingEnabled: () => !!(permission(account()) & MARKETING),
       experimentNeedsReload: () => webRetired && !!(permission(account()) & ENGAGE),
-      choice, bindConsentCloud, setConsent, setReplay, activate, clearGuest, reset, record, onMemberGuideView }
+      choice, bindConsentCloud, setConsent, setReplay, activate, clearGuest, reset, record, onMemberGuideView, memberGuideSession }
     if (configured && env.document) {
       env.document.addEventListener('click', interaction, true)
       env.document.addEventListener('change', interaction, true)

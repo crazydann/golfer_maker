@@ -185,6 +185,10 @@ function observeMilestone(element, key, report) {
   observer.observe(element)
 }
 function watchLeaderboard(mode, players, me) {
+  // The parent survives a live score refresh. The verdict itself only
+  // exists on a saved pair of completed cards, outside invite previews.
+  observeMilestone(popup.querySelector('.turn-verdict'),
+    $(mode === 'online' ? 'online-room' : 'friend-board'), () => usage.record('match_turn_viewed'))
   observeMilestone(popup.querySelector('.friend-table .friend-standing:nth-child(2)'),
     $('friendly'), () => {
       usage.record('leaderboard_viewed')

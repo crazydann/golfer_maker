@@ -5,6 +5,8 @@ import test from 'node:test'
 
 const require = createRequire(import.meta.url)
 const { service, events } = require('../analytics/events.json')
+const { protocol: { app_version } } = require('../analytics/properties.json')
+assert.match(app_version, /^\d+(?:\.\d+)+$/)
 assert.ok(['golfer-maker', 'baro-align'].includes(service))
 const golf = service === 'golfer-maker'
 const portfolio = require(golf ? '../assets/portfolio.js' : '../vendor/account/portfolio.js')
@@ -42,10 +44,10 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
     }
     const defined = events.filter(e => e.status === 'defined').map(e => e.name)
     assert.ok(defined.includes('service_opened'))
-    // Real replay/transition state is exercised in capture.py. Baro verifies
-    // first-login marketing consent and delivery through tests/e2e/usage.js.
+    // Replay and transition states use capture.py. Marketing eligibility
+    // requires a live guide bridge and cannot use the public record API.
     const restricted = new Set(['replay_started', 'screen_exited'])
-    if (!golf) restricted.add('pilot_first_login_home_viewed')
+    restricted.add(golf ? 'pilot_training_home_viewed' : 'pilot_first_login_home_viewed')
     for (const name of restricted) assert.ok(defined.includes(name), name)
     for (const name of defined) assert.equal(await client.record(name), false, name)
     assert.equal(client.setConsent(true), true)
@@ -79,7 +81,7 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
       assert.match(insert_id, /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/)
       ids.add(insert_id)
       assert.deepEqual(body, { api_key: projectKey, events: [{
-        event_type: name, user_id: userId, time, insert_id, session_id, device_id,
+        event_type: name, user_id: userId, time, insert_id, session_id, device_id, app_version,
         event_properties: { service, schema_version: 1, display_mode: display,
           entry_type: 'unmarked', visitor_type: 'member', identity_scope: 'member_app',
           ...(golf && name === 'match_hole_played' && match),

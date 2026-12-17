@@ -380,7 +380,58 @@ const FriendlyView = (() => {
     }
   }
 
-  function standings(players, me, course = players[0].id) {
+  function leadChart(leads) {
+    if (!leads.length) return ''
+    const scale = 18 / Math.max(1, ...leads.map(Math.abs))
+    const points = leads.map((n, i) => [50 + 100 * i, 24 - n * scale])
+    const label = n => n === undefined ? '대기' : !n ? '동점' : Math.abs(n) + '타 ' + (n > 0 ? '앞섬' : '뒤짐')
+    return `<figure class="turn-chart">
+      <figcaption>홀별 누적 타수 차이</figcaption>
+      <svg viewBox="0 0 300 48" aria-hidden="true">
+        <path d="M0 24h300" stroke="currentColor" stroke-dasharray="3 4" opacity=".4"/>
+        <polyline points="${points.join(' ')}" stroke="currentColor" stroke-width="2.5" fill="none"/>
+        ${points.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="4" fill="currentColor"/>`).join('')}
+      </svg>
+      <div>${[0, 1, 2].map(i => `<span>${i + 1}H<b>${label(leads[i])}</b></span>`).join('')}</div>
+    </figure>`
+  }
+
+  function turnCard(me, other) {
+    const turn = F.turningPoint(me, other)
+    if (!turn) return ''
+    const { leads, kind, outcome, at } = turn
+    const resultText = { win: '승리', loss: '패배', tie: '무승부' }[outcome]
+    const hole = at === 2 ? '마지막 홀' : (at + 1) + '번 홀'
+    let title, note
+    if (kind === 'waiting') {
+      title = leads.length === 2 ? '친구의 마지막 홀이 남았어요' : '친구가 경기 중이에요'
+      note = '친구가 완주하면 최종 결과를 볼 수 있어요.'
+    } else if (kind === 'playoff') {
+      title = outcome === 'tie' ? '니어핀까지 동점이에요' : '니어핀으로 갈린 ' + resultText
+      note = (me.allowance === undefined ? '3홀 합계' : '핸디캡 적용 후') + ' 동점으로 두 선수의 니어핀 기록을 비교했어요.'
+    } else if (kind === 'adjusted') {
+      title = `핸디캡 적용 후 ${Math.abs(turn.net)}타 차 ${resultText}`
+      note = '아래는 실제로 친 타수 차이예요. 최종 순위는 각자의 예상 타수를 뺀 점수로 정했어요.'
+    } else if (kind === 'draw' && !at) {
+      title = '세 홀 모두 동점이에요'
+      note = '나와 친구가 매 홀 같은 타수로 마쳤어요.'
+    } else {
+      const player = outcome === 'win' ? '내가' : '친구가'
+      title = kind === 'draw' ? `${hole}에서 동점이 됐어요`
+        : kind === 'comeback' ? `${hole}에서 ${player} 역전했어요`
+          : `${hole}에서 ${player} 앞섰어요`
+      note = `나는 ${result(me.scores[at])}, 친구는 ${result(other.scores[at])}. ` +
+        (outcome === 'tie' ? '무승부로 마쳤어요.' : `최종 ${Math.abs(leads[2])}타 차 ${resultText}예요.`)
+    }
+    return `<div class="friend-turn" data-private>
+      <div class="${outcome ? 'turn-verdict' : 'turn-pending'}">
+        <small>${outcome ? '승부가 갈린 순간' : '경기 진행 상황'}</small>
+        <strong>${title}</strong><span>${note}</span>
+      </div>${leadChart(leads)}
+    </div>`
+  }
+
+  function standings(players, me, course = players[0].id, recap = '') {
     const ranking = F.rank(players)
     const best = F.bestBall(players)
     const line = ranking.map(({seat, place, total}) =>
@@ -396,6 +447,7 @@ const FriendlyView = (() => {
       ${seat.scores.map((value, i) => `<span>${result(value)}<small>${seat.picks[i] ? '과감' : '안전'}${seat.focus === i ? '✦' : ''}</small></span>`).join('')}</div>`
     const format = formatLabel(players[0])
     return `${format ? `<small>${format} · ${players[0].allowance === undefined ? '3홀 합계' : '실타수 − 예상 타수'} 동점 시 니어핀으로 결정해요.</small>` : ''}<div class="friend-table">${line}</div>
+      ${recap}
       ${players.length > 1 ? `<div class="friend-team">
         <div><b>우리 팀 베스트볼</b><strong>${score(best.reduce((sum, n) => sum + n, 0))}</strong></div>
         <small>홀마다 가장 좋은 기록을 합쳤어요.</small>
@@ -423,7 +475,7 @@ const FriendlyView = (() => {
       <div class="friend-cover" data-private data-course="${F.course(id)[2].id}">
         <small>3홀 완주 · 마지막 홀 ${result(me.scores[2])}</small><h3>${headline}</h3>
       </div>
-      ${standings(players, me)}
+      ${standings(players, me, id, players.length === 2 ? turnCard(me, room.others[0]) : '')}
       <button class="primary" data-do="friendShare">${solo ? '친구 초대하기' : host ? '순위표 공유하기' : '친구에게 결과 보내기'} ${icon('arrow', 21)}</button>
       <p class="friend-note">${instruction}</p>
       ${offerCard()}
@@ -615,7 +667,7 @@ const FriendlyView = (() => {
   }
   return {
     link, pending, teaser, welcome, receive, listen,
-    face, nameFor, teeBody, teeStatus, toggleFocus, standings, animate,
+    face, nameFor, teeBody, teeStatus, toggleFocus, standings, turnCard, animate,
     actions: {
       friendSetup: setup, friendCourse: chooseCourse, friendDuel: startDuel, friendSubmit: submitPlan,
       friendPlan: (n, day) => { draft.picks[day] = n; refreshPlan(here()) },

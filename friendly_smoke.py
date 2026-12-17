@@ -26,7 +26,13 @@ def phone(browser, url, errors, large=False):
         viewport={"width": width, "height": height}, is_mobile=True, has_touch=True,
         reduced_motion="reduce", timezone_id="Asia/Seoul",
     )
-    page.on("pageerror", lambda error: errors.append((width, str(error))))
+    def record_error(error):
+        # Identify teardown failures separately from gameplay assertions.
+        # Keep fragments and inputs out of the diagnostics.
+        frames = [(line.split("#")[0].split("?")[0])[:120] for line in (error.stack or "").splitlines()[1:4]]
+        errors.append((width, str(error), frames))
+
+    page.on("pageerror", record_error)
     page.on("response", lambda r: errors.append((width, r.status, r.url)) if r.status >= 400 else None)
     page.set_default_timeout(15000)
     if large:

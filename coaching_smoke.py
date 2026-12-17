@@ -1,4 +1,4 @@
-"""Exercise coaching, fine aiming and actual Web Audio starts in a new mobile profile."""
+"""Exercise coaching, fine aiming and independent music and effects in a mobile profile."""
 
 from os import getenv
 import traceback
@@ -16,17 +16,25 @@ def check(browser):
     )
     page.set_default_timeout(10000)
     errors = []
+    tracks = []
+    page.on("request", lambda r: tracks.append(r.url.rsplit("/", 1)[-1]) if r.url.endswith(".mp3") else None)
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("response", lambda r: errors.append((r.status, r.url)) if r.status >= 400 else None)
     page.add_init_script("""
       Date.now = () => Date.UTC(2026, 11, 14, 0, 30)
       localStorage.setItem('golfer-maker-large-text', 'on')
       // Observe real sources without replacing the playback implementation.
-      window.started = []
+      window.started = {music: [], effects: []}
+      window.playingLoops = 0
       const start = AudioBufferSourceNode.prototype.start
       AudioBufferSourceNode.prototype.start = function (...args) {
-        window.started.push(this.buffer.duration)
-        return start.apply(this, args)
+        const result = start.apply(this, args)
+        if (this.loop) {
+          started.music.push(this.buffer.duration)
+          playingLoops++
+          this.addEventListener('ended', () => playingLoops--, {once: true})
+        } else started.effects.push(this.buffer.duration)
+        return result
       }
     """)
     page.goto(getenv("GOLFER_URL", "http://127.0.0.1:8000/"))
@@ -49,13 +57,28 @@ def check(browser):
         assert result == page.evaluate("JSON.parse(localStorage.getItem(saveKey)).game")
         return result
 
+    def levels(effects, music):
+        for name, expected in (("volume", effects), ("musicVolume", music)):
+            buttons = popup.locator(f'[data-do="{name}"]')
+            assert buttons.evaluate_all("bs => bs.map(b => Number(b.dataset.n))") == [-1, 0, 1, 2]
+            assert buttons.all_inner_texts() == ["끔", "작게", "보통", "크게"]
+            assert buttons.evaluate_all("bs => bs.every(b => b.offsetWidth >= 44 && b.offsetHeight >= 44)")
+            selected = popup.locator(f'[data-do="{name}"][aria-pressed="true"]')
+            assert selected.get_attribute("data-n") == str(expected)
+
+    assert page.evaluate("started") == {"music": [], "effects": []}
     action("settings")
-    assert page.evaluate("started") == []
+    levels(1, 1)
+    page.wait_for_function("playingLoops === 1")
+    page.evaluate("CourseAudio.preload()")
     tap('[data-do="volume"][data-n="0"]')
-    page.wait_for_function("started.length === 1")
+    page.wait_for_function("started.effects.length > 0")
+    tap('[data-do="musicVolume"][data-n="0"]')
+    levels(0, 0)
     action("sound")
+    page.wait_for_function("playingLoops === 0")
     page.reload()
-    assert page.evaluate("!sound && volume === 0")
+    assert page.evaluate("!sound && volume === 0 && musicVolume === 0")
     action("begin")
     action("step")
     assert "12:00" in page.locator(".next-check").inner_text()
@@ -93,7 +116,7 @@ def check(browser):
     assert second["stats"] == first["stats"]
     for key in ("money", "energy", "checkin"):
         assert second[key] == before[key]
-    assert page.evaluate("started") == []
+    assert page.evaluate("started") == {"music": [], "effects": []}
     page.reload()
     assert saved() == second
     action("lesson")
@@ -103,19 +126,42 @@ def check(browser):
     action("settings")
     assert popup.locator("[data-do=sound]").get_attribute("aria-pressed") == "false"
     action("sound")
-    page.wait_for_function("started.length === 1")
-    assert popup.locator('[data-do="volume"][aria-pressed="true"]').inner_text() == "작게"
+    levels(0, 0)
+    tap('[data-do="musicVolume"][data-n="-1"]')
     tap('[data-do="volume"][data-n="2"]')
+    levels(2, -1)
     action("close")
     page.reload()
     assert page.evaluate("sound && volume === 2")
     action("putt")
-    assert page.evaluate("started") == []
+    # Opening a menu can play a short tap. Only count the putt itself here.
+    page.evaluate("CourseAudio.preload()")
+    before_hit = page.evaluate("started.effects.length")
     tap("#putt-hit")
-    page.wait_for_function("started.length === 1")
+    page.wait_for_function("n => started.effects.length === n + 1", arg=before_hit)
+    assert page.evaluate("started.music") == []
+    action("close")
+    action("settings")
+    levels(2, -1)
+    tap('[data-do="musicVolume"][data-n="2"]')
+    tap('[data-do="volume"][data-n="-1"]')
+    action("close")
+    tracks.clear()
+    page.reload()
+    action("settings")
+    levels(-1, 2)
+    action("close")
+    page.wait_for_function("playingLoops === 1")
+    before_green = page.evaluate("started.music.length")
+    action("putt")
+    page.wait_for_function("n => started.music.length > n && playingLoops === 1", arg=before_green)
+    assert "green.mp3" in tracks, tracks
+    tap("#putt-hit")
+    assert page.evaluate("started.effects") == []
+    assert page.evaluate("playingLoops === 1")
     assert not errors, errors
     page.close()
-    print("PASS 320×620 · pre-season mute, levels, fine aim, coached retry, re-entry and real audio starts")
+    print("PASS 320×620 · fine aim, coaching, mute, separate levels, effects-only putt and green music")
 
 
 if __name__ == "__main__":

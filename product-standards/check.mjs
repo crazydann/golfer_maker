@@ -18,7 +18,10 @@ const narrative = x => typeof x === 'string' && x.trim().length >= 4
 // A second argument at any other delivery site must fail the check.
 const payloads = {
   'vendor/amplitude/client.js': { control_activated: 'control' },
-  'app.js': { match_hole_played: 'match', match_result_viewed: 'result' },
+  'app.js': {
+    match_hole_played: 'match', match_result_viewed: 'result',
+    audio_preferences_changed: '{ audio_channel: channel, audio_level: setting }',
+  },
   'assets/online-view.js': {
     online_filter_selected: '{ room_filter: filter }',
     online_status_viewed: '{ room_status: status }',
@@ -73,6 +76,7 @@ export function validate({events, properties, components, actual, baseline, chan
   check(['golfer-maker','baro-align'].includes(service) && project === 'mk-demo-' + service, 'Wrong destination')
   const defined = properties.defined
   const contracts = service === 'golfer-maker' ? {
+    audio_preferences_changed: ['audio_channel', 'audio_level'],
     online_filter_selected: ['room_filter'], online_status_viewed: ['room_status'],
     match_hole_played: ['mode', 'strategy', 'use_focus', 'match_rules', 'match_format'],
     match_result_viewed: ['mode', 'result_band', 'match_rules', 'match_format'],
@@ -81,6 +85,7 @@ export function validate({events, properties, components, actual, baseline, chan
     tour_shot_played: ['half', 'hole_index', 'par', 'shot_route'], tour_putt_played: ['half', 'hole_index', 'putt_mode'], tour_comparison_viewed: ['result_band'],
   } : {}
   const allowed = {
+    audio_channel: ['master', 'music', 'effects'], audio_level: ['off', 'on', 'low', 'medium', 'high'],
     room_filter: ['all', 'playing', 'waiting', 'finished'],
     room_status: ['playing', 'waiting', 'finished', 'syncing', 'inviting'],
     mode: ['link', 'online'], strategy: ['safe', 'bold'],

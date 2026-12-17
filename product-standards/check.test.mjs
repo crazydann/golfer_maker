@@ -64,6 +64,14 @@ test('match metadata is restricted to a single reviewed call and its fixed prope
   assert.match(errors, /Unreviewed event properties on demo_done/)
 })
 
+test('sound settings accept only the reviewed fields and a bare failure event', () => {
+  const call = "usage.record('audio_preferences_changed', { audio_channel: channel, audio_level: setting })"
+  assert.deepEqual(inventory({'app.js': call}).problems, [])
+  assert.ok(inventory({'other.js': call}).problems.length)
+  assert.ok(inventory({'app.js': call.replace(' }', ', audio_data }')}).problems.length)
+  assert.ok(inventory({'app.js': "usage.record('audio_preferences_failed', { error })"}).problems.length)
+})
+
 test('room status and filter events require reviewed expressions and no room identifiers', () => {
   const file = 'assets/online-view.js'
   for (const call of [
@@ -79,10 +87,10 @@ test('room status and filter events require reviewed expressions and no room ide
 test('invalid properties, destinations and duplicate event names fail', () => {
   const f = fixture()
   f.events.events.push(f.events.events[0])
-  f.properties.planned.push('user_email','phone','email','full_url')
+  f.properties.planned.push('user_email','phone','email','full_url','audio_buffer')
   f.events.project = 'mk-demo-baro-align'
   const errors = validate(f).join()
-  for (const name of ['destination','duplicate event','user_email','phone','full_url']) assert.ok(errors.includes(name))
+  for (const name of ['destination','duplicate event','user_email','phone','full_url','audio_buffer']) assert.ok(errors.includes(name))
 })
 
 test('tour delivery allows only a reviewed source and the declared argument', () => {

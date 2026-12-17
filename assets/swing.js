@@ -303,7 +303,7 @@ const Swing = (() => {
     const { cupX, cupY, target, startX, startY, arc } = hit
     const trail = arc.carry * (arc === stock ? 0.28 : 0.42)
 
-    return (seconds) => {
+    function paint(seconds) {
       const t = seconds - impact
       const point = flight(hit, t)
       const { camera, screen, origin, ratio, follow, zoom } = framing(
@@ -402,6 +402,8 @@ const Swing = (() => {
       }
       c.restore()
     }
+    paint.contact = impact + arc.carry
+    return paint
   }
 
   return { scene, shot, flight, duration, top, impact, finish, landing, golfer }

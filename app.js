@@ -29,9 +29,13 @@ const next = (label) =>
 const back = (action = menuTrail.length ? 'menuBack' : 'close') =>
   `<button class="secondary full" data-do="${action}">돌아가기</button>`
 const soundKey = 'golfer-maker-sound'
+const mixKey = 'golfer-maker-mix'
+const musicLevels = [0.09, 0.18, 0.3]
 const soundLevels = [0.32, 0.65, 1]
 let state = g.create(),
   volume = 1,
+  effectsEnabled = true,
+  musicVolume = 1,
   sound = true,
   line = 0,
   timer
@@ -52,6 +56,7 @@ try {
     hasSeason = true
   }
   restoreSound(localStorage.getItem(soundKey))
+  restoreMix(localStorage.getItem(mixKey))
 } catch {
   $('save-status').textContent = '저장한 게임을 불러올 수 없어요.'
 }
@@ -232,45 +237,111 @@ function restoreSound(preference) {
   sound = preference[0] === '1'
   volume = Number(preference[2])
 }
-function mix() {
-  mixer?.setLevel(sound ? soundLevels[volume] : 0)
+function restoreMix(preference) {
+  if (!/^[01]:(-1|[012])$/.test(preference)) return
+  effectsEnabled = preference[0] === '1'
+  musicVolume = Number(preference.slice(2))
 }
-function unlockSound() {
-  if (sound && !document.hidden) mixer?.unlock()
+function mix() {
+  mixer?.setLevel(sound && effectsEnabled ? soundLevels[volume] : 0)
+  mixer?.setMusic?.(sound && musicVolume >= 0 ? musicLevels[musicVolume] : 0)
+}
+function soundAllowed() {
+  return sound && !document.hidden && !$('consent-center')?.open && !(popup.open && $('membership'))
 }
 function playCue(name) {
-  if (sound && !document.hidden) mixer?.cue(name)
+  if (effectsEnabled && soundAllowed()) mixer?.cue(name)
 }
 function swingSound(lead, club) {
-  if (sound && !document.hidden && mixer) return mixer.impact(lead, club)
+  if (effectsEnabled && soundAllowed() && mixer) return mixer.impact(lead, club)
   return () => {}
 }
-function changeSound(enabled, index = volume) {
-  if (!Object.hasOwn(soundLevels, index)) return
-  sound = enabled
-  volume = index
-  mix()
-  try {
-    localStorage.setItem(soundKey, Number(sound) + ':' + volume)
-  } catch {
-    toast('이 기기에 음량을 저장하지 못했어요.')
+function musicScene() {
+  if (!soundAllowed() || musicVolume < 0) return null
+  if (!popup.open) return 'clubhouse'
+  if (popup.querySelector('#tp-read, .tp-green, #putt-hit')) return 'green'
+  if (popup.querySelector('#tour-board, #friend-board, #online-room .online-summary[data-status=finished]')) return 'podium'
+  if (currentSwing?.match || popup.querySelector(
+    '#online-room, #field-duel, #friendly[data-replay-game], #relay, #invite, #club-round, #tour-play[data-friendly]',
+  )) return 'match'
+  if (popup.querySelector('#swing, #tour-play')) return 'fairway'
+  if (popup.querySelector('#training, .retake, .field, #near-hit, #shot-hit')) return 'practice'
+  if (!creating && (state.phase === 'podium' || state.phase === 'end')) return 'podium'
+  return state.phase === 'round' ? 'fairway' : 'clubhouse'
+}
+let audioStarted = false
+let musicFrame
+function syncScore() {
+  if (!audioStarted || musicFrame || document.hidden) return
+  musicFrame = requestAnimationFrame(() => {
+    musicFrame = null
+    mixer?.scene?.(musicScene())
+  })
+}
+function unlockSound() {
+  if (!soundAllowed()) return
+  audioStarted = true
+  mixer?.unlock()
+  syncScore()
+}
+function pauseAudio() {
+  cancelAnimationFrame(musicFrame)
+  musicFrame = null
+  mixer?.stop()
+}
+function changeSound(channel, index) {
+  if (!Number.isInteger(index) || index < -1 || index > 2) return
+  const previous = channel === 'master' ? Number(sound) : channel === 'music' ? musicVolume : effectsEnabled ? volume : -1
+  if (channel === 'master') sound = !!index
+  else if (channel === 'music') musicVolume = index
+  else {
+    effectsEnabled = index >= 0
+    if (effectsEnabled) volume = index
   }
-  save()
+  mix()
+  if (index !== previous) {
+    const setting = channel === 'master' ? (sound ? 'on' : 'off') : ['off', 'low', 'medium', 'high'][index + 1]
+    try {
+      if (channel !== 'music') localStorage.setItem(soundKey, Number(sound) + ':' + volume)
+      if (channel !== 'master') localStorage.setItem(mixKey, Number(effectsEnabled) + ':' + musicVolume)
+      usage.record('audio_preferences_changed', { audio_channel: channel, audio_level: setting })
+    } catch {
+      usage.record('audio_preferences_failed')
+      toast('이 기기에 음량을 저장하지 못했어요.')
+    }
+    if (channel === 'master') save()
+  }
   if (sound) {
     unlockSound()
-    playCue('preview')
+    if (channel !== 'music') playCue('preview')
   }
 }
 mix()
-document.addEventListener('click', unlockSound, true)
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) mixer?.stop()
+document.addEventListener('click', e => {
+  if (e.isTrusted) unlockSound()
+}, true)
+// The same dialog hosts menus, asynchronous round updates and the putting green.
+const musicObserver = new MutationObserver((records) => {
+  // Ignore score counters, animated text and aiming controls within a scene.
+  if (records.some(({ target }) => target === popup || target === document.body || target.id === 'online-summary'))
+    syncScore()
 })
-window.addEventListener('pagehide', () => mixer?.stop())
+musicObserver.observe(popup, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] })
+musicObserver.observe(document.body, { childList: true }) // consent dialog added/removed
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) pauseAudio()
+  else if (audioStarted) unlockSound()
+})
+window.addEventListener('pagehide', pauseAudio)
+window.addEventListener('pageshow', () => {
+  if (audioStarted) unlockSound()
+})
 window.addEventListener('storage', (e) => {
-  if (e.key !== soundKey) return
-  restoreSound(e.newValue)
+  if (e.key === soundKey) restoreSound(e.newValue)
+  else if (e.key === mixKey) restoreMix(e.newValue)
+  else return
   mix()
+  syncScore()
   if (popup.open && popup.querySelector('[data-do=sound]')) settings()
 })
 function toast(msg) {
@@ -664,23 +735,26 @@ function records() {
   )
 }
 function settings() {
+  const levels = ['끔', '작게', '보통', '크게']
   show(
     `${icon('settings')} 설정`,
     `<div class="preferences">
     ${MemberView.link()}
-    <button class="secondary full" data-do="sound" aria-pressed="${sound}">${icon(sound ? 'sound' : 'muted')}효과음 · ${sound ? '켜짐' : '꺼짐'}</button>
-    ${
-      sound
-        ? `<div class="sound-levels" role="group" aria-label="효과음 크기">
-      ${['작게', '보통', '크게']
-        .map(
-          (label, i) =>
-            `<button data-do="volume" data-n="${i}" aria-pressed="${i === volume}">${label}</button>`,
-        )
-        .join('')}
-    </div>`
-        : ''
-    }
+    <button class="secondary full" data-do="sound" aria-pressed="${sound}">${icon(sound ? 'sound' : 'muted')}전체 소리 · ${sound ? '켜짐' : '꺼짐'}</button>
+    ${sound ? `<div class="sound-panel">
+      <h3>배경음악</h3>
+      <div class="sound-levels" role="group" aria-label="배경음악 크기">
+        ${levels.map((label, i) =>
+          `<button data-do="musicVolume" data-n="${i - 1}" aria-pressed="${musicVolume === i - 1}">${label}</button>`,
+        ).join('')}
+      </div>
+      <h3>효과음</h3>
+      <div class="sound-levels" role="group" aria-label="효과음 크기">
+        ${levels.map((label, i) =>
+          `<button data-do="volume" data-n="${i - 1}" aria-pressed="${(effectsEnabled ? volume : -1) === i - 1}">${label}</button>`,
+        ).join('')}
+      </div>
+    </div>` : ''}
     ${creating ? '' : `<button class="secondary full" data-do="tour">${icon('trophy', 21)} 대회 일정</button>`}
     <p>매주 체력이 ${g.recovery(creating ? { player: draft } : state)} 회복됩니다. 진행 상황은 이 브라우저에 자동 저장됩니다.</p>
     <button class="secondary full" data-do="guide">${icon('info', 20)} 게임 안내</button>
@@ -989,6 +1063,7 @@ function playSwing(id, result, aggressive = true, stroke, highlight) {
     const lead = (Swing.impact - t) / rate
     if (!silence && at < Swing.impact && lead <= 0.15 && lead > -0.06 && sound)
       silence = swingSound(lead, memory?.near || hole.par === 3 ? 'iron' : 'driver')
+    if (at < paint.contact && t >= paint.contact && t < paint.contact + 0.12) playCue('grass')
     if (t > at) draw(t)
     if (at < endTime) frame = requestAnimationFrame(tick)
     else if (review) run(false)
@@ -1005,6 +1080,7 @@ function playSwing(id, result, aggressive = true, stroke, highlight) {
     play.setAttribute('aria-label', playing ? '일시 정지' : '재생')
   }
   currentSwing = {
+    match: !!highlight?.number,
     restore: highlight?.restore,
     get rate() {
       return rate
@@ -1264,14 +1340,19 @@ const actions = {
     scrollToStart()
   },
   sound: () => {
-    changeSound(!sound)
+    changeSound('master', Number(!sound))
     settings()
     popup.querySelector('[data-do=sound]').focus()
   },
   volume: (n) => {
-    changeSound(true, n)
+    changeSound('effects', n)
     settings()
     popup.querySelector('[data-do=volume][aria-pressed=true]').focus()
+  },
+  musicVolume: (n) => {
+    changeSound('music', n)
+    settings()
+    popup.querySelector('[data-do=musicVolume][aria-pressed=true]').focus()
   },
   talk: () => {
     line++
@@ -1386,7 +1467,10 @@ const actions = {
       if (state.phase === 'podium') usage.record('tournament_completed')
     }
     if (autoSwing && !reducedMotion.matches) playSwing(hole, state.round.at(-1), Boolean(n), shape)
-    else renderCareer()
+    else {
+      swingSound(0, g.holes[hole].par === 3 ? 'iron' : 'driver')
+      renderCareer()
+    }
   },
   highlight: replayHighlight,
   bestShot: (n, day) => {
@@ -1445,6 +1529,7 @@ document.addEventListener('click', (e) => {
   if (!b.dataset.do) return
   if (staleSeason()) return location.reload()
   const { do: action, n, day, field } = b.dataset
+  if (['training', 'friends', 'records', 'growth', 'shop', 'album', 'clubhouse', 'tour'].includes(action)) playCue('wood')
   rememberMenu(b, action)
   actions[action](Number(n), Number(day), field)
 })

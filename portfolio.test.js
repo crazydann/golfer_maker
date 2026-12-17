@@ -112,10 +112,12 @@ test('saved match choices are fixed options captured at action time and excluded
   assert.equal(sent.length, 7)
 })
 
-test('online matches and tours send only each action’s approved category and drop malformed or inherited fields', async () => {
+test('sound settings, online matches and tours send only approved categories and drop malformed or inherited fields', async () => {
   const { client, sent } = fixture()
   client.setConsent(true)
   const events = [
+    ['audio_preferences_changed', 'audio_channel', ['master', 'music', 'effects']],
+    ['audio_preferences_changed', 'audio_level', ['off', 'on', 'low', 'medium', 'high']],
     ['online_filter_selected', 'room_filter', ['all', 'playing', 'waiting', 'finished']],
     ['online_status_viewed', 'room_status', ['playing', 'waiting', 'finished', 'syncing', 'inviting']],
     ['tour_setup_viewed', 'tour_type', ['career', 'daily', 'friendly']],

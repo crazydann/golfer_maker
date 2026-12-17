@@ -2343,9 +2343,17 @@ details + details {
   }
 }
 
+.sound-panel {
+  padding: 0 0 8px;
+}
+.sound-panel h3 {
+  font-size: 1rem;
+  margin: 15px 0 0 4px;
+  color: var(--muted);
+}
 .preferences .sound-levels {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   margin: 9px 0 4px;
   padding: 3px;
   border-radius: 14px;
@@ -2353,6 +2361,7 @@ details + details {
   border: 1px solid var(--rule);
 }
 .sound-levels button {
+  padding: 0;
   color: var(--muted);
   border-radius: 11px;
   min-height: 44px;

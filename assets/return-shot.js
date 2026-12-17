@@ -427,7 +427,7 @@ const ReturnShot = (() => {
         coaching = false
         if (save()) milestones()
         render()
-        if (!reducedMotion.matches || !won(i, shot.error))
+        if (!reducedMotion.matches || (!coached && !won(i, shot.error)))
           swingSound(0, ['driver', 'iron', 'putt'][i])
         busy = true
         strike.disabled = range.disabled = less.disabled = more.disabled = true

@@ -139,6 +139,8 @@ def exercise_capture(page, receiver, key, binding):
     assert [(p["action_id"], p["screen_id"]) for p in taps] == [(key, binding["screen"])], (key, taps)
     assert len(receiver.properties(name)) == 1, (key, name, receiver.properties(name))
     assert not receiver.errors, (key, receiver.errors)
+    if name == "audio_preferences_changed":
+        exercise_audio(page, receiver, key, target)
     if key == "do:onlineFilter":
         # Re-selecting the same filter is a tap, not another change.
         from capture import until
@@ -155,6 +157,43 @@ def exercise_capture(page, receiver, key, binding):
         assert "e" * 32 not in json.dumps(receiver.events), "Room identifier sent in analytics"
         assert not receiver.errors, receiver.errors
     print("Verified HTTP V2", binding["screen"], key, "→", name)
+
+
+def exercise_audio(page, receiver, key, target):
+    """Separate settings taps from actual saves and failed persistence."""
+    from capture import until
+    channel = {"do:musicVolume": "music", "do:volume": "effects", "do:sound": "master"}[key]
+    levels = ["off", "on"] if channel == "master" else ["off", "high"]
+    if channel == "master":
+        target.tap()
+    else:
+        assert target.get_attribute("data-n") == "-1"
+        target.tap()  # same level, tap only
+        page.locator(selector(key) + '[data-n="2"]').tap()
+    if channel == "music":
+        page.evaluate("""() => {
+          const save = Storage.prototype.setItem
+          Storage.prototype.setItem = function (key, value) {
+            if (key === 'golfer-maker-mix') {
+              Storage.prototype.setItem = save
+              throw Error('private-storage-error')
+            }
+            return save.call(this, key, value)
+          }
+        }""")
+        page.locator(selector(key) + '[data-n="0"]').tap()
+        until(page, lambda: receiver.properties("audio_preferences_failed"), "Missing audio save failure")
+    taps = {"music": 4, "effects": 3, "master": 2}[channel]
+    until(page, lambda: len(receiver.properties("control_activated")) >= taps
+          and len(receiver.properties("audio_preferences_changed")) >= 2, "Missing audio taps or saves")
+    assert [(p["action_id"], p["screen_id"]) for p in receiver.properties("control_activated")] == [(key, "settings")] * taps
+    assert [(p["audio_channel"], p["audio_level"]) for p in receiver.properties("audio_preferences_changed")] == [
+        (channel, level) for level in levels]
+    failures = receiver.properties("audio_preferences_failed")
+    assert len(failures) == (1 if channel == "music" else 0)
+    assert not any({"audio_level", "audio_channel"}.intersection(p) for p in failures)
+    assert "private-storage-error" not in json.dumps(receiver.events)
+    assert not receiver.errors, receiver.errors
 
 
 def exercise_tour(page, receiver):

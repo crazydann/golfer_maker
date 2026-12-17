@@ -35,7 +35,7 @@ const TourPlay = (() => {
     const track = Array.from({ length: T.length }, (_, i) =>
       `<i class="${i < completed.length ? 'played' : i === index ? 'playing' : ''}"></i>`).join('')
     show(`<span class="tp-hole">${index + 1}<span>/${T.length}홀</span></span> ${title}${tally}`,
-      `<section id="tour-play">
+      `<section id="tour-play"${TourView.friendly() ? ' data-friendly' : ''}>
         <div class="tp-track" aria-hidden="true" data-private>${track}</div>
         ${headline(course)}${body}
         <button class="tp-hub" data-do="tourHub">${rest ? '저장하고 쉬기' : '대결 목록으로'}</button></section>`)
@@ -340,10 +340,11 @@ const TourPlay = (() => {
   function strike() {
     if (active.phase !== 'tee' || active.round !== TourView.current()) return
     if (!TourView.hit(active.setup)) return
-    swingSound(0, 'iron')
     const route = active.course.par === 3 ? 'none' : active.setup.route ? 'attack' : 'safe'
     usage.record('tour_shot_played', { ...progress(), par: active.course.par, shot_route: route })
     render(TourView.current())
+    const { result, green } = active.hole
+    FieldDuel.shotSound(result, result.lie === 'green' && !green.distance)
   }
 
   function finish(direct) {
@@ -353,11 +354,19 @@ const TourPlay = (() => {
     if (active.hole.green.distance) {
       const mode = direct ? 'direct' : 'auto'
       usage.record('tour_putt_played', { ...progress(), putt_mode: mode })
-      playCue('putt')
-    } else playCue('cup')
+    }
     usage.record('tour_hole_completed', progress())
     if (T.done(TourView.current())) TourView.completed()
     render(TourView.current())
+    // Only the first putt is animated. A tap-in counted in the summary has no drop.
+    const { putts, result } = active.hole
+    if (!putts) {
+      if (result.lie !== 'green') playCue('cup') // Holed the automatic recovery.
+      return
+    }
+    if (reducedMotion.matches && putts === 1) return playCue('cup')
+    playCue('putt')
+    if (putts === 1) Field.cueAtEnd(popup.querySelector('.tp-green animate[attributeName="r"]'), 'cup')
   }
 
   const actions = {

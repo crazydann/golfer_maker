@@ -386,8 +386,8 @@ const TrainingView = (() => {
       if (!result.restore) usage.record('skill_level_changed')
       milestones()
       guideAfterClaim()
+      playCue(result.restore ? 'confirm' : 'reward')
     }
-    playCue('confirm')
     render()
     open(result.index, { restore: result.restore, before: rows[result.index].power })
   }

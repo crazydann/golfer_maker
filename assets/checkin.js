@@ -348,17 +348,17 @@ const Checkin = (() => {
     const milestones = activityMilestones(now)
     const result = L.confirm(state, now)
     if (!result) return update()
-    playCue('confirm')
     const bonus = Club.collect(state)
     Routine.reset()
+    const shot = g.signature.profile(state)
     if (refresh()) {
       usage.record('schedule_slot_completed')
       milestones()
+      playCue(bonus || shot?.level > before?.level ? 'reward' : 'confirm')
     }
     if (state.phase === 'plan') {
       const text = rewardLine(result.gains, result.net, result.energy)
       if (bonus) return toast('입문 미션 완료 · 단풍 마커와 100 G 획득')
-      const shot = g.signature.profile(state)
       if (shot?.level > before?.level) return toast(shot.title + ' Lv. ' + shot.level + ' 달성!')
       toast(name(result.id) + ' 완료' + (text ? ' · ' + text : ''))
     }
@@ -417,11 +417,11 @@ const Checkin = (() => {
     const milestones = activityMilestones(now)
     if (g.answerLesson(state, day, pick, now)) {
       Training.practice(state, now, 'lesson')
-      playCue('confirm')
       bonus = Club.collect(state)
       if (save()) {
         usage.record('daily_lesson_answered')
         milestones()
+        playCue(bonus || state.lesson.visits % 7 === 0 ? 'reward' : 'confirm')
       }
       render()
     }

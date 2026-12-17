@@ -478,6 +478,7 @@ const Clubhouse = (() => {
       const tip = '방금보다 ' + metres(miss) + (error < 0 ? ' 더 길게' : ' 더 짧게') + ' 쳐 보세요.'
       const result = find('.near-result')
       let finished = false
+      let cupPlayed = false
       let silence
       function stop() {
         cancelAnimationFrame(frame)
@@ -527,7 +528,11 @@ const Clubhouse = (() => {
             })
           }
         }
-        if (won) playCue('birdie')
+        if (miss <= 0.1) {
+          // The daily green plays its own cup drop in ApproachScene.
+          if (!view && !cupPlayed) playCue('cup')
+        } else if (won) playCue(unlocked.length ? 'reward' : 'birdie')
+        else if (reducedMotion.matches) swingSound(0, 'iron')
         result.querySelector('.primary').focus({ preventScroll: true })
       }
       if (view) {
@@ -544,7 +549,8 @@ const Clubhouse = (() => {
       popup.addEventListener('close', stop, { once: true })
       const progress = find('.flight-cue i')
       let start,
-        impact = false
+        impact = false,
+        landed = false
       function swing(now) {
         if (finished) return
         if (!present()) return stop()
@@ -555,6 +561,14 @@ const Clubhouse = (() => {
           if (t < Swing.impact + 0.06) silence = swingSound(Swing.impact - t, 'iron')
         }
         if (t > Swing.duration) return finish()
+        if (!landed && t >= paint.contact) {
+          landed = true
+          if (t < paint.contact + 0.12) playCue('grass')
+        }
+        if (miss <= 0.1 && !cupPlayed && t >= Swing.landing) {
+          cupPlayed = true
+          playCue('cup')
+        }
         paint(t)
         progress.style.width = (100 * t) / Swing.duration + '%'
         frame = requestAnimationFrame(swing)

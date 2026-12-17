@@ -215,7 +215,8 @@ const Approach = (() => {
       inspect.onclick = () => review(report.hidden)
       review(false)
       if (!canPutt) get('.approach-end button').classList.add('field-button')
-      if (miss <= 3) playCue(holed ? 'cup' : 'birdie')
+      if (!holed && miss <= 3) playCue('birdie')
+      else if (miss > 3 && reducedMotion.matches) swingSound(0, 'iron')
       function putt(saveable) {
         Putting.open({
           week: state.week,
@@ -236,13 +237,13 @@ const Approach = (() => {
         if (!S.record(state, id, shot.aim, day, now)) return changed()
         const milestones = activityMilestones(now)
         Training.practice(state, now, 'shot')
+        const next = S.profile(state, id)
         if (save()) {
           usage.record('signature_saved')
           milestones()
+          playCue(next.level > p.level ? 'reward' : 'confirm')
         }
         render()
-        const next = S.profile(state, id)
-        playCue('confirm')
         notes(
           id,
           next.level > p.level

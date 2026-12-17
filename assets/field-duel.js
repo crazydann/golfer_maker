@@ -437,6 +437,19 @@ const FieldDuel = (() => {
     }
     shotSetupChanged()
   }
+  // Attach only to a fresh shot, never when restoring the map from notes or a save.
+  // The tour shows the roll separately, so a ball rolling into water sounds later.
+  function shotSound(result, holed = false) {
+    const hazard = result.lie === 'water' || result.lie === 'sand'
+    const cue = holed ? 'cup' : hazard ? result.lie : 'grass'
+    if (reducedMotion.matches && (holed || hazard)) return playCue(cue)
+    swingSound(0, 'iron')
+    if (reducedMotion.matches) return
+    const roll = (holed || (hazard && result.run > 0)) && popup.querySelector('.fd-map animateMotion[begin]')
+    if (roll) Field.cueAtEnd(roll, cue)
+    else Field.cueAtEnd(popup.querySelector('.fd-hit'), cue, 'animationend')
+  }
+
   function strike() {
     const shot = current
     const { player, mode, hole, setup, day, seed } = shot
@@ -444,7 +457,6 @@ const FieldDuel = (() => {
     if (mode === 'daily' && day !== date()) return daily()
     shot.target = plan(player, hole, setup)
     shot.result = play(hole, shot.target, seed)
-    swingSound(0, 'iron')
     shotPlayed()
     shot.saved = true
     if (mode === 'playoff') usage.record('decisive_shot_played')
@@ -467,6 +479,7 @@ const FieldDuel = (() => {
       }
     }
     panel(resultView())
+    shotSound(shot.result)
     shotResultViewed()
   }
   function snapshot() {
@@ -523,7 +536,7 @@ const FieldDuel = (() => {
       FriendlyView.actions.friends()
     },
   }
-  return { actions, open, daily, playoff, pending, returning,
+  return { actions, open, daily, playoff, pending, returning, shotSound,
     model: { course, profile, standard, plan, play, forecast, bag, land, recordClub, valid, map } }
 })()
 

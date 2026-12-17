@@ -22,10 +22,14 @@ const GolfPortfolio = (() => {
   const progress = { half: ['front', 'back'], hole_index: Array.from({ length: 18 }, (_, i) => i + 1) }
   const tourType = { tour_type: ['career', 'daily', 'friendly'] }
   const product = {
-    version: '44.0',
+    version: '45.0',
     service: 'golfer-maker', path: '/golfer_maker/',
     marketingEvent: 'pilot_training_home_viewed',
     eventOptions: {
+      audio_preferences_changed: {
+        audio_channel: ['master', 'music', 'effects'],
+        audio_level: ['off', 'on', 'low', 'medium', 'high'],
+      },
       tour_setup_viewed: tourType,
       tour_round_started: tourType,
       tour_round_completed: tourType,
@@ -48,6 +52,7 @@ const GolfPortfolio = (() => {
       },
     },
     events: new Set(`service_opened replay_started session_started
+      audio_preferences_changed audio_preferences_failed
       pilot_training_home_viewed match_turn_viewed rivalry_turn_viewed match_turn_rematch_sent session_resumed screen_viewed control_activated
       standalone_opened auth_screen_viewed auth_started member_card_viewed cloud_save_failed cloud_save_started
       cloud_save_finished restore_finished guest_match_warning_viewed guest_match_login_continued
@@ -98,7 +103,7 @@ const GolfPortfolio = (() => {
       do:gateLater do:growth do:guide do:highlight do:home do:induction do:inductionBack do:inductionClear
       do:inductionConfirm do:inductionPick do:install do:invite do:invitePlay do:inviteRoster do:journey do:lesson
       do:lifeDone do:lifeSlot do:lifeStart do:manageLife do:markers do:menuBack do:moveWorkout do:near do:newYear
-      do:older do:online do:onlineCreate do:onlineDelete do:onlineFilter do:onlineFocus do:onlineInvite do:onlineJoin
+      do:musicVolume do:older do:online do:onlineCreate do:onlineDelete do:onlineFilter do:onlineFocus do:onlineInvite do:onlineJoin
       do:onlinePlay do:onlineReject do:onlineRemove do:onlineRoom do:onlineShare do:pickDream do:pickLife
       do:player do:practice do:preview do:proceed do:putt do:records do:repairSlot do:replay do:replayFavorite
       do:reset do:rest do:restart do:roll do:saveLook do:schedule do:select do:selectDay do:set do:settings

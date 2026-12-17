@@ -202,11 +202,20 @@ const Field = (() => {
   function leave() {
     if (current && !current.present()) current.destroy()
   }
+  // A backgrounded tab may deliver CSS or SVG completion on its next visible frame.
+  let cueVersion = 0
+  function cueAtEnd(element, cue, event = 'endEvent') {
+    const version = ++cueVersion
+    element?.addEventListener(event, () => {
+      if (version === cueVersion && dialog.open && element.isConnected && !reducedMotion.matches) playCue(cue)
+    }, { once: true })
+  }
   const dialog = document.getElementById('popup')
   dialog.addEventListener('close', leave)
   new MutationObserver(leave).observe(dialog, { childList: true })
   document.addEventListener('visibilitychange', () => {
+    cueVersion++
     if (document.hidden) current?.skip()
   })
-  return { open, backToResult, landscape, header, dial, ruler, measure, metres, side, gap, clamp }
+  return { open, backToResult, landscape, header, dial, ruler, measure, metres, side, gap, clamp, cueAtEnd }
 })()

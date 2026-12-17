@@ -209,10 +209,18 @@ const ApproachScene = (() => {
         wind = shot.wind
         arrival = clamp(shot.flight * 0.64, 2.1, 3.25)
         finishAt = Swing.impact + arrival + 0.18
+        const contact = Swing.impact + arrival * shot.carryAt
+        const drop = Swing.impact + arrival
+        let cupPlayed = false
         strike = false
         view.animate(
           finishAt,
           (t) => {
+            if (time < contact && t >= contact && t < contact + 0.12) playCue('grass')
+            if (shot.holed && !cupPlayed && t >= drop) {
+              playCue('cup')
+              cupPlayed = true
+            }
             time = t
             draw()
             if (!strike && t >= Swing.impact - 0.15) {
@@ -223,6 +231,7 @@ const ApproachScene = (() => {
           () => {
             time = finishAt
             draw()
+            if (shot.holed && !cupPlayed) playCue('cup')
             done()
           },
         )

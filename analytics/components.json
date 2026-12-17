@@ -35,12 +35,10 @@
       "do:shot": 1,
       "do:shotBook": 1,
       "do:skip": 1,
-      "do:sound": 1,
       "do:studio": 1,
       "do:textSize": 1,
       "do:tour": 3,
       "do:update": 1,
-      "do:volume": 1,
       "do:yearOffer": 1,
       "do:younger": 1,
       "dynamic:do": 3,
@@ -460,6 +458,9 @@
         "count": 1,
         "event": "golfer_created"
       },
+      "do:musicVolume": {"count": 1, "screen": "settings", "event": "audio_preferences_changed", "stage": "analytics/stages/audio.js", "index": 0},
+      "do:volume": {"count": 1, "screen": "settings", "event": "audio_preferences_changed", "stage": "analytics/stages/audio.js", "index": 0},
+      "do:sound": {"count": 1, "screen": "settings", "event": "audio_preferences_changed", "stage": "analytics/stages/audio.js"},
       "listener:change": {
         "count": 1,
         "exclude": "여러 슬라이더의 조작 완료를 구분하는 위임 리스너. 값은 제외"

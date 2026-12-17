@@ -308,7 +308,7 @@ const TourView = (() => {
   }
 
   return {
-    pending, receive, fromLink, advance, completed, exit, current: () => active?.round,
+    pending, receive, fromLink, advance, completed, exit, current: () => active?.round, friendly: () => !!active?.other,
     hit: setup => stroke(T.hit, setup), putt: choice => stroke(T.putt, choice),
     actions: {
       tourHub: hub, tourSetup: n => setup(n === 1), tourStyle: style, tourStart: start,

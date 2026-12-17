@@ -18,7 +18,7 @@
 | `event_properties.service` | 골퍼 메이커는 `golfer-maker`를 사용합니다. 다른 앱도 자체 서비스 이름을 소문자 영문과 하이픈으로 고정합니다. |
 | `event_properties.schema_version` | 숫자 `1`입니다. |
 | `event_properties.display_mode` | 홈 화면 실행은 `standalone`, 일반 브라우저는 `browser`입니다. |
-| `app_version` | HTTP V2 이벤트 최상위의 앱별 배포 버전입니다. 골퍼 메이커 v44은 `44.0`을 보냅니다. 동의 버전과 구분하며 과거의 누락값은 비워 둡니다. |
+| `app_version` | HTTP V2 이벤트 최상위의 앱별 배포 버전입니다. 골퍼 메이커 v45는 `45.0`을 보냅니다. 동의 버전과 구분하며 과거의 누락값은 비워 둡니다. |
 | `insert_id` | 이벤트마다 새 UUID를 부여합니다. |
 | `time` | 이벤트 시각을 Unix 밀리초 정수로 기록합니다. |
 
@@ -39,6 +39,8 @@
 | 이벤트 | 발생 시점 |
 |---|---|
 | `golfer_created` | 새 선수를 확정했을 때 |
+| `audio_preferences_changed` | 전체 소리, 배경음악 또는 효과음 변경을 기기에 저장했을 때 |
+| `audio_preferences_failed` | 바꾼 소리 설정을 기기에 저장하지 못했을 때 |
 | `training_claimed` | 개인 훈련 완료를 확인해 성장 결과를 받았을 때 |
 | `practice_day_credited` | 한국 날짜를 기준으로 처음 연습일로 인정됐을 때 |
 | `pilot_training_home_viewed` | 회원이 훈련 결과를 받고 같은 세션에서 곧바로 홈으로 돌아와 가상 안내 조건을 충족했을 때 |

@@ -264,6 +264,11 @@ const Relay = (() => {
     usage.record('relay_shot_saved')
     if (done(card)) usage.record('relay_completed')
     review()
+    // The handoff card is instant. Play just the stroke that was saved here.
+    if (step % 3 === 2) {
+      const result = team(card, step - 2)
+      playCue(result.score === 3 + Number(result.sand) ? 'cup' : 'putt')
+    } else swingSound(0, step % 3 ? 'iron' : 'driver')
   }
   function review() {
     const offer = active.mode >= 2 && !active.picks.length

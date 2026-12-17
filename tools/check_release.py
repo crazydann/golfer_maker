@@ -130,7 +130,7 @@ def check(browser):
         page.on("response", lambda r: errors.append((r.status, r.url)) if r.status >= 400 else None)
         for path in [
             "", "sw.js", "app.js", "firestore.rules", "setup.html",
-            "preview/field.mp3", "preview/practice.mp4", "preview/swing.mp4",
+            "preview/field.mp3", "preview/score.mp3", "preview/practice.mp4", "preview/swing.mp4",
         ]:
             response = context.request.get(urljoin(SITE, path), headers={"Cache-Control": "no-cache"})
             assert response.ok, (response.status, response.url)
@@ -154,6 +154,10 @@ def check(browser):
             path = url.removeprefix(SITE) or "index.html"
             assert url.startswith(SITE) and (ROOT / path).resolve().is_relative_to(ROOT)
             assert digest(path) == actual, ("Stale published asset", path)
+        for clip in (ROOT / "assets/sound").glob("*"):
+            if clip.suffix in {".wav", ".mp3"}:
+                url = urljoin(SITE, clip.relative_to(ROOT).as_posix())
+                assert url in hashes, ("Missing offline audio", url)
         for url in page.eval_on_selector_all("script[src], link[rel=stylesheet]", "els => els.map(e => e.src || e.href)"):
             assert url in hashes, ("Missing offline dependency", url)
         if SITE == "https://crazydann.github.io/golfer_maker/":

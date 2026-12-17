@@ -253,7 +253,7 @@ const Clubhouse = (() => {
     // A stat increase can move a very wide miss outside the available scale.
     const comparable = reference != null && Club.errorAt(target, reference / 1000) === last
     const priorBest = trip ? (trip.duo ? card?.team : card?.solo) : today?.best
-    const scale = `<div class="${trip ? 'shot-scale' : 'field-scale'}" style="--spot:${center * 100}%;--size:${(width * 100 * limit) / 3}%">
+    const scale = `<div data-amp-block class="${trip ? 'shot-scale' : 'field-scale'}" style="--spot:${center * 100}%;--size:${(width * 100 * limit) / 3}%">
       <div class="target-zone"></div>
       ${comparable ? `<span class="last-shot" style="left:${reference / 10}%" aria-hidden="true"></span>` : ''}
       <i class="needle"></i>
@@ -261,8 +261,8 @@ const Clubhouse = (() => {
     </div>`
     const shorter = `<button id="near-less" aria-label="10 cm 짧게">${icon('minus', 21)}</button>`
     const longer = `<button id="near-more" aria-label="10 cm 길게">${icon('plus', 21)}</button>`
-    const readout = '<div id="near-read" aria-atomic="true"><b></b><small></small></div>'
-    const lastLabel = comparable ? `<span class="last-label">직전 ${signed(last)}</span>` : ''
+    const readout = '<div id="near-read" data-private aria-atomic="true"><b></b><small></small></div>'
+    const lastLabel = comparable ? `<span class="last-label" data-private>직전 ${signed(last)}</span>` : ''
     let view
     if (trip) {
       const heading = trip.duo ? '서진과 합계 ' + resort.goal + ' m 이내' : '핀에서 3 m 안에 붙이기'
@@ -281,12 +281,12 @@ const Clubhouse = (() => {
           </div>
           <button class="primary" id="near-hit">샷 하기 ${icon('arrow', 22)}</button>
           <div class="near-controls">
-            ${lastLabel || `<span>내 최고 · ${priorBest == null ? '도전 전' : metres(priorBest)}</span>`}
+            ${lastLabel || `<span data-private>내 최고 · ${priorBest == null ? '도전 전' : metres(priorBest)}</span>`}
             <button id="near-mode"></button>
           </div>
           <button class="trip-back" data-do="travel" data-n="${hole}" data-day="${Number(trip.duo)}">${icon('left', 18)} 초대장으로</button>
         </div>
-        <div class="near-result" role="status" hidden></div>
+        <div class="near-result" data-amp-block role="status" hidden></div>
       </section>`,
       )
     } else {
@@ -295,7 +295,7 @@ const Clubhouse = (() => {
         <summary aria-label="점수와 보상">${icon('info', 20)}</summary>
         <div>
           <b>${g.holes[hole].name} · 핀에서 3 m 안에 붙이기</b>
-          ${priorBest == null ? '' : `<p>오늘 최고 ${metres(priorBest)}${next ? ` · ${next.goal} m 이내 +${next.prize} G` : ''}</p>`}
+          ${priorBest == null ? '' : `<p data-private>오늘 최고 ${metres(priorBest)}${next ? ` · ${next.goal} m 이내 +${next.prize} G` : ''}</p>`}
           <p>핀에 가까울수록 좋아요. 정확도가 오르면 초록 구간이 넓어져요.</p>
           <p>기본 20 G · 8 m 이내 40 G · 3 m 이내 60 G · 1 m 이내 80 G · 0.1 m 이내 홀인원 100 G</p>
           <p>한국 시간 하루 최고 보상까지 차액만 받아요. 여러 번 쳐도 일정과 체력은 그대로예요.</p>
@@ -316,7 +316,7 @@ const Clubhouse = (() => {
           <div class="field-dial">${shorter}${scale}${longer}</div>
           <button class="field-button" id="near-hit" data-task="near" data-task-day="${day}" disabled>샷 하기</button>
         </div>
-        <div class="near-result field-result field-bottom" role="status" hidden></div>`,
+        <div class="near-result field-result field-bottom" data-amp-block role="status" hidden></div>`,
       )
       view.get('.field-skip').id = 'near-skip'
       const guide = view.get('.near-guide')
@@ -592,7 +592,7 @@ const Clubhouse = (() => {
     if (OnlineSync.rooms().length >= OnlineBook.limit)
       return `<p>보관함이 가득 찼어요. 지난 경기를 정리하면 새 경기를 열 수 있어요.</p>${offerList ? onlineList() : ''}`
     return `<button class="primary" data-do="onlineCreate">정기전 열기 ${icon('arrow', 19)}</button>
-      <small>참가하면 익명 ID와 선수 이름·외형·레벨, 홀별 공략·점수를 Firebase에 저장해요. 초대 링크를 가진 사람은 경기 기록을 볼 수 있어요.</small>`
+      <small>참가하면 계정 식별자와 선수 이름·외형·레벨, 홀별 공략·점수를 Firebase에 저장해요. 참가한 선수끼리 경기 기록을 볼 수 있어요.</small>`
   }
   function labels(group) {
     const { players } = group.rounds[0].entry

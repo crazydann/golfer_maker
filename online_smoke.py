@@ -8,7 +8,7 @@ from urllib.parse import urldefrag, urlsplit
 
 from playwright.sync_api import sync_playwright
 
-from tools.guest_fixture import guest_page
+from tools.guest_fixture import emulator_document, guest_page
 
 
 SITE = getenv("GOLFER_URL", "http://127.0.0.1:8000/").rstrip("/") + "/"
@@ -24,19 +24,44 @@ export const emulator = true
 # its own identity, saves, open room, clock, and independently rendered UI.
 TRANSPORT = """
 export async function connect() {
-  const read = token => window.roomRead(token)
+  const denied = () => Object.assign(Error('unavailable'), { code: 'permission-denied' })
+  const room = token => window.roomRead(token)
+  const read = async token => {
+    const doc = await room(token)
+    if (doc && !doc.players[window.phoneId]) throw denied()
+    return doc
+  }
+  const preview = async token => {
+    const doc = await room(token)
+    if (!doc || doc.closed !== false) throw denied()
+    return { course: doc.course, count: Object.keys(doc.players).length }
+  }
   return {
     uid: window.phoneId,
-    read,
+    read, preview,
+    async join(token, reserve) {
+      const seat = reserve(await preview(token))
+      const before = await room(token)
+      if (before.closed || before.players[window.phoneId]) throw denied()
+      const next = { ...before, players: { ...before.players, [window.phoneId]: seat } }
+      if (!await window.roomCommit(token, before, next)) throw Error('Concurrent update')
+      if (window.interruptJoin) {
+        window.interruptJoin = false
+        throw Error('Join response lost')
+      }
+    },
+    async close(token) {
+      const before = await read(token)
+      if (before.host !== window.phoneId) throw denied()
+      const next = { ...before, closed: true }
+      if (!await window.roomCommit(token, before, next)) throw Error('Concurrent update')
+      return next
+    },
     async transact(token, edit) {
       if (!navigator.onLine) throw Error('Offline')
       const before = await read(token)
       const next = edit(structuredClone(before))
       if (!await window.roomCommit(token, before, next)) throw Error('Concurrent update')
-      if (window.interruptJoin && window.phoneId === 'guest' && !before?.players.guest && next.players.guest) {
-        window.interruptJoin = false
-        throw Error('Join response lost')
-      }
       return next
     },
     watch(token, changed) {
@@ -73,6 +98,8 @@ def mobile(browser, errors, *, large=False):
         # Never issue sign-in, reads, or writes against the production project.
         dest = urlsplit(route.request.url)
         if dest[:2] == urlsplit(SITE)[:2]:
+            if EMULATOR and route.request.resource_type == "document":
+                return emulator_document(route, page)
             if dest.path.endswith("/assets/firebase-config.js"):
                 return route.fulfill(content_type="text/javascript", body=CONFIG)
             if not EMULATOR and dest.path.endswith("/assets/firebase-transport.js"):
@@ -103,7 +130,8 @@ def phone(browser, url, name, rooms, errors):
             rooms[token] = after
             return True
 
-        page.add_init_script("window.phoneId = 'guest'" if large else "window.phoneId = 'host'")
+        uid = 'guest' if large else 'host' if name == HOST else 'visitor'
+        page.add_init_script(f"window.phoneId = '{uid}'")
         page.expose_function("roomRead", lambda token: rooms.get(token))
         page.expose_function("roomCommit", commit)
 
@@ -180,6 +208,8 @@ def check(browser):
     guest_save = season(guest)
     guest.locator("[data-do=onlineJoin]").wait_for()
     assert host.locator(ROOM + " .online-seat").count() == 1, "An invitation isn't consent to join"
+    assert HOST not in guest.inner_text("dialog")
+    assert not guest.locator("dialog .online-seat").count()
     if not EMULATOR:
         guest.evaluate("window.interruptJoin = true")
     tap(host, "online")
@@ -208,6 +238,25 @@ def check(browser):
         progress(page, 2, 0)
         assert page.locator(HOME + " i.bang").count() == 1
 
+    # An old preview is not permission to join after the host closes the
+    # invitation. Existing players can finish all holes, including offline.
+    visitor = phone(browser, invite, "친구선수", rooms, errors)
+    visitor.locator("[data-do=onlineJoin]").wait_for()
+    assert HOST not in visitor.inner_text("dialog") and GUEST not in visitor.inner_text("dialog")
+    tap(host, "onlineShare")
+    host.once("dialog", lambda prompt: prompt.dismiss())
+    tap(host, "onlineCloseInvites")
+    assert host.locator("#friend-url").is_visible()
+    host.once("dialog", lambda prompt: prompt.accept())
+    tap(host, "onlineCloseInvites")
+    progress(host, 1, 0)
+    assert not host.locator("[data-do=onlineShare]").count()
+    tap(visitor, "onlineJoin")
+    visitor.locator("dialog [role=alert]").filter(has_text="마감").wait_for()
+    tap(visitor, "onlineInvite")
+    visitor.locator("dialog [role=alert]").filter(has_text="마감").wait_for()
+    assert not visitor.evaluate("OnlineSync.rooms().length")
+    visitor.close()
     shot(host, 1, 0, focused=True)
     assert progress(guest, 1, 1) == progress(host, 1, 1)
     # The guest continues while the host is away. Returning cannot consume
@@ -223,7 +272,7 @@ def check(browser):
 
     if not EMULATOR:
         guest.context.set_offline(True)
-        guest.wait_for_function("!navigator.onLine")
+        guest.wait_for_function("() => !navigator.onLine")
     shot(guest, 2, 0, focused=True)
     if not EMULATOR:
         progress(host, 2, 1)
@@ -244,7 +293,7 @@ def check(browser):
     assert not host.locator(ROOM + " .turn-verdict").count()
     if not EMULATOR:
         guest.context.set_offline(True)
-        guest.wait_for_function("!navigator.onLine")
+        guest.wait_for_function("() => !navigator.onLine")
     tap(host, "online")
     host.locator("[data-do=onlineFilter][data-field=waiting]").tap()
     host.locator('.online-room-link[data-status=waiting]').filter(has_text='친구 2/3홀').wait_for()

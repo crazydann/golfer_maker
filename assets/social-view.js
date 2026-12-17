@@ -61,7 +61,7 @@ const SocialView = (() => {
     } catch { /* Missing device history does not affect play. */ }
   }
   function waitingSeat(entry, to) {
-    return entry && entry.uid === owner && entry.me.id === 1 && !OnlineBook.full(entry) &&
+    return entry && entry.uid === owner && entry.me.id === 1 && OnlineBook.inviteOpen(entry) && !OnlineBook.full(entry) &&
       !entry.players[to] && isFriend(to)
   }
   function outgoing(entry) {
@@ -316,6 +316,7 @@ const SocialView = (() => {
       const room = OnlineSync.byToken(roomId)
       if (!room || room.uid !== owner) return '경기 없음'
       if (room.players[uid]) return '참가 중'
+      if (!OnlineBook.inviteOpen(room)) return '초대 마감'
       if (OnlineBook.full(room)) return '정원 마감'
       const invite = invited.get(roomId + '~' + uid)
       if (invite) return replyLabel(invite)

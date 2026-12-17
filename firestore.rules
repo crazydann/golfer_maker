@@ -250,10 +250,27 @@ service cloud.firestore {
         && (resource.data.status != 'blocked' || resource.data.from == request.auth.uid);
     }
 
+    // Links are revocable bearer invitations. No roster or member ID is
+    // in the preview document. Older rooms without a gate stay playable
+    // by their existing roster but cannot accept new players.
+    function openInvite(game) {
+      return game.get('closed', true) == false
+        && request.time < game.createdAt + duration.value(7, 'd');
+    }
+    function canEnter(game, uid) {
+      let key = game.host < uid ? game.host + '~' + uid : uid + '~' + game.host;
+      let rel = /databases/$(database)/documents/services/golfer-maker/relations/$(key);
+      return openInvite(game) && (!exists(rel) || get(rel).data.status != 'blocked');
+    }
+
     match /services/golfer-maker/challenges/{id} {
       function friends(a, b) {
         let key = a < b ? a + '~' + b : b + '~' + a;
         return getAfter(/databases/$(database)/documents/services/golfer-maker/relations/$(key)).data.status == 'accepted';
+      }
+      function accepting(room, uid) {
+        let game = getAfter(/databases/$(database)/documents/golfRooms/$(room)).data;
+        return game.host == uid && openInvite(game) && game.players.size() < 4;
       }
       function outgoing(c) {
         return c.keys().hasOnly(['room', 'from', 'to', 'status', 'createdAt'])
@@ -262,7 +279,7 @@ service cloud.firestore {
           && id == c.room + '~' + c.to
           && c.status == 'pending' && c.createdAt == request.time
           && profileAfter(c.to).accepts && friends(c.from, c.to)
-          && getAfter(/databases/$(database)/documents/golfRooms/$(c.room)).data.host == c.from;
+          && accepting(c.room, c.from);
       }
       function answer(old, next) {
         return old.to == request.auth.uid && old.status == 'pending'
@@ -286,11 +303,31 @@ service cloud.firestore {
       allow update: if registered() && answer(resource.data, request.resource.data);
     }
 
+    match /services/golfer-maker/roomInvites/{room} {
+      function gamePath() {
+        return /databases/$(database)/documents/golfRooms/$(room);
+      }
+      function matchesGame(data, uid) {
+        let game = getAfter(gamePath()).data;
+        return data.keys().hasOnly(['course', 'count'])
+          && data.course is int && data.course == game.course
+          && data.count is int && data.count == game.players.size()
+          && uid in game.players && openInvite(game);
+      }
+      allow get: if request.auth != null && room.matches('^[0-9a-f]{32}$')
+        && canEnter(get(gamePath()).data, request.auth.uid);
+      allow create: if request.auth != null && request.resource.data.count == 1
+        && matchesGame(request.resource.data, request.auth.uid);
+      allow update: if request.auth != null && request.resource.data.count == resource.data.count + 1
+        && matchesGame(request.resource.data, request.auth.uid);
+    }
+
     match /golfRooms/{room} {
-      // Anyone signed in with the original invitation may preview this room.
-      // There is no permission to list rooms or access unrelated documents.
-      function invited() {
+      function validRoom() {
         return request.auth != null && room.matches('^[0-9a-f]{32}$');
+      }
+      function seatCount(n) {
+        return getAfter(/databases/$(database)/documents/services/golfer-maker/roomInvites/$(room)).data.count == n;
       }
 
       function emptySeat(p, number) {
@@ -307,7 +344,8 @@ service cloud.firestore {
       }
 
       function newRoom(data, uid) {
-        return data.keys().hasOnly(['version', 'createdAt', 'course', 'host', 'players'])
+        return data.keys().hasOnly(['version', 'createdAt', 'course', 'host', 'players', 'closed'])
+          && data.closed == false && seatCount(1)
           && data.version is int && data.version == 1 && data.createdAt == request.time
           && data.course is int && data.course > 0 && data.course <= 4294967295
           && data.host == uid
@@ -340,12 +378,21 @@ service cloud.firestore {
           && players.diff(old).affectedKeys().hasOnly([uid])
           && (uid in old
             ? nextHole(old[uid], players[uid])
-            : emptySeat(players[uid], players.size()));
+            : canEnter(before, uid) && emptySeat(players[uid], players.size())
+              && seatCount(players.size()));
       }
 
-      allow get: if invited();
-      allow create: if invited() && newRoom(request.resource.data, request.auth.uid);
-      allow update: if invited() && joinOrPlay(resource.data, request.resource.data, request.auth.uid);
+      function closeInvites(before, after, uid) {
+        return before.host == uid && before.get('closed', true) == false
+          && after.closed == true && after.diff(before).affectedKeys().hasOnly(['closed']);
+      }
+
+      // A creator's transaction checks for a missing random ID. Only a
+      // confirmed player can read a room that exists, including after expiry.
+      allow get: if validRoom() && (resource == null || request.auth.uid in resource.data.players);
+      allow create: if validRoom() && newRoom(request.resource.data, request.auth.uid);
+      allow update: if validRoom() && (joinOrPlay(resource.data, request.resource.data, request.auth.uid)
+        || closeInvites(resource.data, request.resource.data, request.auth.uid));
     }
   }
 }

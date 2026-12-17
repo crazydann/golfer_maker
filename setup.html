@@ -70,6 +70,7 @@
     <p>아래 버튼은 골퍼 메이커와 바로얼라인의 <b>통합 보안 규칙</b>을 복사합니다. 게임 회원과 경기, 바로얼라인 가입과 운동 기록의 권한은 서로 분리됩니다.</p>
     <p><b>게시하면 데이터베이스 규칙 전체가 교체됩니다.</b> 먼저 Firestore 규칙 탭의 기존 내용을 백업하고 복사본과 비교하세요. 운영 중인 규칙이 빠졌다면 <a href="https://github.com/crazydann/golfer_maker/blob/main/FIREBASE.md" target="_blank" rel="noreferrer">계정 공유 안내</a>에 따라 합치고 검사하세요.</p>
     <p>두 앱의 규칙과 기존 접근 권한을 확인한 뒤 통합본 전체를 <b>게시</b>하세요. GitHub Pages 배포만으로는 Firestore에 적용되지 않습니다.</p>
+    <p>온라인 경기 초대는 7일 뒤 또는 방장이 마감한 시점에 종료됩니다. 이전 경기의 점수와 참가 자격은 유지되며 이전 링크로는 추가 참가할 수 없습니다. 업데이트된 앱의 새 경기 생성과 참가는 새 규칙을 게시한 후 작동합니다.</p>
     <button id="copy" disabled>보안 규칙 복사</button>
     <p id="status" role="status"></p>
     <textarea hidden readonly rows="5" aria-label="보안 규칙 전체"></textarea>
@@ -154,6 +155,8 @@
           !rules.includes('match /services/golfer-maker/members/') ||
           !rules.includes('match /services/golfer-maker/takenNames/') ||
           !rules.includes('match /services/golfer-maker/saves/') ||
+          !rules.includes('function validDates(') || !rules.includes('match /analyticsConsents/') || !rules.includes('match /receipts/') ||
+          !rules.includes('match /services/golfer-maker/roomInvites/') ||
           !rules.includes('match /golfRooms/') ||
           !rules.includes('match /services/baro-align/members/') ||
           !rules.includes('match /services/baro-align/workouts/')) throw Error()

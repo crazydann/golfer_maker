@@ -85,7 +85,9 @@ const seat = id => ({
   id, name: '골퍼 A', gender: 'male', look: 2, body: 1, level: 1, scores: [], picks: [], focus: -1,
 })
 const players = { [host.uid]: seat(1) }
-const room = { version: 1, course: 4294967295, host: host.uid, players }
+const room = { version: 1, course: 4294967295, host: host.uid, players, closed: false }
+const invitePath = key => '/services/golfer-maker/roomInvites/' + key
+const preview = invitePath(path.split('/').at(-1))
 let timestamp
 function write(user, data, status, target = path) {
   const fields = wire(data).mapValue.fields
@@ -93,15 +95,27 @@ function write(user, data, status, target = path) {
   const write = { update }
   if (timestamp) fields.createdAt = timestamp
   else write.updateTransforms = [{ fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' }]
-  return request(user, ':commit', status, { writes: [write] })
+  const writes = [write]
+  if (!timestamp || !(user.uid in players)) {
+    writes.push(put(invitePath(target.split('/').at(-1)), { course: data.course, count: Object.keys(data.players).length }))
+  }
+  return request(user, ':commit', status, { writes })
 }
 
 await write(host, room, 403, '/golfRooms/short')
 await write(guest, room, 403)
 await write(host, { ...room, course: 0 }, 403)
 await write(host, { ...room, private: 'unexpected' }, 403)
+await request(host, ':commit', 403, { writes: [put(path, room, 'createdAt')] })
+await request(host, ':commit', 403, { writes: [put(path, room, 'createdAt'),
+  put(preview, { course: room.course, count: 1, host: host.uid })] })
 await write(host, room, 200)
-timestamp = (await request(guest, path, 200)).fields.createdAt
+timestamp = (await request(host, path, 200)).fields.createdAt
+await request(guest, path, 403)
+await request(null, preview, 403)
+await request(guest, '/services/golfer-maker/roomInvites', 403)
+assert.deepEqual(Object.keys((await request(guest, preview, 200)).fields).sort(), ['count', 'course'])
+await request(guest, ':commit', 403, { writes: [put(preview, { course: room.course, count: 2 })] })
 assert.ok(timestamp.timestampValue)
 await request(null, path, 403)
 await request(guest, '/golfRooms', 403)
@@ -116,8 +130,9 @@ for (const bad of [
   { look: 4 }, { level: 13 }, { age: 47 }, { scores: [-1], picks: [0] },
 ]) await write(guest, proposal(guest, bad), 403)
 for (const [user, id] of [[guest, 2], [third, 3], [fourth, 4]]) {
+  await write(user, proposal(user, { id }), 200)
   players[user.uid] = seat(id)
-  await write(user, room, 200)
+  await request(user, path, 200)
 }
 await write(extra, proposal(extra, { id: 5 }), 403)
 const first = { scores: [-1], picks: [0], focus: 0 }
@@ -343,9 +358,13 @@ await commit(b, 403, relation(b, 'accepted'))
 
 const roomId = randomBytes(16).toString('hex')
 const otherRoom = randomBytes(16).toString('hex')
-const game = { version: 1, course: 12, host: a.uid, players: { [a.uid]: seat(1) } }
-const createGame = key => put('/golfRooms/' + key, game, 'createdAt')
-await commit(a, 200, createGame(roomId), createGame(otherRoom))
+const game = { version: 1, course: 12, host: a.uid, players: { [a.uid]: seat(1) }, closed: false }
+const createGame = key => [put('/golfRooms/' + key, game, 'createdAt'), put(invitePath(key), { course: game.course, count: 1 })]
+const addSeat = (key, user) => [
+  patch('/golfRooms/' + key, { players: { ...game.players, [user.uid]: seat(2) } }),
+  patch(invitePath(key), { count: 2 }),
+]
+await commit(a, 200, ...createGame(roomId), ...createGame(otherRoom))
 const challengePath = (room, to) => gameRoot + '/challenges/' + room + '~' + to
 const invite = (from, to, room = roomId) =>
   put(challengePath(room, to.uid), { room, from: from.uid, to: to.uid, status: 'pending' }, 'createdAt')
@@ -375,14 +394,52 @@ await commit(a, 403, remove(challenge))
 await commit(a, 403, patch(challenge, { status: 'declined' }))
 await commit(b, 403, patch(challenge, { status: 'accepted' }))
 await commit(b, 403, patch(challenge, { status: 'declined', from: c.uid }))
-await commit(b, 200, patch('/golfRooms/' + roomId, { players: { ...game.players, [b.uid]: seat(2) } }))
+await request(b, '/golfRooms/' + roomId, 403)
+await commit(b, 403, addSeat(roomId, b)[0])
+await commit(b, 200, ...addSeat(roomId, b))
+await request(b, '/golfRooms/' + roomId, 200)
 await commit(b, 200, patch(challenge, { status: 'accepted' }))
 await commit(b, 403, patch(challenge, { status: 'declined' }))
 await commit(a, 200, invite(a, b, otherRoom))
 await commit(b, 200, patch(challengePath(otherRoom, b.uid), { status: 'declined' }))
 console.log('PASS scoped friend queries, contact preferences, confirmed friend invitations and one response per recipient')
 
+// Closing an invite cannot change the course, score or existing roster.
+const close = key => patch('/golfRooms/' + key, { closed: true })
+await commit(b, 403, close(roomId))
+await commit(a, 403, patch('/golfRooms/' + roomId, { closed: true, course: 42 }))
+await commit(a, 200, close(roomId))
+await commit(a, 403, patch('/golfRooms/' + roomId, { closed: false }))
+await request(c, invitePath(roomId), 403)
+await request(b, '/golfRooms/' + roomId, 200)
+const unused = randomBytes(16).toString('hex')
+await commit(a, 200, ...createGame(unused))
+await commit(a, 200, close(unused))
+await commit(a, 403, invite(a, b, unused))
+await commit(c, 403, ...addSeat(unused, c))
+
+// Seed only the local emulator with fixtures predating this release.
+// Neither an old link nor a stale preview grants access to the roster.
+for (const legacy of [true, false]) {
+  const key = randomBytes(16).toString('hex')
+  const [seed, summary] = createGame(key)
+  delete seed.updateTransforms
+  seed.update.fields.createdAt = { timestampValue: new Date(Date.now() - 8 * 86400000).toISOString() }
+  if (legacy) delete seed.update.fields.closed
+  await commit({ token: 'owner' }, 200, ...legacy ? [seed] : [seed, summary])
+  await request(b, invitePath(key), 403)
+  await request(b, '/golfRooms/' + key, 403)
+  await commit(b, 403, ...addSeat(key, b))
+  await request(a, '/golfRooms/' + key, 200)
+  await commit(a, 200, patch('/golfRooms/' + key, {
+    players: { [a.uid]: { ...seat(1), scores: [0], picks: [1] } },
+  }))
+}
+console.log('PASS minimal previews, participant-only reads, revoked/expired invites and legacy score uploads')
+
 await commit(a, 200, relation(a, 'blocked'))
+await request(b, invitePath(otherRoom), 403)
+await commit(b, 403, ...addSeat(otherRoom, b))
 await commit(b, 403, remove(rel))
 await commit(b, 403, relation(b, 'pending'))
 await commit(b, 403, relation(b, 'blocked'))

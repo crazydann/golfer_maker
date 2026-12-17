@@ -35,9 +35,8 @@ def check(browser, *, live=False, missing=False, stale=False):
         if req.method == "GET" and dest[:2] == urlsplit(SITE)[:2]:
             if stale and dest.path.endswith("/firestore.rules"):
                 rules = Path(__file__).with_name("firestore.rules").read_text()
-                return route.fulfill(content_type="text/plain", body=rules.replace(
-                    "match /services/baro-align/workouts/", "match /services/old/workouts/"
-                ))
+                marker = "function validDates(" if stale == "dates" else "match /" + stale + "/"
+                return route.fulfill(content_type="text/plain", body=rules.replace(marker, "missing"))
             if not live and dest.path.endswith("/assets/firebase-config.js"):
                 key = "" if missing else TEST_KEY
                 return route.fulfill(content_type="text/javascript", body=(
@@ -131,7 +130,8 @@ if __name__ == "__main__":
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=which("chromium"))
         try:
-            check(browser, stale=True)
+            for segment in ("services/baro-align/workouts", "services/golfer-maker/roomInvites", "analyticsConsents", "receipts", "dates"):
+                check(browser, stale=segment)
             check(browser, missing=True)
             check(browser)
             print("PASS operator guidance, rules clipboard and mobile login domain diagnostics")

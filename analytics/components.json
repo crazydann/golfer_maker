@@ -423,6 +423,7 @@
       "do:relay": {"count": 1, "screen": "friends", "event": "relay_lobby_viewed", "stage": "analytics/stages/duels.js", "scenario": "lobby"}
     },
     "assets/online-view.js": {
+      "do:onlineCloseInvites": {"count": 1, "exclude": "초대 접근 권한을 철회하는 보안 조작은 분석에서 제외"},
       "do:onlineFilter": {"count": 1, "screen": "online_list", "event": "online_filter_selected", "stage": "analytics/stages/duels.js", "scenario": "onlineList", "index": 3},
       "do:clubhouse": {"count": 1, "screen": "online_round", "event": "clubhouse_viewed", "stage": "analytics/stages/duels.js", "scenario": "online"}
     },

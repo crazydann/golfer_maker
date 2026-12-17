@@ -33,7 +33,7 @@ const OnlineSync = (() => {
       // storage write. Only confirmed seats are available for play.
       const rooms = Array.isArray(data) ? data : data.rooms
       const draft = Array.isArray(data) ? null : data.joining
-      if (!B.valid(rooms) || (draft && !B.valid([...rooms, draft]))) throw Error('storage')
+      if (!B.valid(rooms) || (draft && !B.validDraft(rooms, draft))) throw Error('storage')
       book = rooms
       joining = draft
       broken = false
@@ -128,7 +128,7 @@ const OnlineSync = (() => {
       'auth/operation-not-allowed': '아직 게스트로 온라인 경기에 참가할 수 없어요. 링크로 점수를 주고받을 수 있어요.',
       'auth/configuration-not-found': '온라인 경기장을 준비하고 있어요. 지금은 링크로 점수를 주고받으세요.',
       'auth/invalid-api-key': '온라인 경기장을 준비하고 있어요. 일반 친구 대결은 이용할 수 있어요.',
-      'permission-denied': '이 경기에 접근할 수 없어요. 다른 초대를 열거나 링크 대결을 즐겨보세요.',
+      'permission-denied': '경기에 접근할 수 없어요. 초대가 만료되거나 마감됐을 수 있어요.',
       'failed-precondition': '온라인 경기를 준비하고 있어요. 일반 친구 대결은 이용할 수 있어요.',
       'not-found': '경기장을 찾을 수 없어요. 초대 주소를 확인해 주세요.',
       'resource-exhausted': '온라인 경기장 사용량이 많아요. 잠시 후 다시 시도해 주세요.',
@@ -163,9 +163,14 @@ const OnlineSync = (() => {
         write(book, null)
         return
       }
-      const entry = B.sync(draft, doc)
+      const entry = B.confirm(draft, doc)
       if (!entry) throw Error('conflict')
       return confirm(entry)
+    }, error => {
+      // A refused reservation creates no readable roster. Only discard an
+      // unconfirmed join for this account, never a previously saved score.
+      if (error.code !== 'permission-denied' || draft.players || joining !== draft) throw error
+      write(book, null)
     }).finally(() => { recovery = null })
     return recovery
   }
@@ -173,10 +178,9 @@ const OnlineSync = (() => {
     const api = await client()
     if (joining?.token === key) await recover(api)
     if (byToken(key)) return
-    const room = await api.read(key)
-    if (!B.verify(room)) throw Error('invalid')
-    if (room.players[api.uid]) throw Error('identity')
-    return room
+    const info = await api.preview(key)
+    if (!B.validPreview(info)) throw Error('invalid')
+    return info
   }
   async function enter(state, invitation) {
     const current = sameAudience()
@@ -201,20 +205,28 @@ const OnlineSync = (() => {
     reserving = true
     try {
       const submittingKey = key
-      await api.transact(id, current => {
-        if (key !== submittingKey) throw Error('identity')
-        if (invitation) {
-          if (!B.verify(current) || current.course !== course) throw Error('invalid')
-          if (current.players[uid]) throw Error('identity')
-          if (Object.keys(current.players).length >= 4) throw Error('full')
-        } else if (current) throw Error('conflict')
-        entry = B.begin(book, state, id, uid, course, now, current)
+      if (invitation) {
+        await api.join(id, info => {
+          if (key !== submittingKey) throw Error('identity')
+          if (!B.validPreview(info) || info.course !== course) throw Error('invalid')
+          if (info.count >= 4) throw Error('full')
+          entry = B.draft(book, state, id, uid, course, now, info.count)
+          if (!entry) throw Error('conflict')
+          write(book, entry)
+          return B.project(entry.me)
+        })
+        entry = B.confirm(entry, await api.read(id))
         if (!entry) throw Error('conflict')
-        // A concurrent join may change the seat number on transaction retry.
-        write(book, entry)
-        return current ? { ...current, players: entry.players }
-          : { version: 1, host: uid, course, players: entry.players }
-      })
+      } else {
+        await api.transact(id, current => {
+          if (key !== submittingKey) throw Error('identity')
+          if (current) throw Error('conflict')
+          entry = B.begin(book, state, id, uid, course, now)
+          if (!entry) throw Error('conflict')
+          write(book, entry)
+          return { version: 1, host: uid, course, players: entry.players, closed: false }
+        })
+      }
       // Only count a transaction once, outside Firebase's retryable callback.
       if (audience()) {
         if (invitation) usage.record('match_joined')
@@ -222,6 +234,15 @@ const OnlineSync = (() => {
       }
       return confirm(entry)
     } finally { reserving = false }
+  }
+
+  async function closeInvites(id) {
+    const entry = byToken(id)
+    const api = await client()
+    if (!entry || entry.uid !== api.uid || entry.me.id !== 1 || byToken(id)?.uid !== api.uid)
+      throw Error('identity')
+    const doc = await api.close(id)
+    if (byToken(id)?.uid === api.uid) receive(id, doc)
   }
 
   function receive(id, doc) {
@@ -234,8 +255,12 @@ const OnlineSync = (() => {
       if (!B.verify(doc)) throw Error('invalid')
       return
     }
-    const changed = JSON.stringify(local.players) !== JSON.stringify(entry.players)
-    if (changed) put(entry)
+    const played = JSON.stringify(local.players) !== JSON.stringify(entry.players)
+    const changed = played || local.closed !== entry.closed || local.inviteUntil !== entry.inviteUntil
+    if (played) put(entry)
+    // The clubhouse groups results by the last play date. Invitation
+    // metadata alone must never move a completed round to this week.
+    else if (changed) write(book.map(e => e === local ? entry : e))
     // An opponent's update cannot acknowledge a failed local upload.
     const resolved = !B.dirty(entry) && problems.delete(id)
     if (resolved || changed) callback?.(id)
@@ -378,8 +403,8 @@ const OnlineSync = (() => {
   }
 
   return {
-    setup, useAccount, restore, listen, rememberLink, byToken, preview, enter, play, watch, leave, refresh, errorText, seats,
-    rooms: () => book, problem: id => problems.get(id),
+    setup, useAccount, restore, listen, rememberLink, byToken, preview, enter, closeInvites, play, watch, leave, refresh, errorText, seats,
+    owner: () => account, rooms: () => book, problem: id => problems.get(id),
     hasReservation: () => !!joining || reserving || !!recovery || sends.size > 0 || broken,
     configured: () => configured, enabled: () => configured || book.length > 0,
     remove: id => write(book.filter(e => e.token !== id)),

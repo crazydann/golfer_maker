@@ -46,6 +46,24 @@ test('a duplicate signal or sender outside the adapter fails', () => {
   }
 })
 
+test('match metadata is restricted to a single reviewed call and its fixed property types', () => {
+  const call = "usage.record('match_hole_played', match)"
+  const f = fixture(call)
+  f.events.events.push({name:'match_hole_played', status:'defined', trigger:'기기 저장 완료', guard:'재시도 제외',
+    properties:['mode', 'strategy', 'use_focus', 'match_rules', 'match_format'], proposedProperties:[]})
+  f.properties.planned = []
+  Object.assign(f.properties.defined, {mode:['link', 'online'], strategy:['safe', 'bold'],
+    use_focus:[false, true], match_rules:['legacy', 'course'], match_format:['stroke', 'tactical', 'standard', 'handicap']})
+  assert.deepEqual(validate(f), [])
+  assert.ok(inventory({'other.js': call}).problems.length)
+  assert.ok(inventory({'app.js': "usage.record('match_hole_played', { email })"}).problems.length)
+  f.properties.defined.use_focus = ['false', 'true']
+  f.events.events[0].properties = ['strategy']
+  const errors = validate(f).join()
+  assert.match(errors, /property contract/)
+  assert.match(errors, /Unreviewed event properties on demo_done/)
+})
+
 test('invalid properties, destinations and duplicate event names fail', () => {
   const f = fixture()
   f.events.events.push(f.events.events[0])

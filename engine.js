@@ -314,6 +314,28 @@ const Golf = (() => {
     birdie = Math.min(97, 100 - bogey, birdie + form.birdie)
     return [birdie, 100 - birdie - bogey, bogey]
   }
+  // Only new friendlies use these odds. Start from skill, before the tour's
+  // 97% ceiling collapses distinct golfers and course conditions into one row.
+  function friendlyOdds(s, id, aggressive, difficulty, day) {
+    const technique = s.stats[id]
+    const skill = technique * 0.7 + s.stats[3] * 0.15 + s.energy * 0.15
+    const edge = (skill - 50) / 20 + life.edge(s) / 2
+    const form = training.bonus(s, id, aggressive, day)
+    const attack = aggressive && s.player?.personality === 0
+    const steady = !aggressive && s.player?.personality === 1
+
+    // Each route has its own baseline. A difficult forced carry increases
+    // the bogey risk more steeply than playing the conservative route.
+    const risk = difficulty - (aggressive ? 55 : 51)
+    const line = (aggressive ? 9 : 4) - risk
+    const danger = (aggressive ? 34 : 22) + (aggressive && risk > 0 ? 3.5 : 1) * risk
+    const birdie = Math.min(45, Math.max(2, Math.round(line + edge)) +
+      2 * mastery(technique) + form.birdie + (attack ? 5 : 0))
+    // Keep room for the once-per-round +4 / −2 focus choice on every hole.
+    const bogey = Math.min(95 - birdie, Math.max(6, Math.round(danger - edge) -
+      mastery(s.stats[3]) - form.bogey - (steady ? 5 : 0)))
+    return [birdie, 100 - birdie - bogey, bogey]
+  }
   function play(s, aggressive, random = Math.random) {
     if (s.phase !== 'round') return
     const chances = odds(s, aggressive)
@@ -380,6 +402,7 @@ const Golf = (() => {
     choose,
     holeId,
     holeOdds,
+    friendlyOdds,
     odds,
     play,
     ending,

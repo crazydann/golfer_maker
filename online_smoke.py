@@ -164,7 +164,7 @@ def check(browser):
     progress(host, 1, 0)
     tap(host, "onlineShare")
     address, fragment = urldefrag(host.input_value("#friend-url"))
-    assert address == SITE and re.fullmatch("match=[0-9a-f]{32}", fragment), "Expected a room token only"
+    assert address == SITE and re.fullmatch("match=v2-[0-9a-f]{32}", fragment), "Expected a room token only"
     invite = address + "#" + fragment
     tap(host, "onlineRoom")
 
@@ -178,7 +178,7 @@ def check(browser):
     if not EMULATOR:
         # The server reserved a seat, but this phone never saw the acknowledgement.
         guest.locator("dialog [role=alert]").filter(has_text=re.compile("연결|인터넷")).wait_for()
-        token = fragment.split("=")[1]
+        token = fragment.split("v2-")[1]
         reserved = rooms[token]["players"]
         assert set(reserved) == {"host", "guest"} and reserved["guest"]["id"] == 2
         guest.reload()
@@ -242,7 +242,7 @@ def check(browser):
 
     if not EMULATOR:
         assert len(rooms) == 1
-        players = rooms[fragment.split("=")[1]]["players"]
+        players = rooms[fragment.split("v2-")[1]]["players"]
         public = {"id", "name", "gender", "look", "body", "level", "scores", "picks", "focus"}
         assert all(set(player) == public for player in players.values())
         assert players["host"]["focus"] == 0 and players["guest"]["focus"] == 1

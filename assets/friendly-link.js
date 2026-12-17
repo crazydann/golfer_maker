@@ -1,21 +1,30 @@
 'use strict'
 
 // A scorecard travels in the URL fragment. The first golfer is the host.
-// Version 1: version, count, up to four seats, then a two-byte checksum.
+// v1 original, v2 course rules, v3–5 add a nearest-pin shot and optional
+// common conditions or a half-stroke allowance. All cards agree on format.
 const FriendlyLink = (() => {
   const game = typeof module === 'undefined' ? Golf : require('../engine.js')
-  const version = 1
   const prefix = '#friends='
   const published = 'https://crazydann.github.io/golfer_maker/'
   const utf8 = new TextEncoder()
   const reader = new TextDecoder('utf-8', { fatal: true })
   const integer = (n, min, max) => Number.isInteger(n) && n >= min && n <= max
 
+  const format = seat => seat?.playoff === undefined ? seat?.rules ?? 1
+    : seat.standard ? 4 : seat.allowance !== undefined ? 5 : 3
+
   function validSeat(seat, allowPartial = false) {
     if (!seat || typeof seat !== 'object') return false
     const { id, name, gender, look, body, level, scores, picks, focus } = seat
     if (
       !integer(id, 1, 0xffffffff) ||
+      (seat.rules !== undefined && seat.rules !== 2) ||
+      (seat.playoff !== undefined && (seat.rules !== 2 || !integer(seat.playoff, 0, 59999) ||
+        (seat.playoff >= 10000 && seat.playoff < 30000))) ||
+      (seat.standard !== undefined && (seat.standard !== true || seat.playoff === undefined)) ||
+      (seat.allowance !== undefined && (seat.standard || seat.playoff === undefined ||
+        !integer(seat.allowance, -3, 6))) ||
       typeof name !== 'string' || name.length > 6 || game.normalizePlayer({ name }).name !== name ||
       !['female', 'male'].includes(gender) || !integer(look, 0, 3) || !integer(body, 0, 2) ||
       !integer(level, 1, 12) ||
@@ -41,10 +50,11 @@ const FriendlyLink = (() => {
 
   function encode(players) {
     if (!Array.isArray(players) || !integer(players.length, 1, 4)) return null
+    const version = format(players[0])
     const ids = new Set()
     const bytes = [version, players.length]
     for (const seat of players) {
-      if (!validSeat(seat) || ids.has(seat.id)) return null
+      if (!validSeat(seat) || format(seat) !== version || ids.has(seat.id)) return null
       // Explicit fields only. Never include the golfer's age, stats, odds or save.
       const { id, name, gender, look, body, level, scores, picks, focus } = seat
       ids.add(id)
@@ -54,6 +64,8 @@ const FriendlyLink = (() => {
       const holes = scores.reduce((n, score, i) => n * 6 + (score + 1) * 2 + picks[i], 0)
       bytes.push(id >>> 24, (id >>> 16) & 255, (id >>> 8) & 255, id & 255)
       bytes.push(flags, level, holes, text.length, ...text)
+      if (version >= 3) bytes.push(seat.playoff >>> 8, seat.playoff & 255)
+      if (version === 5) bytes.push(seat.allowance + 3)
     }
     const crc = checksum(bytes)
     bytes.push(crc >>> 8, crc & 255)
@@ -61,15 +73,15 @@ const FriendlyLink = (() => {
   }
 
   function decode(code) {
-    // Four seats of 8 bytes plus up to 18 UTF-8 bytes each, 4 more for the envelope.
-    if (typeof code !== 'string' || code.length > 144 || !/^[A-Za-z0-9_-]{18,}$/.test(code))
+    // Four seats of up to 11 bytes plus up to 18 UTF-8 bytes each, 4 more for the envelope.
+    if (typeof code !== 'string' || code.length > 160 || !/^[A-Za-z0-9_-]{18,}$/.test(code))
       return null
     try {
       const binary = atob(code.replaceAll('-', '+').replaceAll('_', '/'))
       const bytes = Uint8Array.from(binary, (ch) => ch.charCodeAt(0))
       const view = new DataView(bytes.buffer)
       const end = bytes.length - 2
-      if (bytes[0] !== version || !integer(bytes[1], 1, 4) ||
+      if (!integer(bytes[0], 1, 5) || !integer(bytes[1], 1, 4) ||
           checksum(bytes.subarray(0, end)) !== view.getUint16(end)) return null
       const players = []
       let offset = 2
@@ -94,7 +106,15 @@ const FriendlyLink = (() => {
           picks[hole] = holes % 2
           holes = Math.floor(holes / 6)
         }
-        players.push({ id, name, gender, look, body, level, scores, picks, focus })
+        const seat = { id, name, gender, look, body, level, scores, picks, focus }
+        if (bytes[0] >= 2) seat.rules = 2
+        if (bytes[0] >= 3) {
+          seat.playoff = view.getUint16(offset)
+          offset += 2
+        }
+        if (bytes[0] === 4) seat.standard = true
+        if (bytes[0] === 5) seat.allowance = bytes[offset++] - 3
+        players.push(seat)
       }
       // Reapply all domain checks and reject noncanonical flags, names and padding bits.
       return offset === end && encode(players) === code ? players : null
@@ -117,6 +137,6 @@ const FriendlyLink = (() => {
     return decode(value.slice(split + prefix.length))
   }
 
-  return { encode, decode, parse, validSeat }
+  return { format, encode, decode, parse, validSeat }
 })()
 if (typeof module !== 'undefined') module.exports = FriendlyLink

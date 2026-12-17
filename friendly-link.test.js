@@ -86,7 +86,7 @@ test('a changed or truncated link and malformed payloads with valid CRCs fail cl
   }
   // Independent fixtures generated with CRC-16/CCITT-FALSE.
   for (const code of [
-    'AgGfIzPJZgc-Ceqwle2VmOykgB-V', // version 2
+    'CQGfIzPJZgc-Ceqwle2VmOykgP2r', // unsupported version 9
     'AQGfIzPJZgc-BDxhLz7Jwg', // HTML name
     'AQGfIzPJZgc-Af616w', // invalid UTF-8
     'AQKfIzPJZgc-Ceqwle2VmOykgJ8jM8lmBz4J6rCV7ZWY7KSAynQ', // duplicate ID

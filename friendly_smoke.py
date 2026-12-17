@@ -201,12 +201,67 @@ def check(browser):
     print("PASS 390×844 + 320×620 · two golfers, resume, invite, reply, standings and duplicate links")
 
 
+def check_plan(browser):
+    errors = []
+    host = phone(browser, SITE, errors)
+    host.fill("#golfer-name", HOST)
+    tap(host, "[data-do=begin]")
+    tap(host, HOME)
+    tap(host, "dialog [data-do=friendSetup]")
+    tap(host, '[data-do=friendCourse][data-n="2"]')
+    tap(host, '[data-do=friendDuel][data-n="1"]')
+    tap(host, "[data-do=fieldStrike]")
+    tap(host, "[data-do=fieldConfirm]")
+    host.reload()
+    tap(host, HOME)
+    tap(host, ".friend-room")
+    assert "달빛 언덕" in host.locator(".friend-leg b").first.inner_text()
+
+    def commit_plan(page):
+        tap(page, '[data-do=friendPlan][data-day="1"][data-n="1"]')
+        tap(page, '[data-do=friendPlanFocus][data-n="2"]')
+        assert page.locator('#friend-plan [aria-pressed=true]').count() == 4
+        tap(page, '[data-do=friendSubmit]')
+
+    commit_plan(host)
+    url, cards = share(host)
+    assert cards[0]["standard"] and cards[0]["picks"] == [0, 1, 0]
+    assert cards[0]["focus"] == 2
+    guest = phone(browser, url, errors, large=True)
+    guest.fill("#golfer-name", GUEST)
+    tap(guest, "[data-do=begin]")
+    guest.locator("[data-do=friendJoin]").wait_for()
+    assert not guest.locator(".friend-standing").count()
+    tap(guest, "[data-do=friendJoin]")
+    tap(guest, "[data-do=fieldStrike]")
+    tap(guest, "[data-do=fieldConfirm]")
+    assert not guest.locator(".friend-standing").count()
+    commit_plan(guest)
+    standings = board(guest, 2)
+    assert [row["place"] for row in standings] == [1, 1]
+    reply, cards = share(guest)
+    assert cards[0]["scores"] == cards[1]["scores"]
+    assert cards[0]["playoff"] == cards[1]["playoff"]
+    tap(host, CLOSE)
+    tap(host, HOME)
+    tap(host, "[data-do=friendPaste]")
+    host.fill("#friend-input", reply)
+    tap(host, "[data-do=friendRead]")
+    tap(host, "[data-do=friendMerge]")
+    assert board(host, 2) == standings
+    assert not errors, errors
+    guest.close()
+    host.close()
+    print("PASS common draw, hidden preview, playoff, large text and persisted two-player strategy")
+
+
 if __name__ == "__main__":
     with sync_playwright() as pw:
         browser = (pw.webkit.launch() if getenv("GOLFER_BROWSER") == "webkit"
                    else pw.chromium.launch(executable_path=which("chromium")))
         try:
             check(browser)
+            check_plan(browser)
         except Exception:
             trace = traceback.format_exc()
             print("::error::" + trace[:700].replace("\n", " ") + " " + trace[-420:].replace("\n", " "))

@@ -9,9 +9,10 @@ const SocialView = (() => {
   const relations = new Map()
   const requests = new Map()
   const replying = new Set()
+  const invited = new Map()
   const pageSize = 10
   let owner, unsubscribe, listener = 0, ready = false, warning = ''
-  let limit = pageSize, selected, roomId, busy = false
+  let limit = pageSize, selected, roomId, retryRematch, busy = false
   const esc = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;').replaceAll('"', '&quot;')
   const incoming = uid => {
@@ -21,13 +22,16 @@ const SocialView = (() => {
   const isFriend = uid => relations.get(uid)?.status === 'accepted'
   const visible = invite => isFriend(invite.from) && !replying.has(invite.room)
   const inbox = () => [...requests.values()].filter(visible)
-  const pending = () => inbox().length > 0 || [...relations.keys()].some(incoming)
+  const playable = e => OnlineBook.pending(e) || OnlineBook.dirty(e)
+  const inPlay = () => owner && OnlineSync.rooms().some(e => e.uid === owner &&
+    playable(e) && Object.keys(e.players).some(isFriend))
+  const pending = () => inbox().length > 0 || [...relations.keys()].some(incoming) || !!inPlay()
   const summary = () => {
     const invites = inbox().length
     const friends = [...relations.keys()].filter(incoming).length
     return [invites && '대결 초대 ' + invites + '건', friends && '친구 신청 ' + friends + '건'].filter(Boolean).join(' · ')
   }
-  const teaser = () => summary() || '친구 찾기 · 대결 초대'
+  const teaser = () => summary() || (inPlay() ? '친구와 진행 중인 경기' : '친구 찾기 · 대결 초대')
   const action = () => pending() ? 'friends' : 'none'
   const back = '<button class="social-back" data-do="socialBack">친구 목록으로</button>'
   const lobby = '<button class="social-back" data-do="friends" data-task="none">친구 대결로 돌아가기</button>'
@@ -73,13 +77,14 @@ const SocialView = (() => {
   }
   function stop() {
     pause()
-    owner = selected = roomId = null
+    owner = selected = roomId = retryRematch = null
     ready = busy = false
     warning = ''
     names.clear()
     relations.clear()
     requests.clear()
     replying.clear()
+    invited.clear()
   }
   function start() {
     if (owner !== me()?.uid) stop()
@@ -148,9 +153,60 @@ const SocialView = (() => {
     return `<span class="social-medallion" aria-hidden="true">${esc(p.nickname[0])}</span>
       <span><b>${esc(p.nickname)}</b><small>${detail || '회원번호 ' + esc(p.number)}</small></span>`
   }
-  function record(uid) {
-    const opponent = OnlineBook.opponents(OnlineSync.rooms(), owner).find(o => o.uid === uid)
-    return opponent ? `${opponent.wins}승 ${opponent.ties}무 ${opponent.losses}패` : ''
+  // Use confirmed cards from this account's book, never tentative local shots.
+  // This is a two-player comparison even when the room has four seats.
+  function series(uid) {
+    const rooms = OnlineSync.rooms().filter(e => e.uid === owner && e.players[uid])
+    const next = rooms.find(OnlineBook.pending) || rooms.find(OnlineBook.dirty) ||
+      rooms.find(e => e.players[uid].scores.length < 3)
+    const rounds = []
+    for (const room of rooms) {
+      const mine = room.players[owner], other = room.players[uid]
+      if (mine.scores.length !== 3 || other.scores.length !== 3) continue
+      const margin = mine.scores.reduce((d, shot, i) => d + other.scores[i] - shot, 0)
+      rounds.push({ room, mine, other, margin, result: margin > 0 ? '승' : margin < 0 ? '패' : '무' })
+    }
+    const record = rounds.length ? ['승', '무', '패'].map(label =>
+      rounds.filter(r => r.result === label).length + label).join(' ') : ''
+    return { next, rounds, record }
+  }
+  function recap(rounds) {
+    if (!rounds.length) return ''
+    const { room, mine, other, margin } = rounds[0]
+    const holes = Friendly.course(room.course)
+    const strokes = scores => scores.reduce((n, value, i) => n + holes[i].par + value, 0)
+    const row = (title, seat) => `<tr><th scope="row">${title}</th>${seat.scores.map((shot, i) =>
+      `<td><b>${shot + holes[i].par}</b><small>${seat.picks[i] ? '과감' : '안전'}</small></td>`).join('')}
+      <td><b>${strokes(seat.scores)}</b></td></tr>`
+    const best = strokes(Friendly.bestBall([mine, other]))
+    const outcome = margin ? Math.abs(margin) + '타 차 ' + (margin > 0 ? '승리' : '패배') : '동타'
+    return `<div class="social-recap">
+      <div class="social-form"><b>최근 전적</b>${rounds.slice(0, 5).map(r =>
+        `<span data-result="${r.result}">${r.result}</span>`).join('')}</div>
+      <small>둘 다 완주한 보관 경기 · 최근 갱신순</small>
+      <table><caption>최근 경기 복기 · ${outcome}</caption>
+        <thead><tr><th scope="col">홀</th>${holes.map(h =>
+          `<th scope="col">${h.number}번<small>파 ${h.par}</small></th>`).join('')}<th scope="col">합계</th></tr></thead>
+        <tbody>${row('나', mine)}${row('친구', other)}</tbody>
+      </table>
+      <small>둘이 한 팀이라면? 홀마다 좋은 점수로 <b>${best}타</b>예요.</small>
+    </div>`
+  }
+  function relay(suggest = false) {
+    return `<button class="social-activity" data-do="socialRelay">
+      ${icon('pair', 23)}<span><b>${suggest ? '이번엔 한 팀으로 이어치기' : '친구와 이어치기'}</b>
+      <small>링크를 직접 보내 한 홀을 함께 완성해요. 자동으로 초대하지 않아요.</small></span>${icon('chevron', 18)}
+    </button>`
+  }
+  function unavailable(uid, p) {
+    if (roomId) {
+      const room = OnlineSync.byToken(roomId)
+      if (!room || room.uid !== owner) return '경기 없음'
+      if (room.players[uid]) return '참가 중'
+      if (OnlineBook.full(room)) return '정원 마감'
+      if (invited.get(roomId)?.has(uid)) return '초대 보냄'
+    }
+    return p.accepts ? '' : '초대 끔'
   }
   function card(uid, invite) {
     const p = names.get(uid)
@@ -169,10 +225,15 @@ const SocialView = (() => {
         </div></div>`
     }
     const friends = rel.status === 'accepted'
-    const detail = friends ? record(uid) || '첫 대결을 신청해 보세요' :
-      rel.status === 'pending' ? '수락 대기 중' : '차단한 친구'
-    return `<button class="social-row" data-do="socialPlayer" data-field="${field}">
-      ${person(p, detail)}${friends ? '<strong>' + (roomId ? '초대' : '대결') + '</strong>' : ''}${icon('chevron', 18)}</button>`
+    const { next, record } = friends && !roomId ? series(uid) : {}
+    const off = friends && unavailable(uid, p)
+    const play = next && playable(next)
+    const status = !friends ? '' : next ? play ? '이어보기' : '진행 중' :
+      off || (roomId ? '초대' : record ? '재대결' : '대결')
+    const detail = !friends ? rel.status === 'pending' ? '수락 대기 중' : '차단한 친구' :
+      record || (next ? '함께하는 첫 경기' : roomId || off ? '' : '첫 대결을 시작해 보세요')
+    return `<button class="social-row" data-do="socialPlayer" data-field="${field}" data-task="${play ? 'friends' : 'none'}">
+      ${person(p, detail)}${status ? `<strong class="${off && !next ? 'social-muted' : ''}">${status}</strong>` : ''}${icon('chevron', 18)}</button>`
   }
 
   // Load only the current page. A roster update never reopens a closed
@@ -190,7 +251,15 @@ const SocialView = (() => {
       return
     }
     const peers = [...relations.keys()]
+    const priority = uid => {
+      if (roomId) return Number(!!unavailable(uid, { accepts: true }))
+      const next = series(uid).next
+      return next ? playable(next) ? 0 : 1 : 2
+    }
     const friends = peers.filter(isFriend)
+    // Keep paging stable while names arrive. Only move active rounds up.
+    const order = new Map(friends.map(uid => [uid, priority(uid)]))
+    friends.sort((a, b) => order.get(a) - order.get(b))
     const incomingList = roomId ? [] : peers.filter(incoming)
     const invitations = roomId ? [] : inbox()
     const sent = roomId ? [] : peers.filter(uid => relations.get(uid).status === 'pending' && !incoming(uid))
@@ -206,7 +275,8 @@ const SocialView = (() => {
       return html ? `<details class="${style}"><summary>${label} ${items.length}${icon('down', 18)}</summary>${html}</details>` : ''
     }
     const expanded = target.querySelector('details[open]')?.className
-    target.innerHTML = (warning ? notice(warning) + retry : '') + received +
+    target.innerHTML = (warning ? notice(warning) + retry : '') +
+      (received ? '<b class="social-heading">받은 초대와 신청</b>' + received : '') +
       (friends.some(uid => seen.has(uid)) ? `<div><div class="social-heading">친구 ${friends.length}명
          <button data-do="socialRefresh">새로고침</button></div>${listed(friends)}</div>` :
         !friends.length && !received ? '<small>친구 신청을 수락하면 여기서 바로 대결에 초대할 수 있어요.</small>' : '') +
@@ -237,10 +307,13 @@ const SocialView = (() => {
     selected = null
     limit = pageSize
     const member = me()
+    const room = roomId && OnlineSync.byToken(roomId)
+    const seats = room && Object.keys(room.players).length
     const cover = `<div class="social-cover">
       <small>${roomId ? '3홀 친선 경기' : '내 회원번호 · ' + esc(member.number)}</small>
-      <h3>${roomId ? '함께 칠 친구 선택' : esc(member.nickname)}</h3>
-      <small>${roomId ? '친구가 수락하면 같은 코스에서 만나요.' : '친구와 편한 시간에 3홀을 겨뤄보세요.'}</small>
+      <h3>${roomId ? seats ? '참가 ' + seats + '명 · 남은 자리 ' + (Friendly.size - seats) + '석' : '경기 없음' : esc(member.nickname)}</h3>
+      ${roomId ? '' : MemberView.honor(member.uid, true)}
+      <small>${roomId ? '초대를 수락한 순서대로 자리가 채워져요.' : '친구를 선택해 3홀을 겨루고 전적을 확인하세요.'}</small>
     </div>`
     panel(roomId ? '경기 초대' : '내 친구', `${notice(message)}${cover}
       ${roomId ? '<button class="secondary" data-do="socialShareRoom">경기 링크로 초대하기</button>' :
@@ -249,15 +322,20 @@ const SocialView = (() => {
         <button class="secondary" data-do="socialShare">링크 공유</button>
       </div>`}
       <div id="social-list" class="social-stack"></div>
-      ${roomId ? '<button class="social-back" data-do="socialRoom">경기장으로 돌아가기</button>' : lobby}`)
+      ${roomId ? '<button class="social-back" data-do="socialRoom">경기장으로 돌아가기</button>' :
+        `<div class="social-options">${relay()}
+          <button class="social-activity" data-do="socialClub">${icon('trophy', 23)}<b>클럽하우스</b>${icon('chevron', 18)}</button>
+        </div>${lobby}`}`)
     drawList()
   }
   function open() {
-    roomId = null
+    roomId = retryRematch = null
+    if ($('member-card') && InviteGate.pendingFriend()) return friendInvite(InviteGate.pendingFriend())
     home()
   }
   function inviteToRoom(token) {
     roomId = OnlineBook.token(token)
+    retryRematch = null
     home()
   }
   function add() {
@@ -320,7 +398,7 @@ const SocialView = (() => {
   async function friendInvite(number) {
     if (!me()) return MemberView.open()
     start()
-    roomId = null
+    roomId = retryRematch = null
     panel('친구 초대', '<p role="status">친구의 회원 정보를 확인하고 있어요…</p>' + back)
     await run(async active => {
       const p = await api().findNumber(number)
@@ -372,16 +450,31 @@ const SocialView = (() => {
   function relationKey(uid) {
     return incoming(uid) ? 'incoming' : relations.get(uid)?.status || 'new'
   }
+  function withFriend(p, history) {
+    const { next, rounds, record } = history
+    const off = unavailable(p.uid, p)
+    if (off && roomId) return `<small>${off} · 다른 친구를 선택해 주세요.</small>`
+    const label = roomId ? '이 경기에 초대하기' : record ? '재대결 신청하기' : '3홀 대결 초대하기'
+    const send = off ? '<small>지금은 초대를 받지 않는 친구예요.</small>' :
+      `<button class="${next ? 'secondary' : 'primary'}" data-do="socialSend">${icon('flag', 20)}${label}</button>
+      <small>${roomId ? '이 경기로' : '새 3홀 경기로'} 초대해요. 내 선수 이름, 외형, 레벨과 홀별 공략, 점수가 표시돼요.</small>`
+    if (roomId) return send
+    const resume = next ? `<button class="primary" data-do="socialResume" data-task="${playable(next) ? 'friends' : 'none'}">
+      ${icon('play', 18)}${OnlineBook.pending(next) ? next.me.scores.length + 1 + '번 홀 이어치기' :
+        OnlineBook.dirty(next) ? '점수 전송 확인하기' : '친구 진행 상황 보기'}</button>` : ''
+    const regroup = rounds.length >= 2 && rounds.slice(0, 2).every(r => r.margin < 0)
+    return resume + send + recap(rounds) + (off ? '' : relay(regroup))
+  }
   function player(uid) {
     const p = names.get(uid)
     if (!p) return home()
     selected = p
     const status = relations.get(uid)?.status
     const field = esc(uid)
-    const scorecard = record(uid)
+    const history = status === 'accepted' && !roomId ? series(uid) : {}
     const member = `<div class="social-cover"><small>회원번호 ${esc(p.number)}</small>
       <h3>${esc(p.nickname)}</h3>
-      ${scorecard ? `<small>보관한 경기 전적 · ${scorecard}</small>` : ''}</div>`
+      ${history.record ? `<small>보관한 경기 전적 · ${history.record}</small>` : ''}</div>`
     if (status === 'blocked') return panel('차단한 친구', member +
       '<button class="secondary" data-do="socialDelete">차단 해제</button>' + back)
     let main
@@ -389,20 +482,18 @@ const SocialView = (() => {
       <button class="primary" data-do="socialAccept" data-task="friends" data-field="${field}">수락</button>
       <button class="secondary" data-do="socialDecline" data-field="${field}">거절</button></div>`
     else if (status === 'pending') main = '<small>친구 신청을 보냈어요. 상대의 수락을 기다리고 있어요.</small>'
+    else if (status === 'accepted') main = withFriend(p, history)
     else if (!p.accepts) main = '<small>지금은 신청과 초대를 받지 않는 친구예요.</small>'
-    else if (status === 'accepted') {
-      const inRoom = roomId && OnlineSync.byToken(roomId)?.players[uid]
-      main = inRoom ? '<small>이미 이 경기에 참가했어요.</small>' :
-        `<p>${roomId ? '현재 경기로' : '새로운 3홀 경기를 만들어'} 친구를 초대합니다. 초대 후 먼저 쳐도 돼요.</p>
-          <button class="primary" data-do="socialSend">${icon('flag', 20)}${roomId ? '이 경기에 초대하기' : scorecard ? '재대결 신청하기' : '3홀 대결 초대하기'}</button>
-          <small>경기에 내 선수 이름, 외형, 레벨과 홀별 공략, 점수가 표시돼요.</small>`
-    } else main = '<p>친구가 되면 서로 3홀 대결에 초대할 수 있어요.</p><button class="primary" data-do="socialRequest">친구 신청하기</button>'
+    else main = '<p>친구가 되면 서로 3홀 대결에 초대할 수 있어요.</p><button class="primary" data-do="socialRequest">친구 신청하기</button>'
     const remove = status === 'accepted' ? '친구 삭제' : status === 'pending' && !incoming(uid) ? '신청 취소' : ''
-    panel(status === 'accepted' ? '친구와 라운드' : '친구 신청', `${member}${main}
+    const page = panel(status === 'accepted' ? '친구와 라운드' : '친구 신청', `${member}${main}
       <details><summary>친구 관리 ${icon('down', 17)}</summary><div class="social-pair">
         ${remove ? `<button class="secondary" data-do="socialDelete">${remove}</button>` : ''}
         <button class="social-danger" data-do="socialBlock">차단</button>
-      </div></details>${back}`).dataset.relation = relationKey(uid)
+      </div></details>${back}`)
+    page.dataset.relation = relationKey(uid)
+    if (history.record) observeMilestone(page.querySelector('.social-form'), page,
+      () => usage.record('rivalry_viewed'))
   }
   function change(uid, action, message) {
     return run(async active => {
@@ -437,10 +528,12 @@ const SocialView = (() => {
 
   async function send() {
     const p = selected
+    if (!p || !isFriend(p.uid) || unavailable(p.uid, p)) return home('친구와 경기 상태를 다시 확인해 주세요.')
     const invitedRoom = roomId
     return run(async active => {
       let token = invitedRoom
       if (!token) {
+        retryRematch = series(p.uid).record ? p.uid : null
         try { token = (await OnlineSync.enter(structuredClone(state), null)).token }
         catch (e) { return active() && fail(OnlineSync.errorText(e)) }
         // Keep the newly created room for retries. A failed invite must
@@ -449,6 +542,7 @@ const SocialView = (() => {
       }
       if (!active()) return
       const current = sameAudience()
+      const rematch = retryRematch === p.uid
       try { await api().challenge(p.uid, token) }
       catch (error) {
         if (current()) usage.record('match_invitation_failed')
@@ -456,7 +550,15 @@ const SocialView = (() => {
         player(p.uid)
         return fail((invitedRoom ? '' : '경기는 만들었지만 초대를 보내지 못했어요. ') + api().errorText(error))
       }
-      if (current()) usage.record('match_invitation_sent')
+      if (current()) {
+        usage.record('match_invitation_sent')
+        if (rematch) usage.record('rematch_started')
+      }
+      if (owner === me()?.uid && roomId === token) {
+        if (!invited.has(token)) invited.set(token, new Set())
+        invited.get(token).add(p.uid)
+        retryRematch = null
+      }
       if (active()) OnlineView.room(token)
     })
   }
@@ -470,6 +572,13 @@ const SocialView = (() => {
       socialRefresh: () => { names.clear(); warning = ''; start(); drawList() },
       socialMore: () => { limit += pageSize; drawList() },
       socialPlayer: byField(player), socialSend: send,
+      socialClub: () => Clubhouse.open(),
+      socialRelay: () => Relay.open(),
+      socialResume: () => {
+        const next = selected && isFriend(selected.uid) && series(selected.uid).next
+        if (next) OnlineView.room(next.token)
+        else home('경기 목록이 바뀌었어요. 친구를 다시 선택하세요.')
+      },
       socialRequest: () => change(selected.uid, 'request', '친구 신청을 보냈어요.'),
       socialAccept: byField(uid => change(uid, 'accept', '친구가 됐어요. 이제 3홀 대결을 신청해 보세요.')),
       socialDecline: byField(uid => change(uid, 'delete', '친구 신청을 거절했어요.')),

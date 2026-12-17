@@ -81,6 +81,37 @@ test('one destination, one foreground event and only allowlisted non-personal pr
   assert.doesNotMatch(JSON.stringify(sent), /demoSharedMember01|x@y|do-not-share|#match/)
 })
 
+test('saved match choices are fixed options captured at action time and excluded from other events', async () => {
+  const { client, sent } = fixture()
+  const hole = 'match_hole_played'
+  const legacy = { mode: 'link', strategy: 'safe', use_focus: false, match_rules: 'legacy', match_format: 'stroke' }
+  const options = { mode: 'online', strategy: 'bold', use_focus: true, match_rules: 'course', match_format: 'tactical' }
+  assert.equal(await client.record(hole, options), false)
+  assert.equal(client.setConsent(true), true)
+  const privateValues = { name: '골퍼', score: -1, room: '#match=private', level: 35 }
+  const details = { ...legacy, ...privateValues }
+  const first = client.record(hole, details)
+  Object.assign(details, options)
+  assert.equal(await first, true)
+  assert.equal(await client.record(hole, details), true)
+  assert.equal(await client.record(hole, { mode: 'raw@private', strategy: ['safe'],
+    match_rules: { toJSON: () => 'legacy' }, use_focus: 'true' }), true)
+  assert.equal(await client.record(hole, Object.create(legacy)), true)
+  assert.equal(await client.record('online_round_completed', details), true)
+  const result = { mode: 'link', result_band: 'win', match_rules: 'course', match_format: 'tactical' }
+  assert.equal(await client.record('match_result_viewed', { ...details, ...result }), true)
+  assert.equal(await client.record('match_result_viewed', { result_band: '73:68', match_format: '#private' }), true)
+  const shared = { service: 'golfer-maker', schema_version: 1, display_mode: 'browser',
+    entry_type: 'unmarked', visitor_type: 'member', identity_scope: 'member_app' }
+  assert.deepEqual(sent.map(r => r.body.events[0].event_properties), [
+    { ...shared, ...legacy }, { ...shared, ...options }, shared, shared, shared,
+    { ...shared, ...result }, shared,
+  ])
+  assert.equal(client.setConsent(false), true)
+  assert.equal(await client.record(hole, details), false)
+  assert.equal(sent.length, 7)
+})
+
 test('revocation, sign-out and account changes cancel pending events without carrying consent', async () => {
   const { client, entries, sent, auth } = fixture()
   client.setConsent(true)

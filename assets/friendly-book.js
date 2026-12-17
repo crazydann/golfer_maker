@@ -29,6 +29,7 @@ const FriendlyBook = (() => {
       ![0, 1, 2].every((i) => rules.odds(me, i))
     ) return false
 
+    if (me.allowance !== undefined && me.allowance !== rules.handicap(me.chances)) return false
     // Resume only a real sequence of shots from the original frozen odds.
     let prior = { ...me, scores: [], picks: [], focus: -1 }
     for (let i = 0; i < me.scores.length; i++) {
@@ -49,7 +50,7 @@ const FriendlyBook = (() => {
       if (me.id === id && me.scores.length < 3 && others.length) return false
       const ids = new Set([me.id])
       for (const seat of others) {
-        if (!link.validSeat(seat) || ids.has(seat.id)) return false
+        if (!link.validSeat(seat) || link.format(seat) !== link.format(me) || ids.has(seat.id)) return false
         ids.add(seat.id)
       }
       rooms.add(id)
@@ -89,18 +90,21 @@ const FriendlyBook = (() => {
     return { status: additions.length ? 'merge' : 'same', room, additions: additions.sort(byId) }
   }
 
-  function create(book, s, id, now) {
+  function create(book, s, id, now, format = 2, playoff) {
     if (!valid(book) || book.length === limit || book.some((room) => room.id === id)) return null
-    const me = rules.start(s, id, id, now)
+    if (![2, 3, 4, 5].includes(format)) return null
+    const me = rules.start(s, id, id, now, 2, format, playoff)
+    if (link.format(me) !== format) return null
     if (!validTime(now) || !validLocal(me, id)) return null
     return [{ id, me, others: [], updated: now }, ...book]
   }
 
-  function join(book, s, cards, id, now) {
+  function join(book, s, cards, id, now, playoff) {
     const { status, additions } = review(book, cards)
     if (status !== 'join' || book.length === limit || additions.some((seat) => seat.id === id)) return null
     const host = additions[0]
-    const me = rules.start(s, host.id, id, now)
+    const me = rules.start(s, host.id, id, now, host.rules ?? 1, link.format(host), playoff)
+    if (link.format(me) !== link.format(host)) return null
     if (!validTime(now) || !validLocal(me, host.id)) return null
     const others = sortCards(host.id, additions)
     return [{ id: host.id, me, others, updated: now }, ...book]

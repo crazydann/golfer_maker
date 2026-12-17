@@ -18,11 +18,22 @@ const OnlineBook = (() => {
   const identity = ['id', 'name', 'gender', 'look', 'body', 'level']
   const fields = [...identity, 'scores', 'picks', 'focus']
 
+  // Bind new rooms to the invitation without changing the deployed room
+  // schema. Old rooms used an independent course draw and keep their odds.
+  function courseFor(key) {
+    if (!validToken(key)) return null
+    let n = 0x474d0002
+    for (let i = 0; i < key.length; i += 8)
+      n = Math.imul(n ^ parseInt(key.slice(i, i + 8), 16), 0x85ebca6b)
+    return (n >>> 0) || 1
+  }
+  const fragment = (key, course) => '#match=' + (courseFor(key) === course ? 'v2-' : '') + key
   function token(text) {
     if (typeof text !== 'string' || text.length > 512) return null
     const value = text.trim()
     if (validToken(value)) return value
-    const [base, key, extra] = value.split('#match=')
+    const [base, raw, extra] = value.split('#match=')
+    const key = raw?.replace(/^v2-/, '')
     if (extra !== undefined || !validToken(key)) return null
     if (!base || base === published || base === published + 'index.html') return key
     const here = globalThis.location
@@ -93,7 +104,7 @@ const OnlineBook = (() => {
     const players = doc ? snapshot(doc.players) : {}
     const id = Object.keys(players).length + 1
     if (id > rules.size) return null
-    const me = rules.start(state, course, id, now)
+    const me = rules.start(state, course, id, now, courseFor(token) === course ? 2 : 1)
     if (!local.validLocal(me, course)) return null
     players[uid] = project(me)
     return { token, uid, course, me, players, updated: now }
@@ -128,7 +139,7 @@ const OnlineBook = (() => {
     if (!old && book.length >= limit) return null
     if (old && (old.uid !== entry.uid || old.course !== entry.course ||
         !prefix(old.me, entry.me) || !advances(old.players, entry.players) ||
-        ['age', 'personality', 'energy', 'stats', 'life', 'chances'].some(key =>
+        ['rules', 'age', 'personality', 'energy', 'stats', 'life', 'chances'].some(key =>
           JSON.stringify(old.me[key]) !== JSON.stringify(entry.me[key])))) return null
     return [{ ...entry, updated: now }, ...book.filter(e => e.token !== entry.token)]
   }
@@ -158,6 +169,6 @@ const OnlineBook = (() => {
     return [...rows.values()]
   }
 
-  return { limit, token, project, verify, valid, begin, play, sync, put, dirty, pending, full, seats, opponents }
+  return { limit, token, courseFor, fragment, project, verify, valid, begin, play, sync, put, dirty, pending, full, seats, opponents }
 })()
 if (typeof module !== 'undefined') module.exports = OnlineBook

@@ -199,8 +199,10 @@ def check_site_login(browser):
 def check_registration_steps(browser):
     errors = []
     page = phone(browser, errors, large=True, staged=True)
+    assert "가입 없이" in page.locator("#member-intro").inner_text()
     before = create(page, "해오름")
     settings(page)
+    page.locator(".member-cover").filter(has_text="배지").wait_for()
     tap(page, "memberLogin")
     field = page.locator("#member-name")
     submit = page.locator("[data-do=memberRegister]")
@@ -217,6 +219,8 @@ def check_registration_steps(browser):
     assert not page.locator("#member-card").count()
     page.evaluate("confirmMember()")
     page.locator("#member-card").filter(has_text="바다골퍼").wait_for()
+    assert "가입 완료" in page.locator(".member-welcome").inner_text()
+    assert "첫 티오프" in page.locator("#member-card .member-honor").inner_text()
     status = page.locator("#sync-state")
     assert "저장하는 중" in status.inner_text()
     page.evaluate("failBackup()")
@@ -224,9 +228,84 @@ def check_registration_steps(browser):
     assert page.evaluate("JSON.parse(localStorage.getItem(saveKey)).game") == before
     tap(page, "memberBackup")
     status.filter(has_text="계정에 저장됨").wait_for()
+    assert not page.locator(".member-welcome").count()
+    # Honor tiers derive from this account's retained complete groups only.
+    # No guest record, new save or change to actual gameplay is involved.
+    badges = page.evaluate("""() => {
+      const rooms = OnlineSync.rooms
+      const round = {uid:'demo', updated:Date.now(), me:{scores:[0,0,0]}, players:{
+        demo:{id:1, scores:[0,0,0]}, friend:{id:2, scores:[0,0,0]},
+      }}
+      const prior = {...round, updated:Date.now() - 35 * 86400000}
+      const results = []
+      try {
+        for (const group of [
+          [{...prior, uid:'friend'}],
+          [{...round, players:{...round.players,friend:{id:2, scores:[0]}}}],
+          [round], [round,round,round], [prior],
+        ]) {
+          OnlineSync.rooms = () => group
+          MemberView.open()
+          results.push(document.querySelector('.member-honor').dataset.tier)
+        }
+        if (MemberView.honor('friend')) throw Error('wrong owner')
+      } finally { OnlineSync.rooms = rooms }
+      return results
+    }""")
+    assert badges == ["flag", "flag", "pair", "medal", "trophy"]
+    assert page.evaluate("JSON.parse(localStorage.getItem(saveKey)).game") == before
     assert not errors, errors
     page.close()
     print("PASS registration without waiting for hint, card after confirmation, backup failure and retry", flush=True)
+
+
+def check_member_activation(browser):
+    # Real consent controls with an in-memory receipt and sender. Keep these
+    # synthetic opt-ins entirely local, including on the public QA route.
+    if urlsplit(SITE).hostname not in ("localhost", "127.0.0.1"):
+        return
+    for leave in (False, True):
+        errors = []
+        page = phone(browser, errors, large=True, staged=True)
+        create(page, "한마루")
+        settings(page)
+        tap(page, "memberLogin")
+        page.fill("#member-name", "친구골퍼")
+        tap(page, "memberRegister")
+        page.wait_for_function("!!window.confirmMember")
+        page.evaluate("""() => {
+          let granted = false
+          window.signals = []
+          Object.assign(usage, {
+            consent:()=>granted, available:()=>true, isGuest:()=>false,
+            choice:()=>({here:'golf', golf:granted ? 15 : 0, baro:0, guest:false,
+              pending:!granted, save:(selection, explicit)=>{
+                granted = explicit && selection.golf === 15
+                return true
+              }}),
+            record:(...args)=>signals.push(args),
+          })
+          confirmMember()
+        }""")
+        page.locator("#consent-center[open]").wait_for()
+        assert not page.evaluate("signals.some(([n])=>n.startsWith('member'))")
+        if leave:
+            page.evaluate("popup.close()")
+        for selector in ("data-choice=all", "data-consent=age", "data-consent=overseas", "data-consent=accept"):
+            page.tap("#consent-center [" + selector + "]")
+        page.locator("#consent-center").wait_for(state="detached")
+        if not leave:
+            page.wait_for_function("signals.some(([n])=>n==='membership_activated')")
+            page.locator("#member-card").wait_for()
+            page.tap(CLOSE)
+        page.evaluate("MemberView.open()")
+        page.locator("#member-card").wait_for()
+        page.wait_for_function("signals.filter(([n])=>n==='member_card_viewed').length===" + str(1 if leave else 2))
+        assert page.evaluate("signals.filter(([n])=>n.startsWith('membership_'))") == (
+            [] if leave else [["membership_activated"]])
+        assert not errors, errors
+        page.close()
+    print("PASS initial member activation only on the same visible, permitted card", flush=True)
 
 
 def companion_login(page):
@@ -553,6 +632,7 @@ if __name__ == "__main__":
                 check_guest(browser)
                 check_site_login(browser)
                 check_registration_steps(browser)
+                check_member_activation(browser)
         except Exception:
             trace = traceback.format_exc()
             print("::error::" + (trace[:640] + " " + trace[-480:]).replace("\n", " "))

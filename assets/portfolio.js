@@ -5,6 +5,8 @@ const GolfPortfolio = (() => {
   const config = { projectKey: 'da419d99c2ebd6c415ee694048de5b20', region: 'US' }
   const menus = {
     '#membership': 'membership', '#social': 'social', '#online-room': 'online_round',
+    '#field-duel': 'field_duel', '#relay': 'relay', '#club-round': 'club_round',
+    '#club-group': 'club_group', '#clubhouse': 'clubhouse',
     '#play-styles': 'play_styles',
     '#friendly': 'friends', '#training': 'training', '.induction': 'induction',
     '#today-tasks': 'tasks', '.record-menu': 'records', '.growth-heading': 'growth',
@@ -16,6 +18,17 @@ const GolfPortfolio = (() => {
   }
   const product = {
     service: 'golfer-maker', path: '/golfer_maker/',
+    eventOptions: {
+      match_hole_played: {
+        mode: ['link', 'online'], strategy: ['safe', 'bold'],
+        use_focus: [false, true], match_rules: ['legacy', 'course'],
+        match_format: ['stroke', 'tactical', 'standard', 'handicap'],
+      },
+      match_result_viewed: {
+        mode: ['link', 'online'], result_band: ['win', 'tie', 'loss'], match_rules: ['legacy', 'course'],
+        match_format: ['stroke', 'tactical', 'standard', 'handicap'],
+      },
+    },
     events: new Set(`service_opened replay_started session_started session_resumed screen_viewed control_activated
       standalone_opened auth_screen_viewed auth_started member_card_viewed cloud_save_failed cloud_save_started
       cloud_save_finished restore_finished guest_match_warning_viewed guest_match_login_continued
@@ -31,6 +44,13 @@ const GolfPortfolio = (() => {
       next_season_started friend_link_prepared share_finished invite_opened friend_search_finished
       friend_request_sent friend_request_seen friend_accepted friendship_confirmed friend_relation_changed
       match_created match_invitation_sent match_invite_viewed match_joined match_hole_played link_round_completed
+      rematch_started rivalry_viewed clubhouse_viewed club_group_viewed club_round_viewed
+      match_setup_viewed match_plan_submitted match_result_viewed membership_offer_viewed membership_offer_opened
+      membership_created membership_activated
+      relay_started relay_shot_saved relay_completed relay_loan_created relay_link_accepted relay_save_failed
+      relay_lobby_viewed relay_link_rejected relay_link_declined
+      daily_challenge_started daily_challenge_completed decisive_shot_played club_notes_viewed
+      field_save_failed field_snapshot_saved field_session_started field_session_cancelled
       online_round_completed score_sync_finished leaderboard_viewed golfer_creation_cancelled season_save_failed
       practice_load_failed share_cancelled share_failed friend_relation_failed link_round_created
       link_round_joined match_entry_failed match_invitation_failed score_sync_failed screen_exited
@@ -40,6 +60,12 @@ const GolfPortfolio = (() => {
       do:confirm do:dayReport do:dayTab do:dreams do:edit do:editFavorite do:equip do:filmYear do:friendCopy
       do:friendDelete do:friendFocus do:friendJoin do:friendMerge do:friendPaste do:friendPlay do:friendRead
       do:friendRemove do:friendRoom do:friendSend do:friendShare do:friendStart do:friends do:gateCopy
+      do:clubhouse do:clubGroup do:clubRound do:socialClub do:socialRelay do:socialResume
+      do:friendSetup do:friendCourse do:friendDuel do:friendPlan do:friendPlanFocus do:friendSubmit do:memberBenefits
+      do:relay do:relayNew do:relayPlay do:relayResume do:relayNext do:relayShare do:relayCopy
+      do:relayPaste do:relayRead do:relayAccept do:relayDecline
+      do:fieldDuel do:fieldDaily do:fieldClub do:fieldShape do:fieldAim do:fieldStrike do:fieldRetry
+      do:fieldConfirm do:fieldNotes do:fieldSnapshot do:fieldReturn do:fieldCourse do:fieldExit do:fieldCopy
       do:gateLater do:growth do:guide do:highlight do:home do:induction do:inductionBack do:inductionClear
       do:inductionConfirm do:inductionPick do:install do:invite do:invitePlay do:inviteRoster do:journey do:lesson
       do:lifeDone do:lifeSlot do:lifeStart do:manageLife do:markers do:menuBack do:moveWorkout do:near do:newYear

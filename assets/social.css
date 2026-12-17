@@ -115,3 +115,82 @@
 .social-row strong { flex: none; white-space: nowrap; color: var(--gold); }
 #social [role='alert'] { scroll-margin-top: 80px; }
 #social #social-result:empty, #social #social-shared:empty { display: none; }
+
+/* Pair cards compare published strokes, with the same layout at larger text sizes. */
+#social .social-muted { color: var(--muted); font-weight: 500; }
+#social .social-options,
+#social .social-activity,
+#social .social-recap {
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+  background: linear-gradient(130deg, #193930, #10241f);
+}
+#social .social-activity {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 11px;
+  text-align: left;
+  padding: 15px;
+  width: 100%;
+}
+#social .social-activity small { margin-top: 4px; }
+#social .social-activity .glyph { color: var(--green); }
+#social .social-options .social-activity {
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+#social .social-options .social-activity + .social-activity {
+  border-top: 1px solid var(--rule);
+}
+.social-recap {
+  padding: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.social-form {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.social-form b { margin-right: auto; }
+.social-form span {
+  display: grid;
+  place-items: center;
+  width: 1.65rem;
+  height: 1.65rem;
+  border-radius: 50%;
+  color: var(--muted);
+  background: #ffffff12;
+  font-size: .86rem;
+  font-weight: 600;
+}
+.social-form [data-result='승'] { color: var(--pine); background: var(--gold); }
+.social-form [data-result='패'] { color: #ffceb7; background: #ffc7ae1a; }
+.social-recap table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: center;
+  margin: 14px 0 10px;
+}
+.social-recap caption { text-align: left; color: var(--gold); font-weight: 620; padding-bottom: 6px; }
+.social-recap :is(td, th) {
+  border-block: 1px solid var(--rule);
+  font-size: .92rem;
+  line-height: 1.3;
+  padding: 8px 0;
+}
+.social-recap th { font-weight: 550; }
+.social-recap td b { font: 610 1.07rem DM, sans-serif; }
+.social-recap td:last-child,
+.social-recap > small b { color: var(--green); }
+#social .social-recap table small { font-size: .82rem; padding-top: 3px; }
+@media (max-width: 380px) {
+  #social .social-recap { padding: 11px 9px; }
+  #social .social-form { gap: 3px; }
+  #social .social-form span { width: 1.4rem; height: 1.4rem; }
+  #social .social-activity { padding: 12px; gap: 9px; }
+}

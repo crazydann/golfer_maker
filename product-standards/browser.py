@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 from shutil import which
+from time import monotonic
 from urllib.parse import urlsplit, unquote
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -90,6 +91,55 @@ def exercise(browser, key, binding, *, check_start=False):
         context.close()
 
 
+def capture_bindings(browser, bindings):
+    """Run app-specific scenarios as one consenting guest in an offline context."""
+    from capture import ConsentForm, ORIGIN, SCOPE, Receiver
+    context = browser.new_context(service_workers="block", viewport={"width": 390, "height": 844},
+                                  has_touch=True, is_mobile=True, reduced_motion="reduce")
+    try:
+        receiver = Receiver(guest=True)
+        context.route("**/*", receiver.intercept)
+        context.route_web_socket("**/*", lambda socket: socket.close())
+        page = context.new_page()
+        page.set_default_timeout(10000)
+        page.on("pageerror", lambda error: receiver.errors.append(str(error)))
+        page.goto(ORIGIN + SCOPE)
+        ConsentForm(page).save()
+        for key, binding in bindings:
+            exercise_capture(page, receiver, key, binding)
+    finally:
+        context.close()
+
+
+def exercise_capture(page, receiver, key, binding):
+    """Verify an allowlisted tap and its outcome on the actual HTTP V2 transport."""
+    page.evaluate(staged(binding["stage"]).read_text(encoding="utf-8"), binding.get("scenario"))
+    for control in binding.get("before", []):
+        page.locator(selector(control)).tap()
+    # A screen transition can happen during the click. The action must
+    # retain the source screen even if the destination appears immediately.
+    target = page.locator(selector(key))
+    if "index" in binding:
+        target = target.nth(binding["index"])
+    target.wait_for()
+    frames = "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+    page.evaluate(frames)
+    receiver.events.clear()
+    target.tap()
+    name = binding["event"]
+    deadline = monotonic() + 5
+    while not receiver.properties("control_activated") or not receiver.properties(name):
+        if monotonic() > deadline or receiver.errors:
+            raise AssertionError((key, name, [e["event_type"] for e in receiver.events], receiver.errors))
+        page.wait_for_timeout(50)
+    page.evaluate(frames)
+    taps = receiver.properties("control_activated")
+    assert [(p["action_id"], p["screen_id"]) for p in taps] == [(key, binding["screen"])], (key, taps)
+    assert len(receiver.properties(name)) == 1, (key, name, receiver.properties(name))
+    assert not receiver.errors, (key, receiver.errors)
+    print("Verified HTTP V2", binding["screen"], key, "→", name)
+
+
 def main():
     reviewed = json.loads((ROOT / "analytics/components.json").read_text(encoding="utf-8"))["reviewed"]
     bindings = [(key, entry) for controls in reviewed.values()
@@ -101,8 +151,12 @@ def main():
         try:
             if service == "baro-align":
                 exercise(browser, "data:start", {"event": "workout_completed"}, check_start=True)
+            captures = [(key, entry) for key, entry in bindings if "screen" in entry]
+            if captures:
+                capture_bindings(browser, captures)
             for key, entry in bindings:
-                exercise(browser, key, entry)
+                if "screen" not in entry:
+                    exercise(browser, key, entry)
         finally:
             browser.close()
 

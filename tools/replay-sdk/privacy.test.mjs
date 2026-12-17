@@ -56,3 +56,43 @@ test('unknown packet and plugins fail closed', () => {
   assert.throws(() => cleanPacket(packet(99, []), layout))
   assert.equal(cleanPacket(packet(1, [[6, { data: sentinel }]]), layout), null)
 })
+
+test('gameplay reconstructs fixed controls without copying on-screen text, parameters or later edits', () => {
+  const control = (id, action, pick) => ({
+    id, type: 2, tagName: 'button', childNodes: [],
+    attributes: { ...attrs, 'data-do': action, 'data-n': pick, 'aria-pressed': 'true', 'aria-busy': sentinel },
+  })
+  const text = id => ({ id, type: 3, textContent: sentinel })
+  const shot = control(3, 'fieldStrike', sentinel)
+  shot.childNodes.push(text(4), text(5))
+  const view = { id: 1, type: 2, tagName: 'div', attributes: {}, childNodes: [shot] }
+  const mutation = {
+    source: 0, adds: [
+      { parentId: 1, node: control(6, 'friendPlay', '0') },
+      { parentId: 6, node: { id: 7, type: 2, tagName: 'span', attributes: {} } },
+      { parentId: 7, node: text(8) },
+      { parentId: 1, node: control(9, 'onlinePlay', sentinel) },
+      { parentId: 9, node: text(10) },
+      { parentId: 1, node: control(11, '__proto__', '1') },
+      { parentId: 11, node: text(12) },
+      { parentId: 1, node: control(13, 'memberBenefits', sentinel) },
+      { parentId: 13, node: text(14) },
+    ],
+    attributes: [{ id: 3, attributes: { 'aria-pressed': 'false', 'aria-expanded': sentinel } }],
+    texts: [{ id: 4, value: sentinel }],
+  }
+  const output = cleanPacket(packet(2, [[2, { node: view }], [3, mutation]]), layout)
+  assert.ok(!output.includes(sentinel) && !output.includes('fieldStrike') && !output.includes('friendPlay'))
+  const [tree, change] = JSON.parse(output).events.map(e => JSON.parse(e).data)
+  assert.equal(tree.node.childNodes[0].childNodes[0].textContent, '샷 치기')
+  assert.match(tree.node.childNodes[0].childNodes[1].textContent, /^\*+$/)
+  assert.deepEqual(tree.node.childNodes[0].attributes, { class: 'button', 'aria-pressed': 'true' })
+  assert.deepEqual(change.attributes[0].attributes, { 'aria-pressed': 'false' })
+  assert.equal(change.adds[2].node.textContent, '안전')
+  assert.equal(change.adds[8].node.textContent, '회원 혜택')
+  for (const area of ['#online-live', '.friend-room', '.friend-player', '.friend-table', '.friend-details', '.friend-team'])
+    assert.ok(privacyConfig.blockSelector.includes(area))
+  for (const id of [4, 6]) assert.match(change.adds[id].node.textContent, /^\*+$/)
+  assert.match(change.texts[0].value, /^\*+$/)
+  assert.ok(privacyConfig.blockSelector.includes('#friendly:not([data-replay-game])'))
+})

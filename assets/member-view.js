@@ -27,8 +27,9 @@ const MemberView = (() => {
     ${usageLink('secondary full')}
     ${legal()}`
   const creator = () => `<div id="member-intro"><button data-do="member">${icon('golf', 19)}
-    <span>${member ? member.nickname + ' · 내 멤버십' : '로그인 · 기존 골퍼 불러오기'}</span>${icon('chevron', 16)}</button>
-    ${member ? '' : InviteGate.pendingFriend() ? '<small>골퍼를 먼저 만들고 로그인해도 돼요.</small>' : '<small>가입 없이 시작 가능</small>'}</div>`
+    <span>${member ? member.nickname + ' · 내 멤버십' : '가입 · 로그인 · 골퍼 불러오기'}</span>${icon('chevron', 16)}</button>
+    ${member ? '' : InviteGate.pendingFriend() ? '<small>골퍼를 먼저 만들고 로그인해도 돼요.</small>' :
+      '<small>가입 없이 시작 가능 · 회원은 골퍼 백업과 친구 초대, 전용 배지까지</small>'}</div>`
   function paint() {
     if ($('member-intro')) $('member-intro').outerHTML = creator()
     if (member && creating === 'new') Induction.prefill(member.nickname)
@@ -188,7 +189,7 @@ const MemberView = (() => {
   function signedOut() {
     if (!document.hidden) usage.record('auth_screen_viewed')
     panel(`<div class="member-cover"><small>GOLFER MAKER</small><h3>어디서든 내 골퍼로</h3>
-      <p>키우던 선수를 불러오고 친구와 라운드를 즐겨보세요.</p></div>
+      <p>내 골퍼를 계정에 저장하고 닉네임으로 친구를 초대하세요. 함께 완주하면 회원 카드의 배지가 바뀌어요.</p></div>
       ${legal(true)}
       ${InviteGate.inApp() ? InviteGate.guide() : `<div class="member-methods">
         <button class="member-google" data-do="memberLogin">Google로 계속하기</button>
@@ -323,24 +324,67 @@ const MemberView = (() => {
       busy = false
     }
   }
-  function card() {
+  // These private honors follow the same retained scorecards as the club.
+  // No badge is written into an account, shared link or gameplay state.
+  function honor(uid, compact = false) {
+    if (!uid || uid !== member?.uid) return ''
+    const groups = ClubCup.groups(OnlineSync.rooms().filter(room => room.uid === uid))
+    const most = Math.max(0, ...groups.map(group => group.rounds.length))
+    const now = Date.now()
+    const champion = groups.some(group => ClubCup.season(group, now).archive.some(month =>
+      month.champions.some(winner => winner.id === uid)))
+    const [symbol, title, goal] = champion
+      ? ['trophy', '월례회 챔피언', '지난 월례회에서 1위를 차지했어요. 공동 1위도 포함해요.']
+      : most >= 3 ? ['medal', '클럽 레귤러', '다음 목표는 월례회 1위예요. 매달 말에 결정돼요.']
+      : most ? ['pair', '라운드 파트너', `같은 멤버로 3경기를 완주하면 클럽 레귤러 · ${most}/3`]
+      : ['flag', '첫 티오프', '온라인 3홀을 다 함께 마치면 라운드 파트너가 돼요.']
+    return `<aside class="member-honor" data-tier="${symbol}">
+      <span>${icon(symbol, compact ? 18 : 23)}</span>
+      <div><strong>${title}</strong>${compact ? '' : `<small>${goal}</small>`}</div>
+    </aside>`
+  }
+
+  function card(created = false) {
     const p = member
     if (!p) return
-    if (!document.hidden && (!popup.open || !popup.querySelector('#member-card'))) usage.record('member_card_viewed')
+    const firstView = !popup.open || !$('member-card')
+    const friends = InviteGate.pendingFriend() ? '받은 친구 초대 보기' : '내 친구 · 초대하기'
     const player = state.player || (creating && draft)
     panel(`<div id="member-card">
         <small>GOLFER MAKER &nbsp; / &nbsp; MEMBER</small>
         <div>${player ? `<img src="${portrait(player)}" alt="">` : ''}
         <span><b>${p.nickname}</b><small>${hasSeason ? playerName() + ' · Lv.' + g.level(state) : '첫 시즌 준비 중'}</small></span></div>
-        <span>GM &nbsp; ${p.number.slice(0,4)} ${p.number.slice(4)}</span></div>
+        <span>GM &nbsp; ${p.number.slice(0,4)} ${p.number.slice(4)}</span>
+        ${honor(p.uid)}</div>
+      ${created ? '<strong class="member-welcome">가입 완료 · 환영합니다!</strong>' : ''}
       <p id="sync-state" role="status">${note}</p>
       ${creating ? '<button class="primary" data-do="close">골퍼 만들기</button>' :
-        `<button class="primary" data-do="social" data-task="${SocialView.pending() ? 'friends' : 'none'}">내 친구 · 초대하기 ${icon('pair',21)}</button>`}
+        `<button class="primary" data-do="social" data-task="${SocialView.pending() ? 'friends' : 'none'}">${friends} ${icon('pair',21)}</button>`}
+      <small>배지는 보관 중인 온라인 경기로 정해져요. 나에게만 보이며 능력치에는 영향이 없어요.</small>
       <button class="member-line" data-do="memberBackup">지금 저장하기 ${icon('chevron',18)}</button>
       ${p.changes ? '' : '<button class="member-line" data-do="memberRename">닉네임 변경 <small>1회 가능</small></button>'}
       <button class="member-line" data-do="memberToggle" aria-pressed="${p.accepts}">친구 신청과 대결 초대 <b>${p.accepts ? '받기' : '받지 않기'}</b></button>
       ${usageLink('member-line')}
       <button class="member-sub" data-do="memberLogout">골퍼 메이커에서 로그아웃</button>`)
+    if (!firstView) return
+
+    // A new member's first usable card is distinct from the earlier registration.
+    // Never store a pending conversion or carry it across a dialog or account.
+    const element = $('member-card')
+    const current = () => element.isConnected && popup.open && member === p &&
+      !document.hidden && !$('consent-center')?.open && usage.consent() && !usage.isGuest()
+    const watch = () => {
+      if (!current()) return
+      observeMilestone(element, element, () => {
+        if (!current()) return
+        usage.record('member_card_viewed')
+        if (created) usage.record('membership_activated')
+      })
+    }
+    if (created && window.ConsentCenter?.pending(usage)) {
+      usageInfo()
+      $('consent-center')?.addEventListener('close', watch, { once: true })
+    } else watch()
   }
 
   function usageInfo() {
@@ -378,8 +422,8 @@ const MemberView = (() => {
       if (!created) await upload
     }
     if (interactive && onScreen()) {
-      if (!creating && InviteGate.pendingFriend()) InviteGate.receiveFriend()
-      else card()
+      if (!created && !creating && InviteGate.pendingFriend()) InviteGate.receiveFriend()
+      else card(created)
     }
   }
   async function activate(profile, interactive, created = false) {
@@ -389,6 +433,8 @@ const MemberView = (() => {
     localStorage.setItem(session, user)
     OnlineSync.useAccount(user)
     usage.activate()
+    // Do not attribute enrollment to a guest or replay after a later opt-in.
+    if (created && profile.uid === user && usage.consent()) usage.record('membership_created')
     paint()
     SocialView.start()
     await reconcile(interactive, created)
@@ -614,7 +660,7 @@ const MemberView = (() => {
   }
   return {
     profile: () => member, api: () => service, isGuest: () => !member && !user,
-    creator, changed, open, link, listen,
+    creator, changed, open, link, listen, honor,
     actions: {
       usageInfo,
       member: open, memberLogin: login,

@@ -26,7 +26,7 @@ test('the same room always has the same 3 holes in order, with par 12', () => {
   assert.equal(orders.size, 6)
 })
 
-test('the entry snapshot includes personality, practice, conditioning and skills as of tee-off', () => {
+test('legacy rules — the entry snapshot includes personality, practice, conditioning and skills as of tee-off', () => {
   const s = golfer()
   s.player.look = 3
   s.player.age = 48
@@ -38,7 +38,7 @@ test('the entry snapshot includes personality, practice, conditioning and skills
     days: [day - 6, day - 3, day],
   } }
   const before = structuredClone(s)
-  const seat = friendly.start(s, 33, 12, now)
+  const seat = friendly.start(s, 33, 12, now, 1)
   assert.deepEqual(s, before)
   assert.equal(seat.name, '수연')
   assert.equal(seat.look, 3)
@@ -50,7 +50,7 @@ test('the entry snapshot includes personality, practice, conditioning and skills
   assert.deepEqual(seat.life, { focus: 90, fatigue: 15 })
   assert.deepEqual(seat.scores, [])
   assert.equal(seat.focus, -1)
-  const afterMidnight = friendly.start(s, 33, 12, now + 1000)
+  const afterMidnight = friendly.start(s, 33, 12, now + 1000, 1)
   for (const [i, hole] of friendly.course(33).entries()) {
     const values = friendly.odds(seat, i, false)
     const expected = hole.difficulty.map((difficulty, pick) =>
@@ -76,11 +76,11 @@ test('the entry snapshot includes personality, practice, conditioning and skills
   assert.equal(friendly.start(legacy, 1, 1, now).look, game.ageTier(70))
 })
 
-test('the seeded draw survives a reload and is independent for host and guest', () => {
+test('legacy rules — the seeded draw survives a reload and is independent for host and guest', () => {
   const s = golfer()
   const before = structuredClone(s)
-  const host = friendly.start(s, 1, 1, now)
-  const guest = friendly.start(s, 1, 2, now)
+  const host = friendly.start(s, 1, 1, now, 1)
+  const guest = friendly.start(s, 1, 2, now, 1)
   const first = friendly.play(1, host, 1, false)
   assert.deepEqual(first, friendly.play(1, reload(host), 1, false))
   assert.deepEqual(host.scores, [])
@@ -98,8 +98,8 @@ test('the seeded draw survives a reload and is independent for host and guest', 
   assert.deepEqual(s, before)
 })
 
-test('focus boosts the stated odds without invalid probabilities or worse shots', () => {
-  const seat = friendly.start(golfer(), 1, 1, now)
+test('legacy rules — focus boosts the stated odds without invalid probabilities or worse shots', () => {
+  const seat = friendly.start(golfer(), 1, 1, now, 1)
   const base = friendly.odds(seat, 0, false)
   const boost = friendly.odds(seat, 0, true)
   for (const [i, [birdie, par, bogey]] of base.entries())

@@ -126,8 +126,18 @@ function shotPlayed() {
 function shotResultViewed() {
   if (!document.hidden) usage.record('shot_result_viewed')
 }
-function matchHolePlayed() {
-  usage.record('match_hole_played')
+function matchFormat(me) {
+  return me.standard ? 'standard' : me.allowance !== undefined ? 'handicap'
+    : me.playoff !== undefined ? 'tactical' : 'stroke'
+}
+function matchHolePlayed(mode, me) {
+  const match = {
+    mode,
+    strategy: me.picks.at(-1) === 1 ? 'bold' : 'safe',
+    use_focus: me.focus === me.scores.length - 1,
+    match_format: matchFormat(me), match_rules: me.rules === 2 ? 'course' : 'legacy',
+  }
+  usage.record('match_hole_played', match)
 }
 // Do not assign the result of an asynchronous action to a later account.
 function sameAudience() {
@@ -151,26 +161,42 @@ function matchInviteViewed() {
   if (!document.hidden) usage.record('match_invite_viewed')
 }
 
-// A modal has at most one of these milestones in view. Key on the job
-// or the dialog itself so a clock tick or live score refresh cannot repeat it.
+// Multiple milestones may share a result screen. Refreshing a score table
+// must not suppress an offer impression or report the same result twice.
 const seenMilestones = new WeakSet()
-let visibleMilestone
+const visibleMilestones = new Map()
+function stopMilestones() {
+  for (const observer of visibleMilestones.values()) observer.disconnect()
+  visibleMilestones.clear()
+}
 function observeMilestone(element, key, report) {
-  visibleMilestone?.disconnect()
+  visibleMilestones.get(key)?.disconnect()
+  visibleMilestones.delete(key)
   if (!element || !key || seenMilestones.has(key) || !window.IntersectionObserver) return
   const observer = new IntersectionObserver(entries => {
-    if (document.hidden || !popup.open || !element.isConnected || observer !== visibleMilestone) return
+    if (document.hidden || !popup.open || !element.isConnected || observer !== visibleMilestones.get(key)) return
     if (!entries.some(entry => entry.intersectionRatio >= 0.5)) return
     observer.disconnect()
+    visibleMilestones.delete(key)
     seenMilestones.add(key)
     report()
   }, { threshold: 0.5 })
-  visibleMilestone = observer
+  visibleMilestones.set(key, observer)
   observer.observe(element)
 }
-function watchLeaderboard() {
+function watchLeaderboard(mode, players, me) {
   observeMilestone(popup.querySelector('.friend-table .friend-standing:nth-child(2)'),
-    $('friendly'), () => usage.record('leaderboard_viewed'))
+    $('friendly'), () => {
+      usage.record('leaderboard_viewed')
+      if (!me || players?.length !== 2 || !players.every(p => p.scores.length === 3)) return
+      const rows = Friendly.rank(players)
+      if (!rows.some(row => row.seat.id === me.id)) return
+      const result = {
+        mode, result_band: rows[1].place === 1 ? 'tie' : rows[0].seat.id === me.id ? 'win' : 'loss',
+        match_format: matchFormat(me), match_rules: me.rules === 2 ? 'course' : 'legacy',
+      }
+      usage.record('match_result_viewed', result)
+    })
 }
 
 function nextSeasonStarted() {
@@ -517,13 +543,13 @@ function menuBack() {
 let canClose = true
 popup.addEventListener('close', () => {
   if (!popup.open) {
-    visibleMilestone?.disconnect()
+    stopMilestones()
     menuTrail.length = 0
     SwingStudio.stop()
   }
 })
 function show(title, content, dismissible = true) {
-  visibleMilestone?.disconnect()
+  stopMilestones()
   OnlineSync.leave()
   SwingStudio.stop()
   canClose = dismissible
@@ -1207,6 +1233,8 @@ const actions = {
   ...GolfStory.actions,
   ...InviteView.actions,
   ...FriendlyView.actions,
+  ...Relay.actions,
+  ...FieldDuel.actions,
   ...OnlineView.actions,
   ...MemberView.actions,
   ...SocialView.actions,

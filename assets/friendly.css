@@ -525,3 +525,75 @@
 }
 .online-seat + .online-seat { border-top: 1px solid var(--rule); }
 .online-history p { margin-bottom: 9px; }
+
+/* Friends lobby and the three-hole strategy sheet */
+.friend-hub, .friend-formats, .friend-plan, .friend-leg {
+  display: grid;
+  gap: 10px;
+}
+.friend-hub {
+  grid-template-columns: repeat(2,minmax(0,1fr));
+}
+.friend-hub button, .friend-formats button, .friend-benefits,
+.friend-courses button, .friend-leg button {
+  min-width: 0;
+  min-height: 48px;
+  text-align: left;
+  line-height: 1.42;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  background: #ffffff06;
+  border: 1px solid var(--rule);
+  color: inherit;
+  padding: 12px;
+  border-radius: 14px;
+}
+.friend-hub button, .friend-courses button, .friend-leg > div:last-child button {
+  display: block;
+}
+.friend-hub button {
+  position: relative;
+  background: linear-gradient(130deg, #92cfb510, transparent);
+}
+.friend-hub small, .friend-formats small, .friend-benefits small,
+.friend-courses small, .friend-leg button small, .friend-leg button b {
+  display: block;
+  margin-top: 4px;
+}
+.friend-benefits, .friend-formats button, .friend-leg > div, .friend-courses {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.friend-hub b, .friend-formats b { color: var(--green) }
+.friend-benefits {
+  background: linear-gradient(120deg, #e9c88a10, transparent);
+  border-color: #e7c58c56;
+  color: #f2d8ab;
+}
+.friend-benefits .glyph, .friend-formats .glyph { flex-shrink: 0 }
+.friend-courses, .friend-leg > div:last-child { align-items: stretch }
+.friend-courses button, .friend-leg > div:last-child button {
+  flex: 1;
+  padding: 10px 6px;
+  text-align: center;
+  font-size: .94rem;
+}
+.friend-leg { border-top: 1px solid var(--rule); padding-block: 12px 6px }
+.friend-leg > div:first-child button {
+  flex: none;
+  color: var(--green);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.friend-courses button[aria-pressed="true"], .friend-leg button[aria-pressed="true"] {
+  background: #8ddbbc18;
+  border-color: #9ae0bf;
+  box-shadow: inset 0 0 0 1px #9ae0bf;
+  color: #b2ebd2;
+}
+.friend-leg button[aria-pressed="true"] b::before { content: '✓ ' }
+#friendly .friend-leg button[aria-pressed="true"] small { color: inherit }
+.large .friend-hub { grid-template-columns: minmax(0,1fr) }

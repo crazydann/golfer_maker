@@ -115,7 +115,12 @@ jobs:
         run: python invite_smoke.py
       - name: Play and share a match across two phones
         if: matrix.suite == 'mobile'
-        run: python friendly_smoke.py
+        run: |
+          python friendly_smoke.py
+          python field_duel_smoke.py
+          python relay_smoke.py
+          python clubhouse_smoke.py
+          python social_smoke.py
       - name: Check guest entry, invitations, installation and personalized induction
         if: matrix.suite == 'mobile'
         run: |
@@ -181,7 +186,12 @@ jobs:
       - name: Play and share a match across two phones on WebKit
         env:
           GOLFER_BROWSER: webkit
-        run: python friendly_smoke.py
+        run: |
+          python friendly_smoke.py
+          python field_duel_smoke.py
+          python relay_smoke.py
+          python clubhouse_smoke.py
+          python social_smoke.py
       - name: Check guest entry, invitations, installation and personalized induction
         env:
           GOLFER_BROWSER: webkit

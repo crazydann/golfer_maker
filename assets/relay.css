@@ -1,0 +1,134 @@
+#relay,
+.relay-loan,
+.relay-option,
+.relay-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+#relay {
+  font-variant-numeric: tabular-nums;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+#relay small,
+.relay-loan p,
+.relay-row span {
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 480;
+}
+#relay .primary,
+#relay .secondary {
+  border-radius: 16px;
+}
+#relay .primary {
+  background: linear-gradient(110deg, #fff6dc, #ebca88);
+}
+.relay-hero {
+  display: grid;
+  align-content: center;
+  min-height: 142px;
+  gap: 7px;
+  padding: 18px;
+  border-radius: 18px;
+  border: 1px solid #efd19b6b;
+  background:
+    linear-gradient(105deg, #091b16f7 1%, #12241bc9 45%, #142d1c55),
+    url(holes/1.webp) center 60% / cover;
+  color: #fffdf3;
+  text-shadow: 0 2px 8px #02150e;
+}
+#relay .relay-hero small {
+  color: #f7d898;
+  font-size: 0.86rem;
+  font-weight: 620;
+  letter-spacing: 0.06em;
+}
+.relay-hero strong {
+  font-size: 1.46rem;
+  line-height: 1.25;
+  letter-spacing: -0.045em;
+}
+.relay-hero span {
+  max-width: 21em;
+  font-size: 0.96rem;
+}
+.relay-line {
+  display: flex;
+  gap: 5px;
+  margin-top: 5px;
+}
+.relay-line i {
+  height: 4px;
+  flex: 0 1 50px;
+  border-radius: 2px;
+  background: #ffffff54;
+}
+.relay-line .played {
+  background: var(--gold);
+}
+.relay-summary {
+  gap: 6px;
+}
+.relay-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 6px;
+}
+.relay-row b {
+  font-size: 0.96rem;
+}
+.relay-option {
+  position: relative;
+  gap: 3px;
+  padding: 14px 34px 14px 16px;
+  background: linear-gradient(105deg, #bbe1bf18, #6db38f0c);
+  border: 1px solid #c4e4c545;
+  border-radius: 16px;
+  text-align: left;
+}
+.relay-option:after {
+  content: '';
+  position: absolute;
+  top: calc(50% - 5px);
+  right: 16px;
+  width: 8px;
+  height: 8px;
+  border: solid var(--green);
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+}
+.relay-option:active {
+  background: var(--mint);
+}
+.relay-exit,
+.relay-loan em {
+  color: var(--green);
+  font-style: normal;
+  font-weight: 620;
+}
+.relay-loan {
+  padding: 16px 0;
+  border-block: 1px solid var(--rule);
+}
+#relay-input,
+#relay-url {
+  width: 100%;
+  min-height: 48px;
+  padding: 11px;
+  color: var(--ink);
+  background: #071813;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  font: inherit;
+  word-break: break-all;
+}
+#relay-note:not(:empty) {
+  color: var(--green);
+}

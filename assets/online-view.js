@@ -26,8 +26,8 @@ const OnlineView = (() => {
         ${icon('pair', 23)}<span><b>온라인 대결</b><small>${teaser()}</small></span>${icon('chevron', 18)}
       </button></div>`
   }
-  function panel(title, body, id = '') {
-    show(title, `<section id="friendly" data-match="${id}">${body}</section>`)
+  function panel(title, body, id = '', gameplay = false) {
+    show(title, `<section id="friendly" data-match="${id}" ${gameplay ? 'data-replay-game' : ''}>${body}</section>`)
   }
   function saveInvite(id) {
     invitation = id
@@ -99,8 +99,8 @@ const OnlineView = (() => {
       const host = doc.players[doc.host]
       const count = Object.keys(doc.players).length
       panel('온라인 대결 초대', `<div class="friend-cover" data-course="${Friendly.course(doc.course)[0].id}">
-        <small>3홀 · 현재 ${count}명 / 4명</small><h3>${host.name}의 초대</h3></div>
-        ${InviteGate.guide('#match=' + id)}
+        <small>3홀 · ${doc.course === B.courseFor(id) ? '대결 규정' : '이전 규정'} · 현재 ${count}명 / 4명</small><h3>${host.name}의 초대</h3></div>
+        ${InviteGate.guide(B.fragment(id, doc.course))}
         ${liveSeats(Object.values(doc.players))}
         ${count === 4 ? '<p>네 명이 모두 참가했어요.</p>' :
           `<div class="friend-player">${V.face(state.player)}<b>${playerName()} · Lv.${g.level(state)}</b></div>
@@ -138,7 +138,9 @@ const OnlineView = (() => {
       ${S.problem(entry.token) ? '<button data-do="onlineRoom">다시 연결</button>' : '<small>' + seats.length + ' / 4명</small>'}
       </div>
       ${unranked.length ? `<div class="online-seats">${liveSeats(unranked, entry.me)}</div>` : ''}
+      ${seats.length === 4 && ready.length < 4 ? '<small>네 명이 완주하면 1·3번 대 2·4번 팀 베스트볼도 볼 수 있어요.</small>' : ''}
       ${ranked ? `<h3 class="friend-sub">완주자 순위</h3>${V.standings(ready, entry.me, entry.course)}` : ''}
+      ${ranked && seats.length === ready.length ? '<button class="secondary full" data-do="clubhouse">클럽하우스 · 팀전과 스킨스 보기</button>' : ''}
       ${!B.pending(entry) && seats.length > ready.length ? '<small>친구가 완주하면 순위표에 반영돼요.</small>' : ''}`
   }
   function tee(entry) {
@@ -158,8 +160,8 @@ const OnlineView = (() => {
       <div id="online-live" aria-live="polite">${live(entry)}</div>
       ${n === 3 ? InviteGate.afterMatch() : ''}
       <div class="friend-tools">${back}<button data-do="onlineRemove">기록 정리</button></div>
-    </div>`, id)
-    watchLeaderboard()
+    </div>`, id, n < 3)
+    watchLeaderboard('online', B.seats(entry), entry.me)
     S.watch(id)
   }
   function play(pick, index) {
@@ -168,7 +170,7 @@ const OnlineView = (() => {
     try {
       const focus = !!popup.querySelector('.friend-focus[aria-pressed=true]')
       const after = S.play(entry.token, index, pick, focus)
-      matchHolePlayed()
+      matchHolePlayed('online', after.me)
       if (after.me.scores.length === 3) usage.record('online_round_completed')
       schedule()
       V.animate(after.me, entry.course, index, pick, () => room(entry.token))
@@ -189,7 +191,7 @@ const OnlineView = (() => {
       <div id="friend-copy-note" role="status"></div>
       <button class="friend-exit" data-do="onlineRoom">경기장으로 돌아가기</button>`, entry.token)
     const field = $('friend-url')
-    field.value = location.origin + location.pathname + '#match=' + entry.token
+    field.value = location.origin + location.pathname + B.fragment(entry.token, entry.course)
     field.onclick = () => field.select()
   }
   function remove() {
@@ -220,7 +222,7 @@ const OnlineView = (() => {
         if (context) context.innerHTML = V.teeStatus(tee(entry), B.seats(entry))
         const expanded = livePanel.querySelector('details')?.open
         livePanel.innerHTML = live(entry)
-        watchLeaderboard()
+        watchLeaderboard('online', B.seats(entry), entry.me)
         if (expanded && livePanel.querySelector('details')) livePanel.querySelector('details').open = true
         if (B.full(entry)) popup.querySelector('.online-share')?.remove()
       }

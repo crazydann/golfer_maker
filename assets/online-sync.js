@@ -188,7 +188,7 @@ const OnlineSync = (() => {
     if (byToken(id)) return byToken(id)
     if (book.length >= B.limit) throw Error('limit')
     const now = Date.now()
-    const course = invitation?.course ?? (crypto.getRandomValues(new Uint32Array(1))[0] || 1)
+    const course = invitation?.course ?? B.courseFor(id)
     const uid = api.uid
     let entry
     reserving = true

@@ -44,7 +44,7 @@
 
 ## 이벤트 관리
 
-`analytics/events.json`의 `defined`에는 실제 호출과 허용 목록이 모두 있는 96개 이름이 있다. 배포와 실제 수신은 따로 확인한다. `planned`는 검토 중인 앱 이벤트 후보로 이 테스트의 수집 범위에서 제외한다. 실험과 가이드·설문은 아래의 SDK 기본 이름을 사용한다. 화면에 없던 광고의 노출이나 권한 없는 계정 동작을 집계하지 않는다. `proposedProperties`는 후보이고 허용 속성은 `analytics/properties.json`에 정의한다.
+`analytics/events.json`의 `defined`에는 실제 호출과 허용 목록이 모두 있는 125개 이름이 있다. 배포와 실제 수신은 따로 확인한다. `planned`는 검토 중인 앱 이벤트 후보로 이 테스트의 수집 범위에서 제외한다. 실험과 가이드·설문은 아래의 SDK 기본 이름을 사용한다. 화면에 없던 광고의 노출이나 권한 없는 계정 동작을 집계하지 않는다. `proposedProperties`는 후보이고 허용 속성은 `analytics/properties.json`에 정의한다.
 
 - `service_opened`는 페이지에서 처음으로 전송에 동의한 상태가 확인된 시점이다. `session_started`는 새 페이지와 30분 이상 활동이 없던 뒤 첫 활동에 기록한다. 연결한 비회원의 공통 기기 ID는 여러 세션에 나타날 수 있다. 회원 유지율, 비회원 세션 수, 연결된 임시 기기 수를 분리한다.
 - `screen_viewed`와 `screen_exited`는 화면이 실제 전환될 때 기록한다. 같은 화면의 재렌더링을 반복 집계하지 않는다. `control_activated`는 사용자가 조작한 사실만 기록한다. 시간이 지났어도 받지 않은 훈련과 실제 수령을 구분한다.
@@ -56,6 +56,38 @@
 v38부터 `practice_day_credited`에는 오늘의 한 수와 하루 한 홀도 포함한다. 이전 버전과의 추세 비교는 배포일을 기준으로 구분한다. `field_practice_credited`는 실전 활동 **종류별** 당일 첫 저장을 센다. 같은 날 니어핀과 퍼팅을 하면 이 이벤트는 2건, 연습일은 1일이다. `play_style_advanced`는 하나 이상의 스타일이 열린 행동 또는 단계가 상승한 행동당 한 건이다. 단계와 활동명은 전송하지 않는다.
 
 스타일 선택 화면은 `screen_id=play_styles`로 구분한다. 안내가 실제로 보인 `play_styles_viewed` → `control_activated`의 `do:trainStylePick` → 저장이 끝난 `play_style_selected`를 비교한다. 시점이나 자격이 맞지 않는 선택은 `play_style_blocked`, 저장 실패는 `season_save_failed`다. 선택하지 않고 돌아가기는 화면 종료와 뒤로 가기·닫기 조작으로 확인한다.
+
+### 친구 대결과 공략
+
+v39부터 `match_hole_played`는 내 홀 결과를 기기에 저장했을 때, `match_result_viewed`는 2명이 모두 완주한 대결에서 순위표의 두 번째 행이 절반 이상 보였을 때 기록한다. 새로 연 화면에서 같은 결과를 다시 볼 수 있다. `analytics/events.json`의 `properties`에 명시한 속성만 아래 값으로 보낸다. 다른 이벤트에 `proposedProperties`로 있어도 보내지 않는다.
+
+|속성|허용값과 기준|적용|
+|---|---|---|
+|`mode`|`link` 링크 대결, `online` 온라인 대결|저장 홀·결과 조회|
+|`match_rules`|`legacy` 기존 규정, `course` 코스별 규정. 저장된 경기의 규정으로 판별한다.|저장 홀·결과 조회|
+|`match_format`|`stroke` 일반, `tactical` 내 골퍼 작전 대결, `standard` 같은 골퍼, `handicap` 핸디캡|저장 홀·결과 조회|
+|`strategy`|`safe` 안전, `bold` 과감|저장 홀|
+|`use_focus`|해당 홀에 집중을 실제로 썼을 때만 `true`|저장 홀|
+|`result_band`|핸디캡과 결판을 적용한 뒤 내가 본 결과인 `win`, `tie`, `loss`|결과 조회|
+
+- `match_setup_viewed` → `decisive_shot_played` → `match_plan_submitted`로 작전 대결의 설정, 동점에 대비한 샷, 제출을 구분한다. 한 번에 3홀을 제출하면 저장 성공 때 제출 1건과 홀 3건을 기록한다. 미리보기와 집중 취소는 저장한 공략에 포함하지 않는다. `link_round_completed`와 `online_round_completed`는 내 완주다. 서버 동기화는 `score_sync_finished`와 `score_sync_failed`로 따로 본다.
+- 과감한 공략의 비율은 공략 속성이 있는 저장 홀 중 `bold`의 비율로 계산한다. 이전 버전의 속성 없는 기록은 분리한다. 결과별 조회 수에는 같은 경기의 재열람이 포함되므로 이를 고유 경기 수와 실제 승률로 해석하지 않는다. 상대, 방 코드, 타수, 캐릭터의 성장 수치와 계정 간 대응표를 수집하지 않는다.
+- `friends`, `online_round`, `relay`, `field_duel`, `clubhouse`, `club_group`, `club_round`, `social`의 `screen_viewed`와 `screen_exited`를 비교한다. `control_activated`의 `screen_id`는 버튼을 누른 화면이다. 새로 열린 화면의 이벤트로 이동 성공을 확인한다.
+
+### 함께 치기와 재방문
+
+|관심 행동|비교할 이벤트|해석|
+|---|---|---|
+|릴레이 시작과 완료|`relay_lobby_viewed` → `relay_started` 또는 `relay_loan_created` → `relay_shot_saved` → `relay_completed`|직접 마지막 샷을 저장한 경우만 완료로 센다. 기기 저장 오류는 `relay_save_failed`로 본다.|
+|카드 전달과 응답|`share_finished`, `share_failed`, `share_cancelled`와 `relay_link_accepted`, `relay_link_declined`, `relay_link_rejected`|저장 수락과 명시적 거절, 유효하지 않은 카드 검사를 구분한다. 상대방의 수신율을 추정하거나 사용자를 연결하지 않는다.|
+|오늘의 한 타|`daily_challenge_started` → `daily_challenge_completed`|첫 기록 전 다시 들어올 때도 시작 횟수는 늘어난다. 도전한 이용자의 당일 첫 저장 여부를 본다.|
+|공략 연습|`field_session_started` → `shot_setup_changed` → `shot_played` → `shot_result_viewed`|결판과 재시도를 포함한다. 샷 전이나 결판 확정 전에 나간 경우 `field_session_cancelled`로 구분한다.|
+|성장 비교|`club_notes_viewed` → `field_snapshot_saved`|비교 기준 저장 성공과 `field_save_failed`를 구분한다. 저장 오류에는 다른 필드 기록도 포함된다.|
+|모임 복기|`clubhouse_viewed` → `club_group_viewed` → `club_round_viewed`|각 화면에 들어간 횟수다. 모임 수·고유 경기 수는 집계하지 않는다.|
+|라이벌 재대결|`rivalry_viewed` → `rematch_started`|서로 완주한 전적 노출과 친구에게 재대결 초대가 저장된 시점이다. 상대 수락과 실제 완주는 별도다.|
+|회원 혜택 안내|`membership_offer_viewed` → `membership_offer_opened`|대결 목록과 결과 화면에서 각각 절반 이상 보인 비회원 안내와 가입 절차 진입을 합산한다. 회원 전환 뒤의 ID와 연결하지 않는다.|
+|신규 회원 활동|`membership_created`, `membership_activated`|신규 등록 확정은 그 시점에 회원의 동의가 유효할 때만 기록한다. 가입 흐름에서 동의 후 첫 회원 카드를 실제로 보는 경우 활성화로 센다. 소급하지 않으므로 두 수치의 비율은 전환율로 쓸 수 없다.|
+|게스트 경기 안내|`guest_match_warning_viewed` → `guest_match_login_continued` 또는 `guest_match_login_cancelled`|보관한 경기에 대한 안내에서 확인한 선택만 센다. 회원 혜택 화면을 닫거나 떠난 경우 로그인 취소로 추정하지 않는다.|
 
 ## 변경과 확인
 

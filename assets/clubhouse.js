@@ -1,4 +1,104 @@
 'use strict'
+// A projection of the device's existing online scorecards. No extra club IDs,
+// writes or clocks. Count a round only when everyone has published all 3 holes.
+const ClubCup = (() => {
+  const sum = values => values.reduce((a, b) => a + b, 0)
+  const calendar = time => {
+    const local = new Date(time + 9 * 3600000)
+    return {
+      week: Math.floor((local.getTime() / 86400000 + 3) / 7), // Monday in Korea
+      month: local.getUTCFullYear() * 12 + local.getUTCMonth(),
+    }
+  }
+
+  function groups(book) {
+    const byRoster = new Map()
+    for (const entry of [...book].sort((a, b) => b.updated - a.updated)) {
+      const { uid, players, updated } = entry
+      const members = Object.keys(players).sort((a, b) => players[a].id - players[b].id)
+      if (members.length < 2 || members.some(id => players[id].scores.length !== 3)) continue
+      // Seat order, display names and player appearance may change every week.
+      const key = JSON.stringify([uid, ...[...members].sort()])
+      if (!byRoster.has(key)) byRoster.set(key, { key, uid, members, rounds: [] })
+      byRoster.get(key).rounds.push({ entry, ...calendar(updated) })
+    }
+    return [...byRoster.values()]
+  }
+
+  function standings(members, rounds, weeks = 3) {
+    if (!rounds.length) return []
+    const table = members.map(id => {
+      const best = new Map()
+      for (const { entry, week } of rounds) {
+        const total = sum(entry.players[id].scores)
+        best.set(week, Math.min(best.get(week) ?? Infinity, total))
+      }
+      const scores = [...best.values()].sort((a, b) => a - b).slice(0, weeks)
+      return { id, scores, total: sum(scores) }
+    }).sort((a, b) => a.total - b.total)
+    return table.map(row => ({ ...row, place: 1 + table.filter(t => t.total < row.total).length }))
+  }
+
+  function season({ members, rounds }, now) {
+    const { week, month } = calendar(now)
+    const quarter = Math.floor(month / 3)
+    const cup = standings(members, rounds.filter(r => Math.floor(r.month / 3) === quarter), 6)
+    const weekly = standings(members, rounds.filter(r => r.week === week))
+    const monthly = m => standings(members, rounds.filter(r => r.month === m))
+    const archive = [...new Set(rounds.map(r => r.month))].filter(m => m < month).map(m => ({
+      month: m, champions: monthly(m).filter(p => p.place === 1),
+    }))
+    const cards = members.map(id => {
+      const holes = rounds.map(r => r.entry.players[id].scores)
+      return { id, best: Math.min(...holes.map(sum)), birdies: holes.flat().filter(n => n < 0).length }
+    })
+    const best = Math.min(...cards.map(c => c.best))
+    const birdies = Math.max(...cards.map(c => c.birdies))
+    return {
+      weekly, quarter: quarter % 4 + 1, cup, monthly: monthly(month), archive, best, birdies,
+      medalists: cards.filter(c => c.best === best),
+      birdieLeaders: birdies ? cards.filter(c => c.birdies === birdies) : [],
+    }
+  }
+
+  function round(players) {
+    const rules = typeof module === 'undefined' ? Friendly : require('./friendly.js')
+    const seats = Object.values(players).sort((a, b) => a.id - b.id)
+    // Two golfers play head-to-head. In a fourball the highest-level golfer
+    // faces the other three in seat order, one distinct opponent per hole.
+    const captain = seats.length === 4
+      ? seats.reduce((top, p) => p.level > top.level ? p : top)
+      : seats[0]
+    const challengers = seats.filter(p => p !== captain)
+    const duels = [2, 4].includes(seats.length) ? captain.scores.map((value, i) => {
+      const opponent = challengers[i % challengers.length]
+      return { opponent, result: Math.sign(opponent.scores[i] - value) }
+    }) : []
+    const flags = new Map(seats.map(p => [p.id, 0]))
+    let carry = 0
+    const holes = rules.bestBall(seats).map((low, i) => {
+      const tied = seats.filter(p => p.scores[i] === low)
+      const count = ++carry
+      if (tied.length > 1) return { count, winner: null }
+      const winner = tied[0]
+      flags.set(winner.id, flags.get(winner.id) + count)
+      carry = 0
+      return { count, winner }
+    })
+    // Entry order is public and fixed before results. Never rebalance by score.
+    const teams = seats.length === 4 ? [0, 1].map(i => seats.filter((_, n) => n % 2 === i)) : [seats]
+    return {
+      seats, holes, flags, carry, captain, duels,
+      teams: teams.map(team => {
+        const scores = rules.bestBall(team)
+        return { team, scores, total: sum(scores) }
+      }),
+    }
+  }
+  return { groups, season, round }
+})()
+if (typeof module !== 'undefined') module.exports = ClubCup
+
 const Clubhouse = (() => {
   const marker = (id, size = 48) =>
     `<img class="ball-marker" width="${size}" height="${size}" src="assets/markers/${id}.${id === 6 ? 'svg' : 'webp'}" alt="">`
@@ -416,13 +516,142 @@ const Clubhouse = (() => {
       if (copy) copy.textContent = '새 코스가 열렸어요. 3 m 안에 붙여 보세요.'
     }
   }
+  // Buttons carry transient indexes only, never a room token or member UID.
+  let groupKeys = [], selection, roundTokens = []
+  const dayLabel = entry => g.life.dateInfo(g.life.koreaDay(entry.updated)).md
+  const locality = () => `<small>이 기기에 남은 온라인 경기 최대 ${OnlineBook.limit}개를 마지막 반영일(한국 시간)로 집계해요. 추가 참가나 기록 삭제에 따라 순위가 달라질 수 있어요.</small>`
+  const groupBack = '<button class="friend-exit" data-do="clubhouse">모임 목록으로</button>'
+  function createRound() {
+    if (!OnlineSync.configured()) return '<p>온라인 연결을 준비 중이에요. 저장한 기록은 볼 수 있어요.</p>'
+    if (OnlineSync.rooms().length >= OnlineBook.limit)
+      return '<p>보관함이 가득 찼어요. 온라인 경기 목록에서 지난 경기를 정리하면 새 경기를 열 수 있어요.</p>'
+    return `<button class="primary" data-do="onlineCreate">정기전 열기 ${icon('arrow', 19)}</button>
+      <small>참가하면 익명 ID와 선수 이름·외형·레벨, 홀별 공략·점수를 Firebase에 저장해요. 초대 링크를 가진 사람은 경기 기록을 볼 수 있어요.</small>`
+  }
+  function labels(group) {
+    const { players } = group.rounds[0].entry
+    const seats = group.members.map(id => players[id])
+    return id => FriendlyView.nameFor(players[id], seats) + (id === group.uid ? ' (나)' : '')
+  }
+  function groupLinks() {
+    const groups = ClubCup.groups(OnlineSync.rooms())
+    groupKeys = groups.map(group => group.key)
+    roundTokens = []
+    if (!groups.length) return '<h4>첫 모임 만들기</h4>'
+    return '<h4>내 모임</h4>' + groups.map((group, i) => {
+      const label = labels(group)
+      return `<button class="cup-link" data-do="clubGroup" data-n="${i}">
+        <span class="amp-private"><b>${group.members.filter(id => id !== group.uid).map(label).join(' · ')}</b>
+        <small>${group.members.length}인 · ${group.rounds.length}경기 · 최근 ${dayLabel(group.rounds[0].entry)}</small></span>
+        ${icon('chevron', 17)}</button>`
+    }).join('')
+  }
+  function open() {
+    const snapshot = OnlineSync.rooms()
+    show('클럽하우스', `<section id="clubhouse">
+      <div class="friend-cover" data-course="1"><small>주간 정기전 · 2~4인</small>
+      <h3>우리 모임, 이번 주 한 판</h3>
+      <p>같은 친구들과 3홀을 끝내면 모임 기록과 월례회 순위가 쌓여요.</p></div>
+      <div id="cup-list">${groupLinks()}</div>
+      <p>정기전을 열고 친구에게 링크를 보내세요. 각자 편할 때 치면 돼요. 4인 베스트볼은 참가 순서 1·3번 대 2·4번이에요.</p>
+      ${createRound()}
+      <button class="secondary full" data-do="online" data-task="${OnlineView.pending() ? 'friends' : 'none'}">온라인 경기 목록</button>
+      ${SocialView.link()}${locality()}
+      <button class="friend-exit" data-do="friends" data-task="none">친구 대결로 돌아가기</button>
+      </section>`)
+    usage.record('clubhouse_viewed')
+    const list = $('cup-list')
+    OnlineSync.refresh().then(() => {
+      if ($('cup-list') === list && OnlineSync.rooms() !== snapshot) list.innerHTML = groupLinks()
+    })
+  }
+  function currentGroup(index) {
+    return ClubCup.groups(OnlineSync.rooms()).find(group => group.key === groupKeys[index])
+  }
+  function clubGroup(index) {
+    const group = currentGroup(index)
+    if (!group) return open()
+    selection = index
+    roundTokens = group.rounds.map(r => r.entry.token)
+    const label = labels(group)
+    const names = rows => rows.map(row => label(row.id)).join(' · ')
+    const cup = ClubCup.season(group, Date.now())
+    const roundLink = ({ entry }, i) => `<button class="cup-link" data-do="clubRound" data-n="${i}">
+      <span class="amp-private">${dayLabel(entry)} · 제${group.rounds.length - i}경기
+      ${i ? '' : '<small>최근 베스트볼 · 스킨스 복기</small>'}</span>
+      ${icon('chevron', 18)}</button>`
+    const board = rows => rows.length ? `<ol class="cup-board amp-private">${rows.map(row =>
+      `<li><em>${row.place}위</em><span>${label(row.id)}
+      ${row.scores.length > 1 ? `<small>${row.scores.map(score).join(' / ')}</small>` : ''}</span>
+      <strong>${score(row.total)}</strong></li>`).join('')}</ol>` : '<p>아직 완주한 경기가 없어요.</p>'
+    show('모임 기록', `<section id="clubhouse"><div id="club-group">
+      <div class="friend-cover amp-private" data-course="2">
+        <small>${group.members.length}인 모임 · ${group.rounds.length}경기</small>
+        <h3>${group.members.map(label).join(' · ')}</h3></div>
+      ${roundLink(group.rounds[0], 0)}
+      <h4>이번 주 정기전</h4><small>월요일부터 일요일까지 개인별 최고 3홀 성적</small>
+      ${board(cup.weekly)}
+      <h4>이달의 월례회 컵</h4><small>이번 달 주별 최고 성적 중 가장 좋은 3주를 합산해요. 적은 타수가 앞서요.</small>
+      ${board(cup.monthly)}
+      <h4>${cup.quarter}분기 시즌 컵</h4>
+      <small>세 달 동안 가장 잘 친 6주의 합계로 겨뤄요. 1·4·7·10월에 새 컵이 시작돼요.</small>
+      ${board(cup.cup)}
+      <h4>${icon('medal', 20)} 명예의 전당</h4>
+      <div class="cup-honors amp-private">
+        ${cup.archive.map(({month, champions}) => `<p><small>${Math.floor(month / 12)}년 ${month % 12 + 1}월 우승 · ${score(champions[0].total)}</small>${names(champions)}</p>`).join('')}
+        <p><small>최저타 · ${score(cup.best)}</small>${names(cup.medalists)}</p>
+        ${cup.birdies ? `<p><small>최다 버디 · ${cup.birdies}개</small>${names(cup.birdieLeaders)}</p>` : ''}
+      </div>
+      ${group.rounds.length > 1 ? '<h4>지난 라운드 복기</h4>' + group.rounds.slice(1).map((r, i) => roundLink(r, i + 1)).join('') : ''}
+      ${locality()}
+      <p>다시 같은 멤버를 초대하면 다음 경기로 이어져요. 4인 팀은 참가 순서 1·3번과 2·4번이에요.</p>
+      ${createRound()}${groupBack}</div></section>`)
+    usage.record('club_group_viewed')
+  }
+  function clubRound(index) {
+    const group = currentGroup(selection)
+    if (!group) return open()
+    const match = group.rounds.find(r => r.entry.token === roundTokens[index])
+    if (!match) return clubGroup(selection)
+    const { seats, teams, holes, flags, carry, captain, duels } = ClubCup.round(match.entry.players)
+    const name = p => FriendlyView.nameFor(p, seats) + (p.id === match.entry.players[group.uid].id ? ' (나)' : '')
+    const teamNames = ['홀수 팀', '짝수 팀']
+    const title = teams.length === 1 ? '우리 팀' : teams[0].total === teams[1].total ? '무승부'
+      : teamNames[teams[0].total < teams[1].total ? 0 : 1] + ' 승리'
+    show('라운드 복기', `<section id="clubhouse"><div id="club-round">
+      <div class="friend-cover amp-private" data-course="0"><small>${dayLabel(match.entry)} · ${seats.length}인 베스트볼</small>
+      <h3>${title}</h3></div>
+      <p>각 홀에서 팀의 가장 좋은 스코어만 더해요.</p>
+      <div class="cup-honors amp-private">
+        ${teams.map(({team, scores, total}, i) => `<p><small>${teams.length === 2 ? teamNames[i] + ' · ' : ''}${team.map(name).join(' · ')}</small>
+          ${scores.map(score).join(' / ')}　<strong>합계 ${score(total)}</strong></p>`).join('')}
+      </div>
+      ${duels.length ? `<h4>${seats.length === 4 ? '1 대 3 캡틴전' : '매치플레이'}</h4>
+        <small>${seats.length === 4 ? '레벨이 높은 한 명이 나머지 세 명과 한 홀씩 겨뤄요. 같은 레벨이면 먼저 참가한 사람이 캡틴이에요.' : '타수 차이와 관계없이 이긴 홀 수로 겨뤄요.'}</small>
+        <div class="cup-honors amp-private">
+          <p><b>${name(captain)} · ${duels.filter(d => d.result > 0).length}승 ${duels.filter(d => d.result === 0).length}무 ${duels.filter(d => d.result < 0).length}패</b></p>
+          ${duels.map(({opponent, result}, i) => `<small>${i + 1}홀 · ${result ? name(result > 0 ? captain : opponent) + ' 승' : '동점'}${seats.length === 4 ? ' (상대 ' + name(opponent) + ')' : ''}</small>`).join('')}
+        </div>` : ''}
+      <h4>스킨스</h4><small>단독 최저타가 깃발을 가져가요. 비기면 다음 홀로 이월해요.</small>
+      <ol class="cup-board amp-private">${holes.map(({winner, count}, i) =>
+        `<li><em>${i + 1}홀</em><span>${winner ? name(winner) : i < 2 ? '이월' : '미획득'}</span><strong>${count}개</strong></li>`).join('')}</ol>
+      <h4>획득한 깃발</h4>
+      <div class="cup-honors amp-private">${seats.slice().sort((a, b) => flags.get(b.id) - flags.get(a.id)).map(p =>
+        `<p>${name(p)} · ${flags.get(p.id)}개</p>`).join('')}
+        ${carry ? `<small>마지막 홀까지 남은 ${carry}개는 이 경기에서 소멸해요.</small>` : ''}</div>
+      <button class="secondary full" data-do="clubGroup" data-n="${selection}">모임 기록으로</button>
+      </div></section>`)
+    usage.record('club_round_viewed')
+  }
+
   return {
+    open,
     marker,
     playerPin,
     collectionLink,
     badge,
     metres,
     trip: (i, duo) => near({ i, duo }),
-    actions: { near: () => near(), markers: collection, equip },
+    actions: { clubhouse: open, clubGroup, clubRound, near: () => near(), markers: collection, equip },
   }
 })()

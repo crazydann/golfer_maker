@@ -52,7 +52,10 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
     assert.equal(await client.record('first_login_home_viewed'), false)
     const ids = new Set()
     for (const name of defined) {
-      const privateData = { uid, email: 'private@example.test', ...location }
+      // Each reviewed match event may publish only its own approved subset.
+      const match = { mode: 'online', strategy: 'bold', use_focus: true, match_rules: 'course', match_format: 'standard' }
+      const result = { mode: 'online', result_band: 'tie', match_rules: 'course', match_format: 'standard' }
+      const privateData = { uid, email: 'private@example.test', ...location, ...match, ...result }
       if (restricted.has(name)) {
         assert.equal(await client.record(name, privateData), false)
         continue
@@ -77,6 +80,8 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
         event_type: name, user_id: userId, time, insert_id, session_id, device_id,
         event_properties: { service, schema_version: 1, display_mode: display,
           entry_type: 'unmarked', visitor_type: 'member', identity_scope: 'member_app',
+          ...(golf && name === 'match_hole_played' && match),
+          ...(golf && name === 'match_result_viewed' && result),
           ...(['screen_viewed', 'control_activated'].includes(name) && { screen_id }),
           ...(name === 'control_activated' && { action_id }) },
       }] })

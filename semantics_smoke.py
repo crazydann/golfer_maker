@@ -38,7 +38,8 @@ def check(browser):
 
     def expect(**expected):
         signals = page.evaluate("window.signals")
-        assert all(len(s) == 1 and isinstance(s[0], str) for s in signals), signals
+        assert all(isinstance(s[0], str) and len(s) == (2 if s[0] in {"match_hole_played", "match_result_viewed"} else 1)
+                   for s in signals), signals
         counts = Counter(s[0] for s in signals)
         for event, count in expected.items():
             assert counts[event] == count, (event, count, counts)
@@ -107,7 +108,15 @@ def check(browser):
         actions.friendStart()
     }""")
     for hole in range(1, 4):
-        tap(f'#friend-tee[data-hole="{hole}"] [data-do=friendPlay]')
+        if hole == 2:
+            tap('[data-do=friendFocus]')
+            expect(match_hole_played=1)
+        tap(f'#friend-tee[data-hole="{hole}"] [data-do=friendPlay][data-n="{int(hole == 2)}"]')
+    plays = page.evaluate("signals.filter(([name]) => name === 'match_hole_played').map(([, values]) => values)")
+    assert plays == [
+        {"mode": "link", "strategy": pick, "use_focus": pick == "bold", "match_rules": "course", "match_format": "stroke"}
+        for pick in ("safe", "bold", "safe")
+    ], plays
     tap("[data-do=friendShare]")
     tap("[data-do=friendSend]")
     tap("[data-do=friendCopy]")
@@ -207,6 +216,60 @@ def check(browser):
     tap(pick)
     page.evaluate("""() => actions.trainStylePick(0, Training.day(now))""")
     expect(play_style_selected=1, play_style_blocked=1, play_style_advanced=1)
+
+    # A solo completion isn't a win. A shared golfer, identical plan and
+    # identical playoff produce a genuine tie, regardless of seat order.
+    expect(match_result_viewed=0)
+    page.evaluate("""() => {
+        popup.close()
+        window.signals.length = 0
+        const book = FriendlyBook
+        let host = book.create([], state, 1234, now, 4, 345)
+        for (let i = 0; i < 3; i++) host = book.play(host, 1234, i, i % 2, i === 1, now)
+        const joined = book.join([], state, book.players(host[0]), 4321, now, 345)
+        localStorage.setItem('golfer-maker-friends-1', JSON.stringify(joined))
+        actions.friends()
+        actions.friendRoom(1234)
+    }""")
+    tap('[data-do="friendPlan"][data-day="1"][data-n="1"]')
+    tap('[data-do="friendPlanFocus"][data-n="1"]')
+    expect(match_plan_submitted=0, match_hole_played=0, match_result_viewed=0)
+    tap('[data-do="friendSubmit"]')
+    row = page.locator(".friend-table .friend-standing").nth(1)
+    offer = page.locator("#friend-board [data-do=memberBenefits]")
+    row.scroll_into_view_if_needed()
+    page.wait_for_function("signals.some(([name]) => name === 'match_result_viewed')")
+    offer.scroll_into_view_if_needed()
+    page.wait_for_function("signals.some(([name]) => name === 'membership_offer_viewed')")
+    # Scrolling between the two impressions must neither drop nor double either.
+    row.scroll_into_view_if_needed()
+    offer.scroll_into_view_if_needed()
+    page.evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+    expect(match_plan_submitted=1, match_hole_played=3, link_round_completed=1,
+           leaderboard_viewed=1, match_result_viewed=1, membership_offer_viewed=1, membership_offer_opened=0)
+    assert page.evaluate("signals.find(([name]) => name === 'match_result_viewed')[1]") == {
+        "mode": "link", "match_rules": "course", "match_format": "standard", "result_band": "tie"
+    }
+    assert page.evaluate("signals.filter(([name]) => name === 'match_hole_played').map(([, d]) => d)") == [
+        {**play, "match_format": "standard"} for play in plays
+    ]
+
+    # Distinguish stale-card and local storage failures from successful saves.
+    page.evaluate("""() => {
+        Relay.open()
+        localStorage.setItem('gm-relay-1-guest', '[]')
+        actions.relayNew(0)
+        FieldDuel.open(0)
+        actions.fieldNotes()
+        const write = Storage.prototype.setItem
+        Storage.prototype.setItem = function (key, value) {
+            if (key.startsWith('golfer-maker-field-')) throw Error('intentional storage failure')
+            return write.call(this, key, value)
+        }
+        try { actions.fieldSnapshot() }
+        finally { Storage.prototype.setItem = write }
+    }""")
+    expect(relay_save_failed=1, relay_started=0, field_save_failed=1, field_snapshot_saved=0)
     page.close()
     print("PASS semantic events · drills, daily credits, shots, matches, sharing, season and save failure")
 

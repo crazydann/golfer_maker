@@ -59,11 +59,13 @@ def check_key(value):
 
 
 class Receiver:
-    def __init__(self, *, guest=False, linked=False):
+    def __init__(self, *, guest=False, linked=False, capture_guest=False):
         self.guest = guest
+        self.capture = not guest or capture_guest
         self.scope = ("guest" if guest else "member") + ("_linked" if linked else "_app")
         self.events = []
         self.frames = []
+        self.captions = set()
         self.calls = []
         self.errors = []
 
@@ -108,7 +110,7 @@ class Receiver:
             assert request.method == "GET"
             check_key(url.path.split("/")[-1])
             # Leave sample rate at the app default to test the local 100% setting.
-            result = {"configs": {"sessionReplay": {"sr_sampling_config": {"capture_enabled": not self.guest}}}}
+            result = {"configs": {"sessionReplay": {"sr_sampling_config": {"capture_enabled": self.capture}}}}
         elif request.url == ENDPOINT:
             assert request.method == "POST"
             check_key(payload["api_key"])
@@ -124,7 +126,7 @@ class Receiver:
                 self.events.append(event)
             result = {"code": 200, "events_ingested": len(payload["events"])}
         elif request.url.startswith(UPLOAD):
-            assert not self.guest, "Replay uploaded despite a remote kill switch"
+            assert self.capture, "Replay uploaded despite a remote kill switch"
             assert "x-client-url" not in request.headers and "referer" not in request.headers
             assert request.method == "POST"
             check_key(request.headers["authorization"].removeprefix("Bearer "))
@@ -134,6 +136,9 @@ class Receiver:
             for raw in payload["events"]:
                 frame = json.loads(raw) if isinstance(raw, str) else raw
                 self.frames.append((link, frame["type"]))
+                if frame["type"] == 3 and frame["data"]["source"] == 0:
+                    self.captions.update(add["node"].get("textContent", "")
+                                         for add in frame["data"]["adds"] if add["node"]["type"] == 3)
         else:
             self.errors.append("unexpected host or path " + str(url.hostname))
             route.abort()
@@ -369,7 +374,7 @@ def guest_entry(browser, query=""):
                                   has_touch=True, is_mobile=True, reduced_motion="reduce")
     sms = query == "?via=sms"
     private = bool(query and not sms)
-    receiver = Receiver(guest=True)
+    receiver = Receiver(guest=True, capture_guest=True)
     context.route("**/*", receiver.intercept)
     context.route_web_socket("**/*", lambda socket: socket.close())
     page = context.new_page()
@@ -382,7 +387,9 @@ def guest_entry(browser, query=""):
         key = re.search(r"projectKey: '([a-f0-9]{32})', region: 'US'", config.read_text())[1]
         check_key(key)
         app = "golf" if GOLF else "baro"
-        page.add_init_script(f"""localStorage.setItem('portfolio.guest.v4', JSON.stringify({{
+        # rrweb creates helper iframes after consent. Seed only the main page,
+        # or Playwright would overwrite the fresh decision with this old one.
+        page.add_init_script(f"""if (window === top) localStorage.setItem('portfolio.guest.v4', JSON.stringify({{
             golf: 0, baro: 0, link: false, ['{app}']: 7, projects: {{'{app}': 'US:{key}'}},
             time: Date.now(), version: 'guest-20261216-v4', age: true, overseas: true,
             until: {{'{app}': Date.now() + 7200000}}
@@ -427,6 +434,8 @@ def guest_entry(browser, query=""):
     assert page.url == base
     assert receiver.properties("screen_viewed")[0]["screen_id"] == ("creator" if GOLF else "home")
     assert not receiver.properties("control_activated"), "Consent controls must remain private"
+    until(page, lambda: any(t == 2 for _, t in receiver.frames) and receiver.properties("replay_started"),
+          "Missing guest capture with remote recording enabled")
     page.tap('[data-do=induction]' if GOLF else 'a[href="#exercises"]')
     until(page, lambda: len(receiver.properties("screen_viewed")) == 2, "Missing first navigation")
     assert len(receiver.properties("service_opened")) == len(receiver.properties("session_started")) == 1
@@ -437,6 +446,26 @@ def guest_entry(browser, query=""):
         props = event["event_properties"]
         assert props["visitor_type"] == "guest" and props["entry_type"] == ("sms_link" if sms else "unmarked")
         assert "user_id" not in event and "via=" not in json.dumps(event)
+    assert action[REPLAY_ID] in {key for key, _ in receiver.frames}
+    if GOLF:
+        # Use the same action in different privacy boundaries. A blocked area
+        # must not leak even a reconstructed button caption. No live contacts.
+        page.evaluate("""marker => {
+          const probe = document.createElement('aside')
+          probe.hidden = true
+          probe.innerHTML = `<section id="friendly"><button data-do="fieldConfirm">${marker}</button></section>
+            <section id="friendly" data-replay-game data-match="${marker}">
+              <button data-do="friendPlay" data-n="1"><b><span>${marker}</span></b></button>
+              <div data-private><button data-do="fieldRetry">${marker}</button></div>
+            </section>
+            <div class="amp-private"><button data-do="fieldCourse">${marker}</button></div>
+            <button data-do="fieldStrike" title="${marker}">${marker}</button>`
+          document.body.append(probe)
+        }""", PRIVATE)
+        page.wait_for_timeout(150)
+        page.evaluate("window.dispatchEvent(new Event('blur'))")
+        until(page, lambda: {"과감", "샷 치기"} <= receiver.captions, "No game action captions")
+        assert not {"결과 확정", "다시 치기", "코스 변경"} & receiver.captions
     assert not receiver.errors, receiver.errors
     context.close()
     print(SERVICE, "verified pilot guest entry and first action", "SMS" if sms else "plain")
@@ -469,7 +498,7 @@ def guest_controls(browser, legacy):
         }})"""
         # A valid, independent grant exists already on the other app.
         # The real UI in this app must not expand, renew or remove it.
-        page.add_init_script(f"""localStorage.setItem('portfolio.guest.v4', JSON.stringify({{
+        page.add_init_script(f"""if (window === top) localStorage.setItem('portfolio.guest.v4', JSON.stringify({{
             golf: 0, baro: 0, link: false, ['{PEER}']: 15, projects: {{'{PEER}': '{PEER_PROJECT}'}},
             time: Date.now(), version: 'guest-20261216-v5', age: true, overseas: true,
             until: {{'{PEER}': Date.now() + 7200000}}

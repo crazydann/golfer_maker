@@ -22,10 +22,14 @@ export function inventory(files) {
     const counts = {}
     for (const id of scanControls(source)) counts[id] = (counts[id] || 0) + 1
     if (Object.keys(counts).length) controls[file] = counts
-    // The only optional argument is a control ID, filtered by the product's literal set.
-    const delivery = file === 'vendor/amplitude/client.js'
-      ? source.replace("usage.record('control_activated', control)", "usage.record('control_activated')")
-      : source
+    // Only these reviewed delivery sites may supply a second argument.
+    let delivery = source
+    if (file === 'vendor/amplitude/client.js')
+      delivery = source.replace("usage.record('control_activated', control)", "usage.record('control_activated')")
+    if (file === 'app.js') {
+      delivery = source.replace("usage.record('match_hole_played', match)", "usage.record('match_hole_played')")
+        .replace("usage.record('match_result_viewed', result)", "usage.record('match_result_viewed')")
+    }
     for (const hit of delivery.matchAll(/\busage\s*\.\s*record\s*\(\s*(?:['"]([a-z0-9_]+)['"]\s*\))?/g)) {
       if (!hit[1]) problems.push(file + ': use a literal event name and a reviewed payload')
       else calls.set(hit[1], (calls.get(hit[1]) || 0) + 1)
@@ -42,8 +46,20 @@ export function validate({events, properties, components, actual, baseline, chan
   const {service, project} = events
   check(['golfer-maker','baro-align'].includes(service) && project === 'mk-demo-' + service, 'Wrong destination')
   const defined = properties.defined
+  const contracts = service === 'golfer-maker' ? {
+    match_hole_played: ['mode', 'strategy', 'use_focus', 'match_rules', 'match_format'],
+    match_result_viewed: ['mode', 'result_band', 'match_rules', 'match_format'],
+  } : {}
+  const allowed = {
+    mode: ['link', 'online'], strategy: ['safe', 'bold'],
+    use_focus: [false, true], match_rules: ['legacy', 'course'], result_band: ['win', 'tie', 'loss'],
+    match_format: ['stroke', 'tactical', 'standard', 'handicap'],
+  }
+  const options = new Set(events.events.filter(e => e.status === 'defined').flatMap(e => contracts[e.name] || []))
+  const common = ['action_id','display_mode','entry_type','identity_scope','schema_version','screen_id','service','visitor_type']
   check(defined.service === service && defined.schema_version === 1 &&
-    Object.keys(defined).sort().join() === 'action_id,display_mode,entry_type,identity_scope,schema_version,screen_id,service,visitor_type' &&
+    Object.keys(defined).sort().join() === [...common, ...options].sort().join() &&
+    [...options].every(key => JSON.stringify(defined[key]) === JSON.stringify(allowed[key])) &&
     JSON.stringify(defined.entry_type) === '["sms_link","unmarked"]' &&
     JSON.stringify(defined.identity_scope) === '["guest_app","guest_linked","member_app","member_linked"]' &&
     JSON.stringify(defined.visitor_type) === '["guest","member"]' &&
@@ -61,6 +77,8 @@ export function validate({events, properties, components, actual, baseline, chan
     check(eventPattern.test(name) && !names.has(name), 'Invalid or duplicate event: ' + name)
     names.add(name)
     check(narrative(item.trigger) && narrative(item.guard) && ['defined','planned'].includes(status), 'Missing event contract: ' + name)
+    const expected = contracts[name] || []
+    check(JSON.stringify(item.properties ?? []) === JSON.stringify(expected), 'Unreviewed event properties on ' + name)
     check(new Set(props).size === props.length && props.every(p => propSet.has(p)), 'Unknown or duplicate property on ' + name)
     if (status === 'defined') {
       active.add(name)

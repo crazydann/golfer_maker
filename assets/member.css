@@ -105,3 +105,42 @@
   #member-card img { width: 54px; height: 54px; }
   #member-card b { font-size: 1.15rem; }
 }
+
+/* Private club honors stay on the member's own card and friend list cover. */
+.member-honor {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  color: #ffdfab;
+  --rim: #e6b97d;
+}
+.member-honor[data-tier="pair"] { --rim: #8be3c6; color: #b8ffeb; }
+.member-honor[data-tier="medal"] { --rim: #dce5ee; color: #f1f7fc; }
+.member-honor[data-tier="trophy"] { --rim: #ffda76; color: #ffe497; }
+.member-honor > span {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border: 1px solid var(--rim);
+  border-radius: 50%;
+  outline: 1px solid var(--rim);
+  outline-offset: -4px;
+  background: linear-gradient(140deg, #2e473b, #0b1f18);
+}
+#member-card .member-honor {
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid #ffefc040;
+  background: #081915dc;
+}
+#membership .member-honor small { font-size: .84rem; color: #eef1e9; }
+#membership .member-welcome { color: var(--green); }
+#social .member-honor { margin: 8px 0; font-size: .9rem; }
+#social .member-honor > span { width: 31px; height: 31px; }
+@media (max-width: 370px) {
+  #member-card { gap: 10px; }
+  #member-card > small { font-size: .73rem; letter-spacing: .05em; }
+  #member-card .member-honor { padding: 9px; }
+}

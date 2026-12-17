@@ -3,3 +3,6 @@
 /firebase-debug*.log
 /firestore-debug*.log
 /ui-debug*.log
+
+# Python browser QA
+__pycache__/

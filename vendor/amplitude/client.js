@@ -581,8 +581,8 @@ const ProductUsage = (() => {
       return session
     }
     let pilotView
-    const record = (name, control) => deliver(name, control)
-    async function deliver(name, control, native) {
+    const record = (name, detail) => deliver(name, detail)
+    async function deliver(name, detail, native) {
       let request, parent
       const cancel = () => request.abort()
       try {
@@ -595,8 +595,17 @@ const ProductUsage = (() => {
         if (opening) opened = uid
         const props = { service, schema_version: 1, display_mode: standalone() ? 'standalone' : 'browser' }
         if (name === 'control_activated') {
-          if (!actions.has(control)) return false
-          props.action_id = control
+          if (!actions.has(detail)) return false
+          props.action_id = detail
+        }
+        // Snapshot approved options before any await. Never copy the caller's
+        // object, or forward its values to guide and experiment triggers.
+        const options = {}
+        if (!native && detail && product.eventOptions?.[name]) {
+          for (const [key, allowed] of Object.entries(product.eventOptions[name])) {
+            const value = Object.hasOwn(detail, key) ? detail[key] : undefined
+            if (allowed.includes(value)) options[key] = value
+          }
         }
         if (['screen_viewed', 'control_activated', 'screen_exited'].includes(name)) {
           const id = name === 'screen_exited' ? s.screen : env.document && screen(env.document)
@@ -622,6 +631,7 @@ const ProductUsage = (() => {
           destination.sdk.forward({ event_type: name, event_properties: { ...props } })
         }
         // Keep the classification local to the HTTP V2 event, out of targeting.
+        Object.assign(props, options)
         props.entry_type = s.entry
         props.visitor_type = uid === guest ? 'guest' : 'member'
         props.identity_scope = props.visitor_type + (s.link ? '_linked' : '_app')

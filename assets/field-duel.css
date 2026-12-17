@@ -1,0 +1,201 @@
+/* A player's yardage book. Keep the controls a consistent width as the
+   forecast updates, including the phone's larger text preference. */
+.content:has(#field-duel) {
+  padding: 14px clamp(12px, 3.9vw, 21px) 16px;
+}
+#field-duel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  font-size: 0.93rem;
+  color: var(--ink);
+  line-height: 1.42;
+}
+#field-duel button {
+  min-height: 46px;
+  border-radius: 12px;
+  font-size: 0.95rem;
+}
+#field-duel .primary {
+  margin-top: 3px;
+  font-size: 1.05rem;
+  min-height: 52px;
+  border-radius: 28px;
+}
+.fd-brief, .fd-row, .fd-card li, .fd-outcome, .fd-links {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 10px;
+}
+.fd-brief strong {
+  font-size: 1.02rem;
+}
+.fd-brief span, .fd-outcome strong, .fd-record {
+  color: var(--gold);
+}
+.fd-context, .fd-guide-text, .fd-card p, #fd-copy {
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+#field-duel .fd-guide-text {
+  line-height: 1.4;
+  min-height: 2.55rem;
+  margin-top: 7px;
+}
+.fd-map {
+  display: block;
+  width: 100%;
+  max-height: 270px;
+  background: #235b48;
+  border-radius: 16px 16px 0 0;
+}
+.fd-green {
+  fill: #b7d886;
+}
+.fd-guide-text b {
+  color: var(--gold);
+}
+.fd-sand {
+  fill: #f5dfaf;
+  stroke: #876f415c;
+  stroke-width: .7px;
+}
+.fd-water {
+  fill: url(#fd-lake);
+  stroke: #ccdfb9;
+  stroke-width: .5px;
+}
+.fd-zone {
+  fill: #ffecad3b;
+  stroke: #133c34;
+  stroke-width: .7px;
+  stroke-dasharray: 1.6 1.2;
+}
+.fd-arc {
+  stroke: #fff;
+  fill: none;
+  stroke-width: .7px;
+  stroke-linecap: round;
+}
+.fd-guide {
+  stroke-dasharray: 3 3;
+}
+.fd-numbers {
+  display: flex;
+  justify-content: space-evenly;
+  gap: 2px;
+  text-align: center;
+  flex-wrap: wrap;
+  padding: 8px 0;
+  color: var(--muted);
+  font-size: .84rem;
+  border-radius: 0 0 16px 16px;
+  background: #0a1e19;
+}
+.fd-numbers b {
+  display: block;
+  color: var(--ink);
+  font-size: .97rem;
+  line-height: 1.25;
+}
+.fd-numbers span:first-child b {
+  color: var(--green);
+}
+.fd-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.fd-options button, .fd-adjust button {
+  border: 1px solid var(--rule);
+  flex-direction: column;
+  gap: 0;
+  padding: 5px 0;
+}
+.fd-options button[aria-pressed=true] {
+  background: #bcebd7;
+  color: #0f3329;
+  border-color: #ddf6e8;
+}
+.fd-options small {
+  font-size: .87rem;
+  font-weight: 520;
+}
+.fd-adjust {
+  display: grid;
+  grid-template-columns: 54px 1fr 54px;
+  align-items: center;
+  text-align: center;
+  font-weight: 610;
+}
+#field-duel .fd-adjust button {
+  font-size: 1.12rem;
+  color: var(--green);
+  background: var(--mint);
+}
+.fd-adjust button:disabled {
+  opacity: .42;
+}
+.fd-outcome {
+  margin: 8px 0;
+}
+.fd-outcome strong {
+  font-size: 1.28rem;
+}
+.fd-card, .fd-record {
+  background: #ffffff09;
+  border: 1px solid var(--rule);
+  padding: 12px;
+  border-radius: 14px;
+}
+.fd-card {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.fd-card strong {
+  font-size: 1.06rem;
+}
+.fd-card b, .fd-sub {
+  color: var(--green);
+}
+.fd-card ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.fd-card li, .fd-row {
+  border-top: 1px solid var(--rule);
+  padding: 8px 0 0;
+  margin-bottom: 5px;
+}
+.fd-links button {
+  flex: 1;
+}
+#fd-copy {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+#fd-copy:empty {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fd-hit {
+    stroke-dasharray: 100;
+    animation: fd-approach .6s ease-out both;
+  }
+  .fd-arrival {
+    animation: fd-stop .3s ease-out .55s both;
+  }
+}
+@keyframes fd-approach {
+  from { stroke-dashoffset: 100 }
+  to { stroke-dashoffset: 0 }
+}
+@keyframes fd-stop {
+  from { opacity: 0 }
+  to { opacity: 1 }
+}

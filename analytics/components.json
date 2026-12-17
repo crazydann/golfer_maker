@@ -341,6 +341,65 @@
     }
   },
   "reviewed": {
+    "assets/clubhouse.js": {
+      "do:clubGroup": {"count": 2, "screen": "clubhouse", "event": "club_group_viewed", "stage": "analytics/stages/duels.js", "scenario": "round"},
+      "do:clubRound": {"count": 1, "screen": "club_group", "event": "club_round_viewed", "stage": "analytics/stages/duels.js", "scenario": "round", "before": ["do:clubGroup"]},
+      "do:clubhouse": {"count": 1, "screen": "club_group", "event": "clubhouse_viewed", "stage": "analytics/stages/duels.js", "scenario": "round", "before": ["do:clubGroup"]},
+      "do:friends": {"count": 1, "screen": "clubhouse", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "club", "index": -1},
+      "do:online": {"count": 1, "screen": "clubhouse", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "club"},
+      "do:onlineCreate": {"count": 1, "screen": "clubhouse", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "club"}
+    },
+    "assets/field-duel.js": {
+      "do:fieldAim": {"count": 2, "screen": "field_duel", "event": "shot_setup_changed", "stage": "analytics/stages/duels.js", "scenario": "field", "index": 0},
+      "do:fieldClub": {"count": 1, "screen": "field_duel", "event": "shot_setup_changed", "stage": "analytics/stages/duels.js", "scenario": "field", "index": 0},
+      "do:fieldConfirm": {"count": 1, "screen": "field_duel", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "playoff", "before": ["do:fieldStrike"]},
+      "do:fieldCopy": {"count": 1, "screen": "field_duel", "event": "share_finished", "stage": "analytics/stages/duels.js", "scenario": "daily", "before": ["do:fieldStrike"]},
+      "do:fieldCourse": {"count": 1, "screen": "field_duel", "event": "field_session_started", "stage": "analytics/stages/duels.js", "scenario": "field"},
+      "do:fieldExit": {"count": 1, "screen": "field_duel", "event": "field_session_cancelled", "stage": "analytics/stages/duels.js", "scenario": "field"},
+      "do:fieldNotes": {"count": 2, "screen": "field_duel", "event": "club_notes_viewed", "stage": "analytics/stages/duels.js", "scenario": "field"},
+      "do:fieldRetry": {"count": 1, "screen": "field_duel", "event": "field_session_started", "stage": "analytics/stages/duels.js", "scenario": "field", "before": ["do:fieldStrike"]},
+      "do:fieldReturn": {"count": 1, "screen": "field_duel", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "field", "before": ["do:fieldNotes"]},
+      "do:fieldShape": {"count": 1, "screen": "field_duel", "event": "shot_setup_changed", "stage": "analytics/stages/duels.js", "scenario": "field", "index": 1},
+      "do:fieldSnapshot": {"count": 1, "screen": "field_duel", "event": "field_snapshot_saved", "stage": "analytics/stages/duels.js", "scenario": "field", "before": ["do:fieldNotes"]},
+      "do:fieldStrike": {"count": 1, "screen": "field_duel", "event": "shot_played", "stage": "analytics/stages/duels.js", "scenario": "field"}
+    },
+    "assets/friendly-view.js": {
+      "do:clubhouse": {"count": 1, "screen": "friends", "event": "clubhouse_viewed", "stage": "analytics/stages/duels.js", "scenario": "lobby"},
+      "do:fieldDaily": {"count": 1, "screen": "friends", "event": "daily_challenge_started", "stage": "analytics/stages/duels.js", "scenario": "lobby"},
+      "do:fieldDuel": {"count": 1, "screen": "friends", "event": "field_session_started", "stage": "analytics/stages/duels.js", "scenario": "lobby"},
+      "do:friendCourse": {"count": 1, "screen": "friends", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "setup", "index": 1},
+      "do:friendDuel": {"count": 1, "screen": "friends", "event": "field_session_started", "stage": "analytics/stages/duels.js", "scenario": "setup", "index": 2},
+      "do:friendPlan": {"count": 1, "screen": "friends", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "plan", "index": 1},
+      "do:friendPlanFocus": {"count": 1, "screen": "friends", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "plan", "index": 1},
+      "do:friendSetup": {"count": 1, "screen": "friends", "event": "match_setup_viewed", "stage": "analytics/stages/duels.js", "scenario": "lobby"},
+      "do:friendSubmit": {"count": 1, "screen": "friends", "event": "match_plan_submitted", "stage": "analytics/stages/duels.js", "scenario": "plan"},
+      "do:memberBenefits": {"count": 1, "screen": "friends", "event": "membership_offer_opened", "stage": "analytics/stages/duels.js", "scenario": "lobby"},
+      "do:relay": {"count": 1, "screen": "friends", "event": "relay_lobby_viewed", "stage": "analytics/stages/duels.js", "scenario": "lobby"}
+    },
+    "assets/online-view.js": {
+      "do:clubhouse": {"count": 1, "screen": "online_round", "event": "clubhouse_viewed", "stage": "analytics/stages/duels.js", "scenario": "online"}
+    },
+    "assets/relay.js": {
+      "do:friends": {"count": 1, "screen": "relay", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "relay", "index": -1},
+      "do:relay": {"count": 1, "screen": "relay", "event": "relay_lobby_viewed", "stage": "analytics/stages/duels.js", "scenario": "relayCard"},
+      "do:relayAccept": {"count": 1, "screen": "relay", "event": "relay_link_accepted", "stage": "analytics/stages/duels.js", "scenario": "relayIncoming"},
+      "do:relayCopy": {"count": 1, "screen": "relay", "event": "share_finished", "stage": "analytics/stages/duels.js", "scenario": "relayCard"},
+      "do:relayDecline": {"count": 1, "screen": "relay", "event": "relay_link_declined", "stage": "analytics/stages/duels.js", "scenario": "relayIncoming"},
+      "do:relayNew": {"count": 3, "screen": "relay", "event": "relay_started", "stage": "analytics/stages/duels.js", "scenario": "relay", "index": 0},
+      "do:relayNext": {"count": 1, "screen": "relay", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "relayCard"},
+      "do:relayPaste": {"count": 2, "screen": "relay", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "relay"},
+      "do:relayPlay": {"count": 1, "screen": "relay", "event": "relay_shot_saved", "stage": "analytics/stages/duels.js", "scenario": "relayShot", "index": 0},
+      "do:relayRead": {"count": 1, "screen": "relay", "event": "relay_link_rejected", "stage": "analytics/stages/duels.js", "scenario": "relayInvalid"},
+      "do:relayResume": {"count": 2, "screen": "relay", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "relayResume"},
+      "do:relayShare": {"count": 1, "screen": "relay", "event": "share_cancelled", "stage": "analytics/stages/duels.js", "scenario": "relayCard"},
+      "id:relay-input": {"count": 1, "exclude": "이어치기 주소와 붙여넣은 입력문은 수집하지 않음"},
+      "id:relay-url": {"count": 1, "exclude": "복사 실패 때 표시하는 읽기 전용 주소로 분석 제외"}
+    },
+    "assets/social-view.js": {
+      "do:socialClub": {"count": 1, "screen": "social", "event": "clubhouse_viewed", "stage": "analytics/stages/duels.js", "scenario": "social"},
+      "do:socialRelay": {"count": 1, "screen": "social", "event": "relay_lobby_viewed", "stage": "analytics/stages/duels.js", "scenario": "social"},
+      "do:socialResume": {"count": 1, "screen": "social", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "social", "before": ["do:socialPlayer"]}
+    },
     "assets/training-view.js": {
       "do:trainStyles": {
         "count": 1,

@@ -81,6 +81,30 @@ def saved(page):
     return snapshot
 
 
+def friend_book(page):
+    return page.evaluate("JSON.parse(localStorage.getItem('golfer-maker-friends-1'))")
+
+
+def check_focus(page, me, *, gain, relief, ceiling, floor):
+    hole = len(me["scores"])
+    tee = page.locator(f'#friend-tee[data-hole="{hole + 1}"]')
+    tee.wait_for()
+    labels = tee.locator("[data-do=friendPlay] small")
+
+    def displayed():
+        return [[int(n) for n in re.findall(r"(\d+)%", text)] for text in labels.all_text_contents()]
+
+    chances = me["chances"][hole]
+    assert displayed() == chances
+    tee.locator("[data-do=friendFocus]").tap()
+    expected = []
+    for birdie, _, bogey in chances:
+        bogey = max(floor, bogey - relief)
+        birdie = min(ceiling, 100 - bogey, birdie + gain)
+        expected.append([birdie, 100 - birdie - bogey, bogey])
+    assert displayed() == expected, (displayed(), expected)
+
+
 def check(page, temp, ref):
     previous = temp / "previous" / SCOPE
     extract(ref, previous)
@@ -90,6 +114,7 @@ def check(page, temp, ref):
     old, new = version(previous), version(current)
     legacy_training = old == "21" and int(new) >= 22
     annual_training = old == "37" and int(new) >= 38
+    friendly_rules = old == "38" and int(new) >= 39
     if legacy_training:
         page.clock.set_fixed_time("2026-12-15T00:00:00Z")
 
@@ -111,6 +136,19 @@ def check(page, temp, ref):
             page.tap("[data-do=settings]")
             page.tap("dialog [data-do=sound]")
             page.tap("dialog [data-do=close]")
+            if friendly_rules:
+                page.tap("#schedule [data-do=friends]")
+                page.tap("[data-do=friendStart]")
+                page.tap('#friend-tee [data-do=friendPlay][data-n="0"]')
+                page.wait_for_selector('#friend-tee[data-hole="2"]')
+                page.tap("dialog .dialog-head [data-do=close]")
+                previous_round, = friend_book(page)
+                assert "rules" not in previous_round["me"]
+                # Capture the v38 engine's expected finish without saving either shot.
+                previous_scores = page.evaluate("""({id, me}) => {
+                    const second = Friendly.play(id, me, 1, true)
+                    return Friendly.play(id, second, 0).scores
+                }""", previous_round)
             if annual_training:
                 # Preserve the former cap AND an in-flight lesson across the upgrade.
                 page.evaluate("""() => {
@@ -162,6 +200,25 @@ def check(page, temp, ref):
     for url in page.eval_on_selector_all("script[src], link[rel=stylesheet]", "els => els.map(e => e.src || e.href)"):
         assert url in cached, ("Missing offline asset", url)
     assert site + "assets/audio.js" in cached and page.evaluate("mixer === CourseAudio && !!mixer")
+    if friendly_rules:
+        assert friend_book(page) == [previous_round]
+        page.tap("#schedule [data-do=friends]")
+        page.tap(".friend-room")
+        check_focus(page, previous_round["me"], gain=10, relief=5, ceiling=97, floor=0)
+        page.tap('#friend-tee [data-do=friendPlay][data-n="1"]')
+        page.tap('#friend-tee[data-hole="3"] [data-do=friendPlay][data-n="0"]')
+        page.wait_for_selector("#friend-board")
+        finished, = friend_book(page)
+        assert finished["me"]["scores"] == previous_scores and finished["me"]["focus"] == 1
+        assert finished["me"]["chances"] == previous_round["me"]["chances"]
+        page.tap("#friendly [data-do=friends]")
+        page.tap("[data-do=friendStart]")
+        fresh, retained = friend_book(page)
+        assert retained == finished and fresh["me"]["rules"] == 2
+        check_focus(page, fresh["me"], gain=4, relief=2, ceiling=49, floor=4)
+        page.tap("dialog .dialog-head [data-do=close]")
+        assert saved(page) == before, "Friend matches changed the season"
+        print("PASS v38 match resumed and finished offline, new match uses revised focus odds")
     if legacy_training:
         # Reading the old timer did not rewrite it. Starting a different
         # skill offline must preserve both the old skill and its deadline.

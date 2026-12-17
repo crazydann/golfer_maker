@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+
 // Only the small set of signals below contributes to the report. Never forward
 // an event, an arbitrary property/name, or a member key to the HTML renderer.
 export const apps = [
@@ -10,6 +12,16 @@ export const apps = [
 ]
 
 export const memberId = id => typeof id === 'string' && /^[a-f0-9]{64}$/.test(id)
+
+// Retain historical keys. For pilot v2 use the exact HTTP V2 identity, but
+// keep addresses out of membership sets, cohort files and rendered output.
+export function memberKey(id) {
+  if (memberId(id)) return id
+  if (typeof id !== 'string' || id.length < 5 || id.length > 254 ||
+      /[\s\x00-\x1f\x7f]/.test(id) || !/^[^@]+@[^@.]+(?:\.[^@.]+)+$/.test(id)) return
+  return createHash('sha256').update('portfolio-review:email:v2:').update(id).digest('hex')
+}
+
 const DAY = 86_400_000
 const KST = 9 * 3_600_000
 const dayOf = ms => Math.floor((ms + KST) / DAY)
@@ -74,9 +86,9 @@ export function aggregate({start, weeks}, rehearsals, solo) {
       }
       return
     }
-    const id = event.user_id
+    const id = memberKey(event.user_id)
     const key = event.$insert_id ?? event.insert_id ?? event.uuid
-    if (!memberId(id) || (p.visitor_type != null && p.visitor_type !== 'member') ||
+    if (!id || (p.visitor_type != null && p.visitor_type !== 'member') ||
         typeof key !== 'string' || !key.trim() || key.length > 128) return void q.invalid++
     if (seen[index].has(key)) return void q.duplicate++
     seen[index].add(key)

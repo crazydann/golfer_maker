@@ -69,7 +69,7 @@ const ProductUsage = (() => {
     return Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, '0')).join('')
   }
 
-  function create(product, config, currentMember, env, guestReady) {
+  function create(product, config, currentMember, env, guestReady, verifiedEmail) {
     const { service, path, events, actions, screens, screen, action } = product
     const { projectKey, region } = config || {}
     const configured = typeof projectKey === 'string' && /^[a-zA-Z0-9_-]+$/.test(projectKey) &&
@@ -78,7 +78,7 @@ const ProductUsage = (() => {
       [path, path + 'index.html'].includes(env.location.pathname)
     // The version describes the notified purposes, fields, terms and destination.
     // A new allowlisted action within the same scope does not change this version.
-    const version = '20261216-pilot-v1'
+    const version = '20261217-pilot-v2'
     const here = service === 'golfer-maker' ? 'golf' : 'baro'
     const other = here === 'golf' ? 'baro' : 'golf'
     const approval = region + ':' + projectKey
@@ -115,6 +115,16 @@ const ProductUsage = (() => {
         if (service === 'golfer-maker' && env.localStorage.getItem('gm-session') !== uid) return null
         return uid
       } catch { return null }
+    }
+    // Read the authenticated address only after consent. Never use form
+    // contents, a stored profile, or a UID as a fallback for a missing email.
+    function memberEmail(uid) {
+      if (uid === guest) return
+      try {
+        const value = verifiedEmail?.(uid)
+        if (typeof value === 'string' && value.length >= 5 && value.length <= 254 &&
+            !/[\s\x00-\x1f\x7f]/.test(value) && /^[^@]+@[^@.]+(?:\.[^@.]+)+$/.test(value)) return value
+      } catch { /* A missing or changing session cannot identify an event. */ }
     }
     function marker(uid, app) {
       if (app === here) return approval
@@ -205,8 +215,8 @@ const ProductUsage = (() => {
     function authorized(uid) {
       const r = read(uid)
       if (!permission(uid)) return false
-      if (uid === guest || !cloud) return true
-      return fresh(uid, r)
+      if (uid === guest) return true
+      return (!cloud || fresh(uid, r)) && !!memberEmail(uid)
     }
     function linked(uid) {
       const r = read(uid)
@@ -279,6 +289,8 @@ const ProductUsage = (() => {
           const legacy = [approval, approval + ':replay', approval + ':engage', approval + ':replay:engage']
           const i = legacy.indexOf(old)
           if (i >= 0) view.legacy = [1, 3, 5, 7][i]
+          if (JSON.parse(env.localStorage.getItem(key(uid)) || 'null')?.version === '20261216-pilot-v1')
+            view.legacy = pilot
         }
       } catch {}
       const snapshot = v => v && JSON.stringify([fields(v), v.time, v.projects, v.until, v.device])
@@ -563,7 +575,7 @@ const ProductUsage = (() => {
     }
     const online = () => env.navigator.onLine === true
     const sameIdentity = s => s.link === linked(s.uid) &&
-      (s.uid !== guest || !s.link || s.device === read(guest)?.device)
+      (s.uid === guest ? !s.link || s.device === read(guest)?.device : !!s.email && s.email === memberEmail(s.uid))
     const current = s => s === session && s.uid === account() && sameIdentity(s) && authorized(s.uid) && online()
     const safePage = () => product.safePage(env.location) && !env.location.search &&
       [path, path + 'index.html'].includes(env.location.pathname)
@@ -711,7 +723,9 @@ const ProductUsage = (() => {
         if (samePage) opened = uid
       }
       if (!session) session = {
-        uid, link, scope: link ? 'linked:v3' : 'app:v3:' + service,
+        // Only HTTP V2 uses email. Keep assignment and guide SDKs on their
+        // existing opaque identifier so no address enters their URLs or stores.
+        uid, link, email: memberEmail(uid), scope: link ? 'linked:v3' : 'app:v3:' + service,
         device: link && uid === guest ? read(guest).device : (env.crypto || globalThis.crypto).randomUUID(),
         id: now, entry: entryType(),
       }
@@ -725,7 +739,7 @@ const ProductUsage = (() => {
         insert_id, app_version, ...unknown } = entry
       if (Object.keys(unknown).length || !uuid(insert_id) || !uuid(device_id) || device_id !== s.device ||
           !count(session_id) || session_id !== s.id || !count(time) || time < session_id ||
-          (s.uid === guest ? user_id !== undefined : typeof user_id !== 'string' || !/^[a-f0-9]{64}$/.test(user_id)) ||
+          (s.uid === guest ? user_id !== undefined : !s.email || user_id !== s.email) ||
           (app_version !== undefined && (typeof app_version !== 'string' || !/^v?\d{1,6}(?:\.\d{1,6}){0,3}$/.test(app_version)))) return false
       const { service: productName, schema_version, display_mode, visitor_type, identity_scope,
         entry_type, [replayID]: link, ...fields } = props
@@ -783,9 +797,9 @@ const ProductUsage = (() => {
         const destination = !native && experience?.sdk && eligible(s) &&
           (!props.screen_id || publicScreen(props.screen_id)) ? experience : null
         const webCrypto = env.crypto || globalThis.crypto
-        // Keep one digest promise in memory for the session. Later transitions
-        // can start a keepalive request before the current page navigates away.
-        const id = await (uid === guest ? undefined : s.pseudonym ??= userId(uid, webCrypto, s.scope))
+        // Let synchronous logout, account changes and withdrawal cancel an
+        // event before it leaves the page, then validate the live identity.
+        await Promise.resolve()
         if (revision !== version || !current(s)) return false
         if (promotion && (!destination || destination !== experience || !eligible(s) ||
             !(permission(uid) & MARKETING) || screen(env.document) !== s.screen)) return false
@@ -805,7 +819,7 @@ const ProductUsage = (() => {
         if (link) props[replayID] = link
         if (name === 'replay_started' && !link) return false
         const entry = {
-          user_id: id, device_id: s.device, session_id: s.id,
+          user_id: s.email, device_id: s.device, session_id: s.id,
           event_type: name, time, insert_id: webCrypto.randomUUID(), event_properties: props,
           app_version: product.version,
         }

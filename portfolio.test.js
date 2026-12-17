@@ -4,7 +4,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const portfolio = require('./assets/portfolio.js')
 const uid = 'demoSharedMember01'
-const unlinked = 'f69bbc82388118b5faa6393a3737760b64728013346824ea93320575139be07d'
+const verified = 'verified+player@example.test'
 const expected = '8b23d8c5374605f8229100d40884c5d040b3440fba42b298965cee27af847fa1'
 const project = { projectKey: 'only-this-game', region: 'US' }
 
@@ -26,10 +26,10 @@ function fixture(settings = project, origin = 'https://crazydann.github.io') {
     },
   }
   const auth = { current: uid }
-  return { client: portfolio.create(settings, () => auth.current, env), auth, entries, sent, env }
+  return { client: portfolio.create(settings, () => auth.current, env, undefined, id => id === auth.current ? verified : null), auth, entries, sent, env }
 }
 
-test('the portfolio ID matches the shared UTF-8 test vector and never uses an email', async () => {
+test('the legacy pseudonym matches the shared UTF-8 vector and rejects an email as UID', async () => {
   assert.equal(await portfolio.userId(uid), expected)
   assert.notEqual(await portfolio.userId(uid.toLowerCase()), expected)
   await assert.rejects(portfolio.userId('private@example.test'))
@@ -70,7 +70,7 @@ test('one destination, one foreground event and only allowlisted non-personal pr
   assert.equal(delivery.body.api_key, project.projectKey)
   assert.equal(delivery.body.events.length, 1)
   const event = delivery.body.events[0]
-  assert.equal(event.user_id, unlinked)
+  assert.equal(event.user_id, verified)
   assert.equal(event.event_type, 'training_claimed')
   assert.deepEqual(event.event_properties, { service: 'golfer-maker', schema_version: 1, display_mode: 'standalone',
     entry_type: 'unmarked', visitor_type: 'member', identity_scope: 'member_app' })

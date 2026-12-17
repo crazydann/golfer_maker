@@ -21,6 +21,7 @@ const golfOnly = { ...off, golf: 15 }
 const baroOnly = { ...off, baro: 15 }
 const linked = { golf: 15, baro: 15, link: true }
 const member = 'sharedTestAccount01'
+const email = 'verified+member@example.test'
 
 function storage(data, change = () => {}) {
   function write(key, value) {
@@ -91,7 +92,8 @@ function browser(t, data = new Map()) {
     }
     let uid, changes = 0
     target.addEventListener('consentchange', () => changes++)
-    const client = create(product, { projectKey: keys[app], region }, () => uid, env, () => !uid)
+    const client = create(product, { projectKey: keys[app], region }, () => uid, env, () => !uid,
+      id => id === member && uid === member ? email : null)
     client.bindConsentCloud(() => { if (!uid) cloud++; return api })
     client.activate()
     function login() {
@@ -118,7 +120,7 @@ async function record(tab, scope) {
   assert.equal(e.event_properties.identity_scope, scope)
   assert.ok(e.device_id)
   if (scope.startsWith('guest_')) assert.ok(!('user_id' in e))
-  else assert.match(e.user_id, /^[a-f0-9]{64}$/)
+  else assert.equal(e.user_id, email)
   return e
 }
 
@@ -341,7 +343,8 @@ test('login ends guest sharing everywhere and keeps member scopes independent', 
   await settle()
   const first = await record(a, 'member_linked'), second = await record(peer, 'member_linked')
   assert.equal(first.user_id, second.user_id)
-  assert.notEqual(golf.user_id, first.user_id)
+  assert.equal(golf.user_id, first.user_id)
+  assert.equal(new Set([golf.device_id, first.device_id, second.device_id]).size, 3)
   assert.ok(![first.device_id, second.device_id].includes(guestId))
   const guest = b.open('baro')
   assert.equal(await guest.send(), false)

@@ -8,7 +8,10 @@ const golf = service === 'golfer-maker'
 const portfolio = require(golf ? '../assets/portfolio.js' : '../vendor/account/portfolio.js')
 const project = { projectKey: 'test-only-' + service, region: 'US' }
 
-function fixture() {
+const member = 'demoSharedMember01'
+const email = 'verified+member@example.test'
+
+function fixture(verifiedEmail = uid => uid === member ? email : null) {
   const store = () => {
     const map = new Map()
     return { getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, v), removeItem: k => map.delete(k) }
@@ -21,10 +24,10 @@ function fixture() {
     fetch: async (_, request) => { calls.push(...JSON.parse(request.body).events); return { ok: true } },
   }
   let uid
-  const client = portfolio.create(project, () => uid, env, () => !uid)
-  function login() {
+  const client = portfolio.create(project, () => uid, env, () => !uid, verifiedEmail)
+  function login(next = member) {
     client.clearGuest()
-    uid = 'demoSharedMember01'
+    uid = next
     if (golf) env.localStorage.setItem('gm-session', uid)
   }
   return { env, calls, client, login }
@@ -47,7 +50,7 @@ test('no backfill, distinct guest and member identities, revocation and rotation
   assert.equal(client.replayEnabled(), false)
   assert.equal(client.setConsent(true), true)
   assert.equal(await send(), true)
-  assert.match(calls[1].user_id, /^[a-f0-9]{64}$/)
+  assert.equal(calls[1].user_id, email)
   assert.notEqual(calls[0].device_id, calls[1].device_id)
   assert.equal(client.setConsent(false), true)
   assert.equal(await send(), false)
@@ -55,6 +58,59 @@ test('no backfill, distinct guest and member identities, revocation and rotation
   assert.equal(await send(), true)
   assert.notEqual(calls[1].device_id, calls[2].device_id)
   assert.equal(calls.length, 3)
+})
+
+test('only the verified current member email may identify a session', async () => {
+  let verified = email
+  const { client, calls, login } = fixture(uid => uid === member ? verified : null)
+  login()
+  assert.ok(client.setConsent(true))
+  const send = () => client.record('client_error_observed')
+  assert.ok(await send())
+  assert.equal(calls[0].user_id, email)
+  const pending = send()
+  verified = 'updated@example.test'
+  assert.equal(await pending, false)
+  assert.equal(calls.length, 1)
+  assert.ok(await send())
+  assert.equal(calls[1].user_id, verified)
+  assert.notEqual(calls[0].device_id, calls[1].device_id)
+  for (const invalid of [null, undefined, '', member, 123, {}, 'bad@@example.test', 'bad name@example.test']) {
+    verified = invalid
+    assert.equal(await send(), false)
+  }
+  assert.equal(calls.length, 2)
+})
+
+test('a guest never looks up an email and a missing provider cannot identify members', async () => {
+  let reads = 0
+  const guest = fixture(() => { reads++; return email })
+  assert.ok(guest.client.setConsent(true))
+  assert.ok(await guest.client.record('client_error_observed'))
+  assert.equal(reads, 0)
+  assert.ok(!('user_id' in guest.calls[0]))
+  const { client, login, calls } = fixture(null)
+  login()
+  client.setConsent(true)
+  assert.equal(await client.record('client_error_observed'), false)
+  assert.deepEqual(calls, [])
+})
+
+test('switching Firebase accounts requires a separate grant and never reuses the old email', async () => {
+  const second = 'otherMember', otherEmail = 'other-member@example.test'
+  const { client, calls, login } = fixture(uid => uid === member ? email : uid === second ? otherEmail : null)
+  const send = () => client.record('client_error_observed')
+  login()
+  assert.ok(client.setConsent(true))
+  assert.ok(await send())
+  const pending = send()
+  login(second)
+  assert.equal(await pending, false)
+  assert.equal(await send(), false)
+  assert.ok(client.setConsent(true))
+  assert.ok(await send())
+  assert.deepEqual(calls.map(e => e.user_id), [email, otherEmail])
+  assert.notEqual(calls[0].device_id, calls[1].device_id)
 })
 
 test('30 min inactivity starts a new session without recounting a page load', async t => {

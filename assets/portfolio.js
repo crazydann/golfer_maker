@@ -48,7 +48,7 @@ const GolfPortfolio = (() => {
     adjustment_reversed: [false, true],
   }
   const product = {
-    version: '49.0',
+    version: '50.0',
     service: 'golfer-maker', path: '/golfer_maker/',
     marketingEvent: 'pilot_training_home_viewed',
     eventOptions: {
@@ -216,14 +216,17 @@ const GolfPortfolio = (() => {
     if (action === 'save_failed') return usage.record('club_job_save_failed')
     return false
   }
-  function create(settings, currentMember, env, guestReady) {
-    return client.create(product, settings, currentMember, env, guestReady)
+  function create(settings, currentMember, env, guestReady, verifiedEmail) {
+    return client.create(product, settings, currentMember, env, guestReady, verifiedEmail)
   }
   function start() {
-    return create(config, () => {
+    const currentMember = () => {
       const uid = MemberView.profile()?.uid
       return uid && MemberView.api()?.verifiedMember(uid) ? uid : null
-    }, window, () => MemberView.isGuest() && !localStorage.getItem('gm-session'))
+    }
+    const guestReady = () => MemberView.isGuest() && !localStorage.getItem('gm-session')
+    const verifiedEmail = uid => MemberView.profile()?.uid === uid ? MemberView.api()?.verifiedEmail(uid) : null
+    return create(config, currentMember, window, guestReady, verifiedEmail)
   }
   return { start, create, clubJob, userId: client.userId, config }
 })()

@@ -632,9 +632,13 @@ console.log('PASS Baro workout schema, UTF-8 limit, revision ordering, deletion 
 // including withdrawal has a server time and an immutable matching receipt.
 const consent = user => '/analyticsConsents/' + user.uid
 const receipt = (user, revision) => consent(user) + '/receipts/' + revision
-const choice = { version: '20261216-pilot-v1', revision: 1, golf: 15, baro: 15, link: true }
+const now = Date.now(), day = 86400000
+const choice = { version: '20261217-pilot-v2', revision: 1, golf: 15, baro: 15, link: true,
+  since: { golf: now, baro: now } }
 function consentWrites(user, edits = {}) {
   const data = { ...choice, ...edits }
+  if (edits.since === null) delete data.since
+  else if (!edits.since) data.since = { golf: data.golf ? now : 0, baro: data.baro ? now : 0 }
   return [put(consent(user), data, 'updatedAt'), put(receipt(user, data.revision), data, 'updatedAt')]
 }
 const neither = await google()
@@ -650,7 +654,7 @@ for (const user of [a, baroOnly]) {
 }
 // A pre-pilot record can only come from a fixture seeded in the local emulator.
 // Check the user's normal credentials for every actual migration and rejection.
-const former = { version: '20261216', golf: 7, baro: 0, link: false }
+const former = { version: '20261216', golf: 7, baro: 0, link: false, since: null }
 await commit(b, 403, ...consentWrites(b, former))
 await commit({ token: 'owner' }, 200, ...consentWrites(b, former))
 const archived = (await request(b, receipt(b, 1), 200)).fields
@@ -665,6 +669,41 @@ await commit(b, 403, ...consentWrites(b, { ...former, revision: 3, golf: 0 }))
 await request(b, receipt(b, 3), 404)
 console.log('PASS pilot decline migrates the previous revision without replacing its proof or allowing a downgrade')
 
+// A previous pseudonymous grant is not authorization to use an email ID.
+// Old consent dates cannot be relabelled or used to block a fresh decision.
+const priorPilot = { version: '20261216-pilot-v1', golf: 15, baro: 0, link: false, since: { golf: now - day, baro: 0 } }
+await commit(c, 403, ...consentWrites(c, priorPilot))
+await commit({ token: 'owner' }, 200, ...consentWrites(c, priorPilot))
+const priorReceipt = (await request(c, receipt(c, 1), 200)).fields
+const renewed = { revision: 2, baro: 0, link: false }
+for (const since of [null, priorPilot.since, { golf: 0, baro: 0 }]) {
+  await commit(c, 403, ...consentWrites(c, { ...renewed, since }))
+}
+await commit(c, 200, ...consentWrites(c, renewed))
+assert.deepEqual((await request(c, receipt(c, 1), 200)).fields, priorReceipt)
+const latest = (await request(c, consent(c), 200)).fields
+assert.equal(latest.version.stringValue, choice.version)
+assert.equal(latest.since.mapValue.fields.golf.integerValue, String(now))
+assert.deepEqual((await request(c, receipt(c, 2), 200)).fields, latest)
+await commit(c, 403, ...consentWrites(c, { ...priorPilot, revision: 3 }))
+await commit(c, 200, ...consentWrites(c, { revision: 3, golf: 0, baro: 0, link: false }))
+console.log('PASS email notice requires a new dated grant, preserves v1 receipts and allows withdrawal')
+
+// A still-open v1 client can reduce an existing v1 grant until it migrates.
+for (const since of [null, { golf: 0, baro: now - day }]) {
+  const old = await google()
+  await commit(old, 200, enroll(old))
+  const grant = { version: priorPilot.version, golf: 0, baro: 15, link: false, since }
+  await commit({ token: 'owner' }, 200, ...consentWrites(old, grant))
+  const stop = { ...grant, revision: 2, baro: 0, since: since && { golf: 0, baro: 0 } }
+  await commit(old, 403, ...consentWrites(old, { ...grant, revision: 2 }))
+  await commit(old, 200, ...consentWrites(old, stop))
+  await commit(old, 403, ...consentWrites(old, { ...grant, revision: 3 }))
+  await commit(old, 200, ...consentWrites(old, { revision: 3, golf: 0, link: false }))
+  await commit(old, 403, ...consentWrites(old, { ...stop, revision: 4 }))
+}
+console.log('PASS v1 can only withdraw an existing v1 grant, never replace a v2 decision')
+
 const [head, proof] = consentWrites(verified)
 await commit(verified, 403, head)
 await commit(verified, 403, proof)
@@ -673,6 +712,7 @@ await commit(verified, 403, head, put(receipt(verified, '01'), choice, 'updatedA
 await commit(verified, 403, put(consent(verified), choice), put(receipt(verified, 1), choice))
 for (const bad of [
   { revision: 0 }, { revision: 2 }, { revision: '1' }, { version: 'old' }, { notes: '' },
+  { email: 'unused@example.test' }, { since: { ...choice.since, email: 'unused@example.test' } },
   { golf: '15' }, { golf: 0 }, { baro: 0 }, { link: 1 }, { golf: 16 }, { baro: 31 },
 ]) await commit(verified, 403, ...consentWrites(verified, bad))
 for (let partial = 1; partial < 15; partial++) {
@@ -715,7 +755,6 @@ console.log('PASS shared consent membership, owner isolation, schema, atomic rec
 
 // Delayed uploads preserve the time of each choice. Keep an expired grant
 // out of the shared identity, and reject an implicit extension by its peer.
-const now = Date.now(), day = 86400000
 const dates = { golf: now - 30 * day, baro: now - 2 * day }
 for (const since of [
   { ...dates, golf: 0 }, { ...dates, extra: now }, { ...dates, golf: now + day },
@@ -723,10 +762,11 @@ for (const since of [
 ]) await commit(verified, 403, ...consentWrites(verified, { revision: 4, since }))
 await commit(verified, 200, ...consentWrites(verified, { revision: 4, since: dates }))
 await commit(verified, 403, ...consentWrites(verified, { revision: 5, since: { ...dates, golf: now } }))
-await commit(verified, 403, ...consentWrites(verified, { revision: 5 }))
+await commit(verified, 403, ...consentWrites(verified, { revision: 5, since: null }))
 await commit(verified, 200, ...consentWrites(verified, {
   revision: 5, link: false, since: { ...dates, baro: 0 }, baro: 0,
 }))
 await commit(verified, 200, ...consentWrites(verified, { revision: 6, since: { ...dates, baro: now } }))
+await commit(verified, 403, ...consentWrites(verified, { ...withdrawal, revision: 7, since: null }))
 await commit(verified, 200, ...consentWrites(verified, { ...withdrawal, revision: 7 }))
-console.log('PASS independent approval clocks, delayed uploads, prior grants, renewal and legacy withdrawal')
+console.log('PASS independent approval clocks, delayed uploads, renewal and withdrawal without changing peer dates')

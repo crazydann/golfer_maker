@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
-import { aggregate, apps, period } from './aggregate.mjs'
+import { aggregate, apps, memberKey, period } from './aggregate.mjs'
 import { brief } from './brief.mjs'
 
 const person = 'a'.repeat(64), demo = 'd'.repeat(64)
@@ -52,7 +52,7 @@ test('Separate scopes, projects, weeks, rehearsals, known failures and deduplica
   report.add(1, event(1, person, 'plan', {event_type:'operation_failed'}))
   report.add(1, event(1, person, 'open', {event_type:'service_opened'}))
   report.add(0, event(0, demo, 'invalid-project', {app:934186}))
-  report.add(0, event(0, 'admin@example.invalid', 'invalid-id'))
+  report.add(0, event(0, 'admin@@example.invalid', 'invalid-id'))
   report.add(0, event(0, person, null))
   for (const identity_scope of ['member_app','guest_linked','guest_app',undefined]) {
     report.add(0, event(0, person, 'guest', {event_properties:{service:'baro-align',identity_scope}}))
@@ -71,6 +71,34 @@ test('Separate scopes, projects, weeks, rehearsals, known failures and deduplica
   assert.equal(JSON.stringify(report.result()).includes(person), false)
 })
 
+test('Linked email IDs use exact local keys and stay separate from historical member IDs', () => {
+  const address = 'Tester+review@example.invalid', id = memberKey(address)
+  assert.match(id, /^[a-f0-9]{64}$/)
+  assert.notEqual(memberKey(address.toLowerCase()), id)
+  assert.equal(memberKey(person), person)
+  for (const invalid of [undefined, 1, {}, 'a@b', 'ab c@d.e', address + '\n', 'a'.repeat(251)+'@b.c'])
+    assert.equal(memberKey(invalid), undefined)
+  const report = aggregate(latest, new Set([id]), id)
+  for (const index of [0,1]) {
+    report.add(index, event(index, address, 'member'))
+    report.add(index, event(index, person, 'legacy'))
+    for (const identity_scope of ['member_app','guest_app','guest_linked']) {
+      const row = event(index, address, identity_scope)
+      row.event_properties.identity_scope = identity_scope
+      report.add(index, row)
+    }
+    const guest = event(index, address, 'wrong-type')
+    guest.event_properties.visitor_type = 'guest'
+    report.add(index, guest)
+  }
+  const result = report.result()
+  assert.deepEqual(result.rehearsals[0].core, {both:1, union:1, members:[1,1], days:[1,1], soloDays:[1,1]})
+  assert.equal(result.testers[0].core.both, 1)
+  for (const q of result.quality)
+    assert.deepEqual(q, { duplicate:0, invalid:1, outside:0, unlinked:3, included:2 })
+  for (const value of [address,id,person]) assert.equal(JSON.stringify(result).includes(value), false)
+})
+
 function runTest(t) {
   const dir = mkdtempSync(join(tmpdir(), 'weekly-'))
   t.after(() => rmSync(dir, {recursive:true, force:true}))
@@ -86,10 +114,11 @@ test('Read a JSON array and compressed NDJSON privately, without rendering ident
   const baro = join(dir, 'baro.json'), golf = join(dir, 'golf')
   const secret = '<script>alert(42)</script>'
   mkdirSync(golf)
-  const row = event(1, person, 'redacted-key', {private:secret})
+  const address = 'private@example.invalid'
+  const row = event(1, address, 'redacted-key', {private:secret})
   writeFileSync(join(golf, 'records.json.gz'), gzipSync([row,row].map(r => JSON.stringify(r)).join('\n')))
-  writeFileSync(baro, JSON.stringify([event(0,person,'baro'),event(0,demo,'rehearsal')], null, 2))
-  writeFileSync(join(dir, 'solo'), person)
+  writeFileSync(baro, JSON.stringify([event(0,address,'baro'),event(0,demo,'rehearsal')], null, 2))
+  writeFileSync(join(dir, 'solo'), memberKey(address))
   writeFileSync(join(dir, 'rehearsal'), demo)
   const args = ['--baro', baro, '--golf', golf, '--rehearsals', join(dir, 'rehearsal'),
     '--solo', join(dir,'solo'), '--out', output, '--end', '2025-01-05']
@@ -100,7 +129,7 @@ test('Read a JSON array and compressed NDJSON privately, without rendering ident
   assert.match(html,/4주 중 1주에 두 앱 모두 관측/)
   assert.match(html,/중복 제외<\/th><td>0<\/td><td>1/)
   assert.match(html,/default-src 'none'/)
-  for (const privateValue of [person, demo, 'redacted-key', dir, secret, '<script']) {
+  for (const privateValue of [address, memberKey(address), demo, 'redacted-key', dir, secret, '<script']) {
     assert.equal((html + result.stderr + result.stdout).includes(privateValue), false)
   }
   assert.equal(invoke(...args).status, 1)
@@ -109,6 +138,11 @@ test('Read a JSON array and compressed NDJSON privately, without rendering ident
   const invalid = invoke(...args, '--out', join(dir, 'new.html'))
   assert.equal(invalid.status, 1)
   assert.equal((invalid.stderr+invalid.stdout).includes(secret), false)
+  writeFileSync(baro, JSON.stringify([event(0,address,'baro')]))
+  writeFileSync(join(dir, 'solo'), address)
+  const unsafe = invoke(...args, '--out', join(dir,'unsafe.html'))
+  assert.equal(unsafe.status, 1)
+  assert.equal((unsafe.stderr+unsafe.stdout).includes(address), false)
 })
 
 test('Demo stays synthetic, outputs both modes, and refuses paths inside Git checkouts', t => {

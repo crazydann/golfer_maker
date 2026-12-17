@@ -107,7 +107,7 @@ ${groups.flatMap(([group]) => modes.map(([mode]) => dashboard(report[group], mod
 ${Object.entries({included:'집계',duplicate:'중복 제외',unlinked:'공통 회원 범위 밖',invalid:'형식·출처 오류',outside:'기간 밖'}).map(([key,label]) =>
     `<tr><th scope="row">${label}</th>${report.quality.map(q => `<td>${q[key]}</td>`).join('')}</tr>`).join('')}
 </tbody></table>
-<p>위 주간 표에는 각 앱에서 참여를 확인한 뒤 공통 가명 ID로 수신한 회원 행동만 사용합니다. 집단은 입력한 리허설 목록으로 나눕니다. 비회원과 연결 전 기록을 제외합니다.</p>
+<p>두 앱 모두 참여한 시점의 회원 행동만 셉니다. 이전 가명 ID와 새 이메일 ID는 서로 다른 회원으로 집계될 수 있습니다. 리허설 목록에 두 ID의 집계 키를 모두 포함하세요.</p>
 <p>주별 분모는 해당 행동이 한 앱 이상에서 관측된 회원입니다. 집계값이 0이어도 오프라인, 철회, 수신 지연 또는 자료 범위 차이가 원인일 수 있습니다. 앱 간 이동이나 실험 효과를 추정하지 않습니다.</p>
 <details><summary>공통 회원 범위 밖의 앱별 핵심 행동</summary>
 <p>전체 기간에 앱별 회원 ID로 관측된 날과 비회원으로 관측된 날만 따로 셉니다. 이 표에는 리허설이 섞일 수 있어 집단 선택을 적용하지 않습니다. 같은 날도 여러 열에 나올 수 있습니다.</p>

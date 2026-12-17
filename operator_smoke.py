@@ -133,7 +133,7 @@ if __name__ == "__main__":
             for marker in ("match /services/baro-align/workouts/", "match /services/golfer-maker/arena/",
                            "match /services/golfer-maker/arenaStats/", "match /services/golfer-maker/arenaClock/",
                            "match /services/golfer-maker/roomInvites/", "match /receipts/",
-                           "function validDates(", "match /analyticsConsents/"):
+                           "function validDates(", "20261217-pilot-v2", "match /analyticsConsents/"):
                 check(browser, stale=marker)
             check(browser, missing=True)
             check(browser)

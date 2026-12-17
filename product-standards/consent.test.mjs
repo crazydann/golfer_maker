@@ -5,6 +5,7 @@ import { setImmediate as settle } from 'node:timers/promises'
 
 const { create } = createRequire(import.meta.url)('../vendor/amplitude/client.js')
 const member = 'testSharedMember01'
+const email = 'verified+member@example.test'
 const key = 'portfolio.choice.v3.' + member
 const none = { golf: 0, baro: 0, link: false }
 const golfOnly = { ...none, golf: 15 }
@@ -30,7 +31,8 @@ function setup(localStorage = memory(), here = 'golf', api, projectKey = here) {
     matchMedia: () => ({ matches: false }),
     fetch: async (_, request) => { sent.push(JSON.parse(request.body).events[0]); return { ok: true } },
   }
-  const user = create({ service, path, events }, { projectKey, region: 'US' }, () => uid, env)
+  const user = create({ service, path, events }, { projectKey, region: 'US' }, () => uid, env, undefined,
+    id => id === member && uid === member ? email : null)
   if (!ledgers.has(localStorage)) ledgers.set(localStorage, ledger().api)
   user.bindConsentCloud(() => api === undefined ? ledgers.get(localStorage) : api)
   return { user, events, sent, env, change: value => { uid = value } }
@@ -80,13 +82,14 @@ test('incomplete or outdated receipts never grant permission', async () => {
   assert.equal(sent.length, 0)
 })
 
-test('prior member acceptance and refusal both require a new pilot decision', async () => {
-  for (const allowed of [false, true]) {
+test('prior acceptance and refusal cannot authorize the new member email ID', async () => {
+  for (const [version, grant] of [['20261216', 0], ['20261216', 7], ['20261216-pilot-v1', 0], ['20261216-pilot-v1', 15]]) {
+    const allowed = !!grant
     const local = memory()
     local.setItem(key, JSON.stringify({
-      version: '20261216', time: Date.now(), revision: 1, dirty: false,
+      version, time: Date.now(), revision: 1, dirty: false,
       projects: { golf: 'US:golf', baro: 'US:baro' }, age: allowed, overseas: allowed,
-      golf: allowed ? 7 : 0, baro: allowed ? 7 : 0, link: allowed,
+      golf: grant, baro: grant, link: allowed,
     }))
     const { user, sent } = setup(local)
     user.activate()
@@ -152,6 +155,11 @@ test('a legacy cloud revision is replaced only by a new pilot decision', async (
     assert.ok(form.save(selection, !!golf))
     await settle()
     assert.deepEqual(writes, [{ head: 4, selection }])
+    assert.equal(JSON.parse(local.getItem(key)).version, '20261217-pilot-v2')
+    assert.ok(!local.getItem(key).includes(email))
+    assert.equal(await user.record('test_action'), !!golf)
+    if (golf) assert.equal(sent.at(-1).user_id, email)
+    else assert.deepEqual(sent, [])
     assert.ok(user.choice().cloud)
     assert.equal(user.choice().pending, !golf)
     assert.equal(user.marketingEnabled(), !!golf)
@@ -167,7 +175,8 @@ test('declining a second app preserves the first, linking requires independent p
   assert.equal(a.user.choice().save(golfOnly, true), true)
   await settle()
   assert.equal(await a.user.record('test_action'), true)
-  const original = a.sent.at(-1).user_id
+  assert.equal(a.sent.at(-1).user_id, email)
+  assert.equal(a.sent.at(-1).event_properties.identity_scope, 'member_app')
   const b = setup(local, 'baro')
   assert.equal(b.user.choice().pending, true)
   assert.equal(b.user.choice().save(golfOnly, false), true)
@@ -180,16 +189,19 @@ test('declining a second app preserves the first, linking requires independent p
   await settle()
   a.user.activate()
   await settle()
-  for (const x of [a, b]) assert.equal(await x.user.record('test_action'), true)
-  assert.equal(a.sent.at(-1).user_id, b.sent.at(-1).user_id)
-  assert.notEqual(a.sent.at(-1).user_id, original)
+  for (const x of [a, b]) {
+    assert.equal(await x.user.record('test_action'), true)
+    assert.equal(x.sent.at(-1).user_id, email)
+    assert.equal(x.sent.at(-1).event_properties.identity_scope, 'member_linked')
+  }
   assert.equal(b.user.choice().save(golfOnly), true)
   await settle()
   a.user.activate()
   await settle()
   assert.equal(await b.user.record('test_action'), false)
   assert.equal(await a.user.record('test_action'), true)
-  assert.equal(a.sent.at(-1).user_id, original)
+  assert.equal(a.sent.at(-1).user_id, email)
+  assert.equal(a.sent.at(-1).event_properties.identity_scope, 'member_app')
   assert.equal(new Set(a.sent.map(e => e.device_id)).size, 3)
   const stale = b.user.choice()
   assert.equal(a.user.choice().save(none), true)
@@ -261,7 +273,6 @@ for (const order of [['golf', 'baro'], ['baro', 'golf']]) {
   test(`separate installs can approve ${order.join(' then ')} and link only after both approvals`, async () => {
     const { api, receipts } = ledger()
     const devices = { golf: memory(), baro: memory() }
-    const ids = {}
     for (const app of order) {
       const { user, sent, events } = setup(devices[app], app, api)
       events.add('service_opened')
@@ -279,14 +290,12 @@ for (const order of [['golf', 'baro'], ['baro', 'golf']]) {
       await settle()
       assert.equal(user.choice().cloud, true)
       assert.equal(await user.record('test_action'), true)
-      ids[app] = sent.at(-1).user_id
-      assert.ok(ids[app])
+      assert.equal(sent.at(-1).user_id, email)
+      assert.equal(sent.at(-1).event_properties.identity_scope, before ? 'member_linked' : 'member_app')
       assert.deepEqual(receipts.at(-1), { ...(before ? both : here), revision: before + 1 })
     }
-    assert.notEqual(ids.golf, ids.baro)
 
-    // Only a verified link can change the pseudonym. A new install must
-    // still ask for local permission even if the cloud confirms both apps.
+    // A new install must still ask for local permission even if the cloud confirms both apps.
     for (const app of order) {
       const fresh = setup(memory(), app, api).user
       fresh.activate()
@@ -298,7 +307,7 @@ for (const order of [['golf', 'baro'], ['baro', 'golf']]) {
       await settle()
       assert.equal(user.choice()[app], 15)
       assert.equal(await user.record('test_action'), true)
-      assert.equal(sent.at(-1).user_id, ids[order[1]])
+      assert.equal(sent.at(-1).user_id, email)
       assert.equal(sent.at(-1).event_properties.identity_scope, 'member_linked')
       devices[app].setItem('gm-session', 'unrelated')
       change('unrelated')
@@ -315,7 +324,7 @@ for (const order of [['golf', 'baro'], ['baro', 'golf']]) {
     user.activate()
     await settle()
     assert.equal(await user.record('test_action'), true)
-    assert.equal(sent.at(-1).user_id, ids[order[0]])
+    assert.equal(sent.at(-1).user_id, email)
     assert.equal(sent.at(-1).event_properties.identity_scope, 'member_app')
   })
 
@@ -465,7 +474,7 @@ for (const app of ['baro', 'golf']) {
     assert.notEqual(sent.at(-1).device_id, sent[0].device_id)
   })
 
-  test('separate installs drop the Portfolio ID at the first expiry, ' + app + ' first', async t => {
+  test('separate installs drop the linked scope at the first expiry, ' + app + ' first', async t => {
     const day = 86400000, start = 1700000000000
     const second = app === 'golf' ? 'baro' : 'golf'
     let now = start
@@ -483,6 +492,7 @@ for (const app of ['baro', 'golf']) {
     await settle()
     assert.ok(await b.user.record('test_action'))
     const linked = b.sent.at(-1)
+    assert.equal(linked.user_id, email)
     assert.equal(linked.event_properties.identity_scope, 'member_linked')
     async function check(expected) {
       const { user, sent } = setup(otherStore, second, api)
@@ -491,7 +501,7 @@ for (const app of ['baro', 'golf']) {
       assert.ok(await user.record('test_action'))
       const event = sent.at(-1)
       assert.equal(event.event_properties.identity_scope, expected)
-      assert.equal(event.user_id === linked.user_id, expected === 'member_linked')
+      assert.equal(event.user_id, email)
       return user
     }
     const read = api.readConsent

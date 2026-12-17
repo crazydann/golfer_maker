@@ -196,6 +196,12 @@ export function verifiedMember(uid) {
   return !emulator && member().uid === uid
 }
 
+export function verifiedEmail(uid) {
+  if (!verifiedMember(uid)) return null
+  const user = currentUser()
+  return user.emailVerified === true ? user.email : null
+}
+
 function profile(uid, value) {
   if (!value) return null
   const { nickname, key, number, changes, accepts } = value
@@ -302,12 +308,19 @@ export async function setInvites(accepts) {
 }
 
 // Shared preferences have their own revision, independent of cloud game saves.
-const consentVersion = '20261216-pilot-v1'
+const consentVersion = '20261217-pilot-v2'
 const consentError = code => Object.assign(Error(code), { code })
 function consentChoice({ golf, baro, link } = {}) {
   if (![golf, baro].every(level => level === 0 || level === 15) ||
       typeof link !== 'boolean' || (link && (golf !== 15 || baro !== 15))) throw consentError('consent/invalid')
   return { golf, baro, link }
+}
+
+function consentDates(choice, since) {
+  const { golf, baro } = since ?? {}
+  const valid = (level, start) => Number.isSafeInteger(start) && (level ? start > 0 : start === 0)
+  if (!valid(choice.golf, golf) || !valid(choice.baro, baro)) throw consentError('consent/invalid')
+  return { golf, baro }
 }
 
 function consentSnapshot(snap) {
@@ -317,10 +330,12 @@ function consentSnapshot(snap) {
   if (!Number.isSafeInteger(revision) || revision < 1 ||
       typeof updatedAt?.toMillis !== 'function') throw consentError('consent/invalid')
   const time = Math.floor(updatedAt.toMillis())
-  // Keep the receipt sequence, but never carry an older grant into the pilot.
-  if (version === '20261216') return { golf: 0, baro: 0, link: false, revision, time, legacy: true }
+  // Prior notices did not cover email IDs. Keep only the revision and receipt time.
+  if (version === '20261216' || version === '20261216-pilot-v1')
+    return { golf: 0, baro: 0, link: false, revision, time, legacy: true }
   if (version !== consentVersion) throw consentError('consent/invalid')
-  return { ...consentChoice(data), revision, time, since: data.since }
+  const choice = consentChoice(data)
+  return { ...choice, revision, time, since: consentDates(choice, data.since) }
 }
 
 export async function readConsent() {
@@ -342,7 +357,11 @@ export async function saveConsent(expectedRevision, value, since) {
     const previous = consentSnapshot(await tx.get(ref))
     check()
     if ((previous?.revision ?? 0) !== expectedRevision) throw consentError('consent/conflict')
-    const next = { ...choice, ...(since && { since }), version: consentVersion, revision, updatedAt: serverTimestamp() }
+    // A withdrawal may omit dates. Never infer a new grant from a previous notice.
+    const dates = consentDates(choice, since ?? {
+      golf: choice.golf ? previous?.since?.golf : 0, baro: choice.baro ? previous?.since?.baro : 0,
+    })
+    const next = { ...choice, since: dates, version: consentVersion, revision, updatedAt: serverTimestamp() }
     tx.set(ref, next)
     tx.set(doc(db, 'analyticsConsents', uid, 'receipts', String(revision)), next)
   })

@@ -26,7 +26,7 @@ export function brief(rows, mode, group, demo) {
     : '각 앱에서 참여 확인 후 수신한 서비스 시작(service_opened)을 봅니다. 같은 페이지를 다시 그린 횟수와 구분합니다.'
   const context = `${group === 'testers' ? '초대 테스터' : '리허설'} · ${name} · 한국 시간 월요일 시작
 ${signal}
-앱별 참여 후 공통 가명 ID가 유효한 행동만 셉니다. 분모는 한 앱 이상에서 해당 행동이 관측된 주간 고유 회원입니다.
+두 앱 모두 참여한 시점의 회원 행동만 셉니다. 분모는 한 앱 이상에서 해당 행동이 관측된 주간 고유 회원 ID 수입니다.
 ${observation}`
   const ai = `이번 주 제품 회고를 준비합니다.
 ${context}

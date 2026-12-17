@@ -91,7 +91,7 @@ test('only planning allows training and the same golfer carries the timer into a
   assert.equal(training.read(game.create(next.player), end).rows[0].level, 0)
 })
 
-test('form slips at Korean midnight after one and two weeks, and a short refresher works at cap', () => {
+test('form slips at Korean midnight and a short refresher works before the next level opens', () => {
   const s = game.create()
   const now = learn(s, [5, 1])
   const before = structuredClone(s)
@@ -255,7 +255,7 @@ test('a saved tournament keeps the form from tee time across a Korean midnight',
   assert.equal(round.roundDay, undefined)
 })
 
-test('max training with mastery and personality cannot overflow any outcome probability', () => {
+test('basic training with mastery and personality cannot overflow any outcome probability', () => {
   const s = game.create({ personality: 0 })
   const now = learn(s, [5, 5, 5, 5, 5])
   assert.equal(training.read(s, now).available, false)

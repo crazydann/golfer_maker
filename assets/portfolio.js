@@ -5,6 +5,7 @@ const GolfPortfolio = (() => {
   const config = { projectKey: 'da419d99c2ebd6c415ee694048de5b20', region: 'US' }
   const menus = {
     '#membership': 'membership', '#social': 'social', '#online-room': 'online_round',
+    '#play-styles': 'play_styles',
     '#friendly': 'friends', '#training': 'training', '.induction': 'induction',
     '#today-tasks': 'tasks', '.record-menu': 'records', '.growth-heading': 'growth',
     '.bio': 'player', '.preferences': 'settings', '.pin-grid': 'markers',
@@ -22,6 +23,7 @@ const GolfPortfolio = (() => {
       coaching_plan_chosen golfer_created intro_mission_completed intro_reward_claimed opportunity_selected
       schedule_changed schedule_slot_completed daily_lesson_answered daily_hole_completed daily_series_completed
       training_started training_ready_seen training_claimed skill_level_changed form_recovery_offered
+      field_practice_credited play_style_advanced play_styles_viewed play_style_selected play_style_blocked
       training_clock_blocked form_restored practice_day_credited growth_reviewed practice_started shot_setup_changed shot_played
       shot_result_viewed practice_retried signature_saved signature_used swing_viewed swing_playback_changed
       favorite_changed shop_offer_viewed gear_purchased marker_equipped story_decision_applied focus_selected
@@ -50,7 +52,7 @@ const GolfPortfolio = (() => {
       do:socialFind do:socialJoin do:socialMore do:socialNative do:socialPass do:socialPlayer do:socialRefresh
       do:socialRequest do:socialRoom do:socialSend do:socialShare do:socialShareRoom do:sound do:step do:storyPage
       do:storyPlay do:studio do:talk do:task do:textSize do:todayTab do:todayTasks do:toggleFavorite do:tour
-      do:trainClaim do:trainNext do:trainStart do:training do:travel do:tripShot do:update do:volume do:weekTab
+      do:trainClaim do:trainNext do:trainStart do:trainStyles do:trainStylePick do:training do:travel do:tripShot do:update do:volume do:weekTab
       do:yearOffer do:younger id:golfer-age id:near-aim id:near-hit id:near-less id:near-mode id:near-more
       id:near-skip id:putt-aim id:putt-back id:putt-hit id:putt-next id:putt-power id:putt-record id:putt-restart
       id:putt-retry id:recorded-putt id:retake-range id:shot-again id:shot-aim id:shot-bag id:shot-equip

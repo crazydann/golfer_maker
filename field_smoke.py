@@ -197,7 +197,11 @@ def check(browser, reduced=False):
         day = after["signature"]["savedOn"]
         seen = after["journey"]["training"]["seen"]
         assert (seen + 9 * 3600000) // 86400000 == day
-        assert after["journey"] == {"training": {"skills": {}, "days": [day], "seen": seen}}
+        # The linked putt doesn't count as standalone putting practice.
+        assert after["journey"] == {"training": {
+            "skills": {}, "days": [day], "seen": seen, "first": day, "total": 1,
+            "field": {"count": 1, "last": day, "tracks": {"shot": {"count": 1, "last": day}}},
+        }}
         assert {k: v for k, v in after.items() if k not in ("signature", "journey")} == before
         page.reload()
         assert saved() == after

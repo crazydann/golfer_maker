@@ -169,7 +169,9 @@ def check(browser):
     dot(step)
     follow(lesson)
     dot("dialog [data-do=answer]", count=2)
-    tap('dialog [data-do=answer][data-n="0"]')
+    wrong = page.evaluate("1 - RangeLessons[Training.day(Date.now()) % RangeLessons.length].answer")
+    tap(f'dialog [data-do=answer][data-n="{wrong}"]')
+    assert saved()["journey"]["training"]["field"]["tracks"]["lesson"]["count"] == 1
     dot("dialog [data-do=coach]")
     tap(close)
     dot(lesson)
@@ -258,6 +260,15 @@ def check(browser):
     tap(close)
     dot("#schedule [data-do=invite]", False)
     finished = saved()
+    # Five activities in one KST day advance five styles but only one
+    # calendar day. Today's quiz and coached shot share the lesson track.
+    training = finished["journey"]["training"]
+    day = finished["lesson"]["day"]
+    assert training["total"] == 1 and training["days"] == [day]
+    assert training["field"] == {
+        "count": 1, "last": day,
+        "tracks": {key: {"count": 1, "last": day} for key in ("lesson", "near", "shot", "putt", "hole")},
+    }
     page.reload()
     for route in (home, schedule, putt, records, tasks, step, near, lesson, signature):
         dot(route, False)
@@ -279,11 +290,24 @@ def check(browser):
     resume("2026-12-16T00:00")
     dot(lesson)
     dot(records)
-    dot(putt, False)
+    dot(putt)
     follow(home)
     for route in (step, near, lesson, signature, "#schedule [data-do=invite]"):
         dot(route)
     assert saved() == finished
+    # The weekly prize stays claimed. A second day's putt still counts
+    # for its own style, even when another activity earned today's credit.
+    follow(lesson)
+    tap('dialog [data-do=answer][data-n="0"]')
+    tap(close)
+    after_lesson = saved()
+    follow(putt)
+    follow("#putt-hit")
+    dot(putt, False)
+    practiced = saved()
+    assert practiced["practice"] == finished["practice"] and practiced["money"] == after_lesson["money"]
+    field = practiced["journey"]["training"]["field"]
+    assert field["count"] == 2 and field["tracks"]["putt"] == {"count": 2, "last": day + 1}
     assert not errors, errors
     page.close()
     print("PASS 320×620 · red dots for nested actions, completion, reload and Korean time")

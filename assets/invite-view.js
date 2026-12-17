@@ -148,14 +148,18 @@ const InviteView = (() => {
   }
 
   function play(pick, day) {
-    const entry = Invite.play(state, day, pick, Date.now())
+    const now = Date.now()
+    const milestones = activityMilestones(now)
+    const entry = Invite.play(state, day, pick, now)
     if (!entry) return open()
+    Training.practice(state, now, 'hole')
     const saved = save()
     render()
     const { current } = Invite.card(state, day)
     if (saved) {
       usage.record('daily_hole_completed')
       if (current.number === Invite.size) usage.record('daily_series_completed')
+      milestones()
     }
     if (autoSwing && !reducedMotion.matches) {
       playSwing(current.id, entry.score, Boolean(pick), undefined, {

@@ -48,7 +48,7 @@ const Checkin = (() => {
       lesson: ['book', '오늘의 한 수', bonus ? '일곱 번째 도장 · 최대 260 G' : '공략 고르기 · 최대 60 G'],
       coach: ['golf', '원포인트 레슨', '주 1회 · 능력치 +1'],
       signature: ['wind', '오늘의 샷 기록', '필드 연습에서 핀 3 m 이내'],
-      putt: ['putt', '퍼팅 연습', '주 1회 · 최대 200 G'],
+      putt: ['putt', '퍼팅 연습', state.practice?.[state.week] ? '그린 리딩 · 오늘의 실전' : '주 1회 · 최대 200 G'],
     }
     const row = (key) => {
       const [glyph, title, tip] = options[key]
@@ -335,8 +335,9 @@ const Checkin = (() => {
   function step(k, d) {
     if (k !== L.cursor(state) || d !== L.today(state)) return
     const before = g.signature.profile(state)
-    const milestones = activityMilestones()
-    const result = L.confirm(state, Date.now())
+    const now = Date.now()
+    const milestones = activityMilestones(now)
+    const result = L.confirm(state, now)
     if (!result) return update()
     playCue('confirm')
     const bonus = Club.collect(state)
@@ -403,8 +404,10 @@ const Checkin = (() => {
   }
   function answer(pick, day) {
     let bonus = false
-    const milestones = activityMilestones()
-    if (g.answerLesson(state, day, pick, Date.now())) {
+    const now = Date.now()
+    const milestones = activityMilestones(now)
+    if (g.answerLesson(state, day, pick, now)) {
+      Training.practice(state, now, 'lesson')
       playCue('confirm')
       bonus = Club.collect(state)
       if (save()) {

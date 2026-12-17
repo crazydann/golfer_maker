@@ -78,11 +78,19 @@ def check(browser, reduced):
         assert not page.locator(choose + ":visible").count()
         after = saved()
         card = after["journey"]["invite"]
-        # No cost, check-in, training effect or tournament stroke.
-        assert after == {**before, "journey": {**before.get("journey", {}), "invite": card}}
+        # The completed hole earns one practice date without spending energy,
+        # advancing the schedule or granting a training level.
+        training = after["journey"]["training"]
+        journey = before.get("journey", {})
+        assert after == {**before, "journey": {**journey, "invite": card, "training": training}}
         assert card["holes"][:-1] == ([] if len(previous) == 9 else previous)
         hole = card["holes"][-1]
         assert hole["day"] == (day - date(1970, 1, 1)).days and hole["pick"] == pick, hole
+        count = journey.get("training", {}).get("total", 0) + 1
+        assert training["total"] == count and not training["skills"]
+        assert training["field"] == {
+            "count": count, "last": hole["day"], "tracks": {"hole": {"count": count, "last": hole["day"]}},
+        }
         assert hole["score"] in (-1, 0, 1) and hole["rival"] in (-1, 0, 1)
         marked(home, False)
         return after

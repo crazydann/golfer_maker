@@ -89,6 +89,7 @@ def check(page, temp, ref):
     current.symlink_to(ROOT, target_is_directory=True)
     old, new = version(previous), version(current)
     legacy_training = old == "21" and int(new) >= 22
+    annual_training = old == "37" and int(new) >= 38
     if legacy_training:
         page.clock.set_fixed_time("2026-12-15T00:00:00Z")
 
@@ -110,6 +111,16 @@ def check(page, temp, ref):
             page.tap("[data-do=settings]")
             page.tap("dialog [data-do=sound]")
             page.tap("dialog [data-do=close]")
+            if annual_training:
+                # Preserve the former cap AND an in-flight lesson across the upgrade.
+                page.evaluate("""() => {
+                  const now = Date.now(), day = Training.day(now)
+                  state.journey = { ...state.journey, training: {
+                    skills: { 2: { level: 5, day } }, days: [day - 2, day - 1],
+                  }}
+                  if (!Training.start(state, 4, now)) throw Error('Unable to prepare old lesson')
+                  save()
+                }""")
             if legacy_training:
                 # Create the original single-timer save through the old UI.
                 page.tap("#schedule [data-do=training]")
@@ -204,6 +215,19 @@ def check(page, temp, ref):
     page.wait_for_selector(".near-result")
     page.tap("[data-do=toggleFavorite]")
     assert page.evaluate("state.near.shots === 1 && state.journey.favorites.length === 1")
+    if annual_training:
+        page.tap("dialog .dialog-head [data-do=close]")
+        page.tap("#schedule [data-do=training]")
+        page.tap('#training [data-do=skillPick][data-n="2"]')
+        page.tap('#training [data-do=trainStyles]')
+        page.tap('#play-styles [data-do=trainStylePick][data-n="0"]')
+        page.tap('#training [data-do=trainStart][data-n="2"]')
+        log = json.loads(saved(page))["game"]["journey"]["training"]
+        old_log = json.loads(before)["game"]["journey"]["training"]
+        assert log["skills"]["2"]["level"] == 5 and log["total"] == 3
+        assert log["jobs"][0] == old_log["jobs"][0] and len(log["jobs"]) == 2
+        assert log["style"]["index"] == 0 and log["field"]["count"] == 1
+        print("PASS former Lv.5, retained timer, new offline style and Lv.6 lesson")
     after = saved(page)
     page.reload()
     ready(page, site, new)

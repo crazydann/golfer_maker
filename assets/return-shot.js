@@ -421,8 +421,9 @@ const ReturnShot = (() => {
         if (played) practiceStarted(true)
         played = true
         shotPlayed()
-        const milestones = activityMilestones()
-        if (coached) Training.practice(state, Date.now())
+        const now = Date.now()
+        const milestones = activityMilestones(now)
+        if (coached) Training.practice(state, now, 'lesson')
         coaching = false
         if (save()) milestones()
         render()

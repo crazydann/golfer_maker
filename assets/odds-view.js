@@ -3,18 +3,25 @@
 const OddsView = (() => {
   const game = typeof module === 'undefined' ? Golf : require('../engine.js')
   const training = typeof module === 'undefined' ? Training : require('./training.js')
+  const styles = typeof module === 'undefined' ? PlayStyles : require('./play-styles.js')
   const invite = typeof module === 'undefined' ? Invite : require('./invite.js')
   const tactics = ['안전', '과감', '주특기']
 
   // Compare the exact same decision twice. Keep equipment, energy, specialty and
   // personality fixed, and let the normal rules handle rounding and caps.
   function compare(s, id, day = s.roundDay ?? training.day(Date.now()), isInvite = false) {
-    if (!s.journey?.training) return null
+    const log = s.journey?.training
+    if (!log) return null
     const rhythm = training.rhythm(s, day)
     const skills = [id + 1, 0, 4]
       .map((index) => ({ index, ...training.form(s, index, day) }))
       .filter((skill) => skill.level)
-    if (!skills.length && !rhythm.bonus) return null
+    // An equipped style can apply even if its supporting skills play on other holes.
+    const style = [false, true].some(bold => {
+      const { birdie, bogey } = styles.bonus(log, id, bold)
+      return birdie || bogey
+    }) ? styles.chosen(log) : null
+    if (!skills.length && !rhythm.bonus && !style) return null
 
     const chances = isInvite
       ? (golfer) => invite.card(golfer, day).odds
@@ -32,7 +39,7 @@ const OddsView = (() => {
       const bonus = training.bonus(s, id, i, day)
       return row.birdie < bonus.birdie || row.bogey < bonus.bogey
     })
-    return { rows, rhythm, skills, limited }
+    return { rows, rhythm, skills, style, limited }
   }
 
   function summary(rows, limited) {
@@ -52,16 +59,16 @@ const OddsView = (() => {
   function applied(id, day, isInvite = false) {
     const effect = compare(state, id, day, isInvite)
     if (!effect) return ''
-    const { rows, rhythm, skills, limited } = effect
+    const { rows, rhythm, skills, style, limited } = effect
     const cell = (from, to) => from === to ? from + '%' : `${from}% → <b>${to}%</b>`
     const lines = rows.map(({ tactic, before, after }) =>
       `<tr><th scope="row">${tactic}</th><td>${cell(before[0], after[0])}</td><td>${cell(before[2], after[2])}</td></tr>`,
     ).join('')
-    const sources = skills.map(({ index, active, level, lost }) => {
+    const sources = skills.map(({ index, active, level, lost, power }) => {
       const name = training.skills[index].name
       const form = lost ? `<span>실전 Lv.${active}</span>` : ''
       const label = index === 0 ? '과감 · 버디 +' : index === 4 ? '보기 −' : '버디 +'
-      return `<div><span>${name} Lv.${level}${form}</span><b>${active ? label + active + '%p' : '회복 필요'}</b></div>`
+      return `<div><span>${name} Lv.${level}${form}</span><b>${power ? label + power + '%p' : '회복 필요'}</b></div>`
     }).join('')
     return `<details class="odds-effect">
       <summary><span>훈련 효과</span><strong>${summary(rows, limited)}</strong>${icon('down', 17)}</summary>
@@ -72,6 +79,7 @@ const OddsView = (() => {
       </table>
       <div class="odds-sources">
         ${sources}
+        ${style ? `<div><span>${style.name} ${style.rank}단계</span><b>${style.effect}${style.rank}%p</b></div>` : ''}
         ${rhythm.bonus ? `<div><span>최근 7일 중 ${rhythm.count}일 연습</span><b>버디 +${rhythm.bonus}%p</b></div>` : ''}
       </div>
       ${limited ? '<p>확률 한도를 넘는 보너스는 적용되지 않아요.</p>' : ''}

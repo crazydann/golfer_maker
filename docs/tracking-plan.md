@@ -44,12 +44,18 @@
 
 ## 이벤트 관리
 
-`analytics/events.json`의 `defined`에는 실제 호출과 허용 목록이 모두 있는 91개 이름이 있다. 배포와 실제 수신은 따로 확인한다. `planned`는 검토 중인 앱 이벤트 후보로 이 테스트의 수집 범위에서 제외한다. 실험과 가이드·설문은 아래의 SDK 기본 이름을 사용한다. 화면에 없던 광고의 노출이나 권한 없는 계정 동작을 집계하지 않는다. `proposedProperties`는 후보이고 허용 속성은 `analytics/properties.json`에 정의한다.
+`analytics/events.json`의 `defined`에는 실제 호출과 허용 목록이 모두 있는 96개 이름이 있다. 배포와 실제 수신은 따로 확인한다. `planned`는 검토 중인 앱 이벤트 후보로 이 테스트의 수집 범위에서 제외한다. 실험과 가이드·설문은 아래의 SDK 기본 이름을 사용한다. 화면에 없던 광고의 노출이나 권한 없는 계정 동작을 집계하지 않는다. `proposedProperties`는 후보이고 허용 속성은 `analytics/properties.json`에 정의한다.
 
 - `service_opened`는 페이지에서 처음으로 전송에 동의한 상태가 확인된 시점이다. `session_started`는 새 페이지와 30분 이상 활동이 없던 뒤 첫 활동에 기록한다. 연결한 비회원의 공통 기기 ID는 여러 세션에 나타날 수 있다. 회원 유지율, 비회원 세션 수, 연결된 임시 기기 수를 분리한다.
 - `screen_viewed`와 `screen_exited`는 화면이 실제 전환될 때 기록한다. 같은 화면의 재렌더링을 반복 집계하지 않는다. `control_activated`는 사용자가 조작한 사실만 기록한다. 시간이 지났어도 받지 않은 훈련과 실제 수령을 구분한다.
 - `replay_started`는 캡처 시작과 SDK 연결 ID를 확인한 시점이다. 참여 후 측정 대상 세션의 100%가 목표다. 원격 중지·표본 비율·최소 길이·타기팅과 실제 재생은 따로 확인한다. [가림 범위와 SDK 빌드](../tools/replay-sdk/README.md)를 참고한다. 쿼리나 초대 코드가 있는 주소, 인증 폼과 개인 기록은 리플레이에서 제외한다.
 - 가상 광고 팝업이나 새 실험이 추가될 때 요청·실제 노출·반응을 구분한다. 가이드·설문 SDK가 직접 보내는 이벤트가 있는지 먼저 대조한다.
+
+### 개인 훈련과 플레이 스타일
+
+v38부터 `practice_day_credited`에는 오늘의 한 수와 하루 한 홀도 포함한다. 이전 버전과의 추세 비교는 배포일을 기준으로 구분한다. `field_practice_credited`는 실전 활동 **종류별** 당일 첫 저장을 센다. 같은 날 니어핀과 퍼팅을 하면 이 이벤트는 2건, 연습일은 1일이다. `play_style_advanced`는 하나 이상의 스타일이 열린 행동 또는 단계가 상승한 행동당 한 건이다. 단계와 활동명은 전송하지 않는다.
+
+스타일 선택 화면은 `screen_id=play_styles`로 구분한다. 안내가 실제로 보인 `play_styles_viewed` → `control_activated`의 `do:trainStylePick` → 저장이 끝난 `play_style_selected`를 비교한다. 시점이나 자격이 맞지 않는 선택은 `play_style_blocked`, 저장 실패는 `season_save_failed`다. 선택하지 않고 돌아가기는 화면 종료와 뒤로 가기·닫기 조작으로 확인한다.
 
 ## 변경과 확인
 

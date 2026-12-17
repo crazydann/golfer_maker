@@ -96,7 +96,7 @@ def check(browser):
     tap(close)
     expect(schedule_slot_completed=1, daily_lesson_answered=1, intro_mission_completed=3,
            intro_reward_claimed=1, practice_started=1, practice_retried=1, shot_setup_changed=1,
-           shot_played=2, shot_result_viewed=2, practice_day_credited=1)
+           shot_played=2, shot_result_viewed=2, practice_day_credited=1, field_practice_credited=2)
     page.evaluate("""() => {
         for (let i = 0; i < 9; i++) {
             actions.invitePlay(0, Training.day(now))
@@ -111,7 +111,8 @@ def check(browser):
     tap("[data-do=friendShare]")
     tap("[data-do=friendSend]")
     tap("[data-do=friendCopy]")
-    expect(daily_hole_completed=9, daily_series_completed=1, link_round_created=1, match_hole_played=3,
+    expect(daily_hole_completed=9, daily_series_completed=1, field_practice_credited=11,
+           link_round_created=1, match_hole_played=3,
            link_round_completed=1, share_cancelled=1, share_finished=1, share_failed=0)
 
     # Drive the season through actual handlers. Reading results repeatedly
@@ -171,6 +172,41 @@ def check(browser):
         advance(page.evaluate("now") + 3600000)
         page.locator("#training [data-do=trainStart]").wait_for()
     expect(training_clock_blocked=2, training_started=1)
+    # Unlock a style by claiming a result. Escape and storage failure
+    # must leave today's choice available without recording a selection.
+    page.evaluate("""() => {
+        popup.close()
+        const day = Training.day(now)
+        state.journey.training = {skills:{2:{level:4,day}}, days:[day],
+            jobs:[{index:2,start:now-8*3600000,end:now,restore:false}]}
+        Training.practice(state, now, 'near')
+        save()
+        render()
+        actions.training()
+    }""")
+    tap(claim)
+    expect(play_style_advanced=1, play_style_selected=0)
+    styles = '#training [data-do=trainStyles]'
+    pick = '#play-styles [data-do=trainStylePick]'
+    tap(styles)
+    page.wait_for_function("signals.some(([key]) => key === 'play_styles_viewed')")
+    tap('dialog .dialog-head [data-do=menuBack]')
+    expect(play_style_selected=0)
+    tap(styles)
+    page.evaluate("""() => {
+        const write = Storage.prototype.setItem
+        Storage.prototype.setItem = function (key, value) {
+            if (key === saveKey) throw Error('intentional storage failure')
+            return write.call(this, key, value)
+        }
+        try { actions.trainStylePick(0, Training.day(now)) }
+        finally { Storage.prototype.setItem = write }
+    }""")
+    expect(play_style_selected=0, season_save_failed=2)
+    assert not page.evaluate("state.journey.training.style")
+    tap(pick)
+    page.evaluate("""() => actions.trainStylePick(0, Training.day(now))""")
+    expect(play_style_selected=1, play_style_blocked=1, play_style_advanced=1)
     page.close()
     print("PASS semantic events · drills, daily credits, shots, matches, sharing, season and save failure")
 

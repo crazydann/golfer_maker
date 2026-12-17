@@ -71,7 +71,10 @@ def check_signature(browser):
     day = first["signature"]["savedOn"]
     seen = first["journey"]["training"]["seen"]
     assert (seen + 9 * 3600000) // 86400000 == day
-    assert first["journey"] == {"training": {"skills": {}, "days": [day], "seen": seen}}
+    assert first["journey"] == {"training": {
+        "skills": {}, "days": [day], "seen": seen, "first": day, "total": 1,
+        "field": {"count": 1, "last": day, "tracks": {"shot": {"count": 1, "last": day}}},
+    }}
     assert {k: v for k, v in first.items() if k not in ("signature", "journey")} == initial
 
     page.reload()
@@ -96,6 +99,7 @@ def check_signature(browser):
     hit("fade")
     register.tap()
     assert saved()["signature"]["active"] == "fade"
+    assert saved()["journey"]["training"]["field"]["tracks"]["shot"] == {"count": 2, "last": day + 2}
     popup.locator("[data-shape=draw]").tap()
     popup.locator("#shot-equip").tap()
     assert saved()["signature"]["active"] == "draw"

@@ -287,10 +287,11 @@ const Clubhouse = (() => {
       if (staleSeason()) return location.reload()
       const previous = Club.owned(state)
       const previousBest = state.near?.record
-      const milestones = activityMilestones()
+      const now = Date.now()
+      const milestones = activityMilestones(now)
       const receipt = trip
         ? Journey.play(state, hole, trip.duo, position)
-        : Club.hit(state, day, position, Date.now())
+        : Club.hit(state, day, position, now)
       if (!receipt) {
         near()
         findExpired()
@@ -307,7 +308,7 @@ const Clubhouse = (() => {
       shotPlayed()
       cancelAnimationFrame(frame)
       if (!trip) {
-        Training.practice(state, Date.now())
+        Training.practice(state, now, 'near')
         Journey.remember(state, target, receipt)
         Club.collect(state)
       }

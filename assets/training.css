@@ -254,6 +254,120 @@ dialog:has(#training) .dialog-head {
 .training-action .primary > .bang {
   position: static;
 }
+.training-goal {
+  margin-top: 10px;
+  padding: 10px 12px;
+  background: #92d5b50b;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  font-size: .91rem;
+}
+.training-goal > div {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin-top: 7px;
+}
+.training-goal span, .training-style-link small, #play-styles small {
+  color: var(--muted);
+  font-size: .86rem;
+  line-height: 1.4;
+}
+.training-goal span b {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+.training-goal .met b, .style-card strong, .style-card b {
+  color: var(--green);
+}
+.training-style-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 9px;
+  padding: 12px;
+  background: linear-gradient(105deg, #51463455, #9376370c);
+  border: 1px solid #e4c08344;
+  border-radius: 14px;
+  text-align: left;
+}
+.training-style-link span {
+  flex: 1 1 135px;
+  display: grid;
+}
+.training-style-link strong, .training-style-link > .glyph:first-child {
+  color: var(--gold);
+  font-weight: 560;
+}
+.training-road {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.training-road caption {
+  color: var(--gold);
+  margin: 8px 0;
+  text-align: left;
+}
+.training-road :is(th, td) {
+  border-bottom: 1px solid var(--rule);
+  padding: 6px 3px;
+}
+.training-road th:first-child {
+  text-align: left;
+}
+#play-styles {
+  display: grid;
+  gap: 10px;
+  word-break: keep-all;
+}
+#play-styles > p {
+  color: var(--gold);
+  margin: 0;
+  font-weight: 560;
+}
+.style-card {
+  border: 1px solid var(--rule);
+  border-radius: 15px;
+  background: #b3d7c508;
+  padding: 13px 15px;
+  text-align: left;
+}
+.style-card:has(strong) {
+  border-color: #95edce77;
+  background: linear-gradient(115deg, #23483b, #19352c);
+}
+.style-card > div, .style-card strong {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.style-card h3 {
+  font-size: 1.1rem;
+}
+.style-card button {
+  border-radius: 22px;
+  background: var(--ink);
+  color: var(--pine);
+  min-height: 44px;
+  padding: 8px 20px;
+}
+#play-styles .style-card p {
+  margin: 5px 0;
+  font-size: .93rem;
+}
+.style-card > b {
+  display: block;
+  margin-top: 4px;
+  font-size: .95rem;
+}
 #training details {
   border-top: 1px solid var(--rule);
   font-size: 0.94rem;
@@ -307,6 +421,15 @@ dialog:has(#training) .dialog-head {
   .training-picks small,
   #training .training-rhythm p {
     font-size: 0.82rem;
+  }
+  .training-goal, .training-style-link {
+    padding: 8px;
+  }
+  .training-style-link > .glyph:first-child {
+    display: none;
+  }
+  .training-goal span {
+    font-size: .79rem;
   }
   .training-action .primary {
     font-size: 1rem;

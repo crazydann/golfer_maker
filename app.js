@@ -93,17 +93,21 @@ function save() {
 
 // Compare only this action's local milestones. Restoring a save, rerendering
 // or reopening a completed lesson never replays a previously earned reward.
-function activityMilestones() {
+function activityMilestones(now = Date.now()) {
   const tasks = Club.tasks(state)
   const paid = state.introPaid
   const lastDay = state.journey?.training?.days?.at(-1)
-  const today = Training.day(Date.now())
+  const today = Training.day(now)
   const lost = Training.skills.map((_, i) => Training.form(state, i, today).lost)
+  const styles = PlayStyles.list(state.journey?.training, today)
   return () => {
     if (Club.tasks(state).some((done, i) => done && !tasks[i])) usage.record('intro_mission_completed')
     if (state.introPaid && !paid) usage.record('intro_reward_claimed')
     if (state.journey?.training?.days?.at(-1) !== lastDay) usage.record('practice_day_credited')
     if (lost.some((n, i) => n > Training.form(state, i, today).lost)) usage.record('form_restored')
+    const updated = PlayStyles.list(state.journey?.training, today)
+    if (updated.some((style, i) => style.count > styles[i].count)) usage.record('field_practice_credited')
+    if (updated.some((style, i) => style.rank > styles[i].rank)) usage.record('play_style_advanced')
   }
 }
 function saveSchedule() {
@@ -475,6 +479,7 @@ function render() {
 // Only rebuild read-only parent menus. Never replay a gameplay action on Back.
 const menuTrail = []
 const parentMenus = [
+  ['#training', 'training'],
   ['#today-tasks', 'todayTasks'],
   ['.record-menu', 'records'],
   ['.growth-heading', 'growth'],
@@ -483,6 +488,7 @@ const parentMenus = [
   ['.pin-grid', 'markers'],
 ]
 const childMenus = new Set([
+  'trainStyles',
   'growth', 'training', 'invite', 'friends', 'near', 'lesson', 'coach', 'signature', 'putt',
   'journey', 'shotBook', 'markers', 'album', 'records', 'player', 'guide', 'tour',
 ])
@@ -496,12 +502,14 @@ function rememberMenu(button, action) {
     menuTrail.length = prior
     return
   }
-  menuTrail.push({ menu: parent[1], title: $('title').textContent.trim(), action, top: popup.scrollTop })
+  const skill = popup.querySelector('.training-plan')?.dataset.index
+  menuTrail.push({ menu: parent[1], title: $('title').textContent.trim(), action, top: popup.scrollTop, skill })
 }
 function menuBack() {
   const prior = menuTrail.pop()
   if (!prior || state.phase !== 'plan') return popup.close()
-  actions[prior.menu]()
+  if (prior.menu === 'training') actions.training(Number(prior.skill))
+  else actions[prior.menu]()
   const button = popup.querySelector(`button[data-do="${prior.action}"]`)
   button?.focus({ preventScroll: true })
   popup.scrollTop = prior.top
@@ -1266,8 +1274,9 @@ const actions = {
         const unlocked = holed && !Club.owned(state).includes(3)
         const reward = g.awardPractice(state, holed)
         if (unlocked && !reward) state.puttHoled = true
-        const milestones = activityMilestones()
-        const practised = Training.practice(state, Date.now())
+        const now = Date.now()
+        const milestones = activityMilestones(now)
+        const practised = Training.practice(state, now, 'putt')
         if (reward || unlocked || practised) {
           if (save()) milestones()
           render()
@@ -1439,6 +1448,8 @@ function guideDialog() {
         <p>첫 활동은 바로 시작해요. 다음 활동은 한국 시간 오전 6시, 낮 12시, 오후 6시에 열려요. 직접 확인한 활동만 진행돼요.</p>
         <p>‘주간 훈련’에서 한 주의 첫 5일 동안 훈련할 날과 쉴 날을 미리 정하세요. ‘생활 관리’에서 나이별 회복 규칙과 주간 목표를 보고 남은 날을 자동으로 채울 수 있어요.</p>`)}
       ${topic('activity', '훈련과 감각 회복', `
+        <p>각 종목을 Lv.50까지 키울 수 있어요. 개인 훈련에서 ‘1년 성장 목표와 훈련 규칙’을 열면 승급에 필요한 날짜가 나와요. 같은 선수로 다음 시즌을 시작해도 이어져요.</p>
+        <p>니어핀, 퍼팅, 샷 기록, 오늘의 한 수나 원포인트 레슨, 하루 한 홀로 실전 경험을 쌓으세요. 관련 종목이 Lv.5가 되면 ‘플레이 스타일’에서 나만의 강점을 고를 수 있어요.</p>
         <p>‘개인 훈련’에서 여러 종목을 동시에 시작할 수 있어요. 훈련 중인 종목은 빨간 점이 꺼지고, 훈련이 끝나면 다시 켜져요. 종목별로 완료를 확인하면 실전에 반영돼요. 앱을 닫아도 훈련은 계속돼요.</p>
         <p>최근 7일 중 3일, 5일 연습하면 버디 확률이 오르고 다음 훈련 시간이 줄어요. 대회에서 ‘훈련 효과’를 펼쳐 공략별 차이를 보세요.</p>
         <p>한 종목을 7일, 14일 쉬면 실전 감각이 한 단계씩 떨어져요. 배운 레벨은 유지돼요. 1분 복습이나 관련 일정 한 번으로 회복할 수 있어요.</p>

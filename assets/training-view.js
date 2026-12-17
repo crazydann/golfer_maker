@@ -1,7 +1,7 @@
 'use strict'
 
 const TrainingView = (() => {
-  const { skills, read, rhythm, day } = Training
+  const { skills, read, rhythm, day, effect, maxLevel } = Training
   const glyphs = ['wind', 'fitness', 'balanced', 'putt', 'calm']
   const drills = ['어깨 회전 늘리기', '하체 지지력 키우기', '어드레스 정렬하기', '퍼트 거리 맞추기', '샷 전 호흡 가다듬기']
   const duration = (ms) => {
@@ -19,11 +19,16 @@ const TrainingView = (() => {
     const { rows, jobs, available, readyCount, startCount } = session
     if (readyCount) return readyCount === 1 ? skills[jobs[0].index].name + ' · 완료 확인' : `${readyCount}종목 완료 확인`
     if (session.behind) return '기기 시간 확인 필요'
+    if (session.styleReady) return '플레이 스타일 선택 가능'
     if (jobs.length) return startCount ? `진행 중 ${jobs.length} · 시작 가능 ${startCount}` : countdown(now, session)
     const restore = rows.findIndex((row) => row.lost)
     if (restore >= 0) return skills[restore].name + ' · 1분 복습'
     const { count, discount } = rhythm(state, day(now))
-    if (!available) return '전 종목 최고 레벨'
+    if (!available) {
+      const next = rows.filter(r => r.goal).sort((a, b) => a.level - b.level)[0]
+      return next ? goalHint(session.year, next.goal, day(now)) : '전 종목 최고 레벨'
+    }
+    if (session.style) return session.style.name + ' · 집중 훈련'
     if (discount) return count + '일 연습 · 시간 −' + discount + '%'
     return count ? '최근 7일 중 ' + count + '일 연습' : '1분부터 시작'
   }
@@ -77,29 +82,56 @@ const TrainingView = (() => {
       <strong>${before === after ? '' : amount(before) + ' → '}${amount(after)}%p</strong></p>`
   }
 
-  function detail(index, { rows }, today, receipt) {
+  function goalHint(year, goal, today) {
+    const log = state.journey?.training
+    if (year.field < goal.field && log?.field?.last !== today) return '실전 연습 · 니어핀 한 번'
+    if (year.practice < goal.practice && log?.days?.at(-1) !== today) return '오늘의 연습 · 퍼팅 한 번'
+    if (year.field < goal.field) return '실전 ' + (goal.field - year.field) + '일 더'
+    if (year.practice < goal.practice) return '연습 ' + (goal.practice - year.practice) + '일 더'
+    return g.life.dateInfo(today + goal.elapsed - year.elapsed).md + ' · Lv.' + goal.level + ' 열림'
+  }
+
+  function requirements({ year }, { goal, locked, job, lost }) {
+    if (!goal || job || lost) return ''
+    const target = (label, n, total) => `<span class="${n >= total ? 'met' : ''}">
+      ${label}<b>${n >= total ? icon('check', 14) : n + '/'}${total}일</b></span>`
+    return `<div class="training-goal" data-private>
+      <b>Lv.${goal.level} 승급 ${locked ? '조건' : '준비 완료'}</b>
+      <div>${target('육성', year.elapsed, goal.elapsed)}
+        ${target('연습', year.practice, goal.practice)}${target('실전', year.field, goal.field)}</div>
+    </div>`
+  }
+
+  function detail(index, session, today, receipt) {
     const { name, maintain } = skills[index]
-    const { level, lost, active, nextDay, job } = rows[index]
-    const target = job ? level + Number(!job.restore) : lost ? level : Math.min(5, level + 1)
+    const row = session.rows[index]
+    const { level, lost, active, nextDay, job, power } = row
+    const target = job ? level + Number(!job.restore) : lost ? level : Math.min(maxLevel, level + 1)
+    const block = Math.floor(((receipt ? level : target) - 1) / 5) * 5
     const segments = Array.from({ length: 5 }, (_, i) => {
-      const part = i < active ? 'earned' : i < level ? 'recover' : i < target ? 'target' : ''
+      const n = block + i
+      const part = n < active ? 'earned' : n < level ? 'recover' : n < target ? 'target' : ''
       return `<span class="${part}"></span>`
     }).join('')
     const levels = lost ? `실전 Lv.${active} · 배운 Lv.${level}`
-      : active === 5 ? 'Lv.5 · 최고' : `Lv.${active} → Lv.${target}`
+      : active === maxLevel ? `Lv.${maxLevel} · 마스터` : `Lv.${active} → Lv.${target}`
     const title = receipt
       ? `<h3>${icon('medal', 24)}${name} Lv.${level} ${receipt.restore ? '회복' : '달성'}</h3>`
       : `<h3>${name} <small>${levels}</small></h3>`
     const warning = !job && nextDay && nextDay - today <= 2
       ? `<p class="training-hint">${g.life.dateInfo(nextDay).md}에 감각 −1단계 예정</p>` : ''
     const activities = maintain.split(' · ').map((activity) => `<span>${activity}</span>`).join(' · ')
+    const boost = Training.boosts.find(n => n > level)
+    const hint = boost && level >= 5 && !lost && !job
+      ? `Lv.${boost}에서 효과 강화` : '감각 유지 · ' + activities
     return `<div class="training-focus${receipt ? ' training-earned' : ''}" ${receipt ? 'role="status"' : ''}>
       ${title}
       <div class="training-meter" aria-hidden="true">${segments}</div>
-      ${receipt ? '' : `<b>${drills[index]}</b>`}
-      ${receipt ? benefit(index, receipt.before, level) : benefit(index, active, target)}
+      ${receipt || level >= 5 ? '' : `<b>${drills[index]}</b>`}
+      ${receipt ? benefit(index, receipt.before, power) : benefit(index, power, effect(target))}
       ${warning}
-      <small>감각 유지 · ${activities}</small>
+      <small>${hint}</small>
+      ${requirements(session, row)}
     </div>`
   }
 
@@ -116,7 +148,7 @@ const TrainingView = (() => {
   const finish = (end, now) => moment(end, now) + ' 완료 · 한국 시간'
 
   function action(session, index, now) {
-    const { rows, jobs, available } = session
+    const { rows, jobs, year } = session
     const row = rows[index]
     const job = row.job
     if (job) {
@@ -136,22 +168,29 @@ const TrainingView = (() => {
         날짜와 시간을 자동 설정으로 맞춰 주세요.</p>
         <small>시간이 맞다면 ${moment(session.resume, now)}부터 시작할 수 있어요 · 한국 시간</small>`
     if (!row.duration) {
-      if (!available && !jobs.length) return '<small>모든 종목에서 최고 레벨을 달성했어요.</small>'
+      const wait = row.locked ? `<small>${goalHint(year, row.goal, day(now))}</small>` : ''
+      if (!session.startCount && !jobs.length) {
+        if (wait) return wait
+        return rows.every(r => r.level === maxLevel)
+          ? '<small>모든 종목에서 마스터 레벨을 달성했어요.</small>'
+          : '<small>다른 종목의 승급 조건을 확인해 보세요.</small>'
+      }
       const next = recommended(session, day(now))
-      return `<button class="primary" data-do="trainNext" data-task="skillPick" data-n="${next}">
+      return `${wait}<button class="primary" data-do="trainNext" data-task="skillPick" data-n="${next}">
         다음 종목 · ${skills[next].name} 보기 ${icon('chevron', 19)}</button>`
     }
     const label = row.lost ? '감각 회복 · 1분 복습' : `Lv.${row.level + 1} 훈련 시작 · ${duration(row.duration)}`
     return `<button class="primary" data-do="trainStart" data-n="${index}" data-day="${day(now)}">
         ${label}
       </button>
-      <small>다른 종목도 동시에 훈련할 수 있어요.</small>`
+      <small>${row.focused && !row.lost && row.level
+        ? session.style.name + ' 집중 훈련 · 시간 10% 추가 단축' : '다른 종목도 동시에 훈련할 수 있어요.'}</small>`
   }
 
   function recommended({ rows, jobs, readyCount, startCount }, today) {
     // Follow the dot to a result or an open skill. A running timer is
     // the default only when there is no action left.
-    if (readyCount || !startCount) return jobs[0]?.index ?? 0
+    if (readyCount || !startCount) return jobs[0]?.index ?? Math.max(0, rows.findIndex(r => r.level < maxLevel))
     const restore = rows.findIndex((row) => row.lost && row.canStart)
     if (restore >= 0) return restore
     const card = Invite.card(state, today)
@@ -175,6 +214,84 @@ const TrainingView = (() => {
     }
   }
 
+  function styleLink({ style, styleReady, year }) {
+    const info = style ? `${style.name} ${style.rank}단계` : styleReady ? '선택 가능' : '5가지 강점'
+    return `<button data-do="trainStyles" class="training-style-link">
+      ${icon('medal', 23)}
+      <span><b>플레이 스타일</b>
+        <small>${year.elapsed ? `육성 ${year.elapsed}일째 · 실전 ${year.field}일` : '첫 연습부터 1년간 키워 보세요'}</small>
+      </span>
+      <strong>${info}</strong>${icon('chevron', 16)}</button>`
+  }
+
+  function styleCard(option, session, today) {
+    const { index, name, rank, selected, count, label, pair, level, nextDays, nextLevel } = option
+    const skillsText = pair.map(i => skills[i].name).join(' · ')
+    const status = rank ? `${rank}단계` : '준비 중'
+    const daysLeft = count >= nextDays ? '달성' : `${count}/${nextDays}일`
+    const skillLeft = level >= nextLevel ? '달성' : '필요'
+    const next = nextLevel
+      ? `<small>${rank + 1}단계 목표 · ${label} ${daysLeft}<br>두 종목 중 하나 Lv.${nextLevel} ${skillLeft}</small>`
+      : `<small>${label} ${count}일 · 최고 단계 달성</small>`
+    const selectable = !session.behind && option.canSelect
+    const select = selectable
+      ? `<button data-do="trainStylePick" data-n="${index}" data-day="${today}" aria-label="${name} 선택">선택</button>`
+      : selected ? `<strong>${icon('check', 15)} 적용 중</strong>` : ''
+    return `<section class="style-card">
+      <div><h3>${name} <small data-private>${status}</small></h3>${select}</div>
+      <b data-private>${rank ? '' : '해금 시 '}${option.effect}${rank || 1}%p</b>
+      <p>집중 훈련 · ${skillsText}</p>
+      <div data-private>${next}</div>
+    </section>`
+  }
+
+  function stylesPanel() {
+    if (state.phase !== 'plan') return
+    const refreshing = popup.open && popup.querySelector('#play-styles')
+    const now = Date.now()
+    const today = day(now)
+    const session = read(state, now)
+    const locked = state.journey?.training?.style?.day === today
+    const hint = session.behind ? '기기 시간을 확인해 주세요.' : locked
+      ? '오늘 선택을 마쳤어요. 내일부터 바꿀 수 있어요.'
+      : '하루 한 번, 한 가지를 선택해요. 바꾸기 전까지 유지돼요.'
+    show('플레이 스타일', `<div id="play-styles" data-day="${today}" data-behind="${session.behind}">
+      <p role="status">${hint}</p>
+      <small>집중 훈련 두 종목의 시간이 10% 더 짧아져요. 해당 활동을 한 날과 훈련 레벨에 따라 5단계까지 성장해요.</small>
+      ${session.options.map(t => styleCard(t, session, today)).join('')}
+    </div>`)
+    if (!refreshing) observeMilestone(popup.querySelector('#play-styles > p'), $('play-styles'),
+      () => usage.record('play_styles_viewed'))
+  }
+
+  function chooseStyle(index, displayed) {
+    const now = Date.now()
+    const log = state.journey?.training
+    const previous = log && { ...log }
+    if (displayed !== day(now) || !Training.selectStyle(state, index, now)) {
+      usage.record('play_style_blocked')
+      return stylesPanel()
+    }
+    if (!save()) {
+      state.journey.training = previous
+      return stylesPanel()
+    }
+    usage.record('play_style_selected')
+    playCue('confirm')
+    render()
+    menuBack()
+    toast(PlayStyles.chosen(state.journey.training).name + ' 스타일을 적용했어요.')
+  }
+
+  function roadmap() {
+    const rows = Training.milestones.map(m => `<tr><th scope="row">Lv.${m.level}</th>
+      <td>${m.elapsed}일</td><td>${m.practice}일</td><td>${m.field}일</td></tr>`).join('')
+    return `<table class="training-road">
+      <caption>주요 레벨별 훈련 시작 조건</caption>
+      <thead><tr><th>목표</th><th>육성</th><th>연습</th><th>실전</th></tr></thead>
+      <tbody>${rows}</tbody></table>`
+  }
+
   function open(selected, receipt) {
     if (state.phase !== 'plan') return
     const now = Date.now()
@@ -186,6 +303,7 @@ const TrainingView = (() => {
       <div class="training-picks" role="group" aria-label="훈련 종목">${choices(session, index)}</div>
       ${detail(index, session, today, receipt)}
       <div class="training-action">${action(session, index, now)}</div>
+      ${styleLink(session)}
     </div>`
     const plan = popup.open && popup.querySelector('.training-plan')
     if (plan) {
@@ -205,12 +323,14 @@ const TrainingView = (() => {
     }
     show('개인 훈련', `<section id="training">${content}
       <details>
-        <summary>훈련 효과와 감각 유지 ${icon('down', 17)}</summary>
-        <p>개인 훈련이나 감각 유지 일정을 완료하면 연습한 날로 기록돼요. 니어핀, 퍼팅 연습, 샷 기록 저장, 원포인트 레슨도 포함해요. 하루 한 번, 한국 시간 기준이에요.</p>
+        <summary>1년 성장 목표와 훈련 규칙 ${icon('down', 17)}</summary>
+        <p>첫 연습일이 육성 1일째예요. 시즌이 바뀌거나 쉬어도 쌓은 날은 유지돼요. 365일이 지난 뒤에도 계속 도전할 수 있어요.</p>
+        <p>개인 훈련이나 감각 유지 일정을 완료하면 연습일이 쌓여요. 니어핀, 퍼팅 연습, 샷 기록 저장, 오늘의 한 수나 원포인트 레슨, 하루 한 홀 중 하나를 하면 실전일과 연습일이 함께 쌓여요. 각각 한국 날짜로 하루 한 번이에요.</p>
+        ${roadmap()}
         <p>최근 7일 중 3일 연습하면 버디 +1%p와 훈련 시간 10% 단축, 5일이면 버디 +2%p와 20% 단축을 받아요. 연속으로 하지 않아도 돼요.</p>
-        <p>레벨별 훈련은 1분, 15분, 1시간, 4시간, 8시간이에요. 2단계부터 시작할 때의 할인율로 시간이 정해져요. 서로 다른 종목은 동시에 진행할 수 있어요. 빨간 점이 있는 종목을 눌러 훈련을 시작하거나 완료를 확인하세요.</p>
-        <p>종목별로 7일, 14일 쉬면 실전 감각만 한 단계씩 내려가요. 배운 레벨은 남아요. 1분 복습이나 관련 일정 한 번으로 감각을 회복할 수 있어요.</p>
-        <p>정규 대회와 하루 한 홀의 확률에 반영돼요. 버디 최대 97%, 보기 최소 0%로 실제 효과는 홀과 공략마다 달라요.</p>
+        <p>Lv.1~5는 1분, 15분, 1시간, 4시간, 8시간이에요. Lv.6부터는 9~24시간이 걸려요. Lv.2부터 시작할 때의 할인율로 시간이 정해져요. 여러 종목을 동시에 진행할 수 있어요.</p>
+        <p>Lv.5까지 한 단계마다, 이후 Lv.10·20·35·50에 효과가 1%p씩 커져요. 대회, 하루 한 홀, 친구 대결에서 홀과 공략에 따라 달라져요. 버디는 최대 97%, 보기는 최소 0%예요.</p>
+        <p>7일, 14일 쉬면 한 단계씩 실전 감각과 효과가 떨어져요. 배운 레벨은 남아요. 1분 복습, 관련 일정이나 실전 활동으로 회복해요. 이미 훈련 중이라면 완료를 확인하세요.</p>
       </details>
     </section>`)
     watchAction(session.rows[index], index)
@@ -227,7 +347,7 @@ const TrainingView = (() => {
   function claim(index) {
     const now = Date.now()
     const { rows } = read(state, now)
-    const milestones = activityMilestones()
+    const milestones = activityMilestones(now)
     const result = Training.claim(state, now, index)
     if (!result) return open()
     if (save()) {
@@ -237,7 +357,7 @@ const TrainingView = (() => {
     }
     playCue('confirm')
     render()
-    open(result.index, { restore: result.restore, before: rows[result.index].active })
+    open(result.index, { restore: result.restore, before: rows[result.index].power })
   }
 
   function update(now, session) {
@@ -246,6 +366,9 @@ const TrainingView = (() => {
     for (const clock of document.querySelectorAll('.training-clock'))
       clock.textContent = countdown(now, session)
     const plan = popup.open && popup.querySelector('.training-plan')
+    const styles = popup.open && popup.querySelector('#play-styles')
+    if (styles && (Number(styles.dataset.day) !== day(now) || styles.dataset.behind !== String(session.behind)))
+      stylesPanel()
     if (plan) {
       const index = Number(plan.dataset.index)
       const job = session.rows[index].job
@@ -270,7 +393,9 @@ const TrainingView = (() => {
     countdown,
     update,
     actions: {
-      training: () => open(),
+      training: (index) => open(Number.isInteger(index) ? index : undefined),
+      trainStyles: stylesPanel,
+      trainStylePick: chooseStyle,
       skillPick: (i) => open(i),
       trainNext: (i) => open(i),
       trainStart: start,

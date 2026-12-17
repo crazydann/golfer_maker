@@ -232,9 +232,10 @@ const Approach = (() => {
       function register(resume) {
         if (!eligible) return
         if (staleSeason()) return location.reload()
-        if (!S.record(state, id, shot.aim, day, Date.now())) return changed()
-        const milestones = activityMilestones()
-        Training.practice(state, Date.now())
+        const now = Date.now()
+        if (!S.record(state, id, shot.aim, day, now)) return changed()
+        const milestones = activityMilestones(now)
+        Training.practice(state, now, 'shot')
         if (save()) {
           usage.record('signature_saved')
           milestones()

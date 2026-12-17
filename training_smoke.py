@@ -245,24 +245,37 @@ def check(browser):
     assert training()["rows"][index]["job"]["ready"] and training()["rows"][index]["level"] == 4
     tap(claim)
     assert training()["rows"][index]["level"] == 5
-    assert not page.locator(start).count()
-    marked(select, False)
-    another = "#training [data-do=trainNext][data-task=skillPick]"
-    marked(another)
-    tap(another)
+    # Both kinds of practice unlocked styles. Choosing one clears only its
+    # own opportunity and gives the two focus skills an extra 10% off.
+    styles = "#training [data-do=trainStyles]"
+    pin = '#play-styles [data-do=trainStylePick][data-n="0"]'
+    marked(select)
+    marked(styles)
+    assert "Lv.6 승급 준비 완료" in page.locator(".training-goal").inner_text()
+    tap(styles)
+    marked(pin)
+    tap(back)
+    marked(styles)
+    assert not training()["style"]
+    tap(styles)
+    tap(pin)
+    marked(styles, False)
     marked(start)
-    assert page.locator(start).get_attribute("data-n") != str(index)
-    assert not training()["jobs"]
+    assert page.locator(start).get_attribute("data-n") == str(index)
+    assert training()["style"]["name"] == "핀 공략"
+    tap(styles)
+    assert not page.locator("#play-styles [data-do=trainStylePick]").count()
+    tap(back)
+    begin(378)  # Lv.6 at 9 hours less 20% consistency and 10% style discount.
     tap(close)
     tap("#schedule [data-do=invite]")
-    assert "버디 +7%p" in page.locator("#invite .odds-effect summary").inner_text()
+    assert "버디 +8%p" in page.locator("#invite .odds-effect summary").inner_text()
     tap("#invite .odds-effect summary")
     benefit = page.locator("#invite .odds-effect").inner_text()
-    assert "자세 Lv.5" in benefit and "+2%p" in benefit, benefit
+    assert "자세 Lv.5" in benefit and "+2%p" in benefit and "핀 공략 1단계" in benefit, benefit
     tap(close)
 
-    # All remaining skills can run side by side. A fifth skill at its
-    # maximum should not keep the training dot on by itself.
+    # All remaining skills can run alongside the long session.
     def skill(n):
         return f'{pick}[data-n="{n}"]'
 
@@ -317,9 +330,57 @@ def check(browser):
     marked(skill(4), False)
     assert training()["readyCount"] == 2 and training()["startCount"] == 1
     assert [r["level"] for r in training()["rows"]] == [0, 1, 5, 0, 0]
+    tap(select)
+    resume("2027-01-10T14:17:59")
+    marked(claim, False)
+    resume("2027-01-10T14:18:00")
+    marked(claim)
+    tap(claim)
+    assert training()["rows"][index]["level"] == 6
+    assert training()["readyCount"] == 3
+    assert saved()["journey"]["training"]["style"]["index"] == 0
+    tap(close)
+
+    # A returning player with the final promotion due at midnight. Skill
+    # tabs and home should light up only when the final date arrives.
+    page.evaluate("""() => {
+        const d = Training.day(Date.now()), log = state.journey.training
+        log.first = d - 363
+        log.total = 200
+        log.field.count = 64
+        log.field.tracks.near.count = 64
+        log.jobs = []
+        for (let i = 0; i < 5; i++) log.skills[i] = {level: i === 2 ? 49 : 50, day: d}
+        save()
+        render()
+    }""")
+    page.reload()
+    marked(home, False)
+    tap(home)
+    marked(select, False)
+    assert "364/365일" in page.locator(".training-goal").inner_text()
+    assert not page.locator(start).count()
+    tap("#training summary")
+    assert "Lv.50" in page.locator(".training-road").inner_text()
+    tap("#training summary")
+    resume("2027-01-11T00:00:00")
+    marked(home)
+    marked(select)
+    marked(start)
+    tap(start)
+    end = training()["rows"][index]["job"]["end"]
+    page.evaluate("time => sessionStorage.now = time", end)
+    page.reload()
+    tap(home)
+    marked(claim)
+    tap(claim)
+    assert "자세 Lv.50 달성" in page.locator(".training-earned").inner_text()
+    assert "전 종목 최고 레벨" in page.locator(home).inner_text()
+    marked(home, False)
+    assert saved()["journey"]["training"]["skills"]["2"]["level"] == 50
     assert not errors, errors
     page.close()
-    print("PASS 320×620 · parallel skill timers, independent red dots, manual claims, reload and recovery")
+    print("PASS 320×620 · parallel training, style selection, Lv.50, red dots, persistence and recovery")
 
 
 if __name__ == "__main__":

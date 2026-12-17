@@ -29,8 +29,9 @@ const DailyActions = (() => {
     const coach = s.lesson?.day === day && shots.canCoach(s)
     const lesson = answer || coach
     const signature = !(s.signature?.savedOn >= day)
-    const putt = !s.practice?.[s.week]
     const session = training.read(s, now)
+    const lastPutt = s.journey?.training?.field?.tracks?.putt?.last
+    const putt = !s.practice?.[s.week] || (!session.behind && !(lastPutt >= day))
     // Only recommend a real action. Leave the gap between check-ins open
     // for a player's chosen interest once the daily basics are complete.
     const firstShot = !s.near && !s.checkin && s.week === 1
@@ -116,6 +117,10 @@ const DailyActions = (() => {
     const key = data.task || data.do
     const { d, k, repair, routes } = pending
     switch (key) {
+      case 'trainStyles':
+        return pending.session.styleReady
+      case 'trainStylePick':
+        return pending.session.styleReady && !!pending.session.options[Number(data.n)]?.canSelect
       case 'skillPick':
       case 'trainStart':
       case 'trainClaim': {

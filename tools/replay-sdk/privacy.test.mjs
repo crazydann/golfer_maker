@@ -57,6 +57,24 @@ test('unknown packet and plugins fail closed', () => {
   assert.equal(cleanPacket(packet(1, [[6, { data: sentinel }]]), layout), null)
 })
 
+test('tour and group controls show the same generic label across private records and choices', () => {
+  for (const [action, caption] of Object.entries({
+    tourStyle: '주특기', tourAim: '조준', tourPutt: '퍼트', tourReviewMotion: '궤적 재생',
+    tourReviewTrain: '추천 훈련', tourDNA: '골프 DNA', clubMission: '협동 미션',
+  })) {
+    for (const value of ['1', sentinel]) {
+      const control = { ...node, tagName: 'button', attributes: {
+        ...attrs, 'data-do': action, 'data-n': value, 'data-card': sentinel,
+      } }
+      const output = cleanPacket(packet(2, [[2, { node: control }]]), layout)
+      const clean = JSON.parse(JSON.parse(output).events[0]).data.node
+      assert.deepEqual(clean.attributes, { class: 'button' })
+      assert.equal(clean.childNodes[0].textContent, caption)
+      assert.ok(!output.includes(sentinel))
+    }
+  }
+})
+
 test('gameplay reconstructs fixed controls without copying on-screen text, parameters or later edits', () => {
   const control = (id, action, pick) => ({
     id, type: 2, tagName: 'button', childNodes: [],

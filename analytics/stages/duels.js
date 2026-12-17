@@ -68,6 +68,44 @@ scenario => {
     OnlineView.room = () => {}
     return SocialView.open()
   }
+  if (scenario.startsWith('tour')) {
+    // Build deterministic examples with the real engine. Only the final
+    // trusted tap is under test. Never send a card or use an OS clipboard.
+    const T = TourMatch, B = TourBook, a = TourView.actions
+    const key = B.storageKey()
+    localStorage.removeItem(key)
+    if (scenario === 'tourLobby') return a.tourHub()
+    if (scenario === 'tourSetup' || scenario === 'tourDNA') {
+      a.tourHub()
+      return scenario === 'tourSetup' ? a.tourSetup(0) : a.tourDNA()
+    }
+
+    // Fixed course and date keep the first green and the saved result
+    // independent of the daily challenge and the season on the test device.
+    const expired = scenario === 'tourExpired'
+    let round = T.create(state, expired ? T.dailySeed(20000) : 12345, 20000, expired, 0)
+    const hit = () => T.hit(round, { club: T.bag(round, round.holes.length)[1], shape: 0, aim: 2 })
+    if (scenario === 'tourTee') {
+      // Start on a hole with a choice of routes.
+      while (T.course(round, round.holes.length).par === 3) round = T.putt(hit(), null)
+    } else if (['tourArrival', 'tourRead', 'tourNext'].includes(scenario)) {
+      round = hit()
+      if (scenario === 'tourNext') round = T.putt(round, null)
+    } else {
+      for (let i = 0; i < 18; i++) round = T.putt(hit(), null)
+    }
+    const other = T.done(round) ? T.card(round) : null
+    if (scenario === 'tourInvite' || expired) return TourView.fromLink(B.encode(other))
+    B.save(localStorage, key, B.read(localStorage, key), round, other, Golf.life.koreaDay(Date.now()))
+    a.tourHub()
+    if (scenario === 'tourHistory') return
+    a.tourResume(0)
+    if (scenario === 'tourTee' && round.holes.length) TourPlay.actions.tourNext()
+    if (scenario === 'tourRead') TourPlay.actions.tourRead()
+    if (scenario === 'tourReview') a.tourReview()
+    if (scenario === 'tourShare') a.tourShare()
+    return
+  }
   if (scenario.startsWith('relay')) {
     Relay.open()
     const a = Relay.actions

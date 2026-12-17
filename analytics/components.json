@@ -343,6 +343,7 @@
   "reviewed": {
     "assets/clubhouse.js": {
       "do:clubGroup": {"count": 2, "screen": "clubhouse", "event": "club_group_viewed", "stage": "analytics/stages/duels.js", "scenario": "round"},
+      "do:clubMission": {"count": 1, "screen": "club_group", "event": "club_mission_viewed", "stage": "analytics/stages/duels.js", "scenario": "round", "before": ["do:clubGroup"]},
       "do:clubRound": {"count": 1, "screen": "club_group", "event": "club_round_viewed", "stage": "analytics/stages/duels.js", "scenario": "round", "before": ["do:clubGroup"]},
       "do:clubhouse": {"count": 1, "screen": "club_group", "event": "clubhouse_viewed", "stage": "analytics/stages/duels.js", "scenario": "round", "before": ["do:clubGroup"]},
       "do:friends": {"count": 1, "screen": "clubhouse", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "club", "index": -1},
@@ -363,7 +364,48 @@
       "do:fieldSnapshot": {"count": 1, "screen": "field_duel", "event": "field_snapshot_saved", "stage": "analytics/stages/duels.js", "scenario": "field", "before": ["do:fieldNotes"]},
       "do:fieldStrike": {"count": 1, "screen": "field_duel", "event": "shot_played", "stage": "analytics/stages/duels.js", "scenario": "field"}
     },
+    "assets/tour-view.js": {
+      "do:friends": {"count": 1, "screen": "tour_hub", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "tourLobby", "index": -1},
+      "do:tourAccept": {"count": 1, "screen": "tour_invite", "event": "tour_invite_accepted", "stage": "analytics/stages/duels.js", "scenario": "tourInvite"},
+      "do:tourBoard": {"count": 1, "screen": "tour_share", "event": "tour_result_viewed", "stage": "analytics/stages/duels.js", "scenario": "tourShare"},
+      "do:tourCopy": {"count": 1, "screen": "tour_share", "event": "share_finished", "stage": "analytics/stages/duels.js", "scenario": "tourShare"},
+      "do:tourDNA": {"count": 1, "screen": "tour_hub", "event": "tour_dna_viewed", "stage": "analytics/stages/duels.js", "scenario": "tourLobby"},
+      "do:tourDecline": {"count": 1, "screen": "tour_invite", "event": "tour_invite_declined", "stage": "analytics/stages/duels.js", "scenario": "tourInvite"},
+      "do:tourDetails": {"count": 1, "screen": "tour_hub", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "tourLobby"},
+      "do:tourHub": {"count": 1, "screen": "tour_setup", "event": "tour_lobby_viewed", "stage": "analytics/stages/duels.js", "scenario": "tourSetup"},
+      "do:tourResume": {"count": 1, "screen": "tour_hub", "event": "tour_result_viewed", "stage": "analytics/stages/duels.js", "scenario": "tourHistory"},
+      "do:tourReview": {"count": 1, "screen": "tour_board", "event": "tour_review_viewed", "stage": "analytics/stages/duels.js", "scenario": "tourBoard"},
+      "do:tourScorecard": {"count": 1, "screen": "tour_board", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "tourBoard"},
+      "do:tourSend": {"count": 1, "screen": "tour_share", "event": "share_cancelled", "stage": "analytics/stages/duels.js", "scenario": "tourShare"},
+      "do:tourSetup": {"count": 2, "screen": "tour_hub", "event": "tour_setup_viewed", "stage": "analytics/stages/duels.js", "scenario": "tourLobby", "index": 1},
+      "do:tourShare": {"count": 1, "screen": "tour_board", "event": "tour_invite_created", "stage": "analytics/stages/duels.js", "scenario": "tourBoard"},
+      "do:tourStart": {"count": 1, "screen": "tour_setup", "event": "tour_round_started", "stage": "analytics/stages/duels.js", "scenario": "tourSetup"},
+      "do:tourStyle": {"count": 1, "screen": "tour_setup", "event": "tour_specialty_selected", "stage": "analytics/stages/duels.js", "scenario": "tourSetup", "index": 1},
+      "unkeyed:textarea": {"count": 1, "exclude": "정규 18홀 카드 주소는 읽기 전용이며 주소와 입력값은 전송에서 제외"}
+    },
+    "assets/tour-play.js": {
+      "do:tourAim": {"count": 2, "screen": "tour_play", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "tourTee", "index": 1},
+      "do:tourClub": {"count": 1, "screen": "tour_play", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "tourTee", "index": 0},
+      "do:tourHub": {"count": 1, "screen": "tour_play", "event": "tour_round_exited", "stage": "analytics/stages/duels.js", "scenario": "tourTee"},
+      "do:tourLine": {"count": 2, "screen": "tour_play", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "tourRead", "index": 1},
+      "do:tourNext": {"count": 1, "screen": "tour_play", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "tourNext"},
+      "do:tourPace": {"count": 2, "screen": "tour_play", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "tourRead", "index": 1},
+      "do:tourPutt": {"count": 3, "screen": "tour_play", "event": "tour_putt_played", "stage": "analytics/stages/duels.js", "scenario": "tourRead", "index": 0},
+      "do:tourRead": {"count": 1, "screen": "tour_play", "event": "tour_read_opened", "stage": "analytics/stages/duels.js", "scenario": "tourArrival"},
+      "do:tourRoute": {"count": 1, "screen": "tour_play", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "tourTee", "index": 1},
+      "do:tourShape": {"count": 1, "screen": "tour_play", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "tourTee", "index": 1},
+      "do:tourStrike": {"count": 1, "screen": "tour_play", "event": "tour_shot_played", "stage": "analytics/stages/duels.js", "scenario": "tourTee"}
+    },
+    "assets/tour-review.js": {
+      "do:tourBoard": {"count": 1, "screen": "tour_review", "event": "tour_result_viewed", "stage": "analytics/stages/duels.js", "scenario": "tourReview"},
+      "do:tourHub": {"count": 1, "screen": "tour_dna", "event": "tour_lobby_viewed", "stage": "analytics/stages/duels.js", "scenario": "tourDNA"},
+      "do:tourReviewHole": {"count": 1, "screen": "tour_review", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "tourReview", "index": 2},
+      "do:tourReviewMotion": {"count": 1, "screen": "tour_review", "event": "tour_trajectory_replayed", "stage": "analytics/stages/duels.js", "scenario": "tourReview"},
+      "do:tourReviewStage": {"count": 1, "screen": "tour_review", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "tourReview", "index": 1},
+      "do:tourReviewTrain": {"count": 1, "screen": "tour_review", "event": "tour_training_opened", "stage": "analytics/stages/duels.js", "scenario": "tourReview"}
+    },
     "assets/friendly-view.js": {
+      "do:tourHub": {"count": 1, "screen": "friends", "event": "tour_lobby_viewed", "stage": "analytics/stages/duels.js", "scenario": "lobby"},
       "do:clubhouse": {"count": 1, "screen": "friends", "event": "clubhouse_viewed", "stage": "analytics/stages/duels.js", "scenario": "lobby"},
       "do:fieldDaily": {"count": 1, "screen": "friends", "event": "daily_challenge_started", "stage": "analytics/stages/duels.js", "scenario": "lobby"},
       "do:fieldDuel": {"count": 1, "screen": "friends", "event": "field_session_started", "stage": "analytics/stages/duels.js", "scenario": "lobby"},

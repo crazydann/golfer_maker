@@ -1,0 +1,235 @@
+/* Interactive yardage book and personal tour form. */
+.content:has(#tour-review, #tour-dna) {
+  padding: 14px clamp(12px, 3.9vw, 21px) 16px;
+}
+:is(#tour-review, #tour-dna) {
+  font-size: .94rem;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+:is(#tour-review, #tour-dna) small {
+  display: block;
+  font-size: .86rem;
+  font-weight: 475;
+  line-height: 1.44;
+  color: var(--muted);
+}
+.tr-tip {
+  margin: 0 0 12px;
+  color: var(--gold);
+  font-weight: 620;
+}
+.tr-line, .tr-award, .tr-crest, .tr-tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tr-line, .tr-award { justify-content: space-between; }
+.tr-line {
+  flex-wrap: wrap;
+  gap: 0 8px;
+  margin: 3px 0;
+}
+.tr-line button {
+  font-size: .92rem;
+  gap: 4px;
+  color: var(--green);
+}
+.tr-tabs {
+  gap: 4px;
+  padding: 4px;
+  background: #071a15;
+  border-radius: 15px;
+}
+.tr-nav {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+}
+.tr-nav > button { color: var(--green); }
+#tr-holes {
+  position: relative;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+#tr-holes button {
+  flex: 0 0 calc((100% - 8px) / 3);
+  flex-direction: column;
+  min-width: 3.2em;
+}
+#tr-holes::-webkit-scrollbar { display: none; }
+@media (min-width: 480px) {
+  #tr-holes button { flex-basis: calc((100% - 16px) / 5); }
+}
+.tr-tabs button {
+  border-radius: 11px;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 0 7px;
+  padding: 5px 2px;
+  font-size: .94rem;
+}
+.tr-tabs button[aria-pressed=true] {
+  color: #142822;
+  background: #acebcd;
+}
+#tour-review .tr-tabs button[aria-pressed=true] small { color: inherit; }
+.tr-map {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+  margin-top: 8px;
+}
+.tr-wind {
+  position: absolute;
+  top: 6px;
+  left: 8px;
+  padding: 2px 7px;
+  font-size: .81rem;
+  background: #09261bd9;
+  border-radius: 9px;
+}
+.tr-map > svg {
+  display: block;
+  width: 100%;
+  max-height: 264px;
+  border-radius: 0;
+}
+.tr-p0 { --trace: #fff; }
+.tr-p1 { --trace: #ffc445; }
+.tr-trace path {
+  fill: none;
+  stroke: var(--trace);
+  stroke-width: .87;
+  stroke-linecap: round;
+}
+.tr-trace .tr-shadow { stroke: #123628; stroke-width: 1.44; }
+.tr-trace circle { fill: var(--trace); stroke: #0d2b21; stroke-width: .52; }
+@media (prefers-reduced-motion: no-preference) {
+  .tr-flight {
+    stroke-dasharray: 100;
+    animation: tr-fly .93s linear both;
+  }
+  .tr-run { animation: tr-mark .28s .83s both; }
+  .tr-rest { animation: tr-mark .32s 1.07s both; }
+}
+@keyframes tr-fly { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+@keyframes tr-mark { from { opacity: 0; } to { opacity: 1; } }
+.tr-roll { padding: 11px 14px; }
+.tr-roll div { margin: 3px 0; }
+.tr-entry {
+  display: grid;
+  grid-template-columns: minmax(2.1em, auto) 1fr auto;
+  gap: 9px;
+  padding: 9px 12px;
+  align-items: center;
+}
+.tr-entry + .tr-entry, .tr-award + .tr-award { border-top: 1px solid var(--rule); }
+.tr-entry b {
+  font-size: .90rem;
+  color: var(--trace);
+  text-align: center;
+}
+.tr-entry b::before {
+  display: block;
+  content: '';
+  margin: 1px auto 4px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--trace);
+}
+.tr-entry strong { font-size: 1rem; }
+.tr-entry small + small { margin-bottom: 4px; }
+.tr-coach, .tr-crest {
+  margin-top: 15px;
+  padding: 15px;
+  background: linear-gradient(120deg, #234637, #1c3a30);
+  border-radius: 16px;
+}
+.tr-coach strong, .tr-advice strong { color: var(--green); }
+.tr-coach p { margin: 4px 0; }
+.tr-coach button {
+  margin-top: 4px;
+  font-weight: 645;
+  color: #faffef;
+}
+.tr-compare {
+  margin: 18px 5px 0;
+  font-size: .91rem;
+}
+.tr-compare > div {
+  display: grid;
+  grid-template-columns: 1fr 2.75em 2.75em;
+  padding: 7px 0;
+  text-align: center;
+  border-bottom: 1px solid var(--rule);
+}
+.tr-compare > div > :first-child { text-align: left; }
+.tr-compare > div > :last-child { color: var(--gold); }
+.tr-compare > small { margin-top: 8px; }
+.tr-back {
+  display: flex;
+  width: 100%;
+  margin-top: 10px;
+  color: var(--green);
+}
+.tr-crest {
+  gap: 13px;
+  margin: 0;
+  background: linear-gradient(120deg, #173a2d, #16382d 70%, #70663980);
+  border: 1px solid #efda993b;
+}
+.tr-crest > svg { color: var(--gold); flex: none; }
+.tr-crest h3 {
+  margin: 0;
+  font-size: 1.22rem;
+  letter-spacing: -.04em;
+  color: var(--gold);
+}
+.tr-crest p { margin: 3px 0 0; }
+#tour-dna h4 {
+  margin: 20px 0 6px;
+  font-size: 1rem;
+}
+.tr-rate {
+  display: grid;
+  grid-template-columns: 3.5em 1fr minmax(4.3em, auto);
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  font-size: .9rem;
+}
+.tr-rate strong { text-align: right; }
+.tr-rate span, .tr-rate i {
+  display: block;
+  border-radius: 6px;
+  height: 8px;
+  background: #ffffff1f;
+}
+.tr-rate i { background: linear-gradient(90deg, #56ad91, #ceeb95); }
+.tr-advice, .tr-fine {
+  margin: 10px 0;
+  font-size: .89rem;
+  color: var(--muted);
+}
+.tr-award {
+  padding: 10px 0;
+  gap: 10px;
+}
+.tr-award > :last-child { flex: none; }
+.tr-award strong {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  color: var(--gold);
+}
+@media (max-width: 355px) {
+  .tr-entry { padding: 8px; gap: 6px; font-size: .88rem; }
+  .tr-crest { gap: 7px; padding: 11px; }
+  .tr-line { font-size: .88rem; }
+  #tr-holes button { min-width: 3.1em; }
+  #tour-review .tr-tabs button { font-size: .87rem; }
+}

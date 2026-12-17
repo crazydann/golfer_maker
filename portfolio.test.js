@@ -112,6 +112,36 @@ test('saved match choices are fixed options captured at action time and excluded
   assert.equal(sent.length, 7)
 })
 
+test('the tour sends only each action’s approved category and drops malformed or inherited fields', async () => {
+  const { client, sent } = fixture()
+  client.setConsent(true)
+  const events = [
+    ['tour_setup_viewed', 'tour_type', ['career', 'daily', 'friendly']],
+    ['tour_round_started', 'tour_type', ['career', 'daily', 'friendly']],
+    ['tour_round_completed', 'tour_type', ['career', 'daily', 'friendly']],
+    ['tour_round_resumed', 'half', ['front', 'back']],
+    ['tour_round_exited', 'half', ['front', 'back']],
+    ['tour_hole_completed', 'hole_index', Array.from({ length: 18 }, (_, i) => i + 1)],
+    ['tour_shot_played', 'shot_route', ['safe', 'attack', 'none']],
+    ['tour_hole_completed', 'half', ['front', 'back']],
+    ['tour_shot_played', 'par', [3, 4, 5]],
+    ['tour_putt_played', 'putt_mode', ['direct', 'auto']],
+    ['tour_comparison_viewed', 'result_band', ['win', 'loss', 'tie']],
+  ]
+  const shared = { service: 'golfer-maker', schema_version: 1, display_mode: 'browser',
+    entry_type: 'unmarked', visitor_type: 'member', identity_scope: 'member_app' }
+  for (const [event, key, allowed] of events) {
+    for (const value of [...allowed, 0, 19, '4', 'private-value', [allowed[0]], { toJSON: () => allowed[0] }]) {
+      const detail = { tour_type: 'career', putt_mode: 'direct', result_band: 'win', seed: 999, [key]: value }
+      assert.equal(await client.record(event, detail), true)
+      assert.deepEqual(sent.at(-1).body.events[0].event_properties,
+        allowed.includes(value) ? { ...shared, [key]: value } : shared)
+    }
+    assert.equal(await client.record(event, Object.create({ [key]: allowed[0] })), true)
+    assert.deepEqual(sent.at(-1).body.events[0].event_properties, shared)
+  }
+})
+
 test('revocation, sign-out and account changes cancel pending events without carrying consent', async () => {
   const { client, entries, sent, auth } = fixture()
   client.setConsent(true)

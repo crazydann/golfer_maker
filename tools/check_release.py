@@ -230,9 +230,26 @@ def check(browser):
         invite = page.input_value("#friend-url")
         assert invite.startswith(SITE + "#friends=")
         assert page.evaluate("url => FriendlyLink.parse(url)[0].picks", invite) == [0, 1, 1]
+        # An installed, disconnected player can leave between the approach
+        # and the first putt. Opening the tour must restore that exact lie.
+        page.tap("dialog .dialog-head button[data-do=close]")
+        page.tap("#schedule [data-do=friends]")
+        page.tap("#friendly [data-do=tourHub]")
+        page.tap('#tour-hub [data-do=tourSetup][data-n="0"]')
+        page.tap("#tour-setup [data-do=tourStart]")
+        page.tap("#tour-play [data-do=tourStrike]")
+        lie = page.evaluate("TourView.current()")
+        assert len(lie["holes"]) == 1 and "strokes" not in lie["holes"][0]
+        page.reload()
+        page.tap("#schedule [data-do=friends]")
+        page.tap("#friendly [data-do=tourHub]")
+        page.tap("#tour-hub [data-do=tourResume]")
+        assert page.evaluate("TourView.current()") == lie
+        page.tap('#tour-play [data-do=tourPutt][data-n="0"]')
+        assert page.evaluate("TourView.current().holes[0].strokes > 0 && TourMatch.par === 72")
         assert before == page.evaluate("localStorage.getItem(saveKey)")
         assert not errors, errors
-        print(f"PASS {SITE} v{VERSION} · {len(hashes)} cached SHA-256 matches · check-in, offline reload, daily shot, approach, putt, invitation, parallel training and friend match")
+        print(f"PASS {SITE} v{VERSION} · {len(hashes)} cached SHA-256 matches · check-in, offline reload, daily shot, approach, putt, invitation, parallel training, friend match and 18-hole resume")
     finally:
         context.close()
 

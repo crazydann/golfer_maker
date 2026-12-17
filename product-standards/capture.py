@@ -459,13 +459,18 @@ def guest_entry(browser, query=""):
               <div data-private><button data-do="fieldRetry">${marker}</button></div>
             </section>
             <div class="amp-private"><button data-do="fieldCourse">${marker}</button></div>
+            <section id="tour-play">
+              <button data-do="tourPutt" data-n="${marker}">${marker}</button>
+              <div data-private><button data-do="tourDNA">${marker}</button></div>
+            </section>
+            <section id="club-group"><button data-do="clubMission">${marker}</button></section>
             <button data-do="fieldStrike" title="${marker}">${marker}</button>`
           document.body.append(probe)
         }""", PRIVATE)
         page.wait_for_timeout(150)
         page.evaluate("window.dispatchEvent(new Event('blur'))")
-        until(page, lambda: {"과감", "샷 치기"} <= receiver.captions, "No game action captions")
-        assert not {"결과 확정", "다시 치기", "코스 변경"} & receiver.captions
+        until(page, lambda: {"과감", "샷 치기", "퍼트", "협동 미션"} <= receiver.captions, "No game action captions")
+        assert not {"결과 확정", "다시 치기", "코스 변경", "골프 DNA"} & receiver.captions
     assert not receiver.errors, receiver.errors
     context.close()
     print(SERVICE, "verified pilot guest entry and first action", "SMS" if sms else "plain")

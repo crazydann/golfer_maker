@@ -55,7 +55,9 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
       // Each reviewed match event may publish only its own approved subset.
       const match = { mode: 'online', strategy: 'bold', use_focus: true, match_rules: 'course', match_format: 'standard' }
       const result = { mode: 'online', result_band: 'tie', match_rules: 'course', match_format: 'standard' }
-      const privateData = { uid, email: 'private@example.test', ...location, ...match, ...result }
+      const tour = { tour_type: 'daily', putt_mode: 'direct', par: 4, half: 'back', hole_index: 13, shot_route: 'attack' }
+      const privateData = { uid, email: 'private@example.test', ...location, ...match, ...result, ...tour,
+        aim: 5, score: 3, specialty: 1, nickname: 'private-member', seed: 1024 }
       if (restricted.has(name)) {
         assert.equal(await client.record(name, privateData), false)
         continue
@@ -82,6 +84,13 @@ for (const [region, host] of [['US', 'api2.amplitude.com'], ['EU', 'api.eu.ampli
           entry_type: 'unmarked', visitor_type: 'member', identity_scope: 'member_app',
           ...(golf && name === 'match_hole_played' && match),
           ...(golf && name === 'match_result_viewed' && result),
+          ...(golf && ['tour_setup_viewed', 'tour_round_started', 'tour_round_completed'].includes(name) &&
+            { tour_type: tour.tour_type }),
+          ...(golf && ['tour_shot_played', 'tour_putt_played', 'tour_hole_completed', 'tour_round_exited', 'tour_round_resumed'].includes(name) &&
+            { half: tour.half, hole_index: tour.hole_index }),
+          ...(golf && name === 'tour_shot_played' && { par: tour.par, shot_route: tour.shot_route }),
+          ...(golf && name === 'tour_putt_played' && { putt_mode: tour.putt_mode }),
+          ...(golf && name === 'tour_comparison_viewed' && { result_band: result.result_band }),
           ...(['screen_viewed', 'control_activated'].includes(name) && { screen_id }),
           ...(name === 'control_activated' && { action_id }) },
       }] })

@@ -14,6 +14,28 @@ const eventPattern = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/
 const sensitive = /(?:^|_)(?:uid|email|phone|password|address|token|secret|url|href|referrer|nickname|name|text|query(?!_type$)|cookie|ip|camera|image|audio|pose|health|latitude|longitude|coordinates|birthdate|age|gender|body|raw)(?:_|$)/
 const narrative = x => typeof x === 'string' && x.trim().length >= 4
 
+// Review the exact source expressions as well as the HTTP event contract.
+// A second argument at any other delivery site must fail the check.
+const payloads = {
+  'vendor/amplitude/client.js': { control_activated: 'control' },
+  'app.js': { match_hole_played: 'match', match_result_viewed: 'result' },
+  'assets/tour-play.js': {
+    tour_shot_played: '{ ...progress(), par: active.course.par, shot_route: route }',
+    tour_putt_played: '{ ...progress(), putt_mode: mode }',
+    tour_hole_completed: 'progress()',
+  },
+  'assets/tour-view.js': {
+    tour_setup_viewed: '{ tour_type: kind(draft) }',
+    tour_round_started: '{ tour_type: kind(draft) }',
+    tour_round_completed: '{ tour_type: kind({ daily: active.round.daily, other: active.other }) }',
+    tour_round_resumed: 'progress()',
+    tour_round_exited: 'progress()',
+    tour_comparison_viewed: '{ result_band: band }',
+  },
+}
+
+const needsPayload = new Set(Object.values(payloads).flatMap(calls => Object.keys(calls)))
+
 // Source counts are for detecting changes, never estimates of users or interactions.
 export function inventory(files) {
   const controls = {}, calls = new Map(), problems = []
@@ -22,16 +44,16 @@ export function inventory(files) {
     const counts = {}
     for (const id of scanControls(source)) counts[id] = (counts[id] || 0) + 1
     if (Object.keys(counts).length) controls[file] = counts
-    // Only these reviewed delivery sites may supply a second argument.
     let delivery = source
-    if (file === 'vendor/amplitude/client.js')
-      delivery = source.replace("usage.record('control_activated', control)", "usage.record('control_activated')")
-    if (file === 'app.js') {
-      delivery = source.replace("usage.record('match_hole_played', match)", "usage.record('match_hole_played')")
-        .replace("usage.record('match_result_viewed', result)", "usage.record('match_result_viewed')")
+    const reviewed = new Set()
+    for (const [event, expression] of Object.entries(payloads[file] || {})) {
+      const call = `usage.record('${event}', ${expression})`
+      if (delivery.includes(call)) reviewed.add(event)
+      delivery = delivery.replace(call, `usage.record('${event}')`)
     }
     for (const hit of delivery.matchAll(/\busage\s*\.\s*record\s*\(\s*(?:['"]([a-z0-9_]+)['"]\s*\))?/g)) {
-      if (!hit[1]) problems.push(file + ': use a literal event name and a reviewed payload')
+      if (!hit[1] || (needsPayload.has(hit[1]) && !reviewed.has(hit[1])))
+        problems.push(file + ': use a literal event name and a reviewed payload')
       else calls.set(hit[1], (calls.get(hit[1]) || 0) + 1)
     }
     if (/\b(?:amplitude|analytics)\s*\.\s*(?:track|identify|logEvent|setUserId)\s*\(/.test(source))
@@ -49,11 +71,16 @@ export function validate({events, properties, components, actual, baseline, chan
   const contracts = service === 'golfer-maker' ? {
     match_hole_played: ['mode', 'strategy', 'use_focus', 'match_rules', 'match_format'],
     match_result_viewed: ['mode', 'result_band', 'match_rules', 'match_format'],
+    tour_setup_viewed: ['tour_type'], tour_round_started: ['tour_type'], tour_round_completed: ['tour_type'],
+    tour_round_resumed: ['half', 'hole_index'], tour_round_exited: ['half', 'hole_index'], tour_hole_completed: ['half', 'hole_index'],
+    tour_shot_played: ['half', 'hole_index', 'par', 'shot_route'], tour_putt_played: ['half', 'hole_index', 'putt_mode'], tour_comparison_viewed: ['result_band'],
   } : {}
   const allowed = {
     mode: ['link', 'online'], strategy: ['safe', 'bold'],
     use_focus: [false, true], match_rules: ['legacy', 'course'], result_band: ['win', 'tie', 'loss'],
     match_format: ['stroke', 'tactical', 'standard', 'handicap'],
+    tour_type: ['career', 'daily', 'friendly'], putt_mode: ['direct', 'auto'], par: [3, 4, 5], half: ['front', 'back'],
+    hole_index: Array.from({ length: 18 }, (_, i) => i + 1), shot_route: ['safe', 'attack', 'none'],
   }
   const options = new Set(events.events.filter(e => e.status === 'defined').flatMap(e => contracts[e.name] || []))
   const common = ['action_id','display_mode','entry_type','identity_scope','schema_version','screen_id','service','visitor_type']

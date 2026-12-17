@@ -56,6 +56,7 @@ const InviteGate = (() => {
   function guide(fragment = original) {
     if (!inApp()) return ''
     const invite = /^#club=\d{8}$/.test(fragment) || /^#match=(?:v2-)?[0-9a-f]{32}$/.test(fragment) ||
+      (fragment.startsWith('#tour=') && TourBook.decode(fragment)) ||
       (fragment.startsWith('#friends=') && FriendlyLink.parse(fragment))
     return `<section class="gate-help">
       <b>${browser}에서 열기</b>

@@ -118,6 +118,8 @@ jobs:
         run: |
           python friendly_smoke.py
           python field_duel_smoke.py
+          python tour_smoke.py
+          python tour_review_smoke.py
           python relay_smoke.py
           python clubhouse_smoke.py
           python social_smoke.py
@@ -189,6 +191,8 @@ jobs:
         run: |
           python friendly_smoke.py
           python field_duel_smoke.py
+          python tour_smoke.py
+          python tour_review_smoke.py
           python relay_smoke.py
           python clubhouse_smoke.py
           python social_smoke.py

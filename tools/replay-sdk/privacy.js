@@ -77,6 +77,15 @@ const captions = new Map(Object.entries({
   fieldDaily: '오늘의 나라면?', fieldDuel: '공략 연습', fieldClub: '클럽',
   fieldShape: ['드로', '페이드', '스팅어'], fieldStrike: '샷 치기', fieldConfirm: '결과 확정',
   fieldCourse: '코스 변경', fieldRetry: '다시 치기', fieldReturn: '공략실로', fieldExit: '대결 목록',
+  clubMission: '협동 미션', clubGroup: '모임 기록', clubRound: '라운드 복기',
+  tourHub: '정규 18홀', tourSetup: '라운드 준비', tourStyle: '주특기', tourStart: '라운드 시작',
+  tourResume: '이어 치기', tourBoard: '투어 결과', tourReview: '투어 복기', tourDNA: '골프 DNA',
+  tourShare: '투어 공유', tourSend: '투어 카드 보내기', tourCopy: '투어 카드 복사', tourAccept: '수락', tourDecline: '거절',
+  tourDetails: '보관 방법과 다음 시즌', tourScorecard: '스코어카드',
+  tourRoute: '공략 경로', tourClub: '클럽', tourShape: '구질', tourAim: '조준', tourStrike: '샷 치기', tourRead: '라인 읽기',
+  tourLine: '퍼트 방향', tourPace: '퍼트 세기', tourPutt: '퍼트', tourNext: '다음으로',
+  tourReviewHole: '홀 선택', tourReviewStage: '단계 선택', tourReviewMotion: '궤적 재생',
+  tourReviewTrain: '추천 훈련',
 }))
 function caption(attrs) {
   if (attrs['data-do'] === 'fieldAim') return attrs['data-n'] === '-2' ? '←' : attrs['data-n'] === '2' ? '→' : undefined
@@ -91,11 +100,11 @@ function node(n, layout, labels, parentId) {
   // Share one caption across a button and its first text span in this event
   // only. No references to earlier nodes, users or sessions are retained.
   let label = labels.get(parentId)
-  if (n.tagName === 'button' && n.attributes) {
+  if ((n.tagName === 'button' || n.tagName === 'summary') && n.attributes) {
     const text = caption(n.attributes)
     label = text ? { text } : undefined
   }
-  if (label && ['button', 'span', 'b', 'strong'].includes(n.tagName)) labels.set(n.id, label)
+  if (label && ['button', 'summary', 'span', 'b', 'strong'].includes(n.tagName)) labels.set(n.id, label)
   if (n.attributes) n.attributes = attributes(n.attributes, layout, n.tagName)
   if ('textContent' in n) n.textContent = masked(n.textContent)
   if (label?.text && n.type === 3 && n.textContent?.includes('*')) {

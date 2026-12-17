@@ -44,7 +44,7 @@
 
 ## 이벤트 관리
 
-`analytics/events.json`의 `defined`에는 실제 호출과 허용 목록이 모두 있는 125개 이름이 있다. 배포와 실제 수신은 따로 확인한다. `planned`는 검토 중인 앱 이벤트 후보로 이 테스트의 수집 범위에서 제외한다. 실험과 가이드·설문은 아래의 SDK 기본 이름을 사용한다. 화면에 없던 광고의 노출이나 권한 없는 계정 동작을 집계하지 않는다. `proposedProperties`는 후보이고 허용 속성은 `analytics/properties.json`에 정의한다.
+`analytics/events.json`의 `defined`에는 실제 호출과 허용 목록이 모두 있는 152개 이름이 있다. 배포와 실제 수신은 따로 확인한다. `planned`는 검토 중인 앱 이벤트 후보로 이 테스트의 수집 범위에서 제외한다. 실험과 가이드·설문은 아래의 SDK 기본 이름을 사용한다. 화면에 없던 광고의 노출이나 권한 없는 계정 동작을 집계하지 않는다. `proposedProperties`는 후보이고 허용 속성은 `analytics/properties.json`에 정의한다.
 
 - `service_opened`는 페이지에서 처음으로 전송에 동의한 상태가 확인된 시점이다. `session_started`는 새 페이지와 30분 이상 활동이 없던 뒤 첫 활동에 기록한다. 연결한 비회원의 공통 기기 ID는 여러 세션에 나타날 수 있다. 회원 유지율, 비회원 세션 수, 연결된 임시 기기 수를 분리한다.
 - `screen_viewed`와 `screen_exited`는 화면이 실제 전환될 때 기록한다. 같은 화면의 재렌더링을 반복 집계하지 않는다. `control_activated`는 사용자가 조작한 사실만 기록한다. 시간이 지났어도 받지 않은 훈련과 실제 수령을 구분한다.
@@ -73,6 +73,30 @@ v39부터 `match_hole_played`는 내 홀 결과를 기기에 저장했을 때, `
 - `match_setup_viewed` → `decisive_shot_played` → `match_plan_submitted`로 작전 대결의 설정, 동점에 대비한 샷, 제출을 구분한다. 한 번에 3홀을 제출하면 저장 성공 때 제출 1건과 홀 3건을 기록한다. 미리보기와 집중 취소는 저장한 공략에 포함하지 않는다. `link_round_completed`와 `online_round_completed`는 내 완주다. 서버 동기화는 `score_sync_finished`와 `score_sync_failed`로 따로 본다.
 - 과감한 공략의 비율은 공략 속성이 있는 저장 홀 중 `bold`의 비율로 계산한다. 이전 버전의 속성 없는 기록은 분리한다. 결과별 조회 수에는 같은 경기의 재열람이 포함되므로 이를 고유 경기 수와 실제 승률로 해석하지 않는다. 상대, 방 코드, 타수, 캐릭터의 성장 수치와 계정 간 대응표를 수집하지 않는다.
 - `friends`, `online_round`, `relay`, `field_duel`, `clubhouse`, `club_group`, `club_round`, `social`의 `screen_viewed`와 `screen_exited`를 비교한다. `control_activated`의 `screen_id`는 버튼을 누른 화면이다. 새로 열린 화면의 이벤트로 이동 성공을 확인한다.
+
+### 정규 18홀과 협동 미션
+
+v40부터 정규 18홀은 `tour_` 이벤트로 본다. 기존 3홀 대결, 개인 연습, 정규 대회 차트는 그대로 유지한다. 링크로 들어오거나 회원으로 전환한 경우에도 현재 참여가 유효한 시점부터 측정한다. 서비스 참여 화면의 노출과 선택은 기록하지 않는다.
+
+|확인할 행동|집계 방법|
+|---|---|
+|시작과 준비|`tour_lobby_viewed` → `tour_setup_viewed` → `tour_round_started`. 주특기를 실제로 바꾼 경우만 `tour_specialty_selected`를 기록한다. 기본값으로 시작해도 정상이다.|
+|홀 진행|`tour_shot_played`는 그린 공략을 저장한 홀마다 한 번이다. 파4·파5에서 공략 전까지 선수가 친 각 타를 따로 세지 않는다. `tour_read_opened`는 직접 퍼트 화면 진입이다. `tour_putt_played`는 첫 퍼트의 저장이고, 퍼트가 필요 없는 홀에서도 `tour_hole_completed`는 발생한다.|
+|재개와 완주|`tour_round_exited`는 미완주 경기에서 목록으로 돌아가거나 경기 창을 닫은 경우다. 브라우저 종료나 백그라운드 전환을 이탈로 추정하지 않는다. `tour_round_resumed`는 미완주 경기를 다시 열었을 때 기록한다. 18번째 홀 저장 후 `tour_round_completed`가 발생한다. 이전 라운드 열람에서 완주를 반복 집계하지 않는다.|
+|카드 전달|`tour_invite_created`는 카드가 만들어진 횟수다. 실제 공유 시도는 `control_activated`의 `screen_id=tour_share`와 `do:tourSend` 또는 `do:tourCopy`, 결과는 `share_finished`, `share_failed`, `share_cancelled`로 구분한다. 복사나 시스템 공유 성공으로 상대방 수신을 추정하지 않는다.|
+|받은 카드|`tour_invite_viewed` → `tour_invite_accepted`는 같은 코스의 준비 단계로 이동하거나 기존 경기에 카드를 반영한 경우다. 새 경기 저장은 별도로 확인한다. `tour_invite_declined`는 ‘나중에 하기’, `tour_invite_rejected`는 잘못된 링크다.|
+|오류와 제한|참가 조건 미충족은 `tour_entry_blocked`, 기기 기록 불러오기와 저장 실패는 각각 `tour_load_failed`, `tour_save_failed`다. 충돌한 저장을 성공으로 세지 않는다.|
+|결과와 복기|`tour_result_viewed`는 스코어카드를 열 때마다, `tour_comparison_viewed`는 두 사람의 완료 기록을 비교할 때만 발생한다. `tour_review_viewed` → `tour_trajectory_replayed`는 복기에서 ‘다시 보기’를 실행한 경우로 동작 줄이기의 정지 화면도 포함한다. SDK 녹화 상태는 `replay_started`로 확인한다.|
+|훈련과 성향|`tour_training_opened` → `training_started` → `training_claimed`로 추천 화면에서 훈련까지 이어지는지 확인한다. `tour_dna_viewed`는 성향 화면 진입이다. 칭호, 추천 내용과 개인 기록은 제외한다.|
+|모임 협동|`club_group_viewed` → `club_mission_viewed` → `control_activated`의 `do:onlineCreate` → `match_created`로 확인한다. `club_mission_achieved_viewed`는 현재 주의 목표 달성 표시가 절반 이상 보인 횟수다. 진행도는 기기에 남은 온라인 3홀 완주 카드로 다시 계산하고 한국 시간 월요일에 주가 바뀐다.|
+
+다음 속성은 지정한 이벤트에서만 사용한다.
+
+- `tour_type`은 준비·시작·완주 시점의 경기 종류다. `daily`는 오늘의 코스이며 친구 카드로 참여해도 동일하다. 일반 코스는 상대 카드가 연결되면 `friendly`, 없으면 `career`다. 진행 중에 친구 카드를 연결할 수 있어 경기 종류가 달라질 수 있다.
+- `hole_index`는 공략·퍼트·홀 저장 때 1부터 18까지의 홀 번호다. `half`는 해당 홀의 전반(`front`)과 후반(`back`)을 구분한다. 나가기와 이어 치기에서는 다음에 칠 홀을 기준으로 하므로 9홀을 마치고 쉬면 후반이다. `par`는 공략 시 해당 홀의 기준 타수 3, 4, 5 중 하나다. `shot_route`는 공략 저장 때 선택한 안전 경로 `safe`, 공격 경로 `attack`, 경로 선택이 없는 파3의 `none`이다. 공격 경로 비율의 분모에서는 파3를 뺀다. `putt_mode`는 직접 치면 `direct`, 선수에게 맡기면 `auto`다.
+- `result_band`는 비교한 경기의 동점 규정까지 적용한 내 결과 `win`, `tie`, `loss` 중 하나다. 승패별 조회 수에는 재열람이 포함된다. 고유 경기 수나 실제 승률을 뜻하지 않는다. 모임별 달성 횟수나 초대별 참가율도 식별자를 연결해 추정하지 않는다.
+- 이탈을 살필 때는 홀 번호별로 공략 저장과 홀 완료, 다음 홀 진입 전 나가기와 이어 치기 건수를 함께 비교한다. 같은 사람이 여러 경기를 열 수 있으므로 건수 차이만으로 포기한 경기 수를 계산하지 않는다.
+- 조작은 `tour_hub`, `tour_setup`, `tour_play`, `tour_board`, `tour_share`, `tour_invite`, `tour_review`, `tour_dna`, `club_mission` 화면별로 구분한다. 버튼의 고정 ID만 허용하고 구질·조준·세기·궤적, 공유 주소, 홀별 원점수와 친구 정보는 보내지 않는다.
 
 ### 함께 치기와 재방문
 

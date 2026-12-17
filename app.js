@@ -543,6 +543,7 @@ function menuBack() {
 let canClose = true
 popup.addEventListener('close', () => {
   if (!popup.open) {
+    TourView.exit()
     stopMilestones()
     menuTrail.length = 0
     SwingStudio.stop()
@@ -1235,6 +1236,9 @@ const actions = {
   ...FriendlyView.actions,
   ...Relay.actions,
   ...FieldDuel.actions,
+  ...TourView.actions,
+  ...TourPlay.actions,
+  ...TourReview.actions,
   ...OnlineView.actions,
   ...MemberView.actions,
   ...SocialView.actions,

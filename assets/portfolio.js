@@ -6,7 +6,10 @@ const GolfPortfolio = (() => {
   const menus = {
     '#membership': 'membership', '#social': 'social', '#online-room': 'online_round',
     '#field-duel': 'field_duel', '#relay': 'relay', '#club-round': 'club_round',
-    '#club-group': 'club_group', '#clubhouse': 'clubhouse',
+    '#club-mission': 'club_mission', '#club-group': 'club_group', '#clubhouse': 'clubhouse',
+    '#tour-review': 'tour_review', '#tour-dna': 'tour_dna', '#tour-play': 'tour_play',
+    '#tour-setup': 'tour_setup', '#tour-board': 'tour_board', '#tour-invite': 'tour_invite',
+    '#tour-share': 'tour_share', '#tour-hub': 'tour_hub',
     '#play-styles': 'play_styles',
     '#friendly': 'friends', '#training': 'training', '.induction': 'induction',
     '#today-tasks': 'tasks', '.record-menu': 'records', '.growth-heading': 'growth',
@@ -16,9 +19,20 @@ const GolfPortfolio = (() => {
     '[data-do=roll]': 'tournament', '[data-do=choice]': 'choice',
     '[data-do=pickLife]': 'activity', '[data-do=storyPage]': 'story',
   }
+  const progress = { half: ['front', 'back'], hole_index: Array.from({ length: 18 }, (_, i) => i + 1) }
+  const tourType = { tour_type: ['career', 'daily', 'friendly'] }
   const product = {
     service: 'golfer-maker', path: '/golfer_maker/',
     eventOptions: {
+      tour_setup_viewed: tourType,
+      tour_round_started: tourType,
+      tour_round_completed: tourType,
+      tour_round_exited: progress,
+      tour_round_resumed: progress,
+      tour_hole_completed: progress,
+      tour_shot_played: { ...progress, par: [3, 4, 5], shot_route: ['safe', 'attack', 'none'] },
+      tour_putt_played: { ...progress, putt_mode: ['direct', 'auto'] },
+      tour_comparison_viewed: { result_band: ['win', 'tie', 'loss'] },
       match_hole_played: {
         mode: ['link', 'online'], strategy: ['safe', 'bold'],
         use_focus: [false, true], match_rules: ['legacy', 'course'],
@@ -45,6 +59,12 @@ const GolfPortfolio = (() => {
       friend_request_sent friend_request_seen friend_accepted friendship_confirmed friend_relation_changed
       match_created match_invitation_sent match_invite_viewed match_joined match_hole_played link_round_completed
       rematch_started rivalry_viewed clubhouse_viewed club_group_viewed club_round_viewed
+      club_mission_viewed club_mission_achieved_viewed
+      tour_lobby_viewed tour_setup_viewed tour_specialty_selected tour_invite_created tour_invite_viewed
+      tour_invite_accepted tour_invite_declined tour_invite_rejected tour_entry_blocked tour_load_failed tour_save_failed
+      tour_round_started tour_round_resumed tour_round_exited tour_round_completed tour_result_viewed tour_comparison_viewed
+      tour_shot_played tour_read_opened tour_putt_played tour_hole_completed
+      tour_review_viewed tour_trajectory_replayed tour_training_opened tour_dna_viewed
       match_setup_viewed match_plan_submitted match_result_viewed membership_offer_viewed membership_offer_opened
       membership_created membership_activated
       relay_started relay_shot_saved relay_completed relay_loan_created relay_link_accepted relay_save_failed
@@ -60,7 +80,11 @@ const GolfPortfolio = (() => {
       do:confirm do:dayReport do:dayTab do:dreams do:edit do:editFavorite do:equip do:filmYear do:friendCopy
       do:friendDelete do:friendFocus do:friendJoin do:friendMerge do:friendPaste do:friendPlay do:friendRead
       do:friendRemove do:friendRoom do:friendSend do:friendShare do:friendStart do:friends do:gateCopy
-      do:clubhouse do:clubGroup do:clubRound do:socialClub do:socialRelay do:socialResume
+      do:clubhouse do:clubGroup do:clubRound do:clubMission do:socialClub do:socialRelay do:socialResume
+      do:tourHub do:tourScorecard do:tourDetails do:tourSetup do:tourStyle do:tourStart do:tourResume do:tourBoard do:tourShare do:tourCopy
+      do:tourAccept do:tourDecline do:tourReview do:tourDNA do:tourSend
+      do:tourRoute do:tourClub do:tourShape do:tourAim do:tourStrike do:tourRead do:tourLine do:tourPace do:tourPutt do:tourNext
+      do:tourReviewHole do:tourReviewStage do:tourReviewMotion do:tourReviewTrain
       do:friendSetup do:friendCourse do:friendDuel do:friendPlan do:friendPlanFocus do:friendSubmit do:memberBenefits
       do:relay do:relayNew do:relayPlay do:relayResume do:relayNext do:relayShare do:relayCopy
       do:relayPaste do:relayRead do:relayAccept do:relayDecline

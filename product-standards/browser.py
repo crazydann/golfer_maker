@@ -107,6 +107,8 @@ def capture_bindings(browser, bindings):
         ConsentForm(page).save()
         for key, binding in bindings:
             exercise_capture(page, receiver, key, binding)
+        if any(key == "do:tourStart" for key, _ in bindings):
+            exercise_tour(page, receiver)
     finally:
         context.close()
 
@@ -138,6 +140,77 @@ def exercise_capture(page, receiver, key, binding):
     assert len(receiver.properties(name)) == 1, (key, name, receiver.properties(name))
     assert not receiver.errors, (key, receiver.errors)
     print("Verified HTTP V2", binding["screen"], key, "→", name)
+
+
+def exercise_tour(page, receiver):
+    """Verify saved gameplay, duplicate taps, card reads and failures on HTTP V2."""
+    from capture import until
+    stage = staged("analytics/stages/duels.js").read_text(encoding="utf-8")
+    # In addition to the trusted taps above, run a whole seeded round with
+    # the same adapter. Repeating an action after a save must have no effect.
+    receiver.events.clear()
+    page.evaluate(stage, "tourInvite")
+    result = page.evaluate("""() => {
+      const a = TourView.actions, p = TourPlay.actions
+      a.tourAccept()
+      a.tourStart()
+      a.tourStart()
+      for (let i = 0; i < 18; i++) {
+        if (i % 2 && document.querySelector('[data-do=tourRoute]')) p.tourRoute(1)
+        p.tourStrike()
+        p.tourStrike()
+        const direct = i % 2 && TourView.current().holes[i].green.distance > 0
+        if (direct) p.tourRead()
+        p.tourPutt(direct)
+        p.tourPutt(direct)
+        if (i === 8) {
+          a.tourHub()
+          if (!$('tour-hub')) throw Error('Missing tour lobby')
+          a.tourResume(0)
+        }
+        p.tourNext()
+      }
+      return $('tour-board').dataset.result
+    }""")
+    props = receiver.properties
+    until(page, lambda: props("tour_comparison_viewed") and len(props("tour_hole_completed")) >= 18,
+          "Missing persisted tour outcomes")
+    for name in ["tour_setup_viewed", "tour_round_started", "tour_round_completed"]:
+        assert [p["tour_type"] for p in props(name)] == ["friendly"], (name, props(name))
+    for name in ["tour_invite_viewed", "tour_invite_accepted", "tour_result_viewed"]:
+        assert len(props(name)) == 1, name
+    assert [p["result_band"] for p in props("tour_comparison_viewed")] == [result]
+    for name in ["tour_shot_played", "tour_hole_completed"]:
+        assert sorted(p["half"] for p in props(name)) == ["back"] * 9 + ["front"] * 9
+        assert sorted(p["hole_index"] for p in props(name)) == list(range(1, 19))
+    for name in ["tour_round_exited", "tour_round_resumed"]:
+        assert [(p["half"], p["hole_index"]) for p in props(name)] == [("back", 10)]
+    for p in props("tour_shot_played"):
+        expected = "none" if p["par"] == 3 else "safe" if p["hole_index"] % 2 else "attack"
+        assert p["shot_route"] == expected
+    assert sum(p["par"] for p in props("tour_shot_played")) == 72
+    assert {p["putt_mode"] for p in props("tour_putt_played")} == {"direct", "auto"}
+    assert not props("tour_save_failed") and not props("tour_load_failed")
+
+    # Change storage from under a draft, then try malformed data and a
+    # card for a previous day without any matching round on this device.
+    receiver.events.clear()
+    page.evaluate(stage, "tourSetup")
+    page.evaluate("""() => {
+      const key = TourBook.storageKey()
+      localStorage.setItem(key, '[]')
+      TourView.actions.tourStart()
+      localStorage.setItem(key, 'unreadable')
+      TourView.actions.tourHub()
+      TourView.fromLink('#tour=invalid')
+    }""")
+    page.evaluate(stage, "tourExpired")
+    for name in ["tour_save_failed", "tour_load_failed", "tour_invite_rejected", "tour_entry_blocked"]:
+        until(page, lambda: props(name), name)
+        assert len(props(name)) == 1
+    assert not props("tour_round_started") and not props("tour_invite_accepted")
+    assert not receiver.errors, receiver.errors
+    print("Verified HTTP V2 tour · 18 holes, par 72, comparison and storage/link failures")
 
 
 def main():

@@ -25,6 +25,56 @@ const ClubCup = (() => {
     return [...byRoster.values()]
   }
 
+  // Keep week order stable. Past honors are rebuilt from the same confirmed
+  // cards as the cup, so changing an old challenge would rewrite club history.
+  const missions = [
+    {
+      name: '파 행진', rule: '파나 버디를 잡을 때마다 1점', quota: 4,
+      points: p => p.scores.filter(n => n <= 0).length,
+    },
+    {
+      name: '공략 바꾸기', rule: '한 경기에서 안전과 과감을 모두 쓰면 1점', quota: 1,
+      points: p => Number(p.picks.includes(0) && p.picks.includes(1)),
+    },
+    {
+      name: '동반 세이브', rule: '같은 홀에서 두 명 이상이 파나 버디를 잡으면 성공한 사람마다 1점', quota: 3,
+      points: (p, team) => p.scores.filter((n, i) =>
+        n <= 0 && team.some(mate => mate !== p && mate.scores[i] <= 0)).length,
+    },
+    {
+      name: '집중의 한 타', rule: '집중을 쓴 홀에서 파나 버디를 잡으면 1점', quota: 1,
+      points: p => Number(p.focus >= 0 && p.scores[p.focus] <= 0),
+    },
+  ]
+  const honors = [
+    { weeks: 1, name: '첫 호흡' }, { weeks: 2, name: '찰떡 호흡' },
+    { weeks: 4, name: '환상의 팀' }, { weeks: 6, name: '명예의 동반자' },
+  ]
+  const challenge = week => missions[week % missions.length]
+  const thisWeek = now => challenge(calendar(now).week)
+
+  function cooperation({ members, rounds }, now) {
+    const { week } = calendar(now)
+    function progress(w) {
+      const { name, rule, quota, points } = challenge(w)
+      const cards = rounds.filter(r => r.week === w).map(r => r.entry.players)
+      const contributions = members.map(id => ({
+        id, points: sum(cards.map(team => points(team[id], Object.values(team)))),
+      }))
+      const total = sum(contributions.map(c => c.points))
+      const goal = quota * members.length
+      const contributors = contributions.filter(c => c.points).length
+      return { week: w, name, rule, goal, total, contributions, contributors,
+        achieved: total >= goal && contributors === members.length }
+    }
+    const current = progress(week)
+    const completed = [...new Set(rounds.map(r => r.week))].filter(w => w <= week)
+      .map(w => w === week ? current : progress(w)).filter(m => m.achieved)
+    const honor = honors.filter(h => completed.length >= h.weeks).at(-1)
+    const nextHonor = honors.find(h => completed.length < h.weeks)
+    return { current, completed, honor, nextHonor, honors, next: challenge(week + 1) }
+  }
+
   function standings(members, rounds, weeks = 3) {
     if (!rounds.length) return []
     const table = members.map(id => {
@@ -95,7 +145,7 @@ const ClubCup = (() => {
       }),
     }
   }
-  return { groups, season, round }
+  return { groups, season, round, cooperation, thisWeek }
 })()
 if (typeof module !== 'undefined') module.exports = ClubCup
 
@@ -519,12 +569,14 @@ const Clubhouse = (() => {
   // Buttons carry transient indexes only, never a room token or member UID.
   let groupKeys = [], selection, roundTokens = []
   const dayLabel = entry => g.life.dateInfo(g.life.koreaDay(entry.updated)).md
-  const locality = () => `<small>이 기기에 남은 온라인 경기 최대 ${OnlineBook.limit}개를 마지막 반영일(한국 시간)로 집계해요. 추가 참가나 기록 삭제에 따라 순위가 달라질 수 있어요.</small>`
+  const locality = () => `<small>이 기기에 보관된 온라인 경기 최대 ${OnlineBook.limit}개를 마지막 반영일(한국 시간)로 집계해요. 기기별 반영일과 추가 참가, 기록 삭제에 따라 순위와 칭호가 달라질 수 있어요.</small>`
   const groupBack = '<button class="friend-exit" data-do="clubhouse">모임 목록으로</button>'
-  function createRound() {
+  const backToGroup = () => `<button class="secondary full" data-do="clubGroup" data-n="${selection}">모임 기록으로</button>`
+  const onlineList = () => `<button class="secondary full" data-do="online" data-task="${OnlineView.pending() ? 'friends' : 'none'}">온라인 경기 목록</button>`
+  function createRound(offerList = true) {
     if (!OnlineSync.configured()) return '<p>온라인 연결을 준비 중이에요. 저장한 기록은 볼 수 있어요.</p>'
     if (OnlineSync.rooms().length >= OnlineBook.limit)
-      return '<p>보관함이 가득 찼어요. 온라인 경기 목록에서 지난 경기를 정리하면 새 경기를 열 수 있어요.</p>'
+      return `<p>보관함이 가득 찼어요. 지난 경기를 정리하면 새 경기를 열 수 있어요.</p>${offerList ? onlineList() : ''}`
     return `<button class="primary" data-do="onlineCreate">정기전 열기 ${icon('arrow', 19)}</button>
       <small>참가하면 익명 ID와 선수 이름·외형·레벨, 홀별 공략·점수를 Firebase에 저장해요. 초대 링크를 가진 사람은 경기 기록을 볼 수 있어요.</small>`
   }
@@ -537,25 +589,35 @@ const Clubhouse = (() => {
     const groups = ClubCup.groups(OnlineSync.rooms())
     groupKeys = groups.map(group => group.key)
     roundTokens = []
-    if (!groups.length) return '<h4>첫 모임 만들기</h4>'
+    if (!groups.length) return OnlineSync.rooms().length
+      ? '<h4>첫 모임 진행 중</h4><p>온라인 경기 목록에서 친구를 초대하거나 남은 홀을 이어 치세요. 참가자 모두 3홀을 마치면 여기에 기록이 쌓여요.</p>'
+      : '<h4>첫 모임 만들기</h4><p>정기전을 열고 <b>친구 초대하기</b>로 링크를 보내세요. 2명 이상이 각자 3홀을 마치면 모임이 생겨요.</p>'
     return '<h4>내 모임</h4>' + groups.map((group, i) => {
       const label = labels(group)
+      const { current, honor } = ClubCup.cooperation(group, Date.now())
       return `<button class="cup-link" data-do="clubGroup" data-n="${i}">
         <span class="amp-private"><b>${group.members.filter(id => id !== group.uid).map(label).join(' · ')}</b>
-        <small>${group.members.length}인 · ${group.rounds.length}경기 · 최근 ${dayLabel(group.rounds[0].entry)}</small></span>
+        <small>${group.members.length}인 · ${group.rounds.length}경기 · 최근 ${dayLabel(group.rounds[0].entry)}</small>
+        <small class="cup-status">협동 ${missionStatus(current)}${honor ? ' · ' + honor.name : ''}</small></span>
         ${icon('chevron', 17)}</button>`
     }).join('')
   }
+  function missionStatus(m) {
+    if (m.achieved) return '달성'
+    if (m.total >= m.goal) return `참여 ${m.contributors} / ${m.contributions.length}명`
+    return `${m.total} / ${m.goal}점`
+  }
   function open() {
     const snapshot = OnlineSync.rooms()
+    const mission = ClubCup.thisWeek(Date.now())
     show('클럽하우스', `<section id="clubhouse">
-      <div class="friend-cover" data-course="1"><small>주간 정기전 · 2~4인</small>
-      <h3>우리 모임, 이번 주 한 판</h3>
-      <p>같은 친구들과 3홀을 끝내면 모임 기록과 월례회 순위가 쌓여요.</p></div>
+      <div class="friend-cover" data-course="1"><small>이번 주 협동 미션 · 2~4인</small>
+      <h3>${mission.name}</h3>
+      <p>${mission.rule}. 모두 1점 이상 보태서 팀 목표를 채워 보세요.</p>
+      <small>2인 ${mission.quota * 2}점 · 3인 ${mission.quota * 3}점 · 4인 ${mission.quota * 4}점</small></div>
       <div id="cup-list">${groupLinks()}</div>
-      <p>정기전을 열고 친구에게 링크를 보내세요. 각자 편할 때 치면 돼요. 4인 베스트볼은 참가 순서 1·3번 대 2·4번이에요.</p>
-      ${createRound()}
-      <button class="secondary full" data-do="online" data-task="${OnlineView.pending() ? 'friends' : 'none'}">온라인 경기 목록</button>
+      ${createRound(false)}${onlineList()}
+      <p>같은 멤버로 다시 치면 협동 점수와 월례회 기록이 쌓여요. 4인 베스트볼은 참가 순서 1·3번 대 2·4번이에요.</p>
       ${SocialView.link()}${locality()}
       <button class="friend-exit" data-do="friends" data-task="none">친구 대결로 돌아가기</button>
       </section>`)
@@ -575,7 +637,9 @@ const Clubhouse = (() => {
     roundTokens = group.rounds.map(r => r.entry.token)
     const label = labels(group)
     const names = rows => rows.map(row => label(row.id)).join(' · ')
-    const cup = ClubCup.season(group, Date.now())
+    const now = Date.now()
+    const cup = ClubCup.season(group, now)
+    const { current } = ClubCup.cooperation(group, now)
     const roundLink = ({ entry }, i) => `<button class="cup-link" data-do="clubRound" data-n="${i}">
       <span class="amp-private">${dayLabel(entry)} · 제${group.rounds.length - i}경기
       ${i ? '' : '<small>최근 베스트볼 · 스킨스 복기</small>'}</span>
@@ -588,6 +652,10 @@ const Clubhouse = (() => {
       <div class="friend-cover amp-private" data-course="2">
         <small>${group.members.length}인 모임 · ${group.rounds.length}경기</small>
         <h3>${group.members.map(label).join(' · ')}</h3></div>
+      <button class="cup-link cup-coop" data-do="clubMission">
+        ${icon('pair', 24)}<span><b>이번 주 협동 · ${current.name}</b>
+        <small class="amp-private">${missionStatus(current)} · 기여도와 팀 칭호 보기</small></span>${icon('chevron', 17)}
+      </button>
       ${roundLink(group.rounds[0], 0)}
       <h4>이번 주 정기전</h4><small>월요일부터 일요일까지 개인별 최고 3홀 성적</small>
       ${board(cup.weekly)}
@@ -607,6 +675,48 @@ const Clubhouse = (() => {
       <p>다시 같은 멤버를 초대하면 다음 경기로 이어져요. 4인 팀은 참가 순서 1·3번과 2·4번이에요.</p>
       ${createRound()}${groupBack}</div></section>`)
     usage.record('club_group_viewed')
+  }
+  function clubMission() {
+    const group = currentGroup(selection)
+    if (!group) return open()
+    const label = labels(group)
+    const { current, completed, honor, nextHonor, honors, next } = ClubCup.cooperation(group, Date.now())
+    const { week, name, rule, goal, total, achieved, contributors, contributions } = current
+    const missing = contributions.length - contributors
+    const remaining = Math.max(goal - total, missing)
+    const hint = achieved ? '이번 주 목표 달성! 함께 메달을 땄어요.'
+      : `앞으로 ${remaining}점 더 모아요. ${missing ? '아직 점수가 없는 멤버도 1점씩 보태 주세요.' : '누가 득점해도 좋아요.'}`
+    const monday = w => g.life.dateInfo(w * 7 - 3).md
+    show('협동 미션', `<section id="clubhouse"><div id="club-mission">
+      <div class="friend-cover" data-course="1">
+        <small>${monday(week)} ~ ${g.life.dateInfo(week * 7 + 3).md} · 한국 시간</small>
+        <h3>${name}</h3><p>${rule}</p></div>
+      <div class="cup-honors cup-points amp-private">
+        <div><strong>팀 ${total} / ${goal}점</strong><span>${contributors} / ${contributions.length}명 기여</span></div>
+        <progress max="${goal}" value="${Math.min(total, goal)}" aria-label="팀 점수"></progress>
+        <p class="cup-verdict">${hint}</p>
+        <ul>${contributions.map(c => `<li><span>${label(c.id)}</span><b>${c.points}점</b></li>`).join('')}</ul>
+      </div>
+      <small>모두 1점 이상 기여하고 합계가 목표에 닿으면 매주 메달 한 개를 받아요. 전원이 3홀을 마친 경기만 합산해요.</small>
+      <h4>우리 팀 칭호</h4>
+      <div class="cup-honors amp-private">
+        <ol class="cup-badges" aria-label="칭호에 필요한 메달 수">
+          ${honors.map(h => `<li class="${completed.length >= h.weeks ? 'earned' : ''}"
+            aria-label="${h.weeks}개 · ${h.name} ${completed.length >= h.weeks ? '달성' : '도전 중'}">
+            ${icon('medal', 22)}${h.weeks}개</li>`).join('')}
+        </ol>
+        <p><strong>${honor?.name ?? '첫 메달 도전 중'} · 메달 ${completed.length}개</strong>
+        <small>${nextHonor ? `${nextHonor.weeks - completed.length}개 더 모으면 ‘${nextHonor.name}’` : '가장 높은 칭호를 얻었어요.'}</small></p>
+        ${completed.map(m => `<small>${monday(m.week)} 주간 · ${m.name}</small>`).join('')}
+      </div>
+      <p>다음 월요일부터 ‘${next.name}’<small>${next.rule}</small></p>
+      <p>같은 친구들을 초대하면 각자 편할 때 이어갈 수 있어요.</p>
+      ${createRound()}${backToGroup()}
+      ${locality()}
+    </div></section>`)
+    if (!document.hidden) usage.record('club_mission_viewed')
+    if (achieved) observeMilestone(popup.querySelector('.cup-verdict'), $('club-mission'),
+      () => usage.record('club_mission_achieved_viewed'))
   }
   function clubRound(index) {
     const group = currentGroup(selection)
@@ -639,7 +749,7 @@ const Clubhouse = (() => {
       <div class="cup-honors amp-private">${seats.slice().sort((a, b) => flags.get(b.id) - flags.get(a.id)).map(p =>
         `<p>${name(p)} · ${flags.get(p.id)}개</p>`).join('')}
         ${carry ? `<small>마지막 홀까지 남은 ${carry}개는 이 경기에서 소멸해요.</small>` : ''}</div>
-      <button class="secondary full" data-do="clubGroup" data-n="${selection}">모임 기록으로</button>
+      ${backToGroup()}
       </div></section>`)
     usage.record('club_round_viewed')
   }
@@ -652,6 +762,6 @@ const Clubhouse = (() => {
     badge,
     metres,
     trip: (i, duo) => near({ i, duo }),
-    actions: { clubhouse: open, clubGroup, clubRound, near: () => near(), markers: collection, equip },
+    actions: { clubhouse: open, clubGroup, clubMission, clubRound, near: () => near(), markers: collection, equip },
   }
 })()

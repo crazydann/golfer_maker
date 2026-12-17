@@ -71,16 +71,17 @@ const FriendlyView = (() => {
   }
 
   function pending() {
-    return SocialView.pending() || OnlineView.pending() || Relay.pending() || book.some(remaining) || FieldDuel.returning()
+    return SocialView.pending() || OnlineView.pending() || Relay.pending() || TourView.pending() || book.some(remaining) || FieldDuel.returning()
   }
   function teaser() {
     if (SocialView.pending()) return SocialView.teaser()
     if (OnlineView.pending()) return OnlineView.teaser()
+    if (TourView.pending()) return '정규 18홀 · 코스 열기'
     const open = book.find(remaining)
     if (open) return open.me.playoff !== undefined ? '3홀 작전 정하기' : `${open.me.scores.length + 1}번 홀 이어하기`
     if (Relay.pending()) return '릴레이 이어 치기'
     if (FieldDuel.returning()) return '오늘의 나라면? · 첫 도전'
-    if (!book.length) return '3홀 · 2~4명'
+    if (!book.length) return '정규 18홀 · 빠른 3홀'
     return book[0].others.length ? '순위표 보기' : '친구 초대하기'
   }
   function link() {
@@ -109,19 +110,23 @@ const FriendlyView = (() => {
     const rooms = [...book.filter(remaining), ...book.filter((r) => !remaining(r))]
     panel('친구 대결', `
       <div class="friend-cover">
-        <small>협력과 대결 · 2~4명</small>
+        <small>친구와 협력 · 개인 대결</small>
         <h3>친구와 한 라운드</h3>
         <div class="friend-player">${face(state.player)}<b>${playerName()} · Lv.${g.level(state)}</b></div>
       </div>
       ${rooms.length && remaining(rooms[0]) ? cardList(rooms[0]) : ''}
+      <button class="tv-entry" data-do="tourHub" data-task="${TourView.pending() ? 'friends' : 'none'}">
+        <span><b>정규 18홀</b><small>파72 · 내 골퍼와 오늘의 코스</small></span>${icon('chevron', 20)}
+      </button>
       <div class="friend-hub">
         <button data-do="relay" data-task="${Relay.pending() ? 'friends' : 'none'}"><b>릴레이 골프</b><small>${Relay.pending() ? '내 차례 이어 치기' : '한 공을 번갈아 치기'}</small></button>
         <button data-do="fieldDaily" data-task="${FieldDuel.returning() ? 'friends' : 'none'}"><b>오늘의 나라면?</b><small>${FieldDuel.pending() ? '같은 조건으로 한 샷' : '오늘의 기록 확인'}</small></button>
         <button data-do="fieldDuel" data-n="0"><b>공략 연습</b><small>클럽 선택과 구질</small></button>
-        <button data-do="clubhouse"><b>클럽하우스</b><small>우리 모임의 월례회</small></button>
+        <button data-do="clubhouse"><b>클럽하우스</b><small>주간 협동과 월례회</small></button>
       </div>
       ${SocialView.link()}
       ${OnlineView.link()}
+      <h3 class="friend-sub">빠른 대결 <small>3홀 · 2~4명</small></h3>
       ${rooms.length ? remaining(rooms[0]) ? '' : cardList(rooms[0]) :
         '<p>먼저 3홀을 치고 친구에게 링크를 보내세요. 같은 코스에서 합계 타수가 적은 선수가 이겨요.</p>'}
       ${full ? '<p>경기 보관함이 가득 찼어요. 지난 경기를 열어 삭제하면 새로 시작할 수 있어요.</p>'
@@ -488,11 +493,12 @@ const FriendlyView = (() => {
   function paste() {
     panel('링크 입력', `
       <label for="friend-input">친구가 보낸 초대 또는 결과 링크</label>
-      <textarea rows="3" id="friend-input" maxlength="512" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="여기에 붙여 넣으세요"></textarea>
+      <textarea rows="3" id="friend-input" maxlength="4096" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="여기에 붙여 넣으세요"></textarea>
       <p id="friend-error" role="alert" hidden></p>
       <button class="primary" data-do="friendRead">스코어카드 확인 ${icon('arrow', 21)}</button>${lobbyButton}`)
   }
   function read() {
+    if (TourView.fromLink($('friend-input').value)) return
     if (Relay.fromLink($('friend-input').value)) return
     if (InviteGate.fromLink($('friend-input').value)) return
     const token = OnlineBook.token($('friend-input').value)
@@ -560,11 +566,14 @@ const FriendlyView = (() => {
   }
 
   function welcome() {
+    if (location.hash.startsWith('#tour=')) return `<div class="friend-welcome">정규 18홀 초대가 왔어요. 선수를 만들면 친구의 카드가 열려요.${InviteGate.guide(location.hash)}</div>`
     if (location.hash.startsWith('#relay=')) return '<p class="friend-welcome">릴레이 골프 초대가 왔어요. 선수를 만들면 이어서 열려요.</p>'
     return InviteGate.banner()
   }
   function receive() {
     if (popup.open) return
+    const tour = location.hash.startsWith('#tour=')
+    if (tour && !creating) return TourView.receive()
     if (location.hash.startsWith('#relay=') && !creating) return Relay.receive()
     if (location.hash === '#firebase') {
       history.replaceState(history.state, '', location.pathname + location.search)
@@ -572,7 +581,7 @@ const FriendlyView = (() => {
     }
     if (InviteGate.pendingFriend() && !creating && state.phase === 'plan') return InviteGate.receiveFriend()
     const match = location.hash.startsWith('#match=')
-    if (!match && !location.hash.startsWith('#relay=') && !location.hash.startsWith('#friends=') && !InviteGate.pendingFriend()) return
+    if (!match && !tour && !location.hash.startsWith('#relay=') && !location.hash.startsWith('#friends=') && !InviteGate.pendingFriend()) return
     if (creating) {
       const builder = document.querySelector('#creator .builder')
       if (!builder) return
@@ -596,6 +605,7 @@ const FriendlyView = (() => {
     window.addEventListener('hashchange', receive)
     popup.addEventListener('close', receive)
     window.addEventListener('storage', (event) => {
+      if (event.key?.startsWith('gm-tour-1-') && !creating && state.phase === 'plan') schedule()
       if (event.key !== key && event.key !== null) return
       // A match in another tab cannot replace a decision on the screen.
       if (popup.open && $('friendly')) return

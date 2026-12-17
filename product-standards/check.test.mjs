@@ -73,6 +73,17 @@ test('invalid properties, destinations and duplicate event names fail', () => {
   for (const name of ['destination','duplicate event','user_email','phone','full_url']) assert.ok(errors.includes(name))
 })
 
+test('tour delivery allows only a reviewed source and the declared argument', () => {
+  const call = "usage.record('tour_setup_viewed', { tour_type: kind(draft) })"
+  const file = 'assets/tour-view.js'
+  assert.deepEqual(inventory({[file]: call}).problems, [])
+  assert.ok(inventory({'other.js': call}).problems.length)
+  assert.ok(inventory({[file]: "usage.record('tour_setup_viewed')"}).problems.length)
+  assert.ok(inventory({[file]: call.replace('kind(draft)', 'draft')}).problems.length)
+  assert.ok(inventory({[file]: call.replace('tour_setup_viewed', 'tour_invite_viewed')}).problems.length)
+  assert.ok(inventory({[file]: call + call}).problems.length)
+})
+
 test('design or logic changes need a filled review, docs alone do not', () => {
   const f = fixture()
   f.changes = ['style.css']

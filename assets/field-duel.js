@@ -128,7 +128,7 @@ const FieldDuel = (() => {
     if (lie === 'green') return 1 + 1 - Math.exp(-miss / (1.45 + p.touch * 0.015)) + 0.012 * miss
     return (lie === 'rough' ? 2.62 : lie === 'sand' ? 2.94 : 3.94) + miss * 0.012
   }
-  function forecast(player, hole, target) {
+  function forecast(player, hole, target, remaining = expected) {
     const stats = { green: 0, water: 0, sand: 0, rough: 0, strokes: 1 }
     for (let i = 0; i < 512; i++) {
       const theta = i * Math.PI * (3 - Math.sqrt(5))
@@ -137,7 +137,7 @@ const FieldDuel = (() => {
         const weight = (scale === 1 ? 1 - target.tail : target.tail) / 512
         const result = land(hole, target, scale * r * Math.cos(theta), scale * r * Math.sin(theta))
         stats[result.lie] += weight
-        stats.strokes += weight * expected(player, result)
+        stats.strokes += weight * remaining(player, result, i)
       }
     }
     return stats
@@ -191,7 +191,7 @@ const FieldDuel = (() => {
   }
 
   let current
-  function map(hole, t, result) {
+  function map(hole, t, result, { overlay, flight, farX = 0, farY = 0 } = {}) {
     const oval = ([x, y, rx, ry], attrs) =>
       `<ellipse cx="${x}" cy="${-y}" rx="${rx}" ry="${ry}" ${attrs}/>`
     const terrain = (points, name) => oval(points, `class="fd-${name}"`)
@@ -203,7 +203,7 @@ const FieldDuel = (() => {
     const width = Math.max(51, Math.abs(t.x) + 2 * t.sigmaX + 2, Math.abs(result?.x ?? 0) + 5)
     const height = Math.max(32, Math.abs(t.y) + 2 * t.sigmaY + 1,
       Math.abs(result?.y ?? 0) + 4, Math.abs(result?.startY ?? 0) + 2)
-    const edge = Math.max(width, height * 1.55)
+    const edge = Math.max(width, height * 1.55, Math.abs(farX) + 5, (Math.abs(farY) + 5) * 1.55)
     const point = result || t
     const contactX = result?.startX ?? t.x
     const contactY = result?.startY ?? t.y
@@ -212,8 +212,9 @@ const FieldDuel = (() => {
     const bottom = edge + contactY
     const path = `M ${contactX - slope * bottom + t.curve * (bottom / t.distance) ** 2} ${edge}
       Q ${contactX - slope * bottom / 2} ${bottom / 2 - contactY} ${contactX} ${-contactY}`
+    const roll = `M${contactX} ${-contactY}L${point.x} ${-point.y}`
     return `<svg class="fd-map" viewBox="${-edge} ${-edge / 1.55} ${edge * 2} ${edge * 2 / 1.55}"
-      role="img" aria-label="그린 위에서 본 핀과 벙커, 워터 해저드. 점선 타원은 공이 멈출 예상 범위">
+      role="img" aria-label="그린 위에서 본 핀과 벙커, 워터 해저드. ${overlay ? '공이 날아간 경로' : '점선 타원은 공이 멈출 예상 범위'}">
       <defs>
         <radialGradient id="fd-turf"><stop stop-color="#659e66"/><stop offset="1" stop-color="#1d543f"/></radialGradient>
         <radialGradient id="fd-tree" cx=".34" cy=".28" r=".65"><stop stop-color="#498052"/><stop offset=".8" stop-color="#174936"/><stop offset="1" stop-color="#0e352c"/></radialGradient>
@@ -241,15 +242,15 @@ const FieldDuel = (() => {
       ${terrain(hole.water, 'water')}${oval(hole.water, 'fill="url(#fd-wave)"')}
       <path d="M-44 25v2h10v-2" fill="none" stroke="white" stroke-width=".5"/>
       <text x="-39" y="24" fill="white" font-size="4" text-anchor="middle">10m</text>
-      ${oval([t.x, t.y, 2 * t.sigmaX, 2 * t.sigmaY], 'class="fd-zone"')}
+      ${overlay ? '' : `${oval([t.x, t.y, 2 * t.sigmaX, 2 * t.sigmaY], 'class="fd-zone"')}
       <path d="${path}" class="fd-arc ${result ? 'fd-hit' : 'fd-guide'}" pathLength="100"/>
       <g transform="translate(${t.x} ${-t.y})" stroke="#17372b" stroke-width=".6">
         <circle r="1.5" fill="#ffecad"/><path d="M-3 0H3M0 -3V3"/>
-      </g>
+      </g>`}
       <ellipse rx="1.4" ry=".9" fill="#1c3026"/><path d="M0 0V-9" stroke="#fff" stroke-width=".62"/>
       <path d="M0 -9v4l6 -2.2z" fill="#bd3732" stroke="#fff" stroke-width=".24"/>
-      ${result ? `<g class="fd-arrival">
-        <path d="M${contactX} ${-contactY}L${point.x} ${-point.y}" stroke="#183528" stroke-width=".6" stroke-dasharray=".8 .6"/>
+      ${overlay ? overlay(edge) : result ? `${flight?.(path, roll) || ''}<g class="fd-arrival">
+        <path d="${roll}" stroke="#183528" stroke-width=".6" stroke-dasharray=".8 .6"/>
         <circle cx="${contactX}" cy="${-contactY}" r=".85" fill="#184a40"/>
         <circle cx="${point.x}" cy="${-point.y}" r="2.8" stroke="#10261d" stroke-width=".34" fill="none"/>
         <circle cx="${point.x}" cy="${-point.y}" r=".92" fill="white" stroke="#193926" stroke-width=".38"/>
@@ -494,7 +495,7 @@ const FieldDuel = (() => {
     },
   }
   return { actions, open, daily, playoff, pending, returning,
-    model: { course, profile, standard, plan, play, forecast, bag, land, recordClub, valid } }
+    model: { course, profile, standard, plan, play, forecast, bag, land, recordClub, valid, map } }
 })()
 
 if (typeof module !== 'undefined') module.exports = FieldDuel

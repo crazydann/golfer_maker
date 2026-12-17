@@ -324,7 +324,9 @@ const SocialView = (() => {
       <div id="social-list" class="social-stack"></div>
       ${roomId ? '<button class="social-back" data-do="socialRoom">경기장으로 돌아가기</button>' :
         `<div class="social-options">${relay()}
-          <button class="social-activity" data-do="socialClub">${icon('trophy', 23)}<b>클럽하우스</b>${icon('chevron', 18)}</button>
+          <button class="social-activity" data-do="socialClub">${icon('trophy', 23)}
+            <span><b>클럽하우스</b><small>친구들과 3홀을 마치고 주간 협동 미션과 월례회에 도전해요.</small></span>
+            ${icon('chevron', 18)}</button>
         </div>${lobby}`}`)
     drawList()
   }

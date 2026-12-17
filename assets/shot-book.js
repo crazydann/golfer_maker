@@ -45,7 +45,7 @@ const ShotBook = (() => {
       .map(
         (
           r,
-        ) => `<button class="shot-history" data-do="highlight" data-n="${r.week}" data-day="${graduates.indexOf(s)}">
+        ) => `<button class="shot-history" data-amp-block data-do="highlight" data-n="${r.week}" data-day="${graduates.indexOf(s)}">
       ${icon('play', 17)}
       <span>${g.tour[g.tourIndex(r)].name} · ${r.index + 1}H</span>
       <b>${['버디', '파', '보기'][r.score + 1]} · 다시 보기</b></button>`,
@@ -53,7 +53,7 @@ const ShotBook = (() => {
       .join('')
   }
   function card(s, p, full = false) {
-    return `<div class="shot-card">
+    return `<div class="shot-card" data-private>
       <div class="shot-card-main">${contour(p.id)}
         <span><small>${s.player?.name || '한여름'} · ${p.name} Lv. ${p.level}</small>
         <b>${p.title}</b></span>
@@ -66,7 +66,7 @@ const ShotBook = (() => {
       ${full ? progress(p) : ''}
     </div>`
   }
-  const tabs = (selected) => `<div class="shot-tabs" role="group" aria-label="구질 선택">
+  const tabs = (selected) => `<div class="shot-tabs" data-amp-block role="group" aria-label="구질 선택">
     ${S.types.map((t) => `<button type="button" data-shape="${t.id}" aria-pressed="${selected === t.id}">${contour(t.id)}${t.name}</button>`).join('')}
     </div>`
   function notes(id = state.signature?.active || 'draw', notice = '', putt) {
@@ -75,11 +75,11 @@ const ShotBook = (() => {
     show(
       '나의 샷 노트',
       `<section class="shot-book">
-      ${notice ? `<b class="shot-message" role="status">${notice}</b>` : ''}
+      ${notice ? `<b class="shot-message" data-private role="status">${notice}</b>` : ''}
       ${putt ? '<button id="recorded-putt" class="primary full">이어서 퍼팅하기</button>' : ''}
       ${tabs(id)}
-      ${p.level ? card(state, p, true) : `<div class="shot-card">${p.flight}.${progress(p)}</div>`}
-      <p>${p.tactic} · 파${g.holes[p.hole].par}에 유리해요.<br>대회마다 주특기 샷을 한 번 쓸 수 있어요.</p>
+      ${p.level ? card(state, p, true) : `<div class="shot-card" data-private>${p.flight}.${progress(p)}</div>`}
+      <p data-private>${p.tactic} · 파${g.holes[p.hole].par}에 유리해요.<br>대회마다 주특기 샷을 한 번 쓸 수 있어요.</p>
       ${
         p.level
           ? `<form class="shot-name">
@@ -87,9 +87,9 @@ const ShotBook = (() => {
         <button>이름 저장</button></form>`
           : ''
       }
-      ${p.level && !active ? `<button id="shot-equip" class="primary">${p.name}를 주특기로 선택</button>` : ''}
+      ${p.level && !active ? `<button id="shot-equip" data-amp-block class="primary">${p.name}를 주특기로 선택</button>` : ''}
       ${active ? `<button class="secondary full" data-do="preview" data-n="${p.hole}">${icon('play', 18)} 주특기 스윙 보기</button>` : ''}
-      <button class="${active || !p.level ? 'primary' : 'secondary'} full" id="shot-retry" data-task="signature">${icon('wind', 22)} ${p.name} 연습하기</button>
+      <button class="${active || !p.level ? 'primary' : 'secondary'} full" id="shot-retry" data-amp-block data-task="signature">${icon('wind', 22)} ${p.name} 연습하기</button>
       ${p.level ? history(state, p.id) : ''}
       <small>하루 한 구질만 기록할 수 있어요. 한국 시간 자정에 바람이 바뀌면 다시 기록할 수 있어요.</small>
       </section>`,

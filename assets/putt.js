@@ -207,13 +207,13 @@ const Putting = (() => {
       ${Field.header(follow ? '02' : '', heading, distance.toFixed(precision(distance)), slope)}
       ${back ? '<button class="field-utility" id="putt-back">' + icon('left', 16) + ' 샷 결과</button>' : ''}
       <button class="field-utility putt-tip" id="putt-tip" aria-expanded="false" aria-controls="putt-guide">캐디 ${icon('down', 17)}</button>
-      <div hidden id="putt-guide">
+      <div hidden id="putt-guide" data-private>
         <b>${lineText(-drift)} · 평지 기준 ${metres(distance + grade)}</b>
         <p>좌우로 밀어 조준 · 거리 버튼 ±${metres(step)}</p>
         <small>${follow ? '체력 소모와 주간 보상 없음' : options.previous ? '이번 주 보상 완료 · 자유 연습' : '주 1회 · 홀인 200 G / 도전 100 G'}</small>
       </div>
       <div class="field-bottom putt-controls">
-        <div class="putt-line">
+        <div class="putt-line" data-amp-block>
           <button data-aim="-1" aria-label="왼쪽 반 컵">${icon('left', 19)}</button>
           <div><small>잔디를 좌우로 밀어 조준</small><output aria-live="polite"></output></div>
           <button data-aim="1" aria-label="오른쪽 반 컵">${icon('chevron', 19)}</button>
@@ -225,7 +225,7 @@ const Putting = (() => {
           <button class="field-button" id="putt-hit" ${follow ? '' : 'data-task="putt"'} disabled>퍼팅하기</button>
         </div>
       </div>
-      <div class="field-bottom field-result" id="putt-result" hidden role="status"></div>`,
+      <div class="field-bottom field-result" id="putt-result" data-amp-block hidden role="status"></div>`,
     )
     if (stroke === 1) practiceStarted(options.retry)
     const { get, root } = view

@@ -326,15 +326,15 @@ const FieldDuel = (() => {
         </div>
         <p class="fd-guide-text"><b>캐디</b> · 점선 안 약 ${pct(coverage)} · ${tip(hole, t, f)}</p>
       </div>
-      <div class="fd-options" role="group" aria-label="클럽과 예상 비거리">
+      <div class="fd-options" data-amp-block role="group" aria-label="클럽과 예상 비거리">
         ${bag(player, hole).map(n => `<button data-do="fieldClub" data-n="${n}" aria-pressed="${n === setup.club}">
           ${label(n)}<small data-private>${Math.round(plan(player, hole, { ...setup, club:n }).distance)}m</small>
         </button>`).join('')}
       </div>
-      <div class="fd-options" role="group" aria-label="구질">
+      <div class="fd-options" data-amp-block role="group" aria-label="구질">
         ${shots.map((s, i) => `<button data-do="fieldShape" data-n="${i}" aria-pressed="${setup.shape === i}">${s.name}</button>`).join('')}
       </div>
-      <div class="fd-adjust" role="group" aria-label="조준">
+      <div class="fd-adjust" data-amp-block role="group" aria-label="조준">
         <button data-do="fieldAim" data-n="-2" aria-label="왼쪽으로 2m" ${setup.aim <= -18 ? 'disabled' : ''}>←</button>
         <span aria-live="polite">조준 · ${angle}</span>
         <button data-do="fieldAim" data-n="2" aria-label="오른쪽으로 2m" ${setup.aim >= 18 ? 'disabled' : ''}>→</button>

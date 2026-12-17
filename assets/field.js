@@ -12,8 +12,8 @@ const Field = (() => {
   const header = (no, title, distance, read = '') => `
     <div class="field-heading">
       <div class="field-eyebrow"><span>${no}</span><i>/</i>${title}</div>
-      <div class="field-distance">${measure(distance)}</div>
-      <div class="field-read">${read}</div>
+      <div class="field-distance" data-private>${measure(distance)}</div>
+      <div class="field-read" data-private>${read}</div>
     </div>`
 
   // One pointer owns the preview until release. An interrupted gesture restores
@@ -157,7 +157,7 @@ const Field = (() => {
   // Native range semantics with a calibrated scale and larger end targets.
   function ruler(id, label, lo, hi, step, minus, plus, readout) {
     const aim = id === 'shot-aim'
-    return `<div class="field-dial">
+    return `<div class="field-dial" data-amp-block>
       <button ${minus} aria-label="${aim ? '왼쪽 1 m' : label + ' 줄이기'}">${icon(aim ? 'left' : 'minus', 18)}</button>
       <div class="field-meter">
       ${readout}

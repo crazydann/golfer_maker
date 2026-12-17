@@ -118,7 +118,7 @@ const TourView = (() => {
         <h3>${season.name}</h3><p>${season.description}</p></div>
       <p>${note} ${other ? '친구의 기록은 완주한 뒤에 열려요.' : ''}</p>
       <h4>이번 경기의 주특기</h4>
-      <div class="tv-styles">${T.specialties.map((s, i) => `<button data-do="tourStyle" data-n="${i}" aria-pressed="${i === 0}">
+      <div class="tv-styles" data-amp-block>${T.specialties.map((s, i) => `<button data-do="tourStyle" data-n="${i}" aria-pressed="${i === 0}">
         <span><b>${s.name}</b>${recommended === i ? '<em data-private>내 그린 적중률 1위</em>' : ''}<small>${s.description}</small></span></button>`).join('')}</div>
       <small>선택한 구질로 칠 때만 효과가 있어요. 샷과 퍼팅은 한 번 칠 때마다 저장돼요.</small>
       <button class="primary" data-do="tourStart">첫 홀로 ${icon('arrow', 19)}</button>${hubButton}</section>`)

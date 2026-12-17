@@ -63,7 +63,7 @@ const Approach = (() => {
       <div class="field-bottom approach-controls">
         ${Field.ruler('shot-aim', '좌우 조준', -22, 22, 1, 'id="shot-left"', 'id="shot-right"',
           '<div><output id="shot-line" for="shot-aim"></output></div>')}
-        <div class="quick-bag" role="group" aria-label="클럽과 구질">
+        <div class="quick-bag" data-amp-block role="group" aria-label="클럽과 구질">
           ${options.map((c, i) => `<button data-quick-club="${i}" aria-label="${c.name} ${c.length}미터">${c.number === 10 ? 'PW' : c.number + '번'}<small>${c.length} m</small></button>`).join('')}
           <button id="shot-bag" aria-controls="approach-bag" aria-expanded="false"><small>구질</small><span></span>${icon('down', 14)}</button>
         </div>
@@ -72,7 +72,7 @@ const Approach = (() => {
           <button class="field-button" id="shot-hit" data-task="signature" data-task-day="${day}" disabled>샷 하기</button>
         </div>
       </div>
-      <div class="field-bottom" id="approach-bag" hidden>
+      <div class="field-bottom" id="approach-bag" data-amp-block hidden>
         <h3>클럽</h3>
         <div class="bag-row" role="group" aria-label="클럽">
         ${options.map((c, i) => `<button data-club="${i}">${c.name}<b>${c.length} m</b></button>`).join('')}
@@ -84,7 +84,7 @@ const Approach = (() => {
         <p id="bag-hint" aria-live="polite"></p>
         <button class="field-button" id="shot-ready" data-task="signature" data-task-day="${day}">조준하기</button>
       </div>
-      <div class="field-bottom field-result" id="shot-result" hidden role="status"></div>`,
+      <div class="field-bottom field-result" id="shot-result" data-amp-block hidden role="status"></div>`,
     )
     const { get, root } = view
     const hit = get('#shot-hit'),

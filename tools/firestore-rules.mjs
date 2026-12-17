@@ -564,3 +564,21 @@ assert.deepEqual((await request(verified, receipt(verified, 1), 200)).fields, or
 await commit(verified, 200, ...consentWrites(verified, { revision: 3, golf: 0, baro: 0, link: false }))
 assert.deepEqual((await request(verified, receipt(verified, 2), 200)).fields, withdrawn)
 console.log('PASS shared consent membership, owner isolation, schema, atomic receipts, conflicts and withdrawal')
+
+// Delayed uploads preserve the time of each choice. Keep an expired grant
+// out of the shared identity, and reject an implicit extension by its peer.
+const now = Date.now(), day = 86400000
+const dates = { golf: now - 30 * day, baro: now - 2 * day }
+for (const since of [
+  { ...dates, golf: 0 }, { ...dates, extra: now }, { ...dates, golf: now + day },
+  { ...dates, baro: now - 366 * day }, { baro: now }, { ...dates, golf: 'invalid' },
+]) await commit(verified, 403, ...consentWrites(verified, { revision: 4, since }))
+await commit(verified, 200, ...consentWrites(verified, { revision: 4, since: dates }))
+await commit(verified, 403, ...consentWrites(verified, { revision: 5, since: { ...dates, golf: now } }))
+await commit(verified, 403, ...consentWrites(verified, { revision: 5 }))
+await commit(verified, 200, ...consentWrites(verified, {
+  revision: 5, link: false, since: { ...dates, baro: 0 }, baro: 0,
+}))
+await commit(verified, 200, ...consentWrites(verified, { revision: 6, since: { ...dates, baro: now } }))
+await commit(verified, 200, ...consentWrites(verified, { ...withdrawal, revision: 7 }))
+console.log('PASS independent approval clocks, delayed uploads, prior grants, renewal and legacy withdrawal')

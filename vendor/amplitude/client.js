@@ -96,7 +96,8 @@ const ProductUsage = (() => {
     const sending = new Set(), blocked = new Set()
     let session, opened, loading, replay, observer, frame, revision = 0
     let experience, engagementScript, webRetired = false
-    let cloud, sync, lastSync, lastResponse, verified
+    let cloud, sync, lastSync, lastResponse, verified, refreshTimer, deadlineTimer
+    const refreshAfter = 50000, maxAge = 60000
     const pilot = STATS | REPLAY | ENGAGE | MARKETING
     // The bound pilot accepts only complete participation or withdrawal.
     // Unbound SDK contract tests also exercise individual capabilities.
@@ -194,21 +195,59 @@ const ProductUsage = (() => {
       const r = read(uid)
       return r?.overseas === true && r.age === true ? level(r, here, uid) : 0
     }
-    // A previous server receipt needs a fresh check on launch and reconnect.
-    // Unsynced first-time choices still work locally while rules are pending.
+    // Local participation unlocks the app even offline. A synchronized member's
+    // delivery permission is short-lived and never persisted or shared by tabs.
+    function fresh(uid, r) {
+      const now = Date.now()
+      return verified?.uid === uid && verified.revision === r?.revision && !r.dirty &&
+        now >= verified.at && now < verified.until
+    }
     function authorized(uid) {
       const r = read(uid)
-      return permission(uid) && (!cloud || !r?.revision ||
-        verified?.uid === uid && verified.revision === r.revision)
+      if (!permission(uid)) return false
+      if (uid === guest || !cloud) return true
+      return fresh(uid, r)
     }
     function linked(uid) {
       const r = read(uid)
       if (!r?.age || !r.overseas || !level(r, here, uid)) return false
-      // Separate installed apps may not share a browser store. A verified
-      // server link changes the ID scope only, never a local permission.
-      if (uid !== guest && !r.projects[other] && verified?.uid === uid && verified.revision === r.revision && !r.dirty)
-        return verified.link
+      if (uid !== guest && cloud) {
+        if (!fresh(uid, r) || Date.now() >= verified.linkUntil) return false
+        // Never override a locally expired or revoked peer decision.
+        if (!r.projects[other]) return true
+      }
       return !!(r.link && level(r, other, uid))
+    }
+    // Use the time of the decision, not a later retry, migration or
+    // change in the companion app. Legacy heads without dates are app-only.
+    function grantedAt(receipt, app) {
+      const date = receipt?.since?.[app]
+      return receipt?.[app] && Number.isSafeInteger(date) && date > 0 ? date : 0
+    }
+    function overlap(receipt) {
+      const first = Math.min(grantedAt(receipt, 'golf'), grantedAt(receipt, 'baro'))
+      return first ? first + memberLifetime : 0
+    }
+    function forgetVerification() {
+      verified = null
+      env.clearTimeout?.(refreshTimer)
+      env.clearTimeout?.(deadlineTimer)
+    }
+    function scheduleVerification(proof) {
+      if (!env.setTimeout) return
+      const active = () => verified === proof && account() === proof.uid
+      refreshTimer = env.setTimeout(() => {
+        if (active() && !env.document?.hidden && session && Date.now() - session.last < 1800000)
+          void reconcile(proof.uid)
+      }, Math.max(0, proof.at + refreshAfter - Date.now()))
+      deadlineTimer = env.setTimeout(() => {
+        if (!active()) return
+        const resume = session && Date.now() - session.last < 1800000
+        forgetVerification()
+        reset()
+        if (resume && !env.document?.hidden) activate()
+        announce()
+      }, Math.max(0, proof.until - Date.now()))
     }
     function announce() {
       if (env.dispatchEvent && env.Event) env.dispatchEvent(new env.Event('consentchange'))
@@ -386,7 +425,8 @@ const ProductUsage = (() => {
       deferredNotice?.disconnect()
       deferredNotice = null
       reset()
-      verified = lastSync = null
+      forgetVerification()
+      lastSync = null
       env.clearTimeout?.(expiryTimer)
       try { env.localStorage.removeItem(key(guest)) } catch { blocked.add(guest) }
       try { removeLegacyGuest() } catch {}
@@ -424,19 +464,23 @@ const ProductUsage = (() => {
     // An app can always withdraw locally. A server read can reduce permissions,
     // never switch a new device on. Do not overwrite a newer remote withdrawal.
     async function reconcile(uid) {
-      if (!cloud || !uid || uid === guest || !online() || sync) return
+      if (!cloud || !uid || uid === guest || !online()) return
+      if (sync && sync.uid === uid && Date.now() >= sync.at && Date.now() - sync.at < maxAge) return
       const local = read(uid)
       if (!local || lastSync?.uid === uid && lastSync.time === local.time &&
-          lastSync.revision === local.revision && Date.now() - lastSync.at < 60000) return
+          lastSync.revision === local.revision && Date.now() >= lastSync.at &&
+          Date.now() - lastSync.at < refreshAfter && (lastSync.failed || fresh(uid, local))) return
       const attempt = { uid, time: local.time, revision: local.revision, at: Date.now() }
       sync = lastSync = attempt
-      const unchanged = () => uid === account() && JSON.stringify(read(uid)) === JSON.stringify(local)
+      let confirmed = false
+      const unchanged = () => lastSync === attempt && uid === account() && JSON.stringify(read(uid)) === JSON.stringify(local)
       try {
         const api = cloud()
         if (!api?.readConsent) return
         let remote = await api.readConsent()
         if (!unchanged() || remote && !valid(remote)) return
         const head = remote?.revision || 0
+        if (remote && (!Number.isSafeInteger(head) || head < 1 || head < local.revision)) return
         if (!remote && local.revision) {
           reset()
           persist(uid, null, true)
@@ -454,15 +498,31 @@ const ProductUsage = (() => {
         // still required to atomically replace the old receipt.
         if (!remote?.legacy && head !== local.revision) {
           for (const app of ['golf', 'baro']) target[app] &= remote?.[app] || 0
-          target.link = !!(remote?.link && target.link && target.golf && target.baro)
         }
-        // Every participating service independently confirms the same
-        // analysis purpose. No peer is ever added by this service.
-        target.link = !!(target.golf && target.baro)
-        if (local.dirty && (!remote || remote.legacy || Object.keys(target).some(k => remote[k] !== target[k]))) {
-          remote = await api.saveConsent(head, target)
+        // Preserve the other service's clock. Backfill a legacy receipt
+        // only from this app's actual local grant, never from the head time.
+        const since = { golf: 0, baro: 0 }
+        for (const app of ['golf', 'baro']) {
+          if (!target[app]) continue
+          const prior = grantedAt(remote, app)
+          const explicit = local.pendingApps?.includes(app)
+          const ownProof = app === here && level(local, here, uid) === pilot
+          const decided = grantedAt(local, app)
+          since[app] = prior
+          if (decided && (explicit || ownProof) &&
+              (!prior || (explicit && decided >= prior + memberLifetime))) since[app] = decided
         }
-        if (!unchanged() || !valid(remote) || !Number.isSafeInteger(remote.revision)) return
+        const proposed = { ...target, since }
+        target.link = overlap(proposed) > Date.now()
+        const backfill = !local.dirty && !grantedAt(remote, here) && since[here]
+        const changedDate = ['golf', 'baro'].some(app => since[app] !== grantedAt(remote, app))
+        if (backfill || local.dirty && (!remote || remote.legacy || changedDate ||
+            Object.keys(target).some(k => remote[k] !== target[k]))) {
+          remote = await api.saveConsent(head, target, since)
+        }
+        if (!unchanged() || !valid(remote) || !Number.isSafeInteger(remote.revision) || remote.revision < 1 ||
+            Date.now() - attempt.at >= maxAge || Date.now() < attempt.at) return
+        const linkUntil = remote.link ? overlap(remote) : 0
         const updated = { ...local, revision: remote.revision, dirty: false }
         delete updated.pendingApps
         for (const app of ['golf', 'baro']) updated[app] &= remote[app]
@@ -470,20 +530,35 @@ const ProductUsage = (() => {
         const changed = updated[here] !== local[here] || updated.link !== local.link
         if (changed) reset()
         if (JSON.stringify(local) !== JSON.stringify(updated) && !persist(uid, updated)) return
-        verified = { uid, revision: remote.revision, link: !!remote.link }
+        const localEnd = (updated.since?.[here] ?? updated.time) + memberLifetime
+        const peerEnd = updated.projects[other] && updated[other]
+          ? (updated.since?.[other] ?? updated.time) + memberLifetime : Infinity
+        const linkedEnd = Math.min(linkUntil, peerEnd)
+        forgetVerification()
+        verified = { uid, revision: remote.revision, at: attempt.at, linkUntil: linkedEnd,
+          until: Math.min(attempt.at + maxAge, localEnd, linkedEnd > Date.now() ? linkedEnd : Infinity) }
+        confirmed = true
+        if (updated[here]) scheduleVerification(verified)
         attempt.revision = remote.revision
-        activate()
+        // A background refresh is not user activity. Keep the idle timeout.
+        if (!session || !current(session)) activate()
         if (attempt.guideView && session?.uid === uid && current(session)) {
           session.guideView = attempt.guideView
         }
         announce()
       } catch {
-        // Current production rules may not yet include the private receipt path.
-        // Leave a pending receipt for retry. Never upload a deferred event.
+        // Keep the local choice for retry, never replay missed actions.
       } finally {
+        if (!confirmed && lastSync === attempt && uid === account()) {
+          attempt.failed = true
+          forgetVerification()
+          if (session?.uid === uid) reset()
+        }
         attempt.guideView = null
-        sync = null
-        if (!unchanged() || lastSync !== attempt) void reconcile(account())
+        if (sync === attempt) {
+          sync = null
+          if (!unchanged()) void reconcile(account())
+        }
       }
     }
     const online = () => env.navigator.onLine === true
@@ -821,7 +896,8 @@ const ProductUsage = (() => {
       engagementEnabled: () => !!(permission(account()) & ENGAGE), setEngagement,
       marketingEnabled: () => !!(permission(account()) & MARKETING),
       experimentNeedsReload: () => webRetired && !!(permission(account()) & ENGAGE),
-      choice, bindConsentCloud, setConsent, setReplay, activate, clearGuest, reset, record, onMemberGuideView, memberGuideSession }
+      choice, bindConsentCloud, setConsent, setReplay, activate, clearGuest, record, onMemberGuideView, memberGuideSession,
+      reset() { forgetVerification(); lastSync = null; reset() } }
     if (configured && env.document) {
       env.document.addEventListener('click', interaction, true)
       env.document.addEventListener('change', interaction, true)
@@ -864,10 +940,12 @@ const ProductUsage = (() => {
       })
       env.addEventListener('offline', () => {
         const previous = opened
+        forgetVerification()
+        lastSync = null
         reset()
         opened = previous
       })
-      env.addEventListener('online', () => { verified = lastSync = null; activate() })
+      env.addEventListener('online', () => { forgetVerification(); lastSync = null; activate() })
       env.addEventListener('hashchange', activate)
       // The replay SDK flushes on pagehide. On revocation/reset we abort it immediately.
       function reportError() { void usage.record('client_error_observed') }

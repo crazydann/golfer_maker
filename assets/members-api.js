@@ -301,7 +301,7 @@ function consentSnapshot(snap) {
   // Keep the receipt sequence, but never carry an older grant into the pilot.
   if (version === '20261216') return { golf: 0, baro: 0, link: false, revision, time, legacy: true }
   if (version !== consentVersion) throw consentError('consent/invalid')
-  return { ...consentChoice(data), revision, time }
+  return { ...consentChoice(data), revision, time, since: data.since }
 }
 
 export async function readConsent() {
@@ -311,7 +311,7 @@ export async function readConsent() {
   return consentSnapshot(result)
 }
 
-export async function saveConsent(expectedRevision, value) {
+export async function saveConsent(expectedRevision, value, since) {
   const { uid, db } = member()
   const check = () => { if (member().uid !== uid) throw Error('identity') }
   const choice = consentChoice(value ?? {})
@@ -323,7 +323,7 @@ export async function saveConsent(expectedRevision, value) {
     const previous = consentSnapshot(await tx.get(ref))
     check()
     if ((previous?.revision ?? 0) !== expectedRevision) throw consentError('consent/conflict')
-    const next = { ...choice, version: consentVersion, revision, updatedAt: serverTimestamp() }
+    const next = { ...choice, ...(since && { since }), version: consentVersion, revision, updatedAt: serverTimestamp() }
     tx.set(ref, next)
     tx.set(doc(db, 'analyticsConsents', uid, 'receipts', String(revision)), next)
   })

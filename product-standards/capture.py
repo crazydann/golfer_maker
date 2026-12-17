@@ -37,7 +37,18 @@ PROBE = """
   const create = mod.create
   mod[golf ? 'start' : 'create'] = () => {
     const config = golf ? mod.config : window.BaroConfig.amplitude
-    return window.__client = create(config, () => window.__member, window)
+    const client = create(config, () => window.__member, window)
+    let receipt = null
+    const api = {
+      async readConsent() { return receipt },
+      async saveConsent(head, value, since) {
+        if (head !== (receipt?.revision || 0)) throw Error('Unexpected receipt revision')
+        return receipt = { ...value, since, revision: head + 1, time: Date.now() }
+      },
+    }
+    const bind = client.bindConsentCloud
+    client.bindConsentCloud = () => bind(() => api)
+    return window.__client = client
   }
 })()
 """

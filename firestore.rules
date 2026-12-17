@@ -42,15 +42,38 @@ service cloud.firestore {
         return level is int && level in [0, 15];
       }
 
+      // Each date is the original decision time (ms), even after an offline
+      // retry. A peer edit cannot renew an unexpired grant. An undated
+      // legacy grant remains unlinked until its own device supplies proof.
+      function validStart(p, before, app, now) {
+        let start = p.since[app];
+        let prior = before.get('since', {}).get(app, 0);
+        return start is int && (p[app] == 0 ? start == 0
+          : (start == 0 && before.get(app, 0) == 15 && prior == 0)
+            || (start > 0 && start <= now + 60000 && (start == prior ||
+                (start > now - 31536000000 && (prior == 0 || start >= prior + 31536000000)))));
+      }
+
+      function validDates(p) {
+        let before = resource == null ? {} : resource.data;
+        let now = request.time.toMillis();
+        // Keep old installations able to withdraw during a rolling update.
+        return !('since' in p)
+          ? !('since' in before) || (!p.link && p.golf <= before.golf && p.baro <= before.baro)
+          : p.since is map && p.since.keys().hasOnly(['golf', 'baro'])
+            && validStart(p, before, 'golf', now) && validStart(p, before, 'baro', now)
+            && (!p.link || (p.since.golf > now - 31536000000 && p.since.baro > now - 31536000000));
+      }
+
       function validChange(p, expected) {
         let receipt = /databases/$(database)/documents/analyticsConsents/$(uid)/receipts/$(string(expected));
-        return p.keys().hasOnly(['version', 'revision', 'updatedAt', 'golf', 'baro', 'link'])
+        return p.keys().hasOnly(['version', 'revision', 'updatedAt', 'golf', 'baro', 'link', 'since'])
           && p.version == '20261216-pilot-v1' && p.updatedAt == request.time
           && p.revision is int && p.revision == expected
           && validChoice(p.golf) && (p.golf == 0 || golfMember())
           && validChoice(p.baro) && (p.baro == 0 || baroMember())
           && p.link is bool && (!p.link || (p.golf == 15 && p.baro == 15))
-          && !exists(receipt) && getAfter(receipt).data == p;
+          && validDates(p) && !exists(receipt) && getAfter(receipt).data == p;
       }
 
       allow get: if owner();

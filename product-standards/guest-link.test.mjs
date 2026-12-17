@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import test from 'node:test'
+import { setImmediate as settle } from 'node:timers/promises'
 
 const require = createRequire(import.meta.url)
 const { create } = require('../vendor/amplitude/client.js')
@@ -37,6 +38,15 @@ function storage(data, change = () => {}) {
 function browser(t, data = new Map()) {
   const tabs = [], events = [], timers = new Set()
   let random = 0, cloud = 0
+  const receipts = []
+  const api = {
+    async readConsent() { return receipts.at(-1) ?? null },
+    async saveConsent(expected, grant, since) {
+      assert.equal(expected, receipts.length)
+      receipts.push({ ...grant, since, revision: expected + 1, time: Date.now() })
+      return receipts.at(-1)
+    },
+  }
   t.after(() => assert.equal(cloud, 0, 'Guests must not use the member API'))
   function open(app, legacy = false) {
     const service = app === 'golf' ? 'golfer-maker' : 'baro-align'
@@ -82,7 +92,7 @@ function browser(t, data = new Map()) {
     let uid, changes = 0
     target.addEventListener('consentchange', () => changes++)
     const client = create(product, { projectKey: keys[app], region }, () => uid, env, () => !uid)
-    client.bindConsentCloud(() => { if (!uid) cloud++ })
+    client.bindConsentCloud(() => { if (!uid) cloud++; return api })
     client.activate()
     function login() {
       client.clearGuest()
@@ -318,13 +328,17 @@ test('login ends guest sharing everywhere and keeps member scopes independent', 
   assert.equal(await peer.send(), false)
   peer.login()
   assert.ok(a.client.choice().save(golfOnly, true))
+  await settle()
   b.flush()
+  await settle()
   const golf = await record(a, 'member_app')
   assert.notEqual(golf.device_id, guestId)
   assert.equal(await peer.send(), false)
   assert.ok(peer.client.choice().pending)
   assert.equal(peer.client.choice().save(linked, true), true)
+  await settle()
   b.flush()
+  await settle()
   const first = await record(a, 'member_linked'), second = await record(peer, 'member_linked')
   assert.equal(first.user_id, second.user_id)
   assert.notEqual(golf.user_id, first.user_id)

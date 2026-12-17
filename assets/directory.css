@@ -131,7 +131,11 @@
 .gd-check input { flex: none; width: 23px; height: 23px; accent-color: var(--gold); }
 .gd-check small { display: block; padding-top: 4px; }
 #golf-status:empty { display: none; }
-@media (max-width: 395px) {
+@media (min-width: 376px) and (max-width: 420px) {
+  .gd-row { gap: 7px; }
+  .gd-row .gd-badge { width: 36px; height: 36px; font-size: 1rem; }
+}
+@media (max-width: 375px) {
   .gd-row { gap: 7px; grid-template-columns: minmax(0, 1fr) auto auto; }
   .gd-row .gd-badge { display: none; }
   .gd-side { max-width: 7.3rem; }

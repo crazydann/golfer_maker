@@ -9,7 +9,7 @@ const GolferDirectory = (() => {
     .replaceAll('>', '&gt;').replaceAll('"', '&quot;')
   const normalize = s => s.normalize('NFC').trim().toLowerCase()
   const api = () => import('./arena-api.js')
-  const back = (action, label) => `<button class="friend-exit" data-do="${action}" aria-label="${label}">${icon('left', 22)}</button>`
+  const back = (action, label) => `<button class="friend-exit" data-do="${action}" data-task="none" aria-label="${label}">${icon('left', 22)}</button>`
   const home = () => back('friends', '대결 라운지로 돌아가기')
   const heading = mode => mode === 'ghost' ? '기록 대결 상대' : mode === 'quick' ? '빠른 대결' : '전체 골퍼'
   const average = p => p.rounds ? p.average + '타' : '첫 라운드 전'
@@ -60,14 +60,30 @@ const GolferDirectory = (() => {
     const screen = $('golf-directory')
     try {
       if (!navigator.onLine) throw Error('offline')
-      const [profiles, ready, fresh] = await Promise.all([
-        api().then(server => server.directory(uid)), SocialView.waitForList(), Arena.refresh(),
+      // A slow history sync must not hold up the nickname list. Until a
+      // confirmed refresh, never let an incomplete snapshot overwrite a card.
+      const refreshed = Arena.refresh()
+      const [profiles, ready] = await Promise.all([
+        api().then(server => server.directory(uid)), SocialView.waitForList(),
       ])
+      const fresh = await Promise.race([refreshed, new Promise(resolve => setTimeout(() => resolve(false), 800))])
       if (!visible(screen, uid)) return
       if (!ready) throw Error('unavailable')
       const me = { ...Arena.personal(), uid }
       book = { uid, me, fresh, profiles: profiles.map(p => ({ ...p, ghost: Ghost.card(p.ghost) })),
         self: profiles.find(p => p.uid === uid), mode, sort: 'skill', query:'', limit:pageSize, top:0 }
+      const loaded = book
+      if (!fresh) refreshed.then(ok => {
+        if (!ok || book !== loaded || !current()) return
+        book.me = { ...Arena.personal(), uid }
+        book.fresh = true
+        if ($('golf-publication') && !saving) {
+          const input = $('golf-share-ghost')
+          const checked = !input.disabled && input.checked
+          publish(true)
+          $('golf-share-ghost').checked = checked && !$('golf-share-ghost').disabled
+        }
+      })
       const list = roster()
       if (target === 'publish') publish(true)
       else if (target && list.some(p => p.uid === target)) profile(target, true)
@@ -142,7 +158,7 @@ const GolferDirectory = (() => {
   }
 
   function profile(uid, loaded = false) {
-    if (!current() || (!loaded && !$("golf-results") && !$("golf-profile"))) return load('all', uid)
+    if (!current() || (!loaded && !$('golf-results') && !$('golf-profile'))) return load('all', uid)
     const list = roster()
     const p = list.find(item => item.uid === uid)
     if (!p) return browse('지금은 이 골퍼를 찾을 수 없어요.')
@@ -162,10 +178,11 @@ const GolferDirectory = (() => {
       <h3>${esc(p.nickname)} · Lv.${p.level}</h3></div></div>
       <table data-amp-block aria-label="나와 상대의 게임 기록 비교"><thead><tr><th>게임 기록</th><th>나</th><th>상대</th></tr></thead>
         <tbody>${rows.map(([label, format]) => `<tr><th scope="row">${label}</th><td>${format(me)}</td><td>${format(p)}</td></tr>`).join('')}</tbody></table>
+      ${!book.fresh ? '<p role="status">내 온라인 전적 일부가 아직 반영되지 않았어요.</p>' : ''}
       <small>상대가 카드를 저장한 시점의 기록이에요. 평균은 내 골퍼로 완주한 최근 10경기까지 반영해요.</small>
       ${mode === 'ghost' ? ghost + invite : invite + ghost}
       ${quick && list.length > 1 ? '<button class="secondary" data-do="golfNext">다른 상대 추천</button>' : ''}
-      <button class="secondary" data-do="golfAdd">${relation === 'accepted' ? '친구 정보' : relation ? '친구 신청 확인' : '친구 추가 · 프로필 보기'}</button>
+      <button class="secondary" data-do="golfAdd" data-amp-block>${relation === 'accepted' ? '친구 정보' : relation ? '친구 신청 확인' : '친구 추가 · 프로필 보기'}</button>
       <p>1대1 대결은 참가 조건을 보고 확정할 때 3 G가 들어요. 두 사람 모두 48시간 안에 완주하면 결과가 열려요.${p.ghost ? ' 기록 대결은 무료예요.' : ''}</p>
     </section>`, true, back('golfBack','골퍼 목록으로 돌아가기'))
     const el = $('golf-profile')
@@ -182,7 +199,7 @@ const GolferDirectory = (() => {
       <h3>${esc(MemberView.profile().nickname)} · Lv.${me.level}</h3>
       <p>${average(me)} · 드라이버 ${me.distance}m · ${record(me)}</p></div>
       <p>전체 골퍼에 공개하면 친구가 아닌 회원도 나를 찾고 대결을 신청할 수 있어요. 초대 수신은 내 멤버십에서 바꿀 수 있어요.</p>
-      <p>모든 회원이 닉네임, 계정 ID, 게임 기록 요약, 최근 활동 시각과 초대 수신 여부를 조회할 수 있어요. 기록은 직접 저장할 때 갱신돼요.</p>
+      <p>차단한 사람을 포함한 모든 회원이 닉네임, 계정 ID, 게임 기록 요약, 최근 활동 시각과 초대 수신 여부를 조회할 수 있어요. 기록은 직접 저장할 때 갱신돼요.</p>
       <label class="gd-check" data-amp-block><input type="checkbox" id="golf-share-ghost"
         ${card ? self?.ghost ? 'checked' : '' : 'disabled'}><span>기록 대결 허용 (선택)
         <small>${card ? `${card.scores.reduce((a,b) => a+b)}타 · 18홀 코스와 홀별 타수를 함께 공개해요.` :

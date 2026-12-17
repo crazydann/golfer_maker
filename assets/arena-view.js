@@ -207,7 +207,7 @@ const ArenaView = (() => {
       ${['invited', 'open'].includes(r.status) ? `<button class="primary" data-do="arenaJoin" ${field}>참가 조건 보기 · 3 G</button>` : ''}
       ${r.status === 'invited' ? `<button class="secondary" data-do="arenaDecline" ${field}>초대 거절</button>` : ''}
       ${done && mine ? `<button class="primary" data-do="arenaReview" ${field}>홀별 점수와 샷 복기</button>` : ''}
-      ${done && r.kind === 'friend' && r.uid ? `<button class="secondary" data-do="${SocialView.connection(r.uid) === 'accepted' ? 'arenaFriend' : 'golfPlayer'}" data-field="${esc(r.uid)}">다시 도전</button>` : ''}
+      ${done && r.kind === 'friend' && r.uid ? `<button class="secondary" data-do="${SocialView.connection(r.uid) === 'accepted' ? 'arenaFriend' : 'golfPlayer'}" data-field="${esc(r.uid)}" data-amp-block>다시 도전</button>` : ''}
       ${cup ? standings(r) + prizes() : ''}
     </section>`, true, returning())
   }

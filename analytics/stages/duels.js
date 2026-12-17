@@ -6,6 +6,9 @@ async scenario => {
     document.querySelector('[data-do=begin]').click()
     const originals = [MemberView, OnlineView, OnlineSync, Arena].map(api => [api, { ...api }])
     window.resetDuels = () => {
+      // QA opens the next dialog before the native close event is dispatched.
+      // Clear any active competition so a later lobby tap starts on its own.
+      TourView.exit()
       popup.close()
       SocialView.stop()
       if (window.arenaFixture) {

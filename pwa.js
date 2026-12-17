@@ -49,17 +49,25 @@
     if ($('offline-status')) $('offline-status').textContent = text
   }
   function checkOffline() {
-    setOfflineStatus(navigator.onLine ? '오프라인 파일 준비 중…' : '오프라인 파일을 확인하려면 다시 연결해 주세요.')
+    setOfflineStatus('오프라인 파일을 확인하려면 다시 연결해 주세요.')
     navigator.serviceWorker.controller?.postMessage('golfer-maker:check-assets')
   }
+  window.addEventListener('offline', checkOffline)
+  if (navigator.onLine) setOfflineStatus('새 버전과 오프라인 파일 확인 중…')
+  else checkOffline()
   window.AppUpdates.watch({
-    version: 43, probe: 'golfer-maker:check-assets', reply: 'golfer-maker:assets',
+    version: 44, probe: 'golfer-maker:check-assets', reply: 'golfer-maker:assets',
+    register: () => navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' })
+      .catch(error => {
+        setOfflineStatus('오프라인 파일을 받지 못했어요. 온라인에서 다시 열어 주세요.')
+        throw error
+      }),
     idle: () => !creating && !popup.open && !$('career').hidden && state.phase === 'plan' &&
       !$('save-status').textContent && !MemberView.updating() && !OnlineSync.hasReservation(),
-    status: ready => setOfflineStatus(ready ? '오프라인 플레이 준비 완료' : '인터넷에 연결하고 최신 버전을 불러와 주세요.'),
+    status({ version, ready, next }) {
+      const detail = next ? `v${next} 준비 완료 · 홈에서 자동으로 적용돼요.`
+        : ready ? '오프라인 플레이 준비 완료' : '인터넷에 연결하고 최신 버전을 불러와 주세요.'
+      setOfflineStatus(`현재 v${version} · ${detail}`)
+    },
   })
-  window.addEventListener('offline', checkOffline)
-  checkOffline()
-  navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' })
-    .catch(() => setOfflineStatus('오프라인 파일을 받지 못했어요. 온라인에서 다시 열어 주세요.'))
 })()

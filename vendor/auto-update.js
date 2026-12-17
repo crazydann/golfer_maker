@@ -1,13 +1,12 @@
-// Update a visible, idle page only after its own worker confirms a complete release.
-// No version information or activity is shared between applications or sent to a server.
+// Only the active worker can confirm that the complete release is available.
+// Opening or returning to the app takes priority over the periodic idle check.
 'use strict'
 ;(() => {
-  function watch({ version, probe, reply, idle, status }) {
+  function watch({ version, probe, reply, register, idle, status }) {
     const sw = navigator.serviceWorker
-    const interval = 5 * 60 * 1000
-    let pending, retry, checking, reloading = false, last = -Infinity
-    let quietSince = performance.now()
     const active = () => !document.hidden && navigator.onLine !== false
+    let registration, pending, retry, checking = false, queued = false, reloading = false
+    let returning = true, quietSince = performance.now()
     function touched() { quietSince = performance.now() }
     function ask() {
       try { sw.controller?.postMessage(probe) } catch { /* controller replaced */ }
@@ -16,10 +15,10 @@
       clearTimeout(retry)
       if (!pending || pending !== sw.controller || !active() || reloading) return
       const focused = document.activeElement
-      if (performance.now() - quietSince < 5000 || focused?.isContentEditable ||
+      if ((!returning && performance.now() - quietSince < 5000) || focused?.isContentEditable ||
           focused?.matches('input,textarea,select') || document.querySelector('dialog[open],[aria-modal=true]:not([hidden])') ||
           !idle()) {
-        retry = setTimeout(apply, 2000)
+        retry = setTimeout(apply, 1000)
         return
       }
       reloading = true
@@ -29,8 +28,8 @@
       if (!event.source || event.source !== sw.controller || event.data?.type !== reply) return
       const { version: incoming, ready } = event.data
       if (!Number.isSafeInteger(incoming) || incoming < version) return
-      status?.(ready === true)
       pending = ready === true && incoming > version ? event.source : null
+      status?.({ version, ready: ready === true, next: pending ? incoming : null })
       apply()
     })
     sw.addEventListener('controllerchange', () => {
@@ -38,25 +37,44 @@
       touched()
       ask()
     })
-    async function check(event) {
+    async function check(foreground) {
       if (!active() || reloading) return
+      if (foreground) returning = true
       ask()
-      if (checking || (event?.type !== 'online' && performance.now() - last < 30000)) return
-      last = performance.now()
+      // A request suspended in the background can fail after we return.
+      // Retain one foreground check, even if several events arrived together.
+      if (checking) {
+        if (foreground) queued = true
+        return
+      }
       checking = true
       try {
-        const registration = await sw.getRegistration()
-        if (registration && !registration.installing) await registration.update()
-      } catch { /* A failed install leaves the previous release available. */ }
-      finally { checking = false }
+        // Retry registration on reconnect if the first launch was offline.
+        registration ??= await register()
+        if (!registration.installing && !registration.waiting) {
+          if (!foreground && !pending) returning = false
+          await registration.update()
+        }
+      } catch {
+        // A failed check must not replace the last working release.
+        registration = null
+        ask()
+      } finally {
+        checking = false
+        if (queued) {
+          queued = false
+          void check(true)
+        }
+      }
     }
     for (const name of ['pointerdown', 'pointerup', 'keydown', 'input', 'scroll'])
       document.addEventListener(name, touched, { capture: true, passive: true })
-    document.addEventListener('visibilitychange', check)
-    window.addEventListener('online', check)
-    window.addEventListener('pageshow', e => { if (e.persisted) check(e) })
-    setInterval(check, interval)
-    ask()
+    const resume = () => check(true)
+    document.addEventListener('visibilitychange', resume)
+    window.addEventListener('online', resume)
+    window.addEventListener('pageshow', event => { if (event.persisted) resume() })
+    setInterval(() => check(false), 5 * 60 * 1000)
+    resume()
   }
   window.AppUpdates = { watch }
 })()

@@ -59,11 +59,11 @@ def version(directory):
     return re.search(r"const version = (\d+)", (directory / "sw.js").read_text())[1]
 
 
-def staged_release(current, target):
+def staged_release(current, target, *, increment=1):
     """Serve a distinguishable next shell without changing the checkout."""
     target.mkdir(parents=True)
     old = version(current)
-    new = str(int(old) + 1)
+    new = str(int(old) + increment)
     for src in current.iterdir():
         dest = target / src.name
         if src.name == "sw.js":
@@ -86,6 +86,20 @@ def reconnect(page):
     page.context.set_offline(False)
 
 
+def set_hidden(page, hidden):
+    # A home-screen app can be foregrounded without another navigation.
+    page.evaluate("""hidden => {
+        if (hidden) {
+            Object.defineProperty(document, 'hidden', {configurable: true, value: true})
+            Object.defineProperty(document, 'visibilityState', {configurable: true, value: 'hidden'})
+        } else {
+            delete document.hidden
+            delete document.visibilityState
+        }
+        document.dispatchEvent(new Event('visibilitychange'))
+    }""", hidden)
+
+
 def check_auto_update(page, site, release, before):
     # Observe the real worker acknowledgement, not just a newer cache name.
     page.evaluate("""() => {
@@ -98,6 +112,8 @@ def check_auto_update(page, site, release, before):
     reconnect(page)
     page.wait_for_function("version => window.__readyRelease === version", arg=int(release))
     key = ready(page, site, release)
+    set_hidden(page, True)
+    set_hidden(page, False)
     # Wait longer than both the 5 s quiet period and the 2 s retry interval.
     page.wait_for_timeout(7500)
     assert page.is_visible("#near-hit") and not page.is_visible("#update")
@@ -106,6 +122,8 @@ def check_auto_update(page, site, release, before):
     page.tap("[data-do=settings]")
     page.tap("[data-do=restart]")
     page.fill("#golfer-name", "수정중")
+    set_hidden(page, True)
+    set_hidden(page, False)
     page.wait_for_timeout(7500)
     assert page.input_value("#golfer-name") == "수정중", "Update discarded unsaved edits"
     assert page.evaluate("!popup.open && !document.hidden && !document.querySelector('[name=upgrade-probe]')")
@@ -117,6 +135,43 @@ def check_auto_update(page, site, release, before):
     assert ready(page, site, release) == key and saved(page) == before
     assert not page.is_visible("#update")
     print(f"PASS automatic v{release} · held during a shot and editing, reloaded on idle Home")
+    return key
+
+
+def check_same_version(page):
+    # A persisted page returning with the same release must stay open.
+    page.evaluate("""() => {
+        window.__samePage = true
+        window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))
+    }""")
+    page.wait_for_timeout(1000)
+    assert page.evaluate("window.__samePage === true"), "Same version reloaded again"
+
+
+def check_return(page, site, release, before):
+    # Measure only the wait after the new worker confirms the complete shell.
+    page.evaluate("""release => {
+        let readyAt
+        navigator.serviceWorker.addEventListener('message', event => {
+            if (event.source === navigator.serviceWorker.controller &&
+                event.data?.type === 'golfer-maker:assets' && event.data.ready &&
+                event.data.version === release) readyAt ??= performance.now()
+        })
+        window.addEventListener('pagehide', () => {
+            if (readyAt !== undefined)
+                sessionStorage.returnDelay = performance.now() - readyAt
+        }, {once: true})
+    }""", int(release))
+    with page.expect_event("load"):
+        set_hidden(page, False)
+    assert page.locator("meta[name=upgrade-probe]").get_attribute("content") == release
+    delay = page.evaluate("Number(sessionStorage.returnDelay)")
+    assert 0 <= delay < 4500, ("Expected immediate return after worker readiness", delay)
+    key = ready(page, site, release)
+    assert saved(page) == before, "Foreground update changed the save"
+
+    check_same_version(page)
+    print(f"PASS foreground v{release} · applied on return in {delay:.0f} ms after ready, no reload loop")
     return key
 
 
@@ -262,6 +317,16 @@ def check(page, temp, ref):
                 page.wait_for_selector("#near-hit")
                 folder = future.parent
                 key = check_auto_update(page, site, new, before)
+                returning = temp / "returning" / SCOPE
+                new = staged_release(current, returning, increment=2)
+                # Publish while away, within the old 30 s cooldown and just
+                # after a tap. No reconnect or manual update can do the work.
+                check_same_version(page)
+                page.tap("[data-do=settings]")
+                page.tap("dialog [data-do=close]")
+                set_hidden(page, True)
+                folder = returning.parent
+                key = check_return(page, site, new, before)
             assert not errors, errors
         finally:
             server.shutdown()

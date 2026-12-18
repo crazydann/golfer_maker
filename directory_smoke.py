@@ -21,6 +21,10 @@ export async function directory() {
   return structuredClone(fixture.profiles)
 }
 export const touchDirectory = async uid => fixture.profiles.some(p => p.uid === uid)
+export async function offerListing(uid) {
+  if (await touchDirectory(uid)) return false
+  return publishGolfer(uid, {basic:true, ghost:null})
+}
 export async function publishGolfer(uid, value) {
   if (fixture.offline) throw Error('unavailable')
   fixture.profiles = fixture.profiles.filter(p => p.uid !== uid)
@@ -205,10 +209,19 @@ def check_basic_directory(page):
     # A completed match is not a publication. No other member should be
     # listed when the only snapshots belong to me or a blocked player.
     capture_events(page)
-    page.evaluate("fixture.profiles = fixture.profiles.filter(p => ['account_qa', 'far_qa'].includes(p.uid))")
+    page.evaluate("""async () => {
+      const self = fixture.profiles.find(p => p.uid === 'account_qa')
+      fixture.profiles = fixture.profiles.filter(p => p.uid === 'far_qa')
+      localStorage.removeItem('gm-listing-choice-account_qa')
+      await GolferDirectory.activate('account_qa', false, false)
+      // Another device published after we were offered a private card.
+      fixture.profiles.push(self)
+    }""")
+    assert page.locator("#golfer-offer").is_visible()
     page.tap(HOME)
     tap(page, "golfBrowse")
     wait_events(page, golfer_directory_loaded=1, golfer_directory_empty=1, golfer_directory_failed=0)
+    assert not page.locator("#golfer-offer").count()
     assert page.locator("#golf-count").inner_text().endswith("0명")
     assert page.locator("#golf-results .gd-empty").is_visible()
     assert not page.locator("#golf-directory [data-do=golfPlayer], #golf-directory [data-do=golfRetry]").count()
@@ -290,7 +303,9 @@ def check(browser):
     expect_events(page, golfer_directory_loaded=0, golfer_directory_failed=0)
     page.tap(CLOSE)
     page.evaluate(STAGE)
-    page.evaluate("GolferDirectory.activate('account_qa', false, false)")
+    # A stale signup form may carry an opt-in even though a different device
+    # already created the membership. Ask again for the actual nickname.
+    page.evaluate("GolferDirectory.activate('account_qa', false, true)")
     assert page.locator("#golfer-offer").is_visible() and not own_card(page)
     friends.tap()
     page.locator("#social-list .social-empty").filter(has_text="친구 0명").wait_for()

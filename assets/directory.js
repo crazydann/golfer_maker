@@ -66,7 +66,9 @@ const GolferDirectory = (() => {
     offer = null
     paintOffer()
     if (created && !listNickname) return decided(uid)
-    if (listNickname) return listMe(uid)
+    // A concurrent signup may have won with a different nickname. Only
+    // publish the choice for the registration that actually created it.
+    if (created && listNickname) return listMe(uid)
     try {
       const listed = await (await api()).touchDirectory(uid)
       if (request !== activation || uid !== account() || listed !== false || localStorage.getItem(preference(uid))) return
@@ -84,7 +86,7 @@ const GolferDirectory = (() => {
       <h3>닉네임으로 대결 상대를 만나세요</h3>
       <p>전체 골퍼에 올리면 친구가 아닌 회원도 18홀 대결을 신청할 수 있어요. 실력과 기록은 비공개예요.</p>
       <small>${disclosure}</small>
-      <div><button data-do="golfNotNow">비공개 유지</button>
+      <div><button data-do="golfNotNow">안내 닫기</button>
       <button data-do="golfListMe">닉네임 공개</button></div>
       <p role="status"></p></section>`)
     const el = $('golfer-offer')
@@ -157,6 +159,7 @@ const GolferDirectory = (() => {
       const me = { ...Arena.personal(), uid }
       book = { uid, me, fresh, profiles: profiles.map(p => ({ ...p, ghost: Ghost.card(p.ghost) })),
         self: profiles.find(p => p.uid === uid), mode, sort: 'skill', query:'', limit:pageSize, top:0 }
+      if (book.self) decided(uid)
       const loaded = book
       if (!fresh) refreshed.then(ok => {
         if (!ok || book !== loaded || !current()) return
@@ -340,7 +343,7 @@ const GolferDirectory = (() => {
     if ($('golf-profile') && SocialView.blocked(book.focus)) browse('지금은 이 골퍼를 찾을 수 없어요.')
   }
 
-  return { select, relationsChanged, activate, paintOffer, disclosure, actions: {
+  return { select, relationsChanged, activate, paintOffer, disclosure, updating: () => saving, actions: {
     golfListMe: () => listMe(offer?.uid),
     golfNotNow: () => { if (!saving && offer && offer.uid === account()) decided(offer.uid) },
     golfBrowse: () => load(), golfGhosts: () => load('ghost'), golfQuick: () => load('quick'),

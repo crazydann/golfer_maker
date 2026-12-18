@@ -105,3 +105,24 @@ test('return signals during an interrupted check queue a single follow-up', asyn
   assert.equal(app.checks, 2)
   assert.equal(app.reloads, 0)
 })
+
+test('a foreground release held by a dialog waits between consecutive taps after resume', async () => {
+  const app = browser()
+  await tick()
+  app.idle = false
+  app.document.dispatchEvent(new Event('visibilitychange'))
+  app.reply(11)
+  app.now = 7500
+  app.document.dispatchEvent(new Event('pointerup'))
+  app.idle = true
+  app.retry()
+  assert.equal(app.reloads, 0)
+  app.now += 4900
+  app.document.dispatchEvent(new Event('keydown'))
+  app.now += 300
+  app.retry()
+  assert.equal(app.reloads, 0)
+  app.now += 5000
+  app.retry()
+  assert.equal(app.reloads, 1)
+})

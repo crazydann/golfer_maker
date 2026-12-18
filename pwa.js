@@ -63,7 +63,7 @@
         throw error
       }),
     idle: () => !creating && !popup.open && !$('career').hidden && state.phase === 'plan' &&
-      !$('save-status').textContent && !MemberView.updating() && !OnlineSync.hasReservation(),
+      !$('save-status').textContent && !MemberView.updating() && !GolferDirectory.updating() && !OnlineSync.hasReservation(),
     status({ version, ready, next }) {
       const detail = next ? `v${next} 준비 완료 · 홈에서 자동으로 적용돼요.`
         : ready ? '오프라인 플레이 준비 완료' : '인터넷에 연결하고 최신 버전을 불러와 주세요.'

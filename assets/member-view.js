@@ -858,7 +858,7 @@ const MemberView = (() => {
 
   function editor(rename, requested = null) {
     panel(`<h3>${rename ? '새 닉네임 정하기' : '골퍼 메이커 가입'}</h3>
-      <p>${rename ? '한 번만 바꿀 수 있어요. 선수 이름은 유지돼요.' : '친구에게 보여줄 닉네임을 정해 주세요. 선수 이름과 달라도 돼요.'}</p>
+      <p>${rename ? '한 번만 바꿀 수 있어요. 선수 이름은 유지돼요.' : '다른 골퍼와 경기할 닉네임을 정해 주세요. 선수 이름과 달라도 돼요.'}</p>
       <label for="member-name">한글·영문·숫자 2~8자</label>
       <input id="member-name" autocomplete="off" maxlength="8" autocapitalize="off" spellcheck="false" enterkeyhint="done">
       <small id="member-error" role="alert" hidden></small>
@@ -870,7 +870,7 @@ const MemberView = (() => {
           <small>친구가 아닌 회원도 나를 찾고 대결을 신청할 수 있어요. 실력과 기록은 비공개예요.</small>
           <small>${GolferDirectory.disclosure}</small>
         </span></label>
-        <small>목록에 공개하지 않아도 닉네임과 회원번호로 친구를 찾을 수 있어요. 계정에 연결한 선수와 훈련 기록은 자동으로 저장돼요.</small>
+        <small>선택하지 않으면 전체 골퍼에 자동 대결명으로 표시돼요. 상대가 신청한 경기를 수락하면 서로 회원 닉네임을 확인할 수 있어요. 초대는 내 멤버십에서 끌 수 있어요.</small>
         ${legal(true)}`}
       <button class="primary" data-do="memberRegister" disabled>${rename ? '이 이름으로 변경' : '회원 가입하기'}</button>
       ${rename ? '' : `<button class="member-sub" data-do="close">나중에 가입하기</button>

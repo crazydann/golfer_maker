@@ -218,3 +218,18 @@
   gap: 4px;
 }
 #golf-visit-list small { color: var(--muted); font-size: .88rem; }
+
+/* Keep playable opponents above visit statistics and operator tools. */
+.gd-match-intro {
+  margin: 0;
+  color: #d4e5dd;
+  font-size: .9rem;
+  line-height: 1.45;
+  text-align: center;
+  text-wrap: balance;
+}
+.gd-no-players .gd-match-intro { display: none; }
+.gd-side .gd-invite { color: var(--gold); font-weight: 700; }
+.gd-id b, .gd-person h3 { overflow-wrap: anywhere; }
+.gd-row .gd-id { min-width: 0; }
+#golf-visitors { border-top: 1px solid var(--rule); border-bottom: 0; }

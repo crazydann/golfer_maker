@@ -70,7 +70,7 @@ const GolferDirectory = (() => {
   const current = () => !!book?.uid && book.uid === account() && popup.open
   function roster() {
     if (!SocialView.relationsReady()) return []
-    const profiles = book.mode === 'all' ? combine(book.profiles,
+    const profiles = book.mode === 'all' ? combine([...book.profiles, ...book.duels],
       contacts(book.uid, OnlineSync.rooms(), book.history, SocialView.directoryFriends())) : book.profiles
     return select(profiles.filter(p => !SocialView.blocked(p.uid)), book.me, book.mode, book.sort, book.query)
   }
@@ -96,16 +96,43 @@ const GolferDirectory = (() => {
     const request = ++activation
     offer = null
     paintOffer()
-    if (created && !listNickname) return decided(uid)
+    if (created && !listNickname) {
+      decided(uid)
+      await registerDuelName(uid)
+      return
+    }
     // A concurrent signup may have won with a different nickname. Only
     // publish the choice for the registration that actually created it.
     if (created && listNickname) return listMe(uid)
     try {
       const listed = await (await api()).touchDirectory(uid)
-      if (request !== activation || uid !== account() || listed !== false || localStorage.getItem(preference(uid))) return
+      if (request !== activation || uid !== account() || listed !== false) return
+      void registerDuelName(uid)
+      if (localStorage.getItem(preference(uid))) return
       offer = {uid}
       paintOffer()
     } catch { /* A failed lookup is not a private card. Retry on the next visit. */ }
+  }
+
+  // An unlisted account plays under an opaque match name. Joining the
+  // roster never republishes a hidden member nickname, stats or past round.
+  async function registerDuelName(uid) {
+    try {
+      const server = await api()
+      if (uid === account()) return await server.ensureDuelHandle(uid)
+    } catch { /* Retry on the next sign-in or directory visit. */ }
+  }
+
+  const reportDuelFailure = () => usage.record('duel_roster_failed')
+  async function readDuelNames(uid) {
+    const server = await api()
+    let filter, result
+    do {
+      if (uid !== account() || !SocialView.relationsReady()) throw Error('unavailable')
+      filter = SocialView.duelFilter()
+      result = await server.duelRoster(uid, !!filter)
+    } while (filter !== SocialView.duelFilter())
+    return {...result, filter}
   }
 
   function paintOffer() {
@@ -115,7 +142,7 @@ const GolferDirectory = (() => {
     if (!host) return
     if (!old) host.insertAdjacentHTML('afterbegin', `<section id="golfer-offer" aria-label="전체 골퍼 공개 안내">
       <h3>닉네임으로 대결 상대를 만나세요</h3>
-      <p>전체 골퍼에 올리면 친구가 아닌 회원도 18홀 대결을 신청할 수 있어요. 실력과 기록은 비공개예요.</p>
+      <p>자동 대결명 대신 내 닉네임으로 18홀 대결을 받아 보세요. 실력과 기록은 따로 선택할 수 있어요.</p>
       <small>${disclosure}</small>
       <div><button data-do="golfNotNow">안내 닫기</button>
       <button data-do="golfListMe">닉네임 공개</button></div>
@@ -223,7 +250,7 @@ const GolferDirectory = (() => {
     const title = heading(mode)
     if (!uid) return show(title, `<section class="arena" id="golf-directory">
       <div class="ar-cover"><small>대결 라운지 · 18홀</small><h3>다음 라운드의 상대를 만나세요</h3>
-      <p>로그인하면 게스트 방문 기록과 친구, 함께 친 상대, 주간 대회 참가자와 공개 골퍼를 볼 수 있어요.</p></div>
+      <p>가입하면 친구가 아닌 골퍼에게도 1대1 대결을 신청할 수 있어요. 상대가 나중에 접속해도 대결함에 초대가 남아요.</p></div>
       <button class="primary" data-do="member">가입 · 로그인</button>
       <button class="secondary" data-do="tourHub">가입 없이 무료 18홀 치기</button></section>`, true, home())
     show(title, `<section class="arena" id="golf-directory" data-mode="${mode}">
@@ -242,7 +269,19 @@ const GolferDirectory = (() => {
       ])
       if (!visible(screen, uid)) return
       if (!ready || !SocialView.relationsReady()) throw Error('unavailable')
-      const next = { uid, me: { ...Arena.personal(), uid }, fresh: false,
+      let duels = [], myDuel, duelFailed = false, filter = ''
+      if (mode === 'all') {
+        try {
+          const result = await readDuelNames(uid)
+          duels = result.profiles
+          filter = result.filter
+          myDuel = result.self
+          if (!myDuel && !page.profiles.some(p => p.uid === uid) && visible(screen, uid))
+            myDuel = await registerDuelName(uid)
+        } catch { duelFailed = true }
+        if (!visible(screen, uid)) return
+      }
+      const next = { uid, duelRequest:0, duels, myDuel, filter, duelFailed, me: { ...Arena.personal(), uid }, fresh: false,
         history: extra?.[0]?.value || [], partial: extra && extra.some(r => r.status === 'rejected'),
         profiles: page.profiles.map(clean), cursor: page.cursor,
         self: page.profiles.find(p => p.uid === uid), mode, sort: paged ? 'recent' : 'skill',
@@ -264,8 +303,10 @@ const GolferDirectory = (() => {
       usage.record('golfer_directory_loaded')
       if (!target && mode === 'all') {
         if (book.partial) usage.record('golfer_history_failed')
+        if (book.duelFailed) reportDuelFailure()
+        else if (list.some(p => p.duel)) usage.record('duel_roster_listed')
         if (list.some(p => p.origin)) usage.record('golfer_history_listed')
-        if (!book.partial && !list.length) usage.record('golfer_directory_empty')
+        if (!book.partial && !book.duelFailed && !list.length) usage.record('golfer_directory_empty')
       }
     } catch {
       if (!visible(screen, uid)) return
@@ -288,8 +329,8 @@ const GolferDirectory = (() => {
     const friend = SocialView.connection(p.uid) === 'accepted'
     const label = friend ? '내 친구' : p.accepts === false ? '초대 끔' : ''
     if (p.basic) return `<button class="gd-row" data-do="golfPlayer" data-field="${esc(p.uid)}" data-amp-block>
-      ${badge(p)}<span class="gd-id"><b>${esc(p.nickname)}</b><span>실력 비공개${friend ? ' · 내 친구' : ''}</span></span>
-      <span class="gd-side"><small>${p.accepts === false ? '초대 닫힘' : '1대1 대결'}</small>${p.ghost ? '<em>기록 대결</em>' : ''}</span>
+      ${badge(p)}<span class="gd-id"><b>${esc(p.nickname)}</b><span>${p.duel ? '대결명' : '실력 비공개'}${friend ? ' · 내 친구' : ''}</span></span>
+      <span class="gd-side"><small class="${p.accepts === false ? '' : 'gd-invite'}">${p.accepts === false ? '초대 닫힘' : '1대1 대결'}</small>${p.ghost ? '<em>기록 대결</em>' : ''}</span>
       ${icon('chevron', 16)}</button>`
     return `<button class="gd-row" data-do="golfPlayer" data-field="${esc(p.uid)}" data-amp-block>
       ${badge(p)}<span class="gd-id"><b>${esc(p.nickname)}</b> <small>Lv.${p.level}</small>
@@ -347,7 +388,7 @@ const GolferDirectory = (() => {
     $('golf-directory').classList.toggle('gd-no-players', !rows.length && !book.query)
     $('golf-clear').hidden = !book.query
     const main = book.mode === 'all'
-    const incomplete = book.partial || !SocialView.relationsReady()
+    const incomplete = book.partial || book.duelFailed || !SocialView.relationsReady()
     $('golf-count').textContent = (searching ? '검색 결과 ' : main ? '다른 골퍼 ' : '공개 골퍼 ') +
       rows.length + (book.cursor || incomplete ? '명 이상' : '명')
     if (main && !rows.length && !searching) $('golf-count').textContent = incomplete ? '일부 명단 확인 필요' : '함께 칠 골퍼 찾기'
@@ -358,7 +399,7 @@ const GolferDirectory = (() => {
       `<div class="gd-empty"><h3>${searching ? '일치하는 골퍼가 없어요' : ghost ? '공개된 18홀 기록이 없어요' :
         book.mode === 'quick' ? '지금 추천할 상대가 없어요' : '아직 대결할 상대가 없어요'}</h3>
       <p>${searching ? '닉네임의 일부만 입력해 보세요.' : book.mode === 'all' ?
-        '내 친구와 함께 친 상대, 주간 대회 참가자, 공개 모집 중인 방장과 닉네임을 공개한 회원이 여기에 보여요.' :
+        '다른 골퍼가 등록되면 친구 추가 없이 닉네임이나 대결명을 눌러 신청할 수 있어요.' :
         '온라인 18홀에서 공개 경기를 열고 상대를 기다릴 수도 있어요.'}</p>
       ${searching ? '' : '<button class="secondary" data-do="arenaHub">온라인 18홀 보기</button>'}</div>`
     return true
@@ -369,7 +410,7 @@ const GolferDirectory = (() => {
     try {
       const names = await (await api()).operatorNames(uid)
       if (!names || !visible(screen, uid)) return
-      screen.querySelector('.gd-head').insertAdjacentHTML('afterend', `<details id="golf-operator" data-amp-block>
+      screen.insertAdjacentHTML('beforeend', `<details id="golf-operator" data-amp-block>
         <summary>운영자 전용 · 전체 회원${names.length ? ' ' + names.length + '명' : ''}</summary>
         ${names.length ? `<p>본인과 비공개 회원을 포함한 가입 명단이에요. 영문은 소문자로 표시해요. 게스트는 제외돼요.</p>
         <ul>${names.map(name => `<li>${esc(name)}</li>`).join('')}</ul>` :
@@ -447,8 +488,20 @@ const GolferDirectory = (() => {
     show(heading(mode), `<section id="golf-directory" class="arena gd" data-mode="${mode}">
       ${notice ? `<p role="status">${notice}</p>` : ''}
       <div class="gd-head"><div data-amp-block>${mode === 'all' ? `<strong>${esc(MemberView.profile().nickname)} · 나</strong>` : ''}
-        <small>${mode === 'ghost' ? '완주 기록을 공유한 회원' : self ? '내 닉네임 공개 중' : '내 닉네임 비공개'}</small></div>
+        <small>${mode === 'ghost' ? '완주 기록을 공유한 회원' : self ? '내 닉네임 공개 중' : book.myDuel ? '내 대결명 · ' + esc(book.myDuel.nickname) : '내 닉네임 비공개'}</small></div>
         <button data-do="golfPublish">${self ? '공개 설정' : '닉네임 공개'}${icon('chevron', 15)}</button></div>
+      <div class="gd-head"><h3 id="golf-count" data-amp-block aria-live="polite"></h3>
+        ${mode === 'all' ? '<button data-do="golfRefresh">새로고침</button>' : ''}</div>
+      ${mode === 'all' ? `<p id="golf-partial" role="status" hidden>${book.duelFailed ? '대결명 목록을 불러오지 못했어요.' : '일부 친구나 경기 명단을 불러오지 못했어요.'} 새로고침해 주세요.</p>` : ''}
+      <div class="gd-search" data-amp-block><input id="golf-query" type="search" maxlength="32" aria-label="닉네임 검색"
+        autocomplete="off" enterkeyhint="search" placeholder="닉네임 또는 대결명 검색" data-private>
+        <button id="golf-clear" data-do="golfClear" aria-label="검색어 지우기" hidden>×</button></div>
+      <div class="gd-switch">${[['skill','실력 비슷한 순'],['recent','최근 갱신순']].map(([id, label]) =>
+        `<button data-do="golfSort" data-field="${id}" aria-pressed="${sort === id}">${label}</button>`).join('')}</div>
+      ${mode === 'all' ? '<p class="gd-match-intro">친구 추가 없이 1대1 신청 · 48시간 안에 각자 18홀</p>' : ''}
+      <div id="golf-results" data-amp-block></div>
+      ${mode === 'all' ? '<button class="secondary" data-do="golfFind">닉네임 · 회원번호로 친구 찾기</button>' : ''}
+      <p class="gd-hint">실력순은 18홀 평균과 레벨이 비슷한 골퍼부터 보여요. 실력을 공개하지 않은 골퍼는 그다음에 표시돼요.</p>
       ${mode === 'all' ? `<section id="golf-visitors" data-amp-block aria-label="방문 기록">
         <button hidden data-do="golfVisits" aria-controls="golf-visit-list" aria-expanded="false">
           <strong>게스트 방문</strong>${icon('chevron',16)}</button>
@@ -459,17 +512,6 @@ const GolferDirectory = (() => {
         <p id="golf-past"></p>
         <p role="status">게스트 방문 기록 확인 중…</p>
       </section>` : ''}
-      <div class="gd-head"><h3 id="golf-count" data-amp-block aria-live="polite"></h3>
-        ${mode === 'all' ? '<button data-do="golfRefresh">새로고침</button>' : ''}</div>
-      ${mode === 'all' ? '<p id="golf-partial" role="status" hidden>일부 친구나 경기 명단을 불러오지 못했어요. 새로고침해 주세요.</p>' : ''}
-      <div class="gd-search" data-amp-block><input id="golf-query" type="search" maxlength="32" aria-label="닉네임 검색"
-        autocomplete="off" enterkeyhint="search" placeholder="닉네임 검색" data-private>
-        <button id="golf-clear" data-do="golfClear" aria-label="검색어 지우기" hidden>×</button></div>
-      <div class="gd-switch">${[['skill','실력 비슷한 순'],['recent','최근 갱신순']].map(([id, label]) =>
-        `<button data-do="golfSort" data-field="${id}" aria-pressed="${sort === id}">${label}</button>`).join('')}</div>
-      <div id="golf-results" data-amp-block></div>
-      ${mode === 'all' ? '<button class="secondary" data-do="golfFind">닉네임 · 회원번호로 친구 찾기</button>' : ''}
-      <p class="gd-hint">실력순은 18홀 평균과 레벨이 비슷한 골퍼부터 보여요. 실력을 공개하지 않은 골퍼는 그다음에 표시돼요.</p>
       ${mode === 'all' ? '' : '<button class="secondary" data-do="golfBrowse">전체 골퍼 보기</button>'}
     </section>`, true, mode === 'ghost' ? back('ghostHub','기록 대결로 돌아가기') : home())
     const input = $('golf-query')
@@ -517,7 +559,7 @@ const GolferDirectory = (() => {
       ${pending ? '진행 중인 대결 확인' : p.accepts === false ? '지금은 초대를 받지 않아요' : '1대1 대결 신청 · 18홀'}${icon('arrow', 18)}</button>`
     const ghost = p.ghost ? `<button class="${mode === 'ghost' ? 'primary' : 'secondary'}" data-do="golfPlayGhost">기록 대결 · 바로 치기 ${icon('flag', 18)}</button>` : ''
     show(quick ? '빠른 대결' : p.basic ? '골퍼 카드' : '실력 비교', `<section class="arena gd" id="golf-profile">
-      <div class="gd-person" data-amp-block>${badge(p)}<div><small>${p.basic ? '실력 비공개' : quick ? '나와 실력이 비슷한 골퍼' : activity(p)}</small>
+      <div class="gd-person" data-amp-block>${badge(p)}<div><small>${p.duel ? '대결명 · 실력 비공개' : p.basic ? '실력 비공개' : quick ? '나와 실력이 비슷한 골퍼' : activity(p)}</small>
       <h3>${esc(p.nickname)}${p.basic ? '' : ' · Lv.' + p.level}</h3></div></div>
       ${p.basic ? '' : `<table data-amp-block aria-label="나와 상대의 게임 기록 비교"><thead><tr><th>게임 기록</th><th>나</th><th>상대</th></tr></thead>
         <tbody>${comparisonRows.map(([label, format]) => `<tr><th scope="row">${label}</th><td>${format(me)}</td><td>${format(p)}</td></tr>`).join('')}</tbody></table>
@@ -525,7 +567,8 @@ const GolferDirectory = (() => {
       <small>상대가 카드를 저장한 시점의 기록이에요. 평균은 내 골퍼로 완주한 최근 10경기까지 반영해요.</small>`}
       ${mode === 'ghost' ? ghost + invite : invite + ghost}
       ${quick && list.length > 1 ? '<button class="secondary" data-do="golfNext">다른 상대 추천</button>' : ''}
-      <button class="secondary" data-do="golfAdd" data-amp-block>${relation === 'accepted' ? '친구 정보' : relation ? '친구 신청 확인' : '친구 추가 · 프로필 보기'}</button>
+      ${p.duel ? '<p>이 골퍼는 자동 대결명을 사용해요. 상대가 수락하면 서로의 회원 닉네임으로 경기해요.</p>' :
+        `<button class="secondary" data-do="golfAdd" data-amp-block>${relation === 'accepted' ? '친구 정보' : relation ? '친구 신청 확인' : '친구 추가 · 프로필 보기'}</button>`}
       <p>1대1 대결은 참가 조건을 보고 확정할 때 3 G가 들어요. 두 사람 모두 48시간 안에 완주하면 결과가 열려요.${p.ghost ? ' 기록 대결은 무료예요.' : ''}</p>
     </section>`, true, back('golfBack','골퍼 목록으로 돌아가기'))
     const el = $('golf-profile')
@@ -554,10 +597,10 @@ const GolferDirectory = (() => {
         ${self?.ghost ? 'checked' : ''} ${fresh && card ? '' : 'disabled'}><span>기록 대결 허용 (선택)
         <small>${card ? `${card.scores.reduce((a,b) => a+b)}타 · 18홀 코스와 홀별 타수를 공개해요.` :
         '내 골퍼로 18홀을 완주하면 기록을 공유할 수 있어요.'}</small></span></label>
-      <small>선택한 기록은 저장할 때 갱신돼요. 비공개로 바꿔도 이미 시작한 대결에는 기록이 남아요.</small>
+      <small>선택한 기록은 저장할 때 갱신돼요. 닉네임을 숨기면 자동 대결명으로 표시돼요. 진행 중인 대결 기록은 유지돼요.</small>
       ${fresh ? '' : '<p role="status">아직 전적을 확인하지 못했어요. 기록을 바꾸려면 다시 불러와 주세요.</p>' + retry}
       <button class="primary" data-do="golfSave" ${unavailable ? 'disabled' : ''}>${self ? '공개 설정 저장' : '전체 골퍼에 공개하기'}</button>
-      ${self ? '<button class="secondary" data-do="golfHide">비공개로 전환</button>' : ''}
+      ${self ? '<button class="secondary" data-do="golfHide">닉네임 숨기고 대결명 사용</button>' : ''}
       <p id="golf-status" role="status"></p>
     </section>`, true, back('golfBack', '골퍼 목록으로 돌아가기'))
   }
@@ -578,8 +621,10 @@ const GolferDirectory = (() => {
       await write(uid, async () => (await api()).publishGolfer(uid, card, self), hide)
       if (!visible(el, uid)) return
       book.self = card
+      book.myDuel = hide ? await registerDuelName(uid) : null
+      if (!visible(el, uid)) return
       book.conflict = false
-      browse(hide ? '내 카드를 비공개로 바꿨어요.' : '전체 골퍼에 공개 설정을 저장했어요.')
+      browse(hide ? '닉네임과 기록을 숨겼어요.' : '전체 골퍼에 공개 설정을 저장했어요.')
     } catch (error) {
       if (!visible(el, uid)) return
       if (error?.message === 'listing-changed') {
@@ -600,8 +645,29 @@ const GolferDirectory = (() => {
     }
   }
 
+  async function refreshDuelNames(active) {
+    const request = ++active.duelRequest
+    const valid = () => book === active && current() && request === active.duelRequest
+    const el = $('golf-profile')
+    // Do not leave an actionable row on screen after a block.
+    active.duels = []
+    if (active.focus?.startsWith('@') && el) browse()
+    try {
+      const result = await readDuelNames(active.uid)
+      if (!valid()) return
+      active.duels = result.profiles
+      active.filter = result.filter
+      active.duelFailed = false
+    } catch {
+      if (!valid()) return
+      active.duelFailed = true
+      reportDuelFailure()
+    }
+    if ($('golf-results')) results()
+  }
   function relationsChanged() {
     if (!current()) return
+    if (book.mode === 'all' && book.filter !== SocialView.duelFilter()) void refreshDuelNames(book)
     if ($('golf-results')) results()
     if ($('golf-profile') && SocialView.blocked(book.focus)) browse('지금은 이 골퍼를 찾을 수 없어요.')
   }
@@ -634,7 +700,7 @@ const GolferDirectory = (() => {
       profile(list[(list.findIndex(p => p.uid === book.focus) + 1) % list.length].uid)
     },
     golfInvite: () => { const p = chosen(); if (p) Arena.direct(p) },
-    golfAdd: () => { const p = chosen(); if (p) SocialView.visit(p.uid) },
+    golfAdd: () => { const p = chosen(); if (p && !p.duel) SocialView.visit(p.uid) },
     golfPlayGhost: () => { const p = chosen(); if (p?.ghost) Ghost.open(p) },
   } }
 })()

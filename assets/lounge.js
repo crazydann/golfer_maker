@@ -34,7 +34,7 @@ const Lounge = (() => {
       </button>
       <div class="lounge-grid">
         <button data-do="golfBrowse">${icon('online', 23)}
-          <span><b>전체 골퍼</b><small>친구 · 경기 참가자</small></span></button>
+          <span><b>전체 골퍼</b><small>비친구도 1대1 신청</small></span></button>
         ${SocialView.link()}
         <button data-do="arenaInbox" data-task="${pending ? 'friends' : 'none'}">${icon('book', 23)}
           <span><b>대결함</b><small data-amp-block>${inboxHint(rows)}</small></span></button>

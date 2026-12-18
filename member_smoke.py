@@ -1446,6 +1446,110 @@ def check_directory(host, guest, nickname):
     print("PASS nickname-only browsing and invite, decline, refund, optional stats and unlisting", flush=True)
 
 
+def check_duel_handles(browser, suffix):
+    """An offline nonfriend can receive a challenge without publishing a member card."""
+    if not EMULATOR or urlsplit(SITE).hostname not in ("localhost", "127.0.0.1"):
+        raise ValueError("Duel handles require local Firebase emulators")
+    errors = []
+    host = phone(browser, errors, "sender" + suffix)
+    guest = phone(browser, errors, "recipient" + suffix, large=True)
+    sender, recipient = "보낸이" + suffix, "받은이" + suffix
+    for page, nickname in ((guest, recipient), (host, sender)):
+        capture_events(page)
+        create(page, "솔바람")
+        register(page, nickname)
+        page.tap(CLOSE)
+        page.wait_for_function("() => SocialView.relationsReady()")
+    a, b = (page.evaluate("MemberView.profile().uid") for page in (host, guest))
+    assert a != b and host.evaluate("uid => SocialView.connection(uid)", b) == ""
+    assert public_card(host, b) is None
+
+    # The card appears before the optional directory work finishes. Only read
+    # the resulting roster here so a broken automatic registration fails QA.
+    deadline = monotonic() + 20
+    while True:
+        target = guest.evaluate("""async () => {
+            const api = await import('./assets/arena-api.js')
+            return (await api.duelRoster(MemberView.profile().uid, false)).self
+        }""")
+        if target:
+            break
+        if monotonic() > deadline:
+            raise AssertionError("Missing automatic member duel handle")
+        guest.wait_for_timeout(250)
+    handle, alias = target["uid"], target["nickname"]
+    assert re.fullmatch(r"@[0-9a-f]{32}", handle) and alias == "버디" + handle[-6:]
+    # Unload the recipient's app entirely. Their later inbox must come from
+    # Firestore rather than a live notification or a previously rendered row.
+    idle = SITE + "offline-fixture.html"
+    guest.route(idle, lambda route: route.fulfill(content_type="text/html", body="<title>Offline</title>"))
+    guest.goto(idle)
+    host.tap(HOME)
+    tap(host, "golfBrowse")
+    wait_events(host, golfer_directory_loaded=1, golfer_directory_failed=0)
+    row = host.locator(f'#golf-results [data-do=golfPlayer][data-field="{handle}"]')
+    while not row.count() and host.locator("#golf-results [data-do=golfMore]").count():
+        previous = host.locator("#golf-results .gd-row").count()
+        tap(host, "golfMore")
+        host.wait_for_function("""n => document.querySelectorAll('#golf-results .gd-row').length > n ||
+            !document.querySelector('#golf-results [data-do=golfMore]')""", arg=previous)
+    assert host.input_value("#golf-query") == "" and alias in row.inner_text()
+    assert recipient not in host.inner_text("#golf-results")
+    row.tap()
+    assert "대결명" in host.inner_text("#golf-profile")
+    tap(host, "golfInvite")
+    host.locator("#arena-setup").filter(has_text=alias).wait_for()
+    before = host.evaluate("state.money")
+    tap(host, "arenaConfirm")
+    room = host.locator("#arena-detail [data-do=arenaCancel]").get_attribute("data-field")
+    wait_events(host, arena_invited=1, golfer_invited=1, arena_reserved=1, arena_sync_failed=0)
+    assert host.evaluate("state.money") == before - 3
+
+    def snapshot(page):
+        return page.evaluate("""async id => {
+            const api = await import('./assets/arena-api.js')
+            const rooms = await api.list(MemberView.profile().uid, ArenaBook.monday(Date.now()))
+            return rooms.mine.filter(room => room.id === id)
+        }""", room)
+
+    pending, = snapshot(host)
+    assert pending["status"] == "invited" and pending["to"] == handle
+    assert pending["names"] == {a: sender, handle: alias}
+    assert recipient not in json.dumps(pending, ensure_ascii=False) and b not in json.dumps(pending)
+
+    guest.goto(SITE)
+    guest.wait_for_function("uid => MemberView.profile()?.uid === uid && SocialView.relationsReady()", arg=b)
+    capture_events(guest)
+    received, = snapshot(guest)
+    assert received["aliasInvite"] and received["to"] == b
+    guest.tap(HOME)
+    tap(guest, "arenaInbox")
+    invite = guest.locator(f'#arena-inbox [data-do=arenaDetail][data-field="{room}"]')
+    assert "받은 초대" in invite.inner_text()
+    invite.tap()
+    tap(guest, "arenaJoin")
+    notice = guest.inner_text("#arena-setup")
+    assert "수락하면" in notice and "회원 닉네임" in notice
+    before = guest.evaluate("state.money")
+    tap(guest, "arenaConfirm")
+    guest.locator("#arena-detail [data-do=arenaPlay]").wait_for()
+    wait_events(guest, arena_matched=1, arena_reserved=1, arena_invited=0, arena_sync_failed=0)
+    assert guest.evaluate("state.money") == before - 3
+    for page in (host, guest):
+        joined, = snapshot(page)
+        assert joined["status"] == "playing" and joined["players"] == [a, b] and joined["to"] == b
+        assert joined["names"] == {a: sender, b: recipient}
+        assert page.evaluate("""secrets => {
+            const events = JSON.stringify(signals)
+            return secrets.every(word => !events.includes(word))
+        }""", [a, b, sender, recipient, alias, handle[1:], room])
+    assert public_card(host, b) is None
+    assert not errors, errors
+    for page in (guest, host):
+        page.close()
+    print("PASS private golfer discovery and offline nonfriend invitation accepted on a later visit", flush=True)
+
+
 def check_members(browser):
     if urlsplit(SITE).hostname not in ("localhost", "127.0.0.1"):
         raise ValueError("Member emulator tests must use a local checkout")
@@ -1598,6 +1702,7 @@ def check_members(browser):
     assert not errors, errors
     for page in (guest, host):
         page.close()
+    check_duel_handles(browser, suffix)
 
 
 if __name__ == "__main__":

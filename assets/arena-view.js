@@ -133,12 +133,12 @@ const ArenaView = (() => {
       </div>`).join('')}
       <p>완주자만 순위를 매겨요. 동점이면 해당 순위의 보상을 합쳐 똑같이 나눠요. 소수점은 버려요.</p></div>`
   }
-  function setup({ balance, kind, name, ends, id, direct }) {
+  function setup({ balance, kind, name, ends, id, direct, aliasInvite }) {
     const cup = kind === 'weekly'
     const fee = cup ? 10 : 3
     const target = name ? `<span data-amp-block>${esc(name)} 님과 1대1</span>` : title({ kind })
     const label = cup ? '대회 참가' : id ? '대결 참가' : direct ? '대결 신청' : kind === 'friend' ? '친구 초대' : '공개 모집'
-    const disclosure = cup ? '회원에게 닉네임·계정 ID와 참가·제출 여부가 보여요. 대회가 끝나면 참가자끼리 공략과 점수를 공유해요.'
+    const disclosure = aliasInvite ? '대결명으로 받은 신청이에요. 수락하면 상대에게 내 회원 닉네임과 계정 ID, 참가·제출 여부가 보여요.' : cup ? '회원에게 닉네임·계정 ID와 참가·제출 여부가 보여요. 대회가 끝나면 참가자끼리 공략과 점수를 공유해요.'
       : kind === 'friend' ? '상대에게 닉네임·계정 ID와 참가·제출 여부가 보여요.'
         : '모집 중에는 회원에게 닉네임·계정 ID와 참가·제출 여부가 보여요. 참가 후에는 상대만 볼 수 있어요.'
     const allowed = balance >= fee
@@ -211,6 +211,7 @@ const ArenaView = (() => {
       ${play(r) ? `<button class="primary" data-do="arenaPlay" ${field} data-task="friends">${r.holes ? '이어 치기' : '첫 홀로'}${icon('arrow', 19)}</button>` : ''}
       ${unsent(r) ? `<button class="primary" data-do="arenaSubmit" ${field} data-task="friends">점수 전송하기</button>` : ''}
       ${['waiting', 'withdraw'].includes(r.status) ? `<button class="secondary" data-do="arenaCancel" ${field}>취소하고 3 G 돌려받기</button>` : ''}
+      ${r.status === 'invited' && r.aliasInvite ? '<p>대결명으로 받은 신청이에요. 수락하면 서로 회원 닉네임을 볼 수 있어요.</p>' : ''}
       ${['invited', 'open'].includes(r.status) ? `<button class="primary" data-do="arenaJoin" ${field}>참가 조건 보기 · 3 G</button>` : ''}
       ${r.status === 'invited' ? `<button class="secondary" data-do="arenaDecline" ${field}>초대 거절</button>` : ''}
       ${done && mine ? `<button class="primary" data-do="arenaReview" ${field}>홀별 점수와 샷 복기</button>` : ''}

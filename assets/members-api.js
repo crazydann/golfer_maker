@@ -288,6 +288,20 @@ async function editProfile(changes) {
     if (!old) throw Error('register')
     const next = { ...old, ...changes }
     const mirror = published && (await tx.get(publicCard)).exists()
+    // The private challenge card contains only an alias and this switch.
+    // During the rules rollout v57 cannot read the owner's mapping.
+    let duelCard
+    if (!mirror && old.accepts !== next.accepts) {
+      const key = await tx.get(golfDoc(db, 'duelKeys', uid)).catch(error => {
+        if (error.code !== 'permission-denied') throw error
+        return null
+      })
+      if (key?.exists()) {
+        const ref = golfDoc(db, 'duelHandles', key.data().handle)
+        if ((await tx.get(ref)).exists()) duelCard = ref
+      }
+      if (member().uid !== uid) throw Error('identity')
+    }
     if (next.nickname !== old.nickname) {
       if (old.changes) throw Error('changed')
       next.changes = 1
@@ -304,6 +318,7 @@ async function editProfile(changes) {
     if (mirror && (next.nickname !== old.nickname || next.accepts !== old.accepts)) {
       tx.update(publicCard, { nickname: next.nickname, accepts: next.accepts, updatedAt: serverTimestamp() })
     }
+    if (duelCard) tx.update(duelCard, { accepts: next.accepts })
     return next
   })
 }

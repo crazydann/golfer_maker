@@ -36,10 +36,10 @@ async function runTransaction(db, action) {
   return result
 }
 
-function fixture() {
+function fixture(overrides = {}) {
   const db = new Map([['members/mine', { ...profile, number: '12345678' }]])
   const account = { db, uid }
-  const api = vm.runInNewContext(source + '\n;({ directory, offerListing, publishGolfer, touchDirectory })', {
+  const api = vm.runInNewContext(source + '\n;({ directory, directoryPage, list, offerListing, publishGolfer, touchDirectory })', {
     member: () => account, runTransaction, serverTimestamp: () => fresh, setTimeout, clearTimeout,
     doc: (db, root, type, id) => type + '/' + id,
     collection: (db, root, type) => type,
@@ -49,9 +49,76 @@ function fixture() {
       queueMicrotask(() => next({ docs, metadata: {} }))
       return () => {}
     },
+    ...overrides,
   })
   return { api, db, account }
 }
+
+test('Pages use the server document as a cursor on ties and fetch a missing owner only once', async () => {
+  const docs = ['third', 'second', 'first'].map(id => ({
+    id, data: () => ({ ...profile, ...stats, updatedAt: old }),
+  }))
+  const reads = []
+  const { api } = fixture({
+    orderBy: (field, direction) => [field, direction],
+    limit: n => n,
+    startAfter: doc => doc,
+    query: (collection, sort, count, after) => ({ collection, sort, count, after }),
+    onSnapshot({ collection, sort, count, after }, options, next) {
+      assert.equal(collection, 'golfers')
+      assert.deepEqual(sort, ['updatedAt', 'desc'])
+      assert.equal(count, 2)
+      if (after) assert.equal(after, docs[1])
+      next({ metadata: { fromCache: true } })
+      const start = docs.indexOf(after) + 1
+      queueMicrotask(() => next({ docs: docs.slice(start, start + count), metadata: {} }))
+      return () => {}
+    },
+    async getDocFromServer(key) {
+      reads.push(key)
+      return { data: () => ({ ...profile, distance: 0, updatedAt: old, ghost: null }) }
+    },
+  })
+  const first = await api.directoryPage(uid, null, 2)
+  assert.deepEqual(Array.from(first.profiles, p => p.uid), ['third', 'second', uid])
+  assert.equal(first.profiles.at(-1).basic, true)
+  assert.equal(first.cursor, docs[1])
+  const next = await api.directoryPage(uid, first.cursor, 2)
+  assert.deepEqual(Array.from(next.profiles, p => p.uid), ['first'])
+  assert.equal(next.cursor, null)
+  assert.deepEqual(reads, [listing])
+})
+
+test('Cold launch reads unsettled cards including old weekly holds, and loads other history on demand', async () => {
+  const reads = []
+  const both = [uid, 'friend']
+  const docs = ['past', 'playing', 'held', 'weekly'].map(id => ({
+    id, data: () => ({ createdAt: fresh, week: id === 'weekly' ? 1 : 0,
+      players: both, done: id === 'playing' ? [] : both }),
+  }))
+  const { api, db } = fixture({
+    doc: (parent, root, type, id) => ({ path: root === 'cards' ? parent.path + '/' + type : type + '/' + id }),
+    where: field => field,
+    query: (collection, field) => field,
+    onSnapshot(field, options, next) {
+      queueMicrotask(() => next({ docs: field === 'players' ? docs : [], metadata: {} }))
+      return () => {}
+    },
+    async getDocFromServer(ref) {
+      if (ref.path.startsWith('arenaClock/')) return { data: () => db.get(ref) }
+      if (ref.path.split('/').length === 2) return { data: () => null }
+      reads.push(ref.path)
+      return { data: () => ({ card: 'round' }) }
+    },
+  })
+  const pending = await api.list(uid, 1, ['held', 'weekly'])
+  assert.deepEqual(Array.from(pending.mine, r => r.id).sort(), ['held', 'playing'])
+  assert.equal(pending.weeks[0].cards.mine, 'round')
+  assert.deepEqual(reads.sort(), ['arena/held/friend','arena/held/mine','arena/weekly/friend','arena/weekly/mine'])
+  const all = await api.list(uid, 1)
+  assert.equal(all.mine.find(r => r.id === 'past').cards.friend, 'round')
+  assert.equal(reads.length, 6)
+})
 
 test('An offer publishes once, strips all placeholders on read, and never refreshes basic activity', async () => {
   const { api, db } = fixture()
@@ -79,15 +146,45 @@ test('Downgrading erases detailed fields, sharing a round is independent, and hi
   const { api, db } = fixture()
   await api.publishGolfer(uid, { ...stats, ghost })
   assert.equal(db.get(listing).distance, stats.distance)
-  await api.publishGolfer(uid, { ...stats, basic: true, ghost: { ...ghost, private: true } })
+  await api.publishGolfer(uid, { ...stats, basic: true, ghost: { ...ghost, private: true } }, { ...stats, ghost })
   db.get(listing).updatedAt = old
   assert.deepEqual(structuredClone(await api.directory(uid)), [{ ...profile, uid, updatedAt: 123, basic: true, ghost }])
   assert.equal(db.get(listing).wins, 0)
-  await api.publishGolfer(uid, { basic: true })
+  await api.publishGolfer(uid, { basic: true }, { basic: true, ghost })
   assert.equal(db.get(listing).ghost, null)
-  await api.publishGolfer(uid, null)
+  await api.publishGolfer(uid, null, { basic: true })
   assert.equal(await api.touchDirectory(uid), false)
   assert.equal(db.has(listing), false)
+})
+
+test('An older editor cannot reverse changes to visibility, stats or the shared round', async () => {
+  for (const updated of [null, { basic: true, ghost }, stats]) {
+    const { api, db } = fixture()
+    await api.publishGolfer(uid, { ...stats, ghost })
+    const [before] = await api.directory(uid)
+    await api.publishGolfer(uid, updated, before)
+    const saved = db.get(listing)
+    await assert.rejects(api.publishGolfer(uid, updated === stats ? { basic: true, ghost } : stats, before),
+      /listing-changed/)
+    assert.equal(db.get(listing), saved)
+  }
+})
+
+test('A transaction retry after a concurrent hide cannot recreate the card, but activity is harmless', async () => {
+  const { api, db } = fixture()
+  await api.publishGolfer(uid, stats)
+  db.get(listing).updatedAt = old
+  const [before] = await api.directory(uid)
+  await api.touchDirectory(uid)
+  await api.publishGolfer(uid, { ...stats, ghost }, before)
+  const [editing] = await api.directory(uid)
+  const pending = api.publishGolfer(uid, stats, editing)
+  db.delete(listing)
+  await assert.rejects(pending, /listing-changed/)
+  assert.equal(db.has(listing), false)
+  await api.offerListing(uid)
+  await assert.rejects(api.publishGolfer(uid, stats, null), /listing-changed/)
+  assert.equal(db.get(listing).distance, 0)
 })
 
 test('Account changes during an offer reject the write and cannot look like a missing listing', async () => {

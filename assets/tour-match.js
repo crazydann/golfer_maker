@@ -5,6 +5,7 @@
 const TourMatch = (() => {
   const field = (typeof module === 'undefined' ? FieldDuel : require('./field-duel.js')).model
   const putting = typeof module === 'undefined' ? PuttModel : require('./putt-model.js')
+  const styles = typeof module === 'undefined' ? PlayStyles : require('./play-styles.js')
   const specialties = [
     { name: '드로', description: '드로의 좌우 오차가 20% 줄어요.' },
     { name: '페이드', description: '페이드의 거리 오차가 20% 줄어요.' },
@@ -97,6 +98,15 @@ const TourMatch = (() => {
     const corridor = !route ? 0.025 : h.twoOn ? 0.32 : 0.1
     return Math.max(0.01, exposure * corridor)
   }
+  function styleBonus(r, i, route = 0) {
+    // Training hole IDs run from power (par 5) to putting (par 3).
+    return styles.match(r.style, 5 - pars[i], pars[i] === 3 ? null : Boolean(route))
+  }
+  function golfer(r, i, route) {
+    const effect = styleBonus(r, i, route)
+    const p = r.player
+    return effect ? { ...p, control: p.control + effect.birdie, nerve: p.nerve + effect.bogey } : p
+  }
   function routes(r, i) {
     const h = course(r, i)
     if (!h.lead) return []
@@ -106,7 +116,7 @@ const TourMatch = (() => {
         h.twoOn ? '긴 티샷 뒤 롱 아이언으로 이글을 노려요. 샷이 더 넓게 퍼져요.' :
         '좁은 구간을 넘겨 짧은 클럽으로 핀을 노려요.',
       distance: course(r, i, route).distance,
-      risk: risk(r.player, h, route),
+      risk: risk(golfer(r, i, route), h, route),
     }))
   }
   function lead(h, lie) {
@@ -114,7 +124,11 @@ const TourMatch = (() => {
   }
   const bag = (r, i, route = 0) => field.bag(r.player, course(r, i, route))
   function plan(r, i, setup) {
-    const target = field.plan(r.player, course(r, i, setup.route), setup)
+    const h = course(r, i, setup.route)
+    const player = golfer(r, i, setup.route)
+    const swing = r.rules === 2 ? field.shortSwing(player, h) : 100
+    const target = field.plan(player, h, setup, swing)
+    target.swing = swing
     const run = target.roll
     if (reachable(i) && setup.route) {
       target.sigmaX *= 1.35
@@ -138,14 +152,15 @@ const TourMatch = (() => {
   function remaining(player, result, sample) {
     const r = { player, seed: sample + 1 }
     const hole = recover(r, 0, result)
-    return finish(r, 0, hole, null, execute(r, 0, hole.green, null)).strokes - 1
+    return finish(r, 0, hole, null, execute(r, 0, hole, null)).strokes - 1
   }
   function forecast(r, i, setup) {
     const h = course(r, i, setup.route)
-    const stats = field.forecast(r.player, h, plan(r, i, setup), remaining)
+    const player = golfer(r, i, setup.route)
+    const stats = field.forecast(player, h, plan(r, i, setup), remaining)
     // Of the misses on the long shots, four in five cost a recovery shot,
     // one in five costs a water penalty and a replacement shot.
-    stats.strokes += h.lead + 1.2 * risk(r.player, h, setup.route)
+    stats.strokes += h.lead + 1.2 * risk(player, h, setup.route)
     return stats
   }
 
@@ -158,14 +173,28 @@ const TourMatch = (() => {
       Array.isArray(p.ranks) && p.ranks.length === 3 && [...p.ranks].every(n => integer(n, 0, 4)) &&
       Object.keys(p).length === 5
   }
+  function validRules(r) {
+    // Existing rounds and common-player cards keep their original full
+    // swings. Personal cards already carry the actual path and execution.
+    if (r.rules === undefined) return r.style === undefined
+    const style = r.style
+    return !r.daily && r.rules === 2 && (style === null || (style &&
+      integer(style.index, 0, 4) && integer(style.rank, 1, 5) && Object.keys(style).length === 2))
+  }
   // A friend can play an older course. Freeze their form on the day they
   // actually join while keeping the host's conditions for all 18 holes.
   function create(s, seed, day, daily, specialty, joined = day) {
     const meta = { seed, day, daily, specialty }
     if (!validMeta(meta) || !integer(joined, day, 1e6) || (!daily && (!Array.isArray(s?.stats) || s.stats.length !== 4 ||
       ![...s.stats].every(n => integer(n, 0, 100))))) return null
-    const player = daily ? { ...field.standard, ranks: [...field.standard.ranks] } : field.profile(s, joined)
-    return validPlayer(player) ? { ...meta, player, holes: [] } : null
+    if (daily) return { ...meta, player: { ...field.standard, ranks: [...field.standard.ranks] }, holes: [] }
+    const log = s.journey?.training
+    const chosen = styles.chosen(log)
+    const style = chosen && { index: chosen.index, rank: chosen.rank }
+    // Keep the base profile neutral until the player chooses a route.
+    const base = style ? { ...s, journey: { ...s.journey, training: { ...log, style: null } } } : s
+    const player = field.profile(base, joined)
+    return validPlayer(player) ? { ...meta, rules: 2, style, player, holes: [] } : null
   }
 
   function validSetup(s, i) {
@@ -200,14 +229,15 @@ const TourMatch = (() => {
     if (!validSetup(setup, i) || !bag(r, i, setup.route).includes(setup.club)) return null
     const { club, shape, aim, route = 0 } = setup
     const h = course(r, i, route)
-    const hazard = risk(r.player, h, route)
+    const player = golfer(r, i, route)
+    const hazard = risk(player, h, route)
     const fate = draw(r.seed, i, 15) / 2 ** 32
     const first = lead(h, fate < hazard / 5 ? 'water' : fate < hazard ? 'rough' : 'fairway')
     const target = plan(r, i, setup)
     const shot = field.play(h, target, draw(r.seed, i, 1))
     const result = landing(h, rounded(shot.x), rounded(shot.y), rounded(shot.startX),
       rounded(shot.startY), rounded(target.curve), shot.lie)
-    const { before, green } = recover(r, i, result)
+    const { before, green } = recover({ player, seed: r.seed }, i, result)
     return { setup: { club, shape, aim, route }, par: h.par, lead: first, result, before: first.strokes + before, green }
   }
   function validChoice({ distance }, choice) {
@@ -216,10 +246,12 @@ const TourMatch = (() => {
       Number.isFinite(choice.power) && Math.abs(choice.power - rounded(choice.power)) < 1e-8 &&
       integer(cm(choice.power), Math.max(4, cm(distance) - 150), cm(distance) + 150)
   }
-  function execute(r, i, g, choice) {
+  function execute(r, i, hole, choice) {
+    const g = hole.green
     if (!g.distance) return null
+    const player = golfer(r, i, hole.setup?.route)
     const error = phase => (draw(r.seed, i, phase) - draw(r.seed, i, phase + 1)) / 2 ** 32
-    const skill = 1.39 - r.player.touch * 0.005 - r.player.nerve * 0.002
+    const skill = 1.39 - player.touch * 0.005 - player.nerve * 0.002
     const line = choice?.aim ?? -g.drift * 0.8 + error(4) * 0.27
     const pace = choice?.power ?? g.distance + g.grade + 0.16 + error(6) * 0.12
     return {
@@ -248,7 +280,7 @@ const TourMatch = (() => {
   const done = r => Array.isArray(r?.holes) && r.holes.length === pars.length &&
     [...r.holes].every((h, i) => integer(h?.strokes, pars[i] - (reachable(i) ? 3 : 2), pars[i] + 5))
   function valid(r) {
-    if (!validMeta(r) || !validPlayer(r.player) || (r.daily && !same(field.standard, r.player)) ||
+    if (!validMeta(r) || !validRules(r) || !validPlayer(r.player) || (r.daily && !same(field.standard, r.player)) ||
       !Array.isArray(r.holes) || r.holes.length > pars.length) return false
     for (let i = 0; i < r.holes.length; i++) {
       const h = r.holes[i]
@@ -256,7 +288,7 @@ const TourMatch = (() => {
       if (!shot) return false
       if (i === r.holes.length - 1 && same(shot, h)) return true
       if (!validChoice(shot.green, h.putt)) return false
-      if (!same(finish(r, i, shot, h.putt, execute(r, i, shot.green, h.putt)), h)) return false
+      if (!same(finish(r, i, shot, h.putt, execute(r, i, shot, h.putt)), h)) return false
     }
     return true
   }
@@ -269,7 +301,7 @@ const TourMatch = (() => {
     if (!valid(r)) return null
     const i = r.holes.length - 1, h = r.holes[i]
     if (!h || h.strokes || !validChoice(h.green, choice)) return null
-    const completed = finish(r, i, h, choice, execute(r, i, h.green, choice))
+    const completed = finish(r, i, h, choice, execute(r, i, h, choice))
     return { ...r, holes: [...r.holes.slice(0, i), completed] }
   }
 
@@ -337,7 +369,7 @@ const TourMatch = (() => {
       if (r.daily) {
         const shot = tee(r, i, setup)
         if (!shot || !validChoice(shot.green, choice)) return null
-        r.holes.push(finish(r, i, shot, choice, execute(r, i, shot.green, choice)))
+        r.holes.push(finish(r, i, shot, choice, execute(r, i, shot, choice)))
       } else {
         const h = personalHole(r, i, row, setup, choice)
         if (!h) return null
@@ -352,7 +384,7 @@ const TourMatch = (() => {
   const compare = (a, b) => gross(a) - gross(b) || pin(a) - pin(b)
 
   return { length: pars.length, par: pars.reduce((a, b) => a + b), routes,
-    create, dailySeed, season, specialties, course, bag, plan, forecast, hit, putt,
+    create, dailySeed, season, specialties, course, bag, styleBonus, plan, forecast, hit, putt,
     roll, done, valid, card, pack, unpack, gross, pin, compare }
 })()
 

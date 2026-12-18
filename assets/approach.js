@@ -252,15 +252,16 @@ const Approach = (() => {
         if (!eligible) return
         if (staleSeason()) return location.reload()
         const now = Date.now()
-        if (!S.record(state, id, shot.aim, day, now)) return changed()
+        const draft = trainingDraft()
+        draft.signature = structuredClone(state.signature)
+        if (!S.record(draft, id, shot.aim, day, now)) return changed()
         const milestones = activityMilestones(now)
-        Training.practice(state, now, 'shot')
+        Training.practice(draft, now, 'shot')
+        if (!commitAction(draft, '#shot-register, #putt-record')) return
         const next = S.profile(state, id)
-        if (save()) {
-          usage.record('signature_saved')
-          milestones()
-          playCue(next.level > p.level ? 'reward' : 'confirm')
-        }
+        usage.record('signature_saved')
+        milestones()
+        playCue(next.level > p.level ? 'reward' : 'confirm')
         render()
         notes(
           id,

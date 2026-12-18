@@ -10,7 +10,15 @@ const TourView = (() => {
   const label = round => round.daily ? '오늘의 코스' : '내 골퍼'
   const hubButton = '<button class="tv-back" data-do="tourHub">정규 18홀 목록</button>'
   const back = '<button class="tv-back" data-do="friends">대결 라운지로 돌아가기</button>'
-  const key = () => B.storageKey(MemberView.profile()?.uid, localStorage.getItem('gm-session'))
+  function key() {
+    // The server profile may be unavailable after an offline restart. prepare()
+    // sets the owner only after restoring the same local Firebase identity.
+    const owner = MemberView.localOwner()
+    const profile = MemberView.profile()
+    if ((profile && profile.uid !== owner) || (owner && !MemberView.api()?.sameAccount(owner)))
+      throw Error('Account switching')
+    return B.storageKey(owner, localStorage.getItem('gm-session'))
+  }
   const shelf = () => B.read(localStorage, key())
   let snapshot, active, draft, incoming, cached
   const cards = () => snapshot.rows.filter(row => !B.open(row)).map(row => row.round)
@@ -36,7 +44,7 @@ const TourView = (() => {
       return true
     } catch {
       usage.record('tour_load_failed')
-      error('기록을 열지 못했어요. 로그인과 기기 저장 공간을 확인하고 다시 열어 주세요.')
+      error('기록을 열지 못했어요. 인터넷에 다시 연결한 뒤 로그인 계정과 기기 저장 공간을 확인해 주세요.')
       return false
     }
   }
@@ -178,9 +186,13 @@ const TourView = (() => {
   }
   function advance() {
     if (!active) return hub()
-    if (T.done(active.round) && active.arena) return backToList()
-    if (T.done(active.round)) return board()
-    TourPlay.render(active.round, true)
+    if (!T.done(active.round)) return TourPlay.render(active.round, true)
+    const { arena } = active
+    if (!arena) return board()
+    if (arena.type === 'ghost') return backToList()
+    // Only the final “18홀 점수 보내기” action submits an online score.
+    exit()
+    return Arena.submit(arena.id)
   }
   function stroke(fn, choice) {
     if (!active || !B.open(active)) return false
@@ -326,7 +338,7 @@ const TourView = (() => {
     function ready(tries) {
       if (location.hash !== hash || popup.open || creating || state.phase !== 'plan') return
       try {
-        if (tries > 0 && localStorage.getItem('gm-session') && !MemberView.profile())
+        if (tries > 0 && localStorage.getItem('gm-session') && !MemberView.localOwner())
           return setTimeout(() => ready(tries - 1), 250)
       } catch {}
       history.replaceState(history.state, '', location.pathname + location.search)

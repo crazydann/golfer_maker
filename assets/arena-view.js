@@ -30,6 +30,9 @@ const ArenaView = (() => {
       case 'invited': return '받은 초대'
       case 'open': return '참가 가능'
       case 'play': return r.holes ? '진행 중' : '시작 가능'
+      case 'restore': return '저장 확인 필요'
+      case 'checking': return '참가 확인 중'
+      case 'withdraw': return '초대 보류'
       case 'unsent': return '점수 전송 필요'
       case 'cancelled': return '취소'
       case 'declined': return '초대 거절'
@@ -45,6 +48,9 @@ const ArenaView = (() => {
       <small>${pending ? '내 경기와 받은 초대 확인' : '공개·친구 1대1 · 주간 클럽 오픈'}</small></span>${icon('chevron', 18)}</button>`
   }
   function plan(r) {
+    if (r.status === 'restore') return '이 기기에 참가 기록이 없어요'
+    if (r.status === 'checking') return '잠시 후 새로고침해 주세요'
+    if (r.status === 'withdraw') return '초대를 취소하면 참가비를 돌려받아요'
     if (unsent(r)) return '18홀 완주 · 전송하기'
     if (play(r)) return (r.holes + 1) + '번 홀 ' + (r.holes ? '이어 치기' : '시작')
     if (r.status === 'submitted' || r.status === 'waiting') return '내 점수 제출 완료'
@@ -199,15 +205,16 @@ const ArenaView = (() => {
       ${!closed(r) && activity ? `<div data-amp-block><div class="ar-line"><b>내 기록</b><span>${r.holes} / 18홀 ${mine}</span></div>
         <progress value="${r.holes}" max="18" aria-label="내 18홀 진행률"></progress></div>` : ''}
       ${r.status === 'waiting' ? '<p>상대가 참가하기 전에 먼저 쳐도 돼요. 기다리는 동안에는 취소할 수 있어요.</p>' : ''}
+      ${r.status === 'restore' ? '<p>참가한 기기에서 기존 선수의 저장 기록을 확인해 주세요. 기록이 남아 있지 않으면 이 경기를 이어 칠 수 없어요. 참가비는 다시 차감하지 않아요.</p>' : ''}
       ${r.status === 'submitted' && !cup ? '<p>상대도 18홀을 마치면 점수를 비교할 수 있어요.</p>' : ''}
       ${r.status === 'invalid' ? '<p>제출한 카드가 경기 조건과 맞지 않아 전적에 포함하지 않았어요.</p>' : ''}
       ${play(r) ? `<button class="primary" data-do="arenaPlay" ${field} data-task="friends">${r.holes ? '이어 치기' : '첫 홀로'}${icon('arrow', 19)}</button>` : ''}
       ${unsent(r) ? `<button class="primary" data-do="arenaSubmit" ${field} data-task="friends">점수 전송하기</button>` : ''}
-      ${r.status === 'waiting' ? `<button class="secondary" data-do="arenaCancel" ${field}>취소하고 3 G 돌려받기</button>` : ''}
+      ${['waiting', 'withdraw'].includes(r.status) ? `<button class="secondary" data-do="arenaCancel" ${field}>취소하고 3 G 돌려받기</button>` : ''}
       ${['invited', 'open'].includes(r.status) ? `<button class="primary" data-do="arenaJoin" ${field}>참가 조건 보기 · 3 G</button>` : ''}
       ${r.status === 'invited' ? `<button class="secondary" data-do="arenaDecline" ${field}>초대 거절</button>` : ''}
       ${done && mine ? `<button class="primary" data-do="arenaReview" ${field}>홀별 점수와 샷 복기</button>` : ''}
-      ${done && r.kind === 'friend' && r.uid ? `<button class="secondary" data-do="${SocialView.connection(r.uid) === 'accepted' ? 'arenaFriend' : 'golfPlayer'}" data-field="${esc(r.uid)}" data-amp-block>다시 도전</button>` : ''}
+      ${done && r.kind === 'friend' && r.uid && SocialView.relationsReady() && !SocialView.blocked(r.uid) ? `<button class="secondary" data-do="${SocialView.connection(r.uid) === 'accepted' ? 'arenaFriend' : 'golfPlayer'}" data-field="${esc(r.uid)}" data-amp-block>다시 도전</button>` : ''}
       ${cup ? standings(r) + prizes() : ''}
     </section>`, true, returning())
   }

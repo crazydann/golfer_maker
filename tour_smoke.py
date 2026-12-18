@@ -3,10 +3,12 @@
 from os import getenv
 from shutil import which
 import traceback
-from urllib.parse import urldefrag
+from urllib.parse import urldefrag, urlsplit
 
 from playwright.sync_api import sync_playwright
 
+import arena_smoke
+import member_smoke
 from friendly_smoke import CLOSE, GUEST, HOME, HOST, SITE, phone, season, tap
 from tools.guest_fixture import drag_control
 
@@ -284,6 +286,123 @@ def check_daily(browser):
     host.context.close()
 
 
+def check_submission(browser, large):
+    """Back keeps the card on this phone. Retry sends the same card once."""
+    room, attempts, errors = {}, [], []
+    now = 1797476400000
+
+    def exchange(method, uid, key, extra=None):
+        if method == "list":
+            return dict(now=now, mine=[room] if room else [], open=[], weeks=[], weekly=None)
+        if method == "create":
+            room.update(id=key, players=[uid], week=0, host=uid, to="", names={uid: HOST},
+                        done=[], cards={}, createdAt=now, status="open")
+            return
+        assert method == "submit" and key == room["id"]
+        attempts.append(extra)
+        if len(attempts) == 1:
+            raise RuntimeError("unavailable")
+        room["done"].append(uid)
+        room["cards"][uid] = extra
+
+    page = member_smoke.phone(browser, errors, large=large)
+    page.expose_function("exchange", exchange)
+    page.route("**/assets/arena-api.js", lambda r: r.fulfill(content_type="text/javascript", body=arena_smoke.TRANSPORT))
+    member_smoke.create(page, HOST)
+    arena_smoke.attach(page, "alice")
+    for action in ["arenaPublic", "arenaConfirm", "arenaPlay", "tourStart"]:
+        member_smoke.tap(page, action)
+    for i in range(17):
+        quick_hole(page, i)
+    button(page, "Strike")
+    button(page, "Putt", 0)
+    assert "점수 보내기" in page.inner_text("[data-do=tourNext]")
+    card = page.evaluate("TourBook.encode(TourMatch.card(TourView.current()))")
+    button(page, "Hub")
+    row = page.locator("#arena-hub [data-do=arenaDetail]")
+    assert "전송" in row.inner_text()
+    assert not attempts
+    member_smoke.expect_events(page, tour_round_completed=1, arena_score_sent=0)
+
+    page.reload()
+    arena_smoke.attach(page, "alice")
+    assert "전송" in row.inner_text() and not attempts
+    member_smoke.tap(page, "arenaDetail")
+    member_smoke.tap(page, "arenaSubmit")
+    assert "전송" in row.inner_text() and attempts == [card]
+    member_smoke.expect_events(page, arena_sync_failed=1, arena_score_sent=0)
+    member_smoke.tap(page, "arenaDetail")
+    page.evaluate("""() => {
+        const send = document.querySelector('[data-do=arenaSubmit]')
+        send.click()
+        actions.arenaSubmit(0, 0, send.dataset.field)
+    }""")
+    assert "제출 완료" in page.inner_text("#arena-detail")
+    assert room["done"] == ["alice"] and attempts == [card, card]
+    member_smoke.expect_events(page, arena_score_sent=1, tour_round_completed=0)
+    assert not errors, errors
+    page.context.close()
+
+
+def check_offline_owner(browser):
+    """Restore the local identity while the server profile stays unavailable."""
+    errors = []
+    page = phone(browser, SITE, errors, large=True)
+    page.wait_for_function("() => navigator.serviceWorker.controller && offlineStatus.includes('준비 완료')", timeout=45000)
+    member_smoke.create(page, HOST)
+    # Replace only the identity provider in this disposable handset's installed shell.
+    account_api = """
+        export const localAccount = async () => sessionStorage.identity
+        export const ready = localAccount
+        export const sameAccount = uid => uid === sessionStorage.identity
+        export const getProfile = async () => { window.profileFailed = true; throw Error('offline') }
+        export const errorText = () => '연결 안 됨'
+        export const logout = async () => { delete sessionStorage.identity }
+    """
+    page.evaluate("""async source => {
+        const name = (await caches.keys()).find(k => k.startsWith('golfer-maker:'))
+        const cache = await caches.open(name)
+        await cache.put('assets/members-api.js', new Response(source, {headers: {'Content-Type':'text/javascript'}}))
+        sessionStorage.identity = 'one'
+        for (const uid of ['one', 'two']) {
+            localStorage.setItem(guestSeason + '-' + uid, localStorage.getItem(saveKey))
+            localStorage.setItem('gm-season-sync-' + uid, JSON.stringify({uid, rev:1}))
+        }
+        localStorage.setItem('gm-session', 'one')
+        const round = TourMatch.create(state, 721, 20000, false, 2)
+        const key = TourBook.storageKey('one', 'one')
+        TourBook.save(localStorage, key, TourBook.read(localStorage, key), round, null, 20000)
+    }""", account_api)
+    page.context.set_offline(True)
+    page.reload()
+    page.wait_for_function("() => window.profileFailed === true")
+    assert page.evaluate("!navigator.onLine && !MemberView.profile() && MemberView.localOwner() === 'one' && TourView.pending()")
+    lobby(page)
+    button(page, "Resume", 0)
+    assert page.evaluate("TourView.current().seed") == 721
+    button(page, "Strike")
+    saved = page.evaluate("TourView.current()")
+    reload_round(page, saved)
+    # Simulate an identity switch before the auth listener requests a reload.
+    page.evaluate("sessionStorage.identity = 'two'")
+    button(page, "Hub")
+    assert page.locator("#tour-hub [role=alert]").is_visible()
+    assert not page.evaluate("TourView.pending()")
+    page.evaluate("localStorage.setItem('gm-session', 'two')")
+    page.reload()
+    lobby(page)
+    assert not page.locator("[data-do=tourResume]").count()
+    assert page.evaluate("MemberView.localOwner()") == "two"
+    page.evaluate("localStorage.setItem('gm-session', '!two')")
+    page.reload()
+    lobby(page)
+    assert page.evaluate("MemberView.isGuest() && !localStorage.getItem('gm-session')")
+    assert not page.locator("[data-do=tourResume]").count()
+    assert page.evaluate("TourBook.read(localStorage, TourBook.storageKey('one','one')).rows[0].round") == saved
+    assert not errors, errors
+    page.context.close()
+
+
 if __name__ == "__main__":
     with sync_playwright() as pw:
         browser = (pw.webkit.launch() if getenv("GOLFER_BROWSER") == "webkit"
@@ -291,6 +410,10 @@ if __name__ == "__main__":
         try:
             check(browser)
             check_daily(browser)
+            for large in (False, True):
+                check_submission(browser, large)
+            if urlsplit(SITE).hostname in ("localhost", "127.0.0.1"):
+                check_offline_owner(browser)
         except Exception:
             trace = traceback.format_exc()
             print("::error::" + trace[:700].replace("\n", " ") + " " + trace[-420:].replace("\n", " "))

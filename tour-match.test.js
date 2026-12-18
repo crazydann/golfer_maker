@@ -4,6 +4,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const Golf = require('./engine.js')
 const F = require('./assets/field-duel.js').model
+const styles = require('./assets/play-styles.js')
 const T = require('./assets/tour-match.js')
 const day = Golf.life.koreaDay(Date.UTC(2026, 11, 17))
 const personal = (seed = 1, specialty = 1) => T.create(Golf.create(), seed, day, false, specialty)
@@ -269,4 +270,95 @@ test('A delayed challenger uses current training form on the host’s original s
   assert.equal(then.player.power - joined.player.power, 2)
   assert.deepEqual(T.course(then, 7, 1), T.course(joined, 7, 1))
   assert.equal(T.create(s, 27, day, false, 1, day - 1), null)
+})
+
+test('All five styles follow the current par or selected route from forecast to putt', () => {
+  const d = 21100, seed = 742854
+  const s = Golf.create()
+  const log = { skills: Array.from({ length: 5 }, () => ({ level: 50, day: d })) }
+  s.journey = { training: log }
+  for (let date = d - 100; date < d; date++)
+    for (const source of ['near', 'putt', 'shot', 'lesson', 'hole']) styles.record(log, source, date)
+  const neutral = T.create(s, seed, d, false, 0)
+  for (let index = 0; index < 5; index++) {
+    assert.ok(styles.select(log, index, d + index))
+    const r = T.create(s, seed, d, false, 0, d + index)
+    assert.deepEqual(r.style, { index, rank: 5 })
+    assert.deepEqual(r.player, neutral.player)
+    assert.deepEqual(daily(s, d), daily(null, d))
+    // Par 4, par 5, par 3. A par 3 has no selectable tee route.
+    for (const i of [0, 1, 2]) {
+      const par = T.course(r, i).par
+      for (const route of par === 3 ? [0] : [0, 1]) {
+        const activated = [par === 4, par === 3, par === 5, route === 1, par !== 3 && route === 0][index]
+        const expected = structuredClone(neutral)
+        if (activated) expected.player[index === 3 ? 'nerve' : 'control'] += 5
+        const pick = setup(r, i, route)
+        assert.equal(Boolean(T.styleBonus(r, i, route)), activated)
+        assert.deepEqual(T.forecast(r, i, pick), T.forecast(expected, i, pick))
+        assert.deepEqual(T.routes(r, i)[route], T.routes(expected, i)[route])
+        const play = start => T.putt(T.hit(round(start, i), pick), null).holes[i]
+        assert.deepEqual(play(r), play(expected))
+      }
+    }
+    const completed = round(r)
+    assert.deepEqual(T.card(completed).holes, completed.holes)
+    assert.ok(!('style' in T.card(completed)))
+  }
+  for (const patch of [
+    { rules: 3 }, { style: { index: 5, rank: 1 } }, { style: { index: 0, rank: 6 } },
+    { rules: undefined, style: { index: 0, rank: 2 } }, { style: { index: 0, rank: 2, name: 'x' } },
+  ]) assert.equal(T.valid({ ...neutral, ...patch }), false)
+  assert.equal(T.valid({ ...daily(null, d), rules: 2, style: null }), false)
+})
+
+test('The 96 m driver route is playable at every power, including the strongest golfer', () => {
+  for (const [power, original] of [[45, 65.75], [75, 16.77], [100, 2.39]]) {
+    const s = Golf.create()
+    s.stats = [power, 100, 100, 100]
+    const current = T.create(s, 143, 20110, false, 0)
+    const { rules, style, ...legacy } = current
+    const h = T.course(current, 0, 1)
+    assert.equal(h.distance, 96)
+    function best(r) {
+      let green = 0, shortest = Infinity, pick
+      for (const club of T.bag(r, 0, 1)) for (let shape = 0; shape < 3; shape++) {
+        for (let aim = -18; aim <= 18; aim++) {
+          const setup = { club, shape, aim, route: 1 }
+          const plan = T.plan(r, 0, setup)
+          shortest = Math.min(shortest, plan.distance)
+          // Only the landing distribution matters in the 333-choice sweep.
+          const stats = F.forecast(r.player, h, plan, () => 0)
+          if (stats.green > green) { green = stats.green; pick = setup }
+        }
+      }
+      assert.equal(T.forecast(r, 0, pick).green, green)
+      return { green, shortest, swing: T.plan(r, 0, pick).swing }
+    }
+    const before = best(legacy), after = best(current)
+    assert.equal(Math.round(before.green * 10000) / 100, original)
+    assert.equal(before.swing, 100)
+    assert.ok(before.shortest > h.distance && after.shortest < h.distance)
+    assert.ok(after.swing < 100 && after.green > .85 && after.green < .97)
+  }
+})
+
+test('In different seasons either driver or wood can be the better first-hole plan', () => {
+  const winners = new Set()
+  const s = Golf.create()
+  s.stats.fill(100)
+  for (const [seed, d] of [[143, 20110], [1, 20183], [26, 20285], [56, 20377]]) {
+    const r = T.create(s, seed, d, false, 0)
+    const costs = T.routes(r, 0).map((_, route) => {
+      let cost = Infinity
+      for (const club of T.bag(r, 0, route)) for (let shape = 0; shape < 3; shape++) {
+        const pick = { club, route, shape, aim: 0 }
+        pick.aim = Math.round(-T.plan(r, 0, pick).x)
+        cost = Math.min(cost, T.forecast(r, 0, pick).strokes)
+      }
+      return cost
+    })
+    winners.add(costs.indexOf(Math.min(...costs)))
+  }
+  assert.equal(winners.size, 2)
 })

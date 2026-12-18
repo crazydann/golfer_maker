@@ -5,7 +5,7 @@ from shutil import which
 
 from playwright.sync_api import sync_playwright
 
-from tools.guest_fixture import capture_events, event_counts, guest_page
+from tools.guest_fixture import capture_events, event_counts, fail_next_season_write, guest_page
 
 
 def check_signature(browser):
@@ -70,6 +70,10 @@ def check_signature(browser):
     assert popup.locator("#shot-aim").input_value() == "-22"
     hit("draw")
     assert register.is_visible() and saved() == initial
+    fail_next_season_write(page)
+    register.tap()
+    assert "다시 시도" in register.inner_text() and saved() == initial
+    expect(signature_saved=0, season_save_failed=1)
     register.tap()
     expect(signature_saved=1)
     name = "바닷길 드로"

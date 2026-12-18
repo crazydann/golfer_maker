@@ -64,9 +64,17 @@ const FieldDuel = (() => {
     return [centre - 1, centre, centre + 1]
   }
 
-  function plan(p, hole, setup) {
+  // Keep the three real clubs on a short approach. A common partial swing
+  // puts the 9-iron near the pin, with an 8-iron and PW on either side.
+  function shortSwing(player, hole) {
+    const stillAir = hole.distance - hole.tail
+    if (stillAir > stock(player, 10) + gap(player) / 2) return 100
+    return Math.max(70, Math.round(20 * stillAir / stock(player, 9)) * 5)
+  }
+
+  function plan(p, hole, setup, swing = 100) {
     const shot = shots[setup.shape]
-    const length = stock(p, setup.club)
+    const length = stock(p, setup.club) * (swing / 100)
     const rank = p.ranks[setup.shape]
     const drift = hole.cross * shot.wind * length / 135
     const x = setup.aim + shot.curve + drift
@@ -75,7 +83,10 @@ const FieldDuel = (() => {
     // the occasional large miss less likely, including at high levels.
     const angle = Math.max(1.35, 5 - 0.026 * p.control - 0.16 * rank)
     const sigmaX = length * Math.tan(angle * Math.PI / 180)
-    const sigmaY = length * Math.max(0.022, 0.07 - 0.00036 * p.control - 0.0018 * rank)
+    const stockError = length * Math.max(0.022, 0.07 - 0.00036 * p.control - 0.0018 * rank)
+    // Judging the shorter backswing adds an independent carry error. Cap
+    // this at 6 m so extra power doesn't make a short green unreachable.
+    const sigmaY = swing === 100 ? stockError : Math.hypot(stockError, Math.min(6, (100 - swing) * 0.35))
     const tail = Math.max(0.02, 0.11 - 0.0008 * p.nerve)
     const roll = shot.roll * length / 135
     return { x, y, sigmaX, sigmaY, tail, roll, distance: hole.distance + y, curve: shot.curve + drift }
@@ -537,7 +548,7 @@ const FieldDuel = (() => {
     },
   }
   return { actions, open, daily, playoff, pending, returning, shotSound,
-    model: { course, profile, standard, plan, play, forecast, bag, land, recordClub, valid, map } }
+    model: { course, profile, standard, plan, play, forecast, bag, shortSwing, land, recordClub, valid, map } }
 })()
 
 if (typeof module !== 'undefined') module.exports = FieldDuel

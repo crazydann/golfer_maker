@@ -7,7 +7,7 @@ import traceback
 
 from playwright.sync_api import sync_playwright
 
-from tools.guest_fixture import capture_events, event_counts, guest_page
+from tools.guest_fixture import capture_events, event_counts, fail_next_season_write, guest_page
 
 
 def check_training_guide(browser):
@@ -235,6 +235,10 @@ def check(browser):
         const cue = CourseAudio.cue
         CourseAudio.cue = name => { trainingCues.push(name); return cue(name) }
     }""")
+    fail_next_season_write(page)
+    tap(start)
+    assert saved() == initial and "다시 시도" in page.inner_text(start)
+    expect(training_started=0, season_save_failed=1)
     waiting = begin(1)
     due = page.locator("#training .training-time").inner_text()
     assert "오늘 23:41" in due and "한국 시간" in due, due
@@ -267,7 +271,12 @@ def check(browser):
     marked(home)
     marked(growth)
     assert saved() == waiting and training()["rows"][index]["level"] == 0
+    fail_next_season_write(page)
+    tap(claim)
+    assert saved() == waiting and "다시 시도" in page.inner_text(claim)
+    expect(training_claimed=0, skill_level_changed=0, season_save_failed=1)
     collect(1)
+    expect(training_claimed=1, skill_level_changed=1)
     earned = page.locator("#training .training-earned").inner_text()
     assert "자세 Lv.1 달성" in earned and "+1%p" in earned, earned
     rhythm(1)

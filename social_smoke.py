@@ -200,6 +200,90 @@ def verify_invite(browser):
     page.close()
 
 
+def verify_privacy_and_inbox(browser):
+    errors = []
+    page = phone(browser, errors, large=True)
+    create(page, "주말오전")
+    page.evaluate(STAGE)
+    page.evaluate("""() => {
+      SocialView.stop()
+      OnlineSync.rooms = () => []
+      OnlineSync.byToken = () => null
+      OnlineSync.configured = () => true
+      OnlineSync.preview = async () => ({course:21, count:2})
+      const api = MemberView.api()
+      api.findNickname = api.findNumber = api.getProfile
+      window.previews = new Map()
+      api.watchPreview = (room, cb) => {
+        previews.set(room[0], cb)
+        return () => previews.delete(room[0])
+      }
+      api.watchSocial = cb => {
+        window.updateList = (status, from = 'friend', rooms = '') => cb({
+          relations: status ? [{pair:['mine','friend'], status, from}] : [],
+          challenges: Array.from(rooms, letter => ({
+            room:letter.repeat(32), from:'friend', to:'mine', status:'pending',
+            createdAt: { toMillis: () => Date.now() - (letter === 'a' ? 10 : 1) * 86400000 },
+          })),
+        })
+        return () => {}
+      }
+      SocialView.open()
+    }""")
+    tap(page, "socialAdd")
+    page.fill("#social-term", "토요일아침라운드")
+    tap(page, "socialFind")
+    assert not page.locator("[data-do=socialRequest]").count()
+    page.evaluate("updateList('blocked')")
+    page.locator("#social [role=alert]").filter(has_text="일치하는 골퍼가 없어요").wait_for()
+    assert "22345678" not in page.inner_text("#social")
+    page.evaluate("SocialView.friendInvite('22345678')")
+    assert "22345678" not in page.inner_text("#social")
+    assert not page.locator("[data-do=socialRequest]").count()
+    page.evaluate("updateList(null)")
+    page.evaluate("SocialView.friendInvite('22345678')")
+    page.locator("[data-do=socialRequest]").wait_for()
+    page.evaluate("updateList('blocked')")
+    assert not page.locator("[data-do=socialRequest]").count()
+    # A block placed by this member can still be lifted from the block list.
+    page.evaluate("updateList('blocked', 'mine')")
+    page.locator(".social-blocked summary").tap()
+    tap(page, "socialPlayer")
+    assert "차단 해제" in page.inner_text("#social")
+    tap(page, "socialBack")
+
+    page.evaluate("updateList('accepted', 'friend', 'abcde')")
+    assert page.evaluate("[...previews.keys()]") == list("bcde")
+    assert not page.evaluate("SocialView.pending()")
+    page.evaluate("""() => {
+      previews.get('b')(null)  // recent invitation, room already closed or expired
+      previews.get('c')({course:21, count:4})
+      previews.get('d')({course:21, count:1})
+      previews.get('e')({course:21, count:2})
+    }""")
+    buttons = page.locator("[data-do=socialJoin]")
+    assert buttons.count() == 2 and page.evaluate("SocialView.pending()")
+    page.evaluate("previews.get('d')(null)")
+    assert buttons.count() == 1 and buttons.get_attribute("data-field") == "e" * 32
+    assert page.evaluate("SocialView.pending()")
+    tap(page, "socialJoin")
+    page.locator("[data-do=onlineJoin]").wait_for()
+    page.evaluate("previews.get('e')({course:21, count:4})")
+    assert not page.locator("[data-do=onlineJoin]").count()
+    assert "참가할 수 없어요" in page.inner_text("#friendly")
+    assert not page.evaluate("SocialView.pending() || OnlineView.pending()")
+    page.evaluate("SocialView.open()")
+    assert not buttons.count()
+    page.evaluate("""() => {
+      const late = previews.get('d')
+      updateList('blocked')
+      late({course:21, count:2})
+    }""")
+    assert not page.evaluate("previews.size || SocialView.pending()")
+    assert not errors, errors
+    page.close()
+
+
 if __name__ == "__main__":
     with sync_playwright() as pw:
         browser = (pw.webkit.launch() if getenv("GOLFER_BROWSER") == "webkit"
@@ -209,5 +293,6 @@ if __name__ == "__main__":
         for next_day in (False, True):
             verify_turn(browser, next_day)
         verify_invite(browser)
+        verify_privacy_and_inbox(browser)
         browser.close()
-    print("PASS rival recap, invitation retry and replies, restart, same-day rematch and duplicate suppression")
+    print("PASS rival recap, invitation retry and replies, restart, same-day rematch, blocks and invitation expiry")

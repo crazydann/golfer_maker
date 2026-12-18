@@ -67,10 +67,41 @@ test('A hold, the completed score and the submitted fixture are all required for
   assert.deepEqual(A.record([tie,wrong,me,you], 'new'), { wins: 0, ties: 0, losses: 0 })
 })
 
-test('Rejected join, cancellation, decline and timeout release only a reserved entry', () => {
+test('An empty list is not a rejection while another tab is paying a fee', () => {
+  const held = A.reserve(wallet, weekly.id, now)
+  // A read whose clock is slightly behind must not make the paying tab stale.
+  const early = A.reconcile(held, [], { checkedAt: now - 10 })
+  assert.equal(early.holds[weekly.id], held.holds[weekly.id])
+  const reading = A.reconcile(held, [], { checkedAt: now + 120000 })
+  assert.equal(reading.money, 0)
+  assert.equal(reading.holds[weekly.id].pending, true)
+  assert.deepEqual(reading.changes, [])
+  const joined = A.row(weekly, 'me', now)
+  const accepted = A.reconcile(reading, [joined], { checkedAt: now + 120001, rejected: weekly.id })
+  assert.equal(accepted.money, 0)
+  assert.equal(accepted.holds[weekly.id].pending, false)
+  assert.equal(A.reconcile(accepted, [], { checkedAt: now + 3600000 }).money, 0)
+  const rejected = A.reconcile(held, [], { checkedAt: now, rejected: weekly.id })
+  assert.equal(rejected.money, 10)
+  assert.deepEqual(A.reconcile(rejected, [], { checkedAt: now, rejected: weekly.id }).changes, [])
+})
+
+test('Interrupted and legacy holds require a fresh server read after the grace period', () => {
+  const legacy = { money: 0, holds: { [weekly.id]: { pending: true } } }
+  const started = A.reconcile(legacy, [], { checkedAt: now })
+  assert.equal(started.holds[weekly.id].startedAt, now)
+  assert.equal(A.reconcile(started, []).money, 0)
+  assert.equal(A.reconcile(started, [], { checkedAt: now + 299999 }).money, 0)
+  const refunded = A.reconcile(started, [], { checkedAt: now + 300000 })
+  assert.equal(refunded.money, 10)
+  assert.deepEqual(refunded.holds, {})
+  assert.equal(A.reconcile(refunded, [], { checkedAt: now + 300001 }).changes.length, 0)
+})
+
+test('Cancellation, decline and timeout release only a reserved entry', () => {
   const held = A.reserve(wallet,duel.id)
-  for (const rows of [[], ...['cancelled','declined','playing'].map(status =>
-    [A.row({ ...duel, status },'me', A.ends(duel))])]) {
+  for (const status of ['cancelled','declined','playing']) {
+    const rows = [A.row({ ...duel, status },'me', A.ends(duel))]
     const x = A.reconcile(held,rows)
     assert.equal(x.money, wallet.money)
     assert.equal(x.changes[0].type, 'refund')

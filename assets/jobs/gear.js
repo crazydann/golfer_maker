@@ -69,6 +69,11 @@ const ClubGear = (() => {
       (46 - (36 * n) / (n + 8)) * (1 - 0.005 * b[3] - 0.002 * b[4]),
     ][i]
   }
-  return { clubs, stats, unit, goods, traits, perks, effect, bonus, value }
+  const pay = 10, workLimit = 30
+  function available(day) {
+    const stamps = Array.isArray(day?.done) ? day.done.filter(Boolean).length : 0
+    return workLimit - (day?.earned || 0) + (3 - stamps) * pay
+  }
+  return { clubs, stats, unit, goods, traits, perks, effect, bonus, value, pay, workLimit, available }
 })()
 if (typeof module !== 'undefined') module.exports = ClubGear

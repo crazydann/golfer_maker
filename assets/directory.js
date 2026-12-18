@@ -1,7 +1,7 @@
 'use strict'
 
-// The directory is an opt-in set of snapshots. Sort, filter and page locally,
-// so searching does not disclose a query or incur one read per keystroke.
+// Browse recent publications by cursor. Fetch the remaining cards on demand
+// for a global comparison or a local nickname search. Never send a search term.
 const GolferDirectory = (() => {
   const pageSize = 10
   const account = () => MemberView.profile()?.uid
@@ -92,7 +92,12 @@ const GolferDirectory = (() => {
     const el = $('golfer-offer')
     for (const button of el.querySelectorAll('button')) button.disabled = saving
     el.querySelector('[role=status]').textContent = offer.notice || ''
-    const active = () => !popup.open && !$('consent-center')?.open && offer?.uid === account()
+    // A local receipt can unlock the home screen before server confirmation.
+    // consentchange repaints this offer, so leave the milestone unseen until
+    // delivery is ready and the same prompt is still visible.
+    const shown = offer
+    const active = () => !popup.open && !$('consent-center')?.open && shown === offer &&
+      shown.uid === account() && usage.deliveryReady()
     if (active()) observeMilestone(el, offer, () => usage.record('golfer_listing_offered'), active)
     else $('consent-center')?.addEventListener('close', paintOffer, { once: true })
   }
@@ -133,6 +138,53 @@ const GolferDirectory = (() => {
     }
   }
 
+  const clean = p => ({ ...p, ghost: Ghost.card(p.ghost) })
+  const firstSize = pageSize + 2
+  // Skip the owner and blocks in either direction before deciding the list is
+  // empty. A card touched while scrolling may move across a page boundary.
+  async function fill(list, screen, all = false) {
+    const cards = new Map(list.profiles.map(p => [p.uid, p]))
+    let count = list.profiles.filter(p => p.uid !== list.uid && !SocialView.blocked(p.uid)).length
+    const server = await api()
+    while (list.cursor && (all || count < list.limit) && visible(screen, list.uid)) {
+      const next = await server.directoryPage(list.uid, list.cursor, all ? 100 : firstSize)
+      if (!visible(screen, list.uid)) return
+      for (const p of next.profiles) {
+        if (p.uid === list.uid) continue
+        if (!cards.has(p.uid) && !SocialView.blocked(p.uid)) count++
+        cards.set(p.uid, clean(p))
+      }
+      list.profiles = [...cards.values()]
+      list.cursor = next.cursor
+    }
+  }
+
+  // A simple browse never asks for the player's entire match archive. Only a
+  // confirmed, complete refresh may enable publishing detailed records.
+  const comparisonRows = [['레벨', a => 'Lv.' + a.level], ['18홀 평균', average], ['연습 드라이버', a => a.distance + 'm'],
+    ['1대1 전적', record], ['최근 5경기', a => form(a) || '—']]
+  function refreshHistory(list) {
+    if (list.fresh || list.sync) return
+    list.sync = Arena.refresh().then(ok => {
+      if (!ok || book !== list || !current()) return
+      list.me = { ...Arena.personal(), uid: list.uid }
+      list.fresh = true
+      if ($('golf-publication') && !saving) publish(true)
+      else if ($('golf-results') && list.sort === 'skill' && list.approximate) results()
+      else if ($('golf-profile') && !chosen()?.basic) {
+        const table = $('golf-profile').querySelector('table')
+        if (!table) return
+        table.querySelectorAll('tbody tr').forEach((tr, i) => {
+          tr.cells[1].innerHTML = comparisonRows[i][1](list.me)
+        })
+        $('golf-profile').querySelector('[role=status]')?.remove()
+      }
+    }).finally(() => { list.sync = null })
+  }
+
+  function reportListFailure() {
+    usage.record('golfer_directory_failed')
+  }
   async function load(mode = 'all', target) {
     const uid = account()
     book = null
@@ -147,26 +199,26 @@ const GolferDirectory = (() => {
     const screen = $('golf-directory')
     try {
       if (!navigator.onLine) throw Error('offline')
-      // A slow history sync must not hold up the nickname list. Until a
-      // confirmed refresh, never let an incomplete snapshot overwrite a card.
-      const refreshed = Arena.refresh()
-      const [profiles, ready] = await Promise.all([
-        api().then(server => server.directory(uid)), SocialView.waitForList(),
+      const paged = mode === 'all' && (!target || target === 'publish')
+      const [page, ready] = await Promise.all([
+        api().then(async server => paged ? server.directoryPage(uid, null, firstSize) :
+          { profiles: await server.directory(uid) }), SocialView.waitForList(),
       ])
-      const fresh = await Promise.race([refreshed, new Promise(resolve => setTimeout(() => resolve(false), 800))])
       if (!visible(screen, uid)) return
       if (!ready) throw Error('unavailable')
-      const me = { ...Arena.personal(), uid }
-      book = { uid, me, fresh, profiles: profiles.map(p => ({ ...p, ghost: Ghost.card(p.ghost) })),
-        self: profiles.find(p => p.uid === uid), mode, sort: 'skill', query:'', limit:pageSize, top:0 }
+      const next = { uid, me: { ...Arena.personal(), uid }, fresh: false,
+        profiles: page.profiles.map(clean), cursor: page.cursor,
+        self: page.profiles.find(p => p.uid === uid), mode, sort: paged ? 'recent' : 'skill',
+        query:'', limit:pageSize, top:0 }
+      if (paged) await fill(next, screen)
+      if (!visible(screen, uid)) return
+      book = next
       if (book.self) decided(uid)
-      const loaded = book
-      if (!fresh) refreshed.then(ok => {
-        if (!ok || book !== loaded || !current()) return
-        book.me = { ...Arena.personal(), uid }
-        book.fresh = true
-        if ($('golf-publication') && !saving) publish(true)
-      })
+      if (!paged || target === 'publish') {
+        refreshHistory(book)
+        await Promise.race([book.sync, new Promise(resolve => setTimeout(resolve, 800))])
+        if (book !== next || !visible(screen, uid)) return
+      }
       const list = roster()
       if (target === 'publish') publish(true)
       else if (target && list.some(p => p.uid === target)) profile(target, true)
@@ -178,7 +230,7 @@ const GolferDirectory = (() => {
       if (!visible(screen, uid)) return
       screen.innerHTML = `<p role="status">골퍼 목록에 연결하지 못했어요. 연결 상태를 확인하거나 잠시 후 다시 시도해 주세요.</p>
         ${retry}<button class="secondary" data-do="arenaHub">온라인 18홀 보기</button>`
-      usage.record('golfer_directory_failed')
+      reportListFailure()
     }
   }
   function row(p) {
@@ -194,22 +246,57 @@ const GolferDirectory = (() => {
       <span class="gd-side">${form(p)}<small>${activity(p)}</small>${p.ghost ? '<em>기록 대결</em>' : ''}</span>
       ${icon('chevron', 16)}</button>`
   }
-  function results() {
-    if (!current() || !$('golf-results')) return
+  async function results() {
+    const screen = $('golf-results')
+    if (!current() || !screen) return
+    const active = book
+    const request = active.request = (active.request || 0) + 1
+    const all = book.sort === 'skill' || !!normalize(book.query)
+    const live = () => book === active && active.request === request && visible(screen, active.uid)
+    const more = () => active.cursor && (all || roster().length < active.limit)
+    if (more()) {
+      const button = screen.querySelector('[data-do=golfMore]')
+      if (button && !all) {
+        button.disabled = true
+        button.textContent = '불러오는 중…'
+      } else screen.innerHTML = '<p role="status">공개 골퍼를 더 불러오고 있어요…</p>'
+      $('golf-count').textContent = '공개 골퍼'
+      $('golf-clear').hidden = !active.query
+      try {
+        while (live() && more()) {
+          // Share one in-flight cursor across a burst of input or sort changes.
+          active.loading ??= fill(active, screen, all).finally(() => { active.loading = null })
+          await active.loading
+        }
+      } catch {
+        if (live()) {
+          screen.innerHTML = '<p role="status">나머지 골퍼를 불러오지 못했어요.</p>' + retry
+          reportListFailure()
+        }
+        return
+      }
+      if (!live()) return
+    }
+    if (active.sort === 'skill' && active.sync) {
+      await Promise.race([active.sync, new Promise(resolve => setTimeout(resolve, 800))])
+      if (!live()) return
+    }
+    active.approximate = active.sort === 'skill' && !active.fresh
     const rows = roster()
     const searching = !!normalize(book.query)
     const ghost = book.mode === 'ghost'
     $('golf-directory').classList.toggle('gd-no-players', !rows.length && !book.query)
     $('golf-clear').hidden = !book.query
-    $('golf-count').textContent = (searching ? '검색 결과 ' : '공개 골퍼 ') + rows.length + '명'
+    $('golf-count').textContent = (searching ? '검색 결과 ' : '공개 골퍼 ') + rows.length + (book.cursor ? '명 이상' : '명')
     $('golf-results').innerHTML = rows.length ? rows.slice(0, book.limit).map(row).join('') +
-      (rows.length > book.limit ? `<button class="secondary" data-do="golfMore">더 보기 · ${book.limit} / ${rows.length} ${icon('down', 17)}</button>` : '') :
+      (rows.length > book.limit || book.cursor ? `<button class="secondary" data-do="golfMore">더 보기${book.cursor ? '' : ' · ' + book.limit + ' / ' + rows.length} ${icon('down', 17)}</button>` : '') :
       `<div class="gd-empty"><h3>${searching ? '일치하는 골퍼가 없어요' : ghost ? '공개된 18홀 기록이 없어요' :
         book.mode === 'quick' ? '지금 추천할 상대가 없어요' : '아직 다른 공개 골퍼가 없어요'}</h3>
       <p>${searching ? '닉네임의 일부만 입력해 보세요.' : book.mode === 'all' ?
         '예전에 플레이한 회원도 닉네임을 직접 공개하면 여기에 나타나요. 상대가 접속하지 않아도 대결을 신청할 수 있어요.' :
         '온라인 18홀에서 공개 경기를 열고 상대를 기다릴 수도 있어요.'}</p>
       ${searching ? '' : '<button class="secondary" data-do="arenaHub">온라인 18홀 보기</button>'}</div>`
+    return true
   }
   function browse(notice = '') {
     if (!current()) return
@@ -229,18 +316,20 @@ const GolferDirectory = (() => {
     </section>`, true, mode === 'ghost' ? back('ghostHub','기록 대결로 돌아가기') : home())
     const input = $('golf-query')
     input.value = book.query
-    let timer, pending = false
-    function report() {
+    let timer, pending
+    async function report() {
       clearTimeout(timer)
-      if (pending && input.isConnected && current() && normalize(input.value)) usage.record('golfer_search_applied')
-      pending = false
+      const done = pending
+      pending = null
+      const value = input.value
+      if (done && normalize(value) && await done && input.isConnected && current() &&
+          value === input.value) usage.record('golfer_search_applied')
     }
     input.oninput = e => {
       book.query = input.value
       book.limit = pageSize
-      results()
+      pending = results()
       clearTimeout(timer)
-      pending = true
       if (!e.isComposing) timer = setTimeout(report, 450)
     }
     input.onchange = report
@@ -257,10 +346,9 @@ const GolferDirectory = (() => {
     if ($('golf-results')) book.top = popup.scrollTop
     book.focus = uid
     const {me, mode} = book
+    if (!p.basic && !loaded) refreshHistory(book)
     const relation = SocialView.connection(uid)
     const quick = mode === 'quick'
-    const rows = [['레벨', a => 'Lv.' + a.level], ['18홀 평균', average], ['연습 드라이버', a => a.distance + 'm'],
-      ['1대1 전적', record], ['최근 5경기', a => form(a) || '—']]
     const pending = Arena.rival(uid).pending
     const invite = `<button class="primary" data-do="golfInvite" ${!pending && p.accepts === false ? 'disabled' : ''}>
       ${pending ? '진행 중인 대결 확인' : p.accepts === false ? '지금은 초대를 받지 않아요' : '1대1 대결 신청 · 18홀'}${icon('arrow', 18)}</button>`
@@ -269,7 +357,7 @@ const GolferDirectory = (() => {
       <div class="gd-person" data-amp-block>${badge(p)}<div><small>${p.basic ? '실력 비공개' : quick ? '나와 실력이 비슷한 골퍼' : activity(p)}</small>
       <h3>${esc(p.nickname)}${p.basic ? '' : ' · Lv.' + p.level}</h3></div></div>
       ${p.basic ? '' : `<table data-amp-block aria-label="나와 상대의 게임 기록 비교"><thead><tr><th>게임 기록</th><th>나</th><th>상대</th></tr></thead>
-        <tbody>${rows.map(([label, format]) => `<tr><th scope="row">${label}</th><td>${format(me)}</td><td>${format(p)}</td></tr>`).join('')}</tbody></table>
+        <tbody>${comparisonRows.map(([label, format]) => `<tr><th scope="row">${label}</th><td>${format(me)}</td><td>${format(p)}</td></tr>`).join('')}</tbody></table>
       ${!book.fresh ? '<p role="status">내 온라인 전적 일부가 아직 반영되지 않았어요.</p>' : ''}
       <small>상대가 카드를 저장한 시점의 기록이에요. 평균은 내 골퍼로 완주한 최근 10경기까지 반영해요.</small>`}
       ${mode === 'ghost' ? ghost + invite : invite + ghost}
@@ -284,11 +372,13 @@ const GolferDirectory = (() => {
 
   function publish(loaded = false) {
     if (!current() || (!loaded && !$('golf-results'))) return load('all', 'publish')
+    refreshHistory(book)
     const {me, self, fresh} = book
     const card = fresh && me.ghost || Ghost.card(self?.ghost)
     const detailed = self && !self.basic
     const unavailable = !fresh && (detailed || self?.ghost)
     show('전체 골퍼 공개 설정', `<section class="arena gd" id="golf-publication">
+      ${book.conflict ? '<p role="alert">다른 곳에서 공개 설정이 바뀌어 저장하지 않았어요. 최신 설정을 확인한 뒤 다시 선택해 주세요.</p>' : ''}
       <div class="ar-cover" data-amp-block><small>${self ? '닉네임 공개 중' : '비공개 · 미리 보기'}</small>
       <h3>${esc(MemberView.profile().nickname)}</h3>
       <p>친구가 아닌 회원도 나를 찾고 18홀 대결을 신청할 수 있어요.</p></div>
@@ -322,12 +412,22 @@ const GolferDirectory = (() => {
     controls.forEach(el => { el.disabled = true })
     $('golf-status').textContent = '공개 설정을 저장하고 있어요…'
     try {
-      await write(uid, async () => (await api()).publishGolfer(uid, card), hide)
+      await write(uid, async () => (await api()).publishGolfer(uid, card, self), hide)
       if (!visible(el, uid)) return
       book.self = card
+      book.conflict = false
       browse(hide ? '내 카드를 비공개로 바꿨어요.' : '전체 골퍼에 공개 설정을 저장했어요.')
-    } catch {
+    } catch (error) {
       if (!visible(el, uid)) return
+      if (error?.message === 'listing-changed') {
+        // Never replay an old set of checked boxes against a newer choice.
+        await load('all', 'publish')
+        if (current() && uid === account() && $('golf-publication')) {
+          book.conflict = true
+          publish(true)
+        }
+        return
+      }
       if (!fresh && book.fresh) publish(true)
       $('golf-status').textContent = '저장하지 못했어요. 연결 상태를 확인하고 다시 시도해 주세요.'
       controls.forEach(el => { el.disabled = false })
@@ -352,14 +452,14 @@ const GolferDirectory = (() => {
     golfPlayer: (_, __, uid) => profile(uid),
     golfMore: () => { book.limit += pageSize; results() },
     golfClear: () => { $('golf-query').value = book.query = ''; book.limit = pageSize; results() },
-    golfSort: (_, __, sort) => {
+    golfSort: async (_, __, sort) => {
       if (sort === book.sort || !['recent', 'skill'].includes(sort)) return
       book.sort = sort
       book.limit = pageSize
       document.querySelectorAll('#golf-directory [data-do=golfSort]').forEach(el =>
         el.setAttribute('aria-pressed', String(el.dataset.field === sort)))
-      results()
-      usage.record('golfer_sort_changed')
+      if (sort === 'skill') refreshHistory(book)
+      if (await results()) usage.record('golfer_sort_changed')
     },
     golfNext: () => {
       const list = roster()

@@ -39,6 +39,54 @@ const CloudSeason = (() => {
     if (!remote) return base?.rev ? 'choose' : 'upload'
     return base?.rev === remote.rev ? 'upload' : 'choose'
   }
-  return { parse, pack, decision }
+
+  // localStorage is atomic for one key only. Until the journal is removed,
+  // even a cold start must restore the complete, account-scoped old set.
+  const journal = uid => 'gm-restore-' + uid
+  function checkedWrite(storage, key, value) {
+    if (value === null) storage.removeItem(key)
+    else storage.setItem(key, value)
+    if (storage.getItem(key) !== value) throw Error('storage')
+  }
+  function recover(storage, uid, keys) {
+    const pending = storage.getItem(journal(uid))
+    if (pending === null) return false
+    const old = JSON.parse(pending)
+    if (old.uid !== uid || JSON.parse(old.revision)?.uid !== uid ||
+        (old.season !== null && !JSON.parse(old.season)?.game)) throw Error('identity')
+    const rooms = old.book === null ? [] : JSON.parse(old.book)
+    if (!games.valid(rooms) || rooms.some(room => room.uid !== uid)) throw Error('identity')
+    // Release space first. A quota error may have occurred after replacing
+    // a small key with a larger one and shrinking another.
+    const changes = Object.entries(keys).map(([field, key]) => {
+      const value = old[field], current = storage.getItem(key)
+      return { key, value, current, growth: (value?.length || 0) - (current?.length || 0) }
+    })
+    for (const { key, value, current } of changes.sort((a, b) => a.growth - b.growth)) {
+      if (value !== current) checkedWrite(storage, key, value)
+    }
+    checkedWrite(storage, journal(uid), null)
+    return true
+  }
+  function replace(storage, uid, keys, next) {
+    if (storage.getItem(journal(uid)) !== null) throw Error('conflict')
+    const season = storage.getItem(keys.season), book = storage.getItem(keys.book)
+    const revision = storage.getItem(keys.revision)
+    const rooms = book === null ? [] : JSON.parse(book)
+    if (JSON.parse(revision)?.uid !== uid || !games.valid(rooms) ||
+        rooms.some(room => room.uid !== uid)) throw Error('identity')
+    checkedWrite(storage, journal(uid), JSON.stringify({ uid, season, book, revision }))
+    try {
+      for (const [field, key] of Object.entries(keys)) checkedWrite(storage, key, next[field])
+      // Only replace the last known backup after verifying all three writes.
+      if (season || rooms.length)
+        checkedWrite(storage, 'gm-previous-' + uid, JSON.stringify({ previous: season, rooms, revision }))
+      checkedWrite(storage, journal(uid), null)
+    } catch (error) {
+      recover(storage, uid, keys)
+      throw error
+    }
+  }
+  return { parse, pack, decision, journal, recover, replace }
 })()
 if (typeof module !== 'undefined') module.exports = CloudSeason

@@ -9,6 +9,7 @@ const SocialView = (() => {
   const relations = new Map()
   const hidden = new Set()
   const requests = new Map()
+  const previews = new Map()
   const replying = new Set()
   const invited = new Map()
   const pageSize = 10
@@ -35,7 +36,7 @@ const SocialView = (() => {
     return status === 'accepted' || status === 'pending' ? status : ''
   }
   const friendName = uid => owner === me()?.uid && isFriend(uid) ? names.get(uid)?.nickname : undefined
-  const visible = invite => isFriend(invite.from) && !replying.has(invite.room)
+  const visible = invite => previews.get(invite.room)?.open && isFriend(invite.from) && !replying.has(invite.room)
   const inbox = () => [...requests.values()].filter(visible)
   const playable = e => OnlineBook.pending(e) || OnlineBook.dirty(e)
   const inPlay = () => owner && OnlineSync.rooms().some(e => e.uid === owner &&
@@ -220,12 +221,16 @@ const SocialView = (() => {
         button.querySelector('small').textContent = linkHint()
       }
       if ($('social-list')) drawList()
+      const arena = popup.querySelector('#social [data-do=arenaHub]')
+      if (arena) arena.dataset.task = Arena.pending() ? 'friends' : 'none'
       updateReply()
-      const card = $('social')?.dataset.relation
-      if (card && selected && !busy) {
-        if (hidden.has(selected.uid)) home('지금은 이 골퍼를 찾을 수 없어요.')
-        else if (card !== relationKey(selected.uid)) player(selected.uid)
+      for (const row of popup.querySelectorAll('#social-result [data-field]')) {
+        if (blocked(row.dataset.field)) row.remove()
       }
+      const card = $('social')?.dataset.relation
+      if (selected && hidden.has(selected.uid) && (card || popup.querySelector('[data-do=socialConfirm]')))
+        home('지금은 이 골퍼를 찾을 수 없어요.')
+      else if (card && selected && !busy && card !== relationKey(selected.uid)) player(selected.uid)
     }
     schedule()
   }
@@ -252,8 +257,43 @@ const SocialView = (() => {
       waiters.add(done)
     })
   }
+  function clearPreviews() {
+    for (const entry of previews.values()) entry.stop()
+    previews.clear()
+  }
+  function checkInvites() {
+    for (const [room, entry] of previews) {
+      if (isFriend(requests.get(room)?.from)) continue
+      entry.stop()
+      previews.delete(room)
+    }
+    for (const {room, from, createdAt} of requests.values()) {
+      if (!isFriend(from) || previews.has(room) || replying.has(room)) continue
+      if (OnlineSync.byToken(room)?.uid === owner) {
+        joined(room)
+        continue
+      }
+      // A challenge can be younger than the room. Its age can only rule
+      // out an old invitation, never tell us that the room is still open.
+      if (createdAt?.toMillis?.() + 7 * 86400000 <= Date.now()) {
+        OnlineView.clearInvite(room)
+        continue
+      }
+      const entry = {open: false}
+      previews.set(room, entry)
+      entry.stop = api().watchPreview(room, preview => {
+        if (previews.get(room) !== entry || owner !== me()?.uid) return
+        const open = OnlineBook.validPreview(preview) && preview.count < Friendly.size
+        if (!open) OnlineView.clearInvite(room)
+        if (open === entry.open) return
+        entry.open = open
+        repaint()
+      })
+    }
+  }
   function pause() {
     notifyList(false)
+    clearPreviews()
     listener++
     unsubscribe?.()
     unsubscribe = null
@@ -302,6 +342,7 @@ const SocialView = (() => {
       restorePins()
       notifyList(true)
       if (popup.open) {
+        Arena.relationsChanged?.()
         if ($('golf-directory') || $('golf-profile')) GolferDirectory.relationsChanged()
         if ($('lounge-rivals')) Lounge.relationsChanged()
       }
@@ -317,10 +358,7 @@ const SocialView = (() => {
       for (const id of previous) {
         if (!isFriend(requests.get(id)?.from)) OnlineView.clearInvite(id)
       }
-      // The match may have committed just before the network went away.
-      for (const { room } of inbox()) {
-        if (OnlineSync.byToken(room)?.uid === owner) joined(room)
-      }
+      checkInvites()
       repaint()
     }, error => {
       if (version !== listener) return
@@ -342,6 +380,8 @@ const SocialView = (() => {
       await api().respond(room, status)
       if (owner === account) {
         requests.delete(room)
+        previews.get(room)?.stop()
+        previews.delete(room)
         OnlineView.clearInvite(room)
       }
     } catch (error) {
@@ -701,13 +741,15 @@ const SocialView = (() => {
     $('social-result').replaceChildren()
     if (!name) return fail('친구의 닉네임이나 회원번호를 입력해 주세요.')
     return run(async active => {
-      const matches = await Promise.all([
+      const [ok, ...matches] = await Promise.all([
+        waitForList(),
         /^[#]?\d{8}$/.test(name) ? api().findNumber(name.replace('#', '')) : null,
         name.startsWith('#') ? null : api().findNickname(name),
       ])
       if (!active()) return
+      if (!ok || !liveList) return fail('친구 관계를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.')
       usage.record('friend_search_finished')
-      const result = [...new Map(matches.filter(Boolean).map(p => [p.uid, p])).values()]
+      const result = [...new Map(matches.filter(p => p && !blocked(p.uid)).map(p => [p.uid, p])).values()]
       if (!result.length) return fail('일치하는 골퍼가 없어요. 닉네임이나 회원번호를 확인하세요.')
       if (result.length === 1 && result[0].uid === owner) return fail('내 회원 정보예요. 친구의 정보를 입력하세요.')
       result.forEach(p => names.set(p.uid, p))
@@ -722,10 +764,12 @@ const SocialView = (() => {
     roomId = retryRematch = null
     panel('친구 초대', '<p role="status">친구의 회원 정보를 확인하고 있어요…</p>' + back)
     await run(async active => {
-      const p = await api().findNumber(number)
+      const [ok, p] = await Promise.all([waitForList(), api().findNumber(number)])
       if (!active()) return
+      if (!ok || !liveList) return fail('친구 관계를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.')
       InviteGate.consumeFriend()
-      if (!p || p.uid === owner) return home(p ? '내 친구 초대 링크예요.' : '이 링크에서 회원 정보를 찾을 수 없어요.')
+      if (!p || blocked(p.uid)) return home('이 링크에서 회원 정보를 찾을 수 없어요.')
+      if (p.uid === owner) return home('내 친구 초대 링크예요.')
       names.set(p.uid, p)
       player(p.uid)
     })
@@ -846,6 +890,7 @@ const SocialView = (() => {
     return rival + resume + reply + send + recap(rounds) + (off ? '' : relay(regroup))
   }
   function player(uid) {
+    if (hidden.has(uid)) return home('지금은 이 골퍼를 찾을 수 없어요.')
     const p = names.get(uid)
     if (!p) return home()
     selected = p
@@ -885,6 +930,12 @@ const SocialView = (() => {
   }
   function change(uid, action, message) {
     return run(async active => {
+      if (action === 'request') {
+        const ok = await waitForList()
+        if (!active()) return
+        if (!ok || !liveList) return fail('친구 관계를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.')
+        if (blocked(uid)) return home('지금은 이 골퍼를 찾을 수 없어요.')
+      }
       const current = sameAudience()
       try {
         await api().relation(uid, action)
@@ -965,6 +1016,7 @@ const SocialView = (() => {
   return {
     start, stop, open, inviteToRoom, friendInvite, link, pending, teaser, joined, outgoing, roomsChanged, friendName,
     blocked, connection, visit, resolveFriend, waitForList,
+    relationsReady: () => !!owner && owner === me()?.uid && liveList,
     actions: {
       social: open, socialBack: () => home(), socialAdd: add, socialFind: find, socialShare: share,
       socialNative: () => sendLink(true), socialCopy: () => sendLink(false),
@@ -972,6 +1024,10 @@ const SocialView = (() => {
         names.clear()
         warning = ''
         start()
+        if (liveList) {
+          clearPreviews()
+          checkInvites()
+        }
         for (const [key, invite] of invited) if (invite.status === 'error') watchReply(key, invite)
         drawList()
         refreshDirectory()

@@ -474,7 +474,7 @@
       "do:arenaHub": {"count": 2, "screen": "golf_directory", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "directory:failed"},
       "do:golfBrowse": {"count": 1, "screen": "golf_directory", "event": "golfer_directory_loaded", "stage": "analytics/stages/duels.js", "scenario": "directory:ghost"},
       "do:golfMore": {"count": 1, "screen": "golf_directory", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "directory:browse"},
-      "do:golfSort": {"count": 1, "screen": "golf_directory", "event": "golfer_sort_changed", "stage": "analytics/stages/duels.js", "scenario": "directory:browse", "index": 1},
+      "do:golfSort": {"count": 1, "screen": "golf_directory", "event": "golfer_sort_changed", "stage": "analytics/stages/duels.js", "scenario": "directory:browse", "index": 0},
       "do:golfClear": {"count": 1, "screen": "golf_directory", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "directory:search"},
       "do:golfPlayer": {"count": 2, "screen": "golf_directory", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "directory:basic"},
       "do:golfPublish": {"count": 1, "screen": "golf_directory", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "directory:browse"},

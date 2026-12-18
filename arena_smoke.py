@@ -3,6 +3,7 @@ from shutil import which
 import traceback
 from playwright.sync_api import sync_playwright
 from member_smoke import phone, create, tap, HOME, CLOSE
+from tools.guest_fixture import guest_page
 
 # Stand in for the Firestore module only. Rules and the real SDK are exercised
 # separately in the Firebase Emulator Suite. Both phones use the production engine.
@@ -11,7 +12,12 @@ export const stats = async () => null
 export const list = (uid,w) => exchange('list',uid,w)
 export const create = (uid,id,to='') => exchange('create',uid,id,to)
 export const join = (uid,id) => exchange('join',uid,id)
-export const enterWeek = (uid,w) => exchange('week',uid,w)
+export const enterWeek = async (uid,w) => {
+    if (window.deferWeek) await new Promise((resolve,reject) => {
+        window.finishWeek = ok => ok ? resolve() : reject({code:'permission-denied'})
+    })
+    return exchange('week',uid,w)
+}
 export const cancel = (uid,id) => exchange('cancel',uid,id)
 export const decline = (uid,id) => exchange('decline',uid,id)
 export const submit = (uid,id,card) => exchange('submit',uid,id,card)
@@ -19,7 +25,15 @@ export const submit = (uid,id,card) => exchange('submit',uid,id,card)
 STAGE = """uid => {
     window.signals = []
     usage.record = (event, props) => signals.push([event, props])
-    Object.assign(MemberView, {profile:()=>({uid}), api:()=>({member:()=>({uid})}), syncArena:async()=>true})
+    const api = {
+      member:()=>({uid}),
+      watchSocial(cb) {
+        window.roster = relations => cb({relations, challenges:[]})
+        roster([])
+        return () => {}
+      },
+    }
+    Object.assign(MemberView, {profile:()=>({uid}), api:()=>api, syncArena:async()=>true})
     SocialView.friendName = () => '골프친구'
 }"""
 
@@ -66,11 +80,16 @@ def check(browser):
             raise AssertionError(method)
 
     errors = []
-    a = phone(browser, errors, large=True)
+    class SharedTabs:
+        # browser.new_page() owns its private context and disallows siblings.
+        def new_page(self, **options):
+            return browser.new_context(**options).new_page()
+
+    a = phone(SharedTabs(), errors, large=True)
     b = phone(browser, errors)
     for p, name in [(a, '하늘'), (b, '아침이슬')]:
         p.expose_function('exchange', exchange)
-        p.route('**/assets/arena-api.js', lambda route: route.fulfill(content_type='text/javascript',body=TRANSPORT))
+        p.context.route('**/assets/arena-api.js', lambda route: route.fulfill(content_type='text/javascript',body=TRANSPORT))
         create(p, name)
     def balance(p):
         return p.evaluate('JSON.parse(localStorage.getItem(saveKey)).game.money')
@@ -87,6 +106,19 @@ def check(browser):
         tap(p, 'arenaPlay')
         tap(p, 'tourStart')
         p.locator('#tour-play').wait_for()
+
+    def protect_season(p):
+        before = p.evaluate('state.journey.arena')
+        if p.locator(CLOSE).is_visible():
+            p.tap(CLOSE)
+        p.tap('[data-do=settings]:visible')
+        tap(p, 'restart')
+        p.locator('#arena-hub .ar-note').wait_for()
+        assert not p.evaluate("!!creating")
+        assert p.evaluate('state.journey.arena') == before
+
+    def block(p, sender):
+        p.evaluate("from => roster(from ? [{from,pair:['alice','bob'],status:'blocked'}] : [])", sender)
 
     def play(p, count):
         p.evaluate("""count => {
@@ -107,12 +139,15 @@ def check(browser):
     tap(a, 'arenaPublic')
     tap(a, 'arenaConfirm')
     assert '모집' in detail(a) and balance(a) == 1197
+    protect_season(a)
+    tap(a, 'arenaDetail')
     first(a)
     play(a, 2)
     saved = a.evaluate('TourView.current()')
     assert len(saved['holes']) == 2
     a.reload()
     attach(a, 'alice')
+    protect_season(a)
     tap(a, 'arenaDetail')
     tap(a, 'arenaPlay')
     assert a.evaluate('TourView.current()') == saved
@@ -120,14 +155,35 @@ def check(browser):
     assert '제출 완료' in detail(a) and balance(a) == 1197
 
     attach(b, 'bob')
+    block(b, 'alice')
+    assert b.locator('[data-do=arenaDetail]').count() == 0
+    block(b, None)
+    tap(b, 'arenaDetail')
+    tap(b, 'arenaJoin')
+    block(b, 'bob')
+    assert not b.locator('[data-do=arenaConfirm]').count() and balance(b) == 1200
+    block(b, None)
+    tap(b, 'arenaDetail')
+    tap(b, 'arenaJoin')
+    # A block can also arrive before the menu repaint reaches the user.
+    b.evaluate("window.originalBlock = SocialView.blocked; SocialView.blocked = () => true")
+    tap(b, 'arenaConfirm')
+    b.locator('[data-do=arenaPublic]').wait_for()
+    assert balance(b) == 1200 and not b.evaluate('Arena.unsettled()')
+    assert not b.evaluate("signals.some(([e])=>e==='arena_reserved'||e==='arena_refunded')")
+    b.evaluate("SocialView.blocked = originalBlock")
+    block(b, None)
     tap(b, 'arenaDetail')
     tap(b, 'arenaJoin')
     tap(b, 'arenaConfirm')
     assert '시작' in detail(b)
+    block(b, 'alice')
+    assert b.evaluate('Arena.pending()')  # Already paid rounds remain playable.
     first(b)
     assert b.evaluate('TourView.current().seed') == saved['seed']
     play(b, 18)
     assert '타' in detail(b)
+    block(b, None)
     lobby(a)
     assert balance(a) + balance(b) == 2400
     assert a.evaluate('Arena.recent()[0].uid') == 'bob'
@@ -143,7 +199,20 @@ def check(browser):
     a.evaluate("actions.arenaFriend(0,0,'bob')")
     tap(a, 'arenaConfirm')
     assert '수락' in detail(a)
+    block(a, 'bob')
+    assert not a.evaluate("Arena.pending()")
+    assert a.locator('[data-do=arenaCancel]').is_visible()
+    assert not a.locator('[data-do=arenaPlay]').count()
+    block(a, None)
     lobby(b)
+    assert b.evaluate("Arena.pending()")
+    block(b, 'alice')
+    assert not b.evaluate("Arena.pending()")
+    assert not b.locator('[data-do=arenaDetail]').filter(has_text='받은 초대').count()
+    b.evaluate("actions.arenaInbox()")
+    assert '받은 초대' not in b.inner_text('#arena-inbox')
+    block(b, None)
+    assert '받은 초대' in b.inner_text('#arena-inbox')
     b.locator('[data-do=arenaDetail]').filter(has_text='받은 초대').tap()
     tap(b, 'arenaDecline')
     b.locator('[data-do=arenaPublic]').wait_for()
@@ -154,12 +223,46 @@ def check(browser):
     tap(a, 'arenaCancel')
     a.locator('[data-do=arenaPublic]').wait_for()
     assert balance(a) == base
-    tap(a, 'arenaWeekly')
-    tap(a, 'arenaConfirm')
+    for accepted in (False, True):
+        refunds = a.evaluate("signals.filter(([e])=>e==='arena_refunded').length")
+        a.evaluate("window.deferWeek = true; delete window.finishWeek")
+        tap(a, 'arenaWeekly')
+        tap(a, 'arenaConfirm')
+        a.wait_for_function("!!window.finishWeek")
+        assert balance(a) == base - 10
+        # Even a read more than five minutes later must not release an active
+        # transaction in another tab. Exercise both server outcomes.
+        timestamp += 360000
+        second = guest_page(a.context)
+        second.expose_function('exchange', exchange)
+        second.on("pageerror", lambda err: errors.append(str(err)))
+        second.goto(a.url)
+        second.locator(HOME).wait_for()
+        second.evaluate(STAGE, 'alice')
+        second.evaluate("Arena.refresh(null, true)")
+        assert balance(second) == base - 10
+        assert second.evaluate("Object.values(state.journey.arena.holds)[0].pending")
+        protect_season(second)
+        assert not second.evaluate("signals.some(([e])=>e==='arena_refunded')")
+        a.evaluate("ok => finishWeek(ok)", accepted)
+        if not accepted:
+            a.locator('#arena-hub [data-do=arenaPublic]').wait_for()
+            lobby(a)
+            assert balance(a) == base and not a.evaluate("Arena.unsettled()")
+            assert a.evaluate("signals.filter(([e])=>e==='arena_refunded').length") == refunds + 1
+        else:
+            detail(a)
+            assert a.evaluate("signals.filter(([e])=>e==='arena_refunded').length") == refunds
+            second.reload()
+            attach(second, 'alice')
+            tap(second, 'arenaWeekly')
+            assert '시작' in detail(second) and balance(second) == base - 10
+        second.close()
     assert '파72' in detail(a) and '클럽 오픈' in a.inner_text('#title') and balance(a) == base - 10
     first(a)
     play(a, 18)
     assert '대기' in detail(a)
+    protect_season(a)
     week = next(r['week'] for r in games.values() if r['week'])
     timestamp = (week + 7) * 86400000 - 32400000
     lobby(a)
@@ -174,6 +277,19 @@ def check(browser):
     tap(a, 'arenaConfirm')
     a.locator('#arena-hub [role=status].ar-note').wait_for()
     assert balance(a) == base + 40 and len(games) == before
+    # A legacy save without a fee record has no path to earn a second payout.
+    timestamp -= 3600000
+    a.reload()
+    attach(a, 'alice')
+    assert not a.evaluate('Arena.pending()')
+    tap(a, 'arenaWeekly')
+    assert '저장 확인 필요' in detail(a)
+    assert not a.locator('[data-do=arenaPlay], [data-do=arenaConfirm]').count()
+    assert balance(a) == base + 40
+    a.tap(CLOSE)
+    a.tap('[data-do=settings]:visible')
+    tap(a, 'restart')
+    assert a.evaluate('creating') == 'replace'
     assert not errors, errors
 
 
@@ -184,7 +300,7 @@ if __name__ == '__main__':
                                              args=['--no-sandbox'])
             check(browser)
             browser.close()
-        print('PASS two phones, guest, public, friend, 18-hole resume, payouts and tournament')
+        print('PASS 18-hole competition, blocked entries, restart guard, two-tab fees and payouts')
     except Exception:
         print('::error::Arena QA ' + ' > '.join(f'{f.name} line {f.lineno}' for f in traceback.extract_tb(__import__('sys').exc_info()[2]) if f.filename.endswith('arena_smoke.py')))
         raise

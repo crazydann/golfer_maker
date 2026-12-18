@@ -84,22 +84,31 @@ const ArenaBook = (() => {
 
   // The hold and the displayed balance always go into the same season save.
   // Only a recorded hold can be released, even if a result is fetched twice.
-  function reserve(wallet, id) {
+  function reserve(wallet, id, startedAt = Date.now()) {
     if (wallet.money < fee(id) || Object.hasOwn(wallet.holds, id) ||
         !/^(?:[a-f0-9]{32}|w\d{1,6})$/.test(id)) return null
-    return { money: wallet.money - fee(id), holds: { ...wallet.holds, [id]: { pending: true } } }
+    return { money: wallet.money - fee(id), holds: { ...wallet.holds, [id]: { pending: true, startedAt } } }
   }
-  function reconcile(wallet, rows) {
+  function reconcile(wallet, rows, { checkedAt, rejected } = {}) {
     const holds = { ...wallet.holds }, changes = []
     let money = wallet.money
     for (const [id, entry] of Object.entries(holds)) {
       const r = rows.find(x => x.id === id)
-      // A request interrupted between the local hold and server acknowledgement
-      // is resolved only by a fresh, successful account read.
+      // Missing seats can be requests still in flight. A known rejection may
+      // be released after a fresh read. Interrupted sessions (including old
+      // saves without a timestamp) get a grace period on the server clock.
       if (!r?.joined) {
         if (!entry.pending) continue
+        if (rejected !== id) {
+          if (!Number.isFinite(checkedAt)) continue
+          if (!Number.isFinite(entry.startedAt)) {
+            holds[id] = { ...entry, startedAt: checkedAt }
+            continue
+          }
+          if (checkedAt - entry.startedAt < 5 * 60000) continue
+        }
       } else if (!final(r.status)) {
-        if (entry.pending) holds[id] = { ...entry, pending: false }
+        if (entry.pending) holds[id] = { pending: false, round: entry.round }
         continue
       }
       const complete = r?.joined && r.status === 'complete'

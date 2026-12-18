@@ -2,6 +2,7 @@
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
+const { createHash } = require('node:crypto')
 const Golf = require('./engine.js')
 const T = require('./assets/tour-match.js')
 const B = require('./assets/tour-book.js')
@@ -116,4 +117,53 @@ test('Unfinished daily rounds can be continued after a date change and survive p
   const completed = finish(carried)
   snap = B.save(storage, guest, snap, completed, null, day + B.maxOpen)
   assert.deepEqual(B.find(snap.rows, carried).round, completed)
+})
+
+test('A v52 shot resumed before the first putt and a common-player replay keep their exact links', () => {
+  // Frozen from v52, before short approaches gained partial swings. The
+  // 96 m driver route is long by 41.70 m under those original rules.
+  const legacy = {
+    seed: 143, day: 20110, daily: false, specialty: 0,
+    player: { power: 100, control: 100, nerve: 100, touch: 100, ranks: [0, 0, 0] },
+    holes: [{
+      setup: { club: 9, shape: 0, aim: 0, route: 1 }, par: 4,
+      lead: { shots: [235], lie: 'fairway', strokes: 1 },
+      result: { x: 5.1, y: 41.7, startX: 4.95, startY: 36.98, curve: -0.92, lie: 'rough',
+        miss: 42.01, carry: 132.98, run: 4.72 },
+      before: 3, green: { distance: 2.92, drift: -0.5, grade: -0.3 },
+    }],
+  }
+  const storage = shelf()
+  storage.setItem(guest, JSON.stringify([[legacy, null]]))
+  const snap = B.read(storage, guest)
+  const old = snap.rows[0].round
+  assert.deepEqual(old, legacy)
+  assert.equal(T.valid({ ...old, rules: 2, style: null }), false)
+  function complete(r) {
+    while (!T.done(r)) {
+      const i = r.holes.length
+      const route = Number(T.routes(r, i).length > 0)
+      r = T.putt(T.hit(r, { club: T.bag(r, i, route)[1], shape: i % 3, aim: 0, route }), null)
+    }
+    return r
+  }
+  const original = complete(T.putt(old, null))
+  const daily = complete(T.create(null, T.dailySeed(old.day), old.day, true, 0))
+  for (const [r, hash] of [
+    [original, '2e79affa02d2a35ac137e4cdc070266b2c31c6e8e97e90c178ebdabb5d6d6e26'],
+    [daily, '8b9d7917efd65fa1afc670cadd95f951cf7769e2c8e9493c5c100442d65b4478'],
+  ]) {
+    const link = B.encode(r)
+    assert.equal(createHash('sha256').update(link).digest('hex'), hash)
+    assert.deepEqual(B.decode(link).holes, r.holes)
+  }
+  const golfer = Golf.create()
+  golfer.stats.fill(100)
+  const fresh = complete(T.create(golfer, old.seed, old.day, false, 0))
+  assert.notDeepEqual(fresh.holes[0], original.holes[0])
+  assert.match(B.encode(fresh), /^#tour=1\.[A-Za-z0-9_-]{780}\.[a-z0-9]{1,7}$/)
+  const challenger = B.decode(B.encode(fresh))
+  assert.deepEqual(challenger.holes, fresh.holes)
+  B.save(storage, guest, snap, original, challenger, old.day)
+  assert.deepEqual(B.read(storage, guest).rows, [{ round: original, other: challenger }])
 })

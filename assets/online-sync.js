@@ -5,12 +5,13 @@
 const OnlineSync = (() => {
   const B = OnlineBook
   const guestKey = 'golfer-maker-online-1'
+  const memberKey = uid => guestKey + '-' + uid
   let key = guestKey, account = null
   try {
     const uid = localStorage.getItem('gm-session')
     if (uid && /^[A-Za-z0-9_-]{1,128}$/.test(uid)) {
       account = uid
-      key += '-' + uid
+      key = memberKey(uid)
     }
   } catch {}
   const byToken = token => book.find(e => e.token === token)
@@ -68,7 +69,7 @@ const OnlineSync = (() => {
       return
     }
     leave()
-    const destination = uid ? guestKey + '-' + uid : guestKey
+    const destination = uid ? memberKey(uid) : guestKey
     // A guest who links an account keeps the seats claimed with that UID.
     // Entries from an earlier anonymous user stay in the guest book and
     // never block the rest from moving.
@@ -89,14 +90,19 @@ const OnlineSync = (() => {
     load()
     callback?.()
   }
-  function restore(rooms, uid) {
-    if (!uid || account !== uid || !B.valid(rooms) || rooms.some(e => e.uid !== uid)) throw Error('identity')
-    write(rooms, null)
+  // Cloud restores commit this key together with the season and revision.
+  // Never back up a stale tab's book or treat an unreadable book as empty.
+  function checkedRooms(uid) {
+    if (!uid || account !== uid) throw Error('identity')
+    if (broken || localStorage.getItem(CloudSeason.journal(uid)) !== null) throw Error('storage')
+    if (saved !== localStorage.getItem(key)) throw Error('conflict')
+    return book
   }
 
   function write(next, draft = joining) {
     if (broken || !next || !B.valid(next)) throw Error('storage')
     try {
+      if (account && localStorage.getItem(CloudSeason.journal(account)) !== null) throw Error('storage')
       if (saved !== localStorage.getItem(key)) {
         load()
         throw Error('stale')
@@ -403,7 +409,8 @@ const OnlineSync = (() => {
   }
 
   return {
-    setup, useAccount, restore, listen, rememberLink, byToken, preview, enter, closeInvites, play, watch, leave, refresh, errorText, seats,
+    setup, useAccount, memberKey, checkedRooms, listen, rememberLink, byToken, preview, enter, closeInvites, play, watch, leave, refresh, errorText, seats,
+    reloadMember(uid) { if (uid && account === uid) load() },
     owner: () => account, rooms: () => book, problem: id => problems.get(id),
     hasReservation: () => !!joining || reserving || !!recovery || sends.size > 0 || broken,
     configured: () => configured, enabled: () => configured || book.length > 0,

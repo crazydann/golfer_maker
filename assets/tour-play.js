@@ -66,7 +66,17 @@ const TourPlay = (() => {
   }
 
   const direction = aim => aim ? side(aim) + ' ' + Math.abs(aim) + 'm' : '핀 정면'
-  const distance = n => Math.round(T.plan(active.round, active.index, { ...active.setup, club: n }).distance) + 'm'
+  function distance(n) {
+    const plan = T.plan(active.round, active.index, { ...active.setup, club: n })
+    return (plan.swing < 100 ? plan.swing + '% ' : '') + Math.round(plan.distance) + 'm'
+  }
+  function approachNote() {
+    const { round, index, setup } = active
+    const style = T.styleBonus(round, index, setup.route)
+    const { swing } = T.plan(round, index, setup)
+    const note = swing < 100 ? `<div>${swing}% 부분 스윙 · 거리 오차가 조금 늘어요.</div>` : ''
+    return note + (style ? `<div><b>${style.name}</b> ${style.birdie ? '컨트롤 +' + style.birdie : '멘탈 +' + style.bogey}</div>` : '')
+  }
   function clubs() {
     const { round, index, setup } = active
     return T.bag(round, index, setup.route).map(n => `<button data-do="tourClub" data-n="${n}" aria-pressed="${n === setup.club}">
@@ -95,6 +105,7 @@ const TourPlay = (() => {
       <button class="primary" data-do="tourStrike">${course.par === 3 ? '티샷 치기' : '이 공략으로 그린까지'}</button>
       <div class="tp-note">
         ${course.par === 3 ? '' : `<div id="tp-route">${routes[setup.route].description}</div>`}
+        <div id="tp-approach-note" data-private>${approachNote()}</div>
         <div data-private><b>★ 주특기</b> ${skill.description}</div>
         <div><b>${season.name}</b> ${season.description}</div>
       </div>`)
@@ -124,6 +135,7 @@ const TourPlay = (() => {
       setup.club = T.bag(round, index, value)[1]
       $('tp-clubs').innerHTML = clubs()
       $('tp-route').textContent = active.routes[value].description
+      $('tp-approach-note').innerHTML = approachNote()
       for (const button of $('tour-play').querySelectorAll('[data-do=tourRoute]'))
         button.setAttribute('aria-pressed', String(value === Number(button.dataset.n)))
     }

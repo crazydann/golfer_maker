@@ -2,7 +2,7 @@
 // Never trust a stale tab's uid, a cached result, or the device clock for settlement.
 import { member } from './members-api.js'
 import {
-  doc, collection, query, where, getDocFromServer, runTransaction, serverTimestamp, onSnapshot,
+  doc, collection, query, where, orderBy, limit, startAfter, getDocFromServer, runTransaction, serverTimestamp, onSnapshot,
 } from './firebase-sdk.js'
 
 const root = 'services/golfer-maker'
@@ -45,37 +45,64 @@ function rows(db, field, op, value) {
 
 // Only explicit publications can be listed. Registration and friend-only
 // stats remain separate. The profile transaction keeps name and invites fresh.
+function golfer(uid, p) {
+  const updatedAt = Math.floor(p.updatedAt.toMillis())
+  if (p.distance === 0) {
+    const { nickname, accepts, ghost } = p
+    return { uid, nickname, accepts, updatedAt, basic: true, ghost }
+  }
+  return { ...p, uid, updatedAt }
+}
+
+// Only fetch the entire set for operations that require a global comparison.
+// Nickname fragments never leave the device.
 export async function directory(uid) {
   const db = database(uid)
   const docs = await serverRows(collection(db, root, 'golfers'))
   database(uid)
-  return docs.map(d => {
-    const p = d.data()
-    const updatedAt = Math.floor(p.updatedAt.toMillis())
-    if (p.distance === 0) {
-      const { nickname, accepts, ghost } = p
-      return { uid: d.id, nickname, accepts, updatedAt, basic: true, ghost }
-    }
-    return { ...p, uid: d.id, updatedAt }
-  })
+  return docs.map(d => golfer(d.id, d.data()))
+}
+
+export async function directoryPage(uid, after, size) {
+  const db = database(uid)
+  const constraints = [orderBy('updatedAt', 'desc'), limit(size)]
+  // A snapshot cursor includes the document ID, even for identical timestamps.
+  if (after) constraints.push(startAfter(after))
+  const docs = await serverRows(query(collection(db, root, 'golfers'), ...constraints))
+  database(uid)
+  const profiles = docs.map(d => golfer(d.id, d.data()))
+  const cursor = docs.length === size ? docs.at(-1) : null
+  if (!after && cursor && !profiles.some(p => p.uid === uid)) {
+    const own = await read(doc(db, root, 'golfers', uid))
+    database(uid)
+    if (own) profiles.push(golfer(uid, own))
+  }
+  return { profiles, cursor }
 }
 
 // The deployed v51 rules require every stat. Reserve the impossible driver
 // distance of zero for withheld stats and strip these fields on read.
 const withheld = { level: 1, distance: 0, average: 0, rounds: 0, wins: 0, ties: 0, losses: 0, form: '' }
 
-async function saveListing(uid, value, createOnly) {
+// Compare what the member actually saw. Activity touches and nickname changes
+// do not alter the sharing choices. Basic cards use a sentinel in Firestore.
+function sameSharing(current, expected) {
+  if (!current || !expected) return !current && !expected
+  return (current.distance === 0) === !!expected.basic && !!current.ghost === !!expected.ghost
+}
+
+async function saveListing(uid, value, createOnly, expected) {
   const db = database(uid)
   const target = doc(db, root, 'golfers', uid)
   const saved = await runTransaction(db, async tx => {
     database(uid)
+    const current = (await tx.get(target)).data()
+    database(uid)
+    if (createOnly && current) return false
+    if (!createOnly && !sameSharing(current, expected)) throw Error('listing-changed')
     if (value === null) {
       tx.delete(target)
       return true
-    }
-    if (createOnly) {
-      if ((await tx.get(target)).exists()) return false
-      database(uid)
     }
     const { nickname, accepts } = (await tx.get(doc(db, root, 'members', uid))).data()
     database(uid)
@@ -90,8 +117,8 @@ async function saveListing(uid, value, createOnly) {
   return saved
 }
 
-export function publishGolfer(uid, value) {
-  return saveListing(uid, value, false)
+export function publishGolfer(uid, value, expected) {
+  return saveListing(uid, value, false, expected)
 }
 
 // An invitation to list can outlive the screen that offered it. Respect any
@@ -150,7 +177,7 @@ async function reveal(db, uid, r, now) {
   }))
 }
 
-export async function list(uid, week) {
+export async function list(uid, week, pendingIds) {
   const db = database(uid)
   if (owner !== uid) {
     owner = uid
@@ -173,6 +200,17 @@ export async function list(uid, week) {
     const old = byId.get(r.id)
     // A private invite appears in both queries once it has been accepted.
     if (!old || old.players.length < r.players.length || old.done.length <= r.done.length) byId.set(r.id, r)
+  }
+  // On cold launch only active rooms and unresolved local holds need
+  // scorecards. Never skip a held room, including expired weekly prizes.
+  // The inbox, comparisons and publications request full history explicitly.
+  if (pendingIds) {
+    const holds = new Set(pendingIds)
+    for (const [id, r] of byId) {
+      const over = r.week ? r.done.length === 20 || now >= weekEnds(r.week) :
+        r.done.length === 2 || now >= r.createdAt + 2 * day || ['declined','cancelled'].includes(r.status)
+      if (over && !holds.has(id)) byId.delete(id)
+    }
   }
   const recent = (a, b) => b.createdAt - a.createdAt
   const all = [...byId.values()].sort(recent)

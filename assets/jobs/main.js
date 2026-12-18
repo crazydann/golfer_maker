@@ -223,9 +223,8 @@
     dlg = $('#confirm')
   jobs.push('드라이버 훈련', '퍼팅 연습', '18번 홀 공략')
   tips.push('바람을 읽고 두 번의 티샷', '경사에 맞춰 버디 퍼트', '파 4 마지막 아이언 샷')
-  const pay = 10,
-    workLimit = 30,
-    tipLimit = 2
+  const { pay, workLimit } = ClubGear
+  const tipLimit = 2
   const equipment = [null, null, null, 0, 2, 1]
   const today = () => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10)
   const dayStart = () => ({ date: today(), earned: 0, done: [false, false, false], spent: 0 })
@@ -343,7 +342,7 @@
   }
   const stamps = () => st.day.done.filter(Boolean).length
   const potential = (i) => (i < 3 ? st.day.earned < workLimit : !st.day.done[i - 3])
-  const available = () => workLimit - st.day.earned + (3 - stamps()) * pay
+  const available = () => ClubGear.available(st.day)
   const source = () => (potential(0) ? 'work' : stamps() < 3 ? 'golf' : 'work')
   const repeatLabel = (i) => (potential(i) ? '한 판 더 · +10 G' : '한 판 더 · 자유 플레이')
   function settle(i, score) {

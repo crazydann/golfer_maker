@@ -908,6 +908,9 @@ const ProductUsage = (() => {
     }
     const consent = () => !!permission(account())
     const usage = { configured, available: () => !!account(), isGuest: () => account() === guest,
+      // Read-only for offline play. Never use a local owner as a sender,
+      // create a consent draft for them, or start any SDK without account().
+      localParticipation: uid => configured && validUid(uid) && permission(uid) === pilot,
       isEnabled: consent, consent, deliveryReady: () => online() && authorized(account()),
       replayEnabled: () => !!(permission(account()) & REPLAY),
       engagementEnabled: () => !!(permission(account()) & ENGAGE), setEngagement,

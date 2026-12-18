@@ -50,6 +50,14 @@ const OnlineView = (() => {
     } catch {}
     if (!creating && state.phase === 'plan') schedule()
   }
+  const ended = () => panel('온라인 대결 초대', '<p role="status">지금은 이 초대로 참가할 수 없어요.</p>' + back)
+  function clearInvite(id) {
+    if (!id || id !== invitation) return
+    saveInvite(null)
+    if (!popup.open) return
+    if ($('friendly')?.dataset.match === id && popup.querySelector('[data-do=onlineJoin]')) ended()
+    else drawList()
+  }
   const disclosure = `<small>참가하면 계정 식별자와 선수 이름·외형·레벨, 홀별 공략·점수를 Firebase에 저장해요. 참가한 선수끼리 경기 기록을 볼 수 있어요.</small>`
   const filters = { all: '전체', playing: '진행', waiting: '대기', finished: '완료' }
   let filter = 'all'
@@ -201,6 +209,7 @@ const OnlineView = (() => {
       const doc = await S.preview(id)
       if (!active()) return
       if (S.byToken(id)) return room(id)
+      if (id !== invitation) return ended()
       const count = doc.count
       panel('온라인 대결 초대', `<div class="friend-cover" data-course="${Friendly.course(doc.course)[0].id}">
         <small>3홀 · ${doc.course === B.courseFor(id) ? '대결 규정' : '이전 규정'} · 현재 ${count}명 / 4명</small><h3>친구와 온라인 대결</h3></div>
@@ -398,7 +407,7 @@ const OnlineView = (() => {
   }
   return {
     link, pending, teaser, invite, room, listen, invitesChanged: update,
-    clearInvite: id => { if (id && id === invitation) saveInvite(null) },
+    clearInvite,
     actions: {
       online, onlineFilter, onlineCreate: () => enter(null),
       onlineJoin: course => enter({ token: $('friendly').dataset.match, course }),

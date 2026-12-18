@@ -11,7 +11,7 @@ window.ClubJobs = (() => {
   function link(now) {
     const day = state.clubJobs?.day
     const today = new Date(now + 9 * 3600000).toISOString().slice(0, 10)
-    const remaining = 30 - (day?.date >= today ? day.earned : 0)
+    const remaining = ClubGear.available(day?.date >= today ? day : null)
     return `<button data-do="clubJobs">${icon('coin', 27)}
       <span><b>아르바이트 · 미니게임</b><small data-amp-block>${remaining > 0 ? '오늘 ' + remaining + ' G 더 벌기' : '오늘 보상 완료 · 자유 플레이'} · 프로숍</small></span>
       ${icon('chevron', 18)}</button>`

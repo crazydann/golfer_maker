@@ -22,10 +22,17 @@ const MemberView = (() => {
   function checkSession() {
     if (owner && (prefers() !== owner || !service.sameAccount(owner))) hideAndReload()
   }
+  const restoreKeys = uid => ({
+    season: guestSeason + '-' + uid, book: OnlineSync.memberKey(uid), revision: legacyRevision + '-' + uid,
+  })
   function selectStorage(uid, restoring) {
     if (!/^[A-Za-z0-9_-]{1,128}$/.test(uid)) throw Error('identity')
-    const destination = guestSeason + '-' + uid
-    revision = legacyRevision + '-' + uid
+    const keys = restoreKeys(uid)
+    const destination = keys.season
+    revision = keys.revision
+    // The book loads before Firebase. Recover this owner's interrupted
+    // replacement before readSeason or any sync listeners can see half of it.
+    if (service.sameAccount(uid) && CloudSeason.recover(localStorage, uid, keys)) OnlineSync.reloadMember(uid)
     // Old releases kept the open member season and link matches in the
     // guest slots. Move each once, before allowing access to either profile.
     const legacy = restoring && !localStorage.getItem(revision)
@@ -83,7 +90,9 @@ const MemberView = (() => {
     }
     start()
   }
-  const message = error => service?.errorText(error) || '온라인 연결을 확인한 뒤 다시 시도해 주세요.'
+  const localFailure = '기기에 저장하지 못했어요. 저장 공간을 확인하고 다시 시도해 주세요.'
+  const message = error => error?.message === 'storage' ? localFailure :
+    service?.errorText(error) || '온라인 연결을 확인한 뒤 다시 시도해 주세요.'
   const panel = (body, title = '내 멤버십') => show(title, `<section id="membership">${body}</section>`)
   const onScreen = () => !locked && popup.open && $('membership') && !popup.querySelector('[data-do=confirmLogout]')
   const showNote = text => {
@@ -118,7 +127,7 @@ const MemberView = (() => {
   // Never run the registered player's save-and-logout flow in that case.
   function canSwitch() {
     return !!user && !member && !prefers() && !syncing && !conflict && !connected &&
-      !OnlineSync.hasReservation() && !OnlineSync.rooms().some(room => OnlineBook.pending(room) || OnlineBook.dirty(room))
+      !OnlineSync.seats(user)
   }
   function switchButton() {
     if (!user || member || prefers()) return ''
@@ -170,45 +179,60 @@ const MemberView = (() => {
       ${switchButton()}${logoutButton()}`)
   }
 
-  const snapshot = () => CloudSeason.pack(localStorage.getItem(saveKey), OnlineSync.rooms(), member.uid)
+  function snapshot() {
+    if (seasonDirty) throw Error('storage')
+    if (staleSeason()) throw Error('conflict')
+    return CloudSeason.pack(localStorage.getItem(saveKey), OnlineSync.checkedRooms(member.uid), member.uid)
+  }
+  const savedNote = data => data ? '계정에 저장됨' : '골퍼를 만들면 계정에 저장돼요.'
   function baseline(version, data) {
-    localStorage.setItem(revision, JSON.stringify({ uid: member.uid, rev: version }))
+    if (staleSeason()) throw Error('conflict')
+    const next = JSON.stringify({ uid: member.uid, rev: version })
+    if (localStorage.getItem(revision) !== next) localStorage.setItem(revision, next)
     rev = version
     lastData = data
     conflict = null
     connected = true
-    showNote(data ? '계정에 저장됨' : '골퍼를 만들면 계정에 저장돼요.')
+    if (seasonDirty) showNote(localFailure)
+    else if (snapshot() !== data) changed()
+    else showNote(savedNote(data))
   }
   function changed() {
     if (!member || !connected || conflict) return
+    if (seasonDirty) return showNote(localFailure)
+    showNote('기기에 저장됨 · 계정에 동기화 중…')
     clearTimeout(timeout)
     timeout = setTimeout(flush, 1200)
+  }
+  async function upload(data, expected) {
+    const uid = member.uid
+    const current = () => member?.uid === uid && prefers() === uid && service.sameAccount(uid)
+    if (!current()) throw Error('identity')
+    showNote('계정에 저장하는 중…')
+    const audience = sameAudience()
+    usage.record('cloud_save_started')
+    const next = await service.writeSave(data, expected).catch(error => {
+      if (current() && audience()) usage.record('cloud_save_failed')
+      throw error
+    })
+    if (!current()) return
+    if (audience()) usage.record('cloud_save_finished')
+    // Even an explicit conflict resolution can outlive its dialog. Compare
+    // the latest local save before showing success or scheduling another write.
+    baseline(next, data)
   }
   function flush() {
     clearTimeout(timeout)
     timeout = null
     if (syncing) return syncing
     if (!connected || conflict || !member) return
+    if (seasonDirty) return showNote(localFailure)
     if (!navigator.onLine) return showNote('기기에 저장됨 · 인터넷 연결 후 동기화')
-    const owner = member.uid
     syncing = (async () => {
       try {
-        if (staleSeason()) throw Error('conflict')
         const data = snapshot()
-        if (!data || lastData === data) return
-        showNote('계정에 저장하는 중…')
-        usage.record('cloud_save_started')
-        const next = await service.writeSave(data, rev).catch(error => {
-          if (owner === member?.uid) usage.record('cloud_save_failed')
-          throw error
-        })
-        if (owner !== member?.uid || prefers() !== owner) return
-        usage.record('cloud_save_finished')
-        baseline(next, data)
-        if (snapshot() !== data) {
-          showNote('기기에 저장됨 · 다음 변경사항 동기화 중…')
-          changed()
-        }
+        if (!data || lastData === data) return showNote(savedNote(data))
+        await upload(data, rev)
       } catch (e) {
         if (e.message === 'conflict') {
           connected = false
@@ -222,15 +246,25 @@ const MemberView = (() => {
   }
   function loadCloud(cloud) {
     if (staleSeason()) return location.reload()
-    const { game, graduates, rooms } = CloudSeason.parse(cloud.data, member.uid)
-    const previous = localStorage.getItem(saveKey)
-    // Keep the replaced snapshot until the next explicit replacement.
-    if (previous) localStorage.setItem('gm-previous-' + member.uid, JSON.stringify({ previous, rooms: OnlineSync.rooms() }))
-    OnlineSync.restore(rooms, member.uid)
-    const json = JSON.stringify({ game, graduates, sound })
-    localStorage.setItem(saveKey, json)
-    savedSnapshot = json
-    baseline(cloud.rev, cloud.data)
+    const uid = member.uid
+    if (uid !== prefers() || !service.sameAccount(uid)) throw Error('identity')
+    const { game, graduates, rooms } = CloudSeason.parse(cloud.data, uid)
+    if (OnlineSync.hasReservation()) throw Error('conflict')
+    OnlineSync.checkedRooms(uid)
+    const season = JSON.stringify({ game, graduates, sound })
+    try {
+      CloudSeason.replace(localStorage, uid, restoreKeys(uid), {
+        season, book: JSON.stringify(rooms), revision: JSON.stringify({ uid, rev: cloud.rev }),
+      })
+    } catch {
+      reportSeasonFailure()
+      // If rollback itself failed, retry it behind the startup lock.
+      if (localStorage.getItem(CloudSeason.journal(uid)) !== null) return hideAndReload()
+      throw Error('storage')
+    }
+    locked = true
+    connected = false
+    OnlineSync.reloadMember(uid)
     usage.record('restore_finished')
     location.reload()
   }
@@ -249,15 +283,17 @@ const MemberView = (() => {
       ${logoutButton()}`)
   }
   async function resolve(useCloud) {
-    if (busy || !conflict?.local) return
+    if (busy || syncing || !conflict?.local) return
     busy = true
     try {
       const { remote, local } = conflict
-      if (staleSeason() || snapshot() !== local) return choose(await service.readSave())
+      if (staleSeason()) return hideAndReload()
+      if (snapshot() !== local) return choose(await service.readSave())
       if (useCloud) return loadCloud(remote)
       if (remote) localStorage.setItem('gm-previous-' + member.uid, remote.data)
-      const next = await service.writeSave(local, remote?.rev || 0)
-      baseline(next, local)
+      syncing = upload(local, remote?.rev || 0).finally(() => { syncing = null })
+      stage('계정에 저장하는 중…')
+      await syncing
       if (onScreen()) card()
     } catch (e) { if (onScreen()) problem(e) }
     finally { busy = false }
@@ -436,7 +472,7 @@ const MemberView = (() => {
         <span>GM &nbsp; ${p.number.slice(0,4)} ${p.number.slice(4)}</span>
         ${honor(p.uid)}</div>
       ${created ? '<strong class="member-welcome">가입 완료 · 환영합니다!</strong>' : ''}
-      <p id="sync-state" role="status">${note}</p>
+      <p id="sync-state" role="status">${seasonDirty ? localFailure : note}</p>
       ${creating ? '<button class="primary" data-do="close">골퍼 만들기</button>' :
         `<button class="primary" data-do="social" data-task="${SocialView.pending() ? 'friends' : 'none'}">${friends} ${icon('pair',21)}</button>`}
       <small>배지는 보관 중인 온라인 경기로 정해져요. 나에게만 보이며 능력치에는 영향이 없어요.</small>
@@ -474,6 +510,32 @@ const MemberView = (() => {
   function usageInfo() {
     if (usage.available()) window.ConsentCenter?.open(usage)
   }
+  // Keep the shared Firebase sign-in for a later email check or nickname
+  // attempt. Outside enrollment a player without a golf account is a guest.
+  // The previous guest grant was cleared on login and must not be restored.
+  const isGuest = () => !owner && !member && (!user || !onScreen())
+  function requireParticipation() {
+    if (locked || usage.consent() || !window.ConsentCenter?.pending(usage)) return false
+    // The shared client defers notices behind open dialogs. A withdrawal
+    // must also pause a training or match dialog without discarding it.
+    if (!document.hidden && !$('consent-center')?.open) usageInfo()
+    return true
+  }
+  function guardAction(event) {
+    if (event.target.closest?.('#consent-center')) return
+    // Firebase may have restored this device's identity while the member
+    // profile is still unreachable. Keep account recovery available, but
+    // don't mistake the absence of an analytics identity for permission.
+    if (owner && !member && usage.configured) {
+      if (event.target.closest?.('#membership, [data-do=member], [data-do=settings], [data-do=close]')) return
+      if (prefers() === owner && service.sameAccount(owner) && usage.localParticipation(owner)) return
+      if (event.type === 'click') {
+        panel('<p role="alert">온라인에서 회원 참여 동의를 확인한 뒤 계속할 수 있어요.</p>' + retryButton + logoutButton())
+      }
+    } else if (!requireParticipation()) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+  }
   function paintUsage() {
     checkVisibleCard?.()
     for (const status of document.querySelectorAll('[data-do="usageInfo"] b')) {
@@ -487,6 +549,7 @@ const MemberView = (() => {
     const cloud = created ? null : await service.readSave()
     if (cloud) CloudSeason.parse(cloud.data, member.uid)
     if (staleSeason()) return location.reload()
+    if (seasonDirty && interactive && !creating) save()
     const local = snapshot()
     const base = JSON.parse(localStorage.getItem(revision) || 'null')
     const action = CloudSeason.decision(local, cloud, base, member.uid)
@@ -526,6 +589,7 @@ const MemberView = (() => {
     connected = false
     OnlineSync.useAccount(user)
     usage.activate()
+    requireParticipation()
     // Do not attribute enrollment to a guest or replay after a later opt-in.
     if (created && profile.uid === user && usage.consent()) usage.record('membership_created')
     paint()
@@ -534,13 +598,16 @@ const MemberView = (() => {
     // hold up the membership card or cloud restoration for a directory write.
     GolferDirectory.activate(profile.uid, created, listNickname)
     await reconcile(interactive, created)
+    if (locked) return
     OnlineSync.refresh(true)
-    if (connected && !creating) Arena.refresh()
+    if (connected && !creating) Arena.refresh(null, true)
   }
   async function fetchAccount(send = false) {
     if (user && !member) {
       usage.clearGuest()
       paintUsage()
+      // Authentication may finish after the player dismissed the form.
+      if (!onScreen()) requireParticipation()
     }
     const pending = service.pendingEmail?.()
     if (pending) {
@@ -581,6 +648,7 @@ const MemberView = (() => {
     return task
   }
   function open() {
+    if (syncing && conflict) return stage('계정에 저장하는 중…')
     if (member && connected && !conflict) return card()
     if (enrolling) return stage('회원번호를 발급하고 있어요…')
     stage('회원 정보를 확인하고 있어요…')
@@ -743,6 +811,11 @@ const MemberView = (() => {
     hideAndReload()
   }
   function listen() {
+    window.addEventListener('consentchange', requireParticipation)
+    window.addEventListener('pageshow', requireParticipation)
+    document.addEventListener('visibilitychange', requireParticipation)
+    // A tap can reach the page before the storage event from another tab.
+    for (const type of ['pointerdown', 'keydown', 'click', 'submit']) window.addEventListener(type, guardAction, true)
     window.addEventListener('consentchange', paintUsage)
     window.addEventListener('consentchange', GolferDirectory.paintOffer)
     window.addEventListener('pageshow', checkSession)
@@ -752,6 +825,7 @@ const MemberView = (() => {
     popup.addEventListener('close', () => {
       if (!popup.open) checkVisibleCard = null
       if (!popup.open && $('auth-password')) $('auth-password').value = ''
+      if (!popup.open) requireParticipation()
     })
     window.addEventListener('storage', event => {
       if (event.key === session || event.key === null) {
@@ -760,23 +834,25 @@ const MemberView = (() => {
       }
     })
     window.addEventListener('online', () => {
-      if (prefers() && !connected) initialize()
+      if (prefers() && !connected && !syncing) initialize()
       else flush()
     })
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) flush()
-      else if (connected && !popup.open && !creating) Arena.refresh()
+      else if (connected && !popup.open && !creating) Arena.refresh(null, true)
     })
   }
   return {
     // Check the optimistic revision before publishing an entry to other members.
     async syncArena(owner) {
-      if (syncing) await syncing
-      await flush()
-      return member?.uid === owner && connected && !conflict && prefers() === owner && snapshot() === lastData
+      try {
+        if (syncing) await syncing
+        await flush()
+        return member?.uid === owner && connected && !conflict && prefers() === owner && snapshot() === lastData
+      } catch { return false }
     },
     updating: () => !!(busy || task || syncing || timeout || conflict),
-    profile: () => member, api: () => service, localOwner: () => owner, isGuest: () => !owner && !member && !user,
+    profile: () => member, api: () => service, localOwner: () => owner, isGuest,
     creator, changed, open, link, listen, honor, prepare,
     actions: {
       usageInfo,
@@ -798,7 +874,10 @@ const MemberView = (() => {
         finally { busy = false }
       },
       memberBackup: async () => {
+        if (seasonDirty && !creating) save()
+        if (seasonDirty) return showNote(localFailure)
         if (conflict || !connected) return open()
+        if (syncing) await syncing
         await flush()
         if (onScreen()) card()
       },

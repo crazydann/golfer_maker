@@ -14,11 +14,21 @@ from tools.guest_fixture import capture_events
 TRANSPORT = """
 export const stats = async () => fixture.sync || null
 export const list = async () => ({
-  now:Date.now(), mine:structuredClone(fixture.games), open:[], weekly:null, weeks:[],
+  now:Date.now(), calls:++fixture.historyReads, mine:structuredClone(fixture.games), open:[], weekly:null, weeks:[],
 })
 export async function directory() {
   if (fixture.offline) throw Error('unavailable')
   return structuredClone(fixture.profiles)
+}
+export async function directoryPage(uid, after, size) {
+  const cards = (await directory()).sort((a,b) => b.updatedAt - a.updatedAt)
+  const start = after ?? 0
+  const profiles = cards.slice(start, start + size)
+  fixture.pageReads.push(profiles.length)
+  const cursor = profiles.length === size ? start + size : null
+  const self = cards.find(c => c.uid === uid)
+  if (!start && self && !profiles.includes(self)) profiles.push(self)
+  return {profiles, cursor}
 }
 export const touchDirectory = async uid => fixture.profiles.some(p => p.uid === uid)
 export async function offerListing(uid) {
@@ -68,7 +78,7 @@ STAGE = """() => {
   Object.assign(MemberView, {
     profile:()=>me, api:()=>api, isGuest:()=>false, syncArena:async()=>true,
   })
-  window.fixture = {profiles, games:[]}
+  window.fixture = {profiles, games:[], historyReads:0, pageReads:[]}
   SocialView.start()
   schedule()
 }"""
@@ -147,7 +157,7 @@ def check_publication(page):
         page.tap(HOME)
         page.evaluate("() => { fixture.sync = new Promise(resolve => { fixture.release = resolve }) }")
         tap(page, "golfBrowse")
-        page.locator("#golf-count").filter(has_text="24명").wait_for()
+        page.locator("#golf-count").filter(has_text="명 이상").wait_for()
         assert "새벽아침" not in page.inner_text("#golf-results")
         tap(page, "golfPublish")
         assert stats.is_disabled() and ghost.is_disabled()
@@ -311,23 +321,25 @@ def check(browser):
     page.locator("#social-list .social-empty").filter(has_text="친구 0명").wait_for()
     for action in ("socialAdd", "socialShare", "golfBrowse"):
         assert page.locator(f"#social [data-do={action}]").is_visible()
+    history = page.evaluate("fixture.historyReads")
     tap(page, "golfBrowse")
     wait_events(page, golfer_directory_loaded=1, golfer_search_applied=0)
     rows = page.locator("#golf-directory [data-do=golfPlayer]")
     query = page.locator("#golf-query")
-    assert not query.input_value() and "한강골퍼" in rows.first.inner_text()
+    assert not query.input_value() and "여름골퍼" in rows.first.inner_text()
+    assert page.evaluate("fixture.pageReads") == [12]
+    assert page.evaluate("fixture.historyReads") == history
     assert "_qa" not in page.inner_text("#golf-directory")
     assert query.evaluate("el => !!el.closest('[data-amp-block]')")
     assert rows.evaluate_all("rows => rows.every(el => el.closest('[data-amp-block]'))")
     count = rows.count()
     assert count == 10
     tap(page, "golfMore")
-    assert rows.count() > count
-    page.tap("#golf-directory [data-do=golfSort][data-field=recent]")
+    rows.nth(19).wait_for()
+    assert page.evaluate("fixture.pageReads") == [12, 12]
+    assert page.evaluate("fixture.historyReads") == history
     assert "여름골퍼" in rows.first.inner_text() and "한강골퍼" in rows.nth(1).inner_text()
-    page.tap("#golf-directory [data-do=golfSort][data-field=skill]")
-    assert "한강골퍼" in rows.first.inner_text()
-    wait_events(page, golfer_sort_changed=2)
+    # The first real search includes the unrequested tail, exactly once.
     query.fill("연습중23")
     wait_events(page, golfer_search_applied=1)
     assert rows.count() == 1 and "연습중23" in rows.first.inner_text()
@@ -339,6 +351,12 @@ def check(browser):
     assert not rows.count()
     tap(page, "golfClear")
     assert rows.count() == count and not query.input_value()
+    page.tap("#golf-directory [data-do=golfSort][data-field=skill]")
+    assert "한강골퍼" in rows.first.inner_text()
+    page.tap("#golf-directory [data-do=golfSort][data-field=recent]")
+    assert "여름골퍼" in rows.first.inner_text()
+    wait_events(page, golfer_sort_changed=2)
+    assert page.evaluate("fixture.pageReads") == [12, 12, 2]
     seen = page.evaluate("signals.filter(([e]) => e === 'golfer_comparison_viewed').length")
     rows.filter(has_text="한강골퍼").tap()
     profile = page.locator("#golf-profile")

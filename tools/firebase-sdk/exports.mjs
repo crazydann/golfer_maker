@@ -9,5 +9,5 @@ export {
 } from 'firebase/auth'
 export {
   getFirestore, connectFirestoreEmulator, doc, getDocFromServer, serverTimestamp, runTransaction,
-  onSnapshot, collection, query, where,
+  onSnapshot, collection, query, where, orderBy, limit, startAfter,
 } from 'firebase/firestore'

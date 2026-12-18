@@ -443,6 +443,174 @@ def check_shared_device(browser):
     print("PASS separate seasons and link matches, locked logout during conflict or sync failure", flush=True)
 
 
+def check_cloud_recovery(browser):
+    """Use a disposable local account and delay one server commit until after a purchase."""
+    if urlsplit(SITE).hostname not in ("localhost", "127.0.0.1"):
+        return
+    errors = []
+    page = phone(browser, errors, staged=True)
+    page.route("**/assets/firebase-transport.js", lambda r: r.fulfill(content_type="text/javascript", body="""
+        export async function connect() { throw Error('offline') }
+    """))
+    page.route("**/assets/members-api.js", lambda r: r.fulfill(content_type="text/javascript", body="""
+        export const ready = async () => sessionStorage.identity || null, localAccount = ready
+        export const login = async () => sessionStorage.identity = 'ash'
+        export const sameAccount = uid => sessionStorage.identity === uid
+        export const verifiedMember = () => false, watchSocial = () => () => {}
+        export const getProfile = async uid => ({uid, nickname:'테스트', number:'12345678', changes:0, accepts:true})
+        export const readSave = async () => JSON.parse(sessionStorage.remote)
+        export const writeSave = async (data, rev) => {
+            if (rev === 2) await new Promise(resolve => { window.resumeWrite = resolve })
+            if ((await readSave()).rev !== rev) throw Error('conflict')
+            sessionStorage.remote = JSON.stringify({rev:rev+1, data})
+            return rev+1
+        }
+        export const errorText = () => '다시 시도'
+    """))
+    create(page, "하늘")
+    page.evaluate("""() => {
+        const remote = JSON.parse(CloudSeason.pack(localStorage.getItem(saveKey), [], 'ash'))
+        remote.game.week = 2
+        sessionStorage.remote = JSON.stringify({rev:2, data:JSON.stringify(remote)})
+        const id = '0123456789abcdef0123456789abcdef'
+        const seat = OnlineBook.begin([], state, id, 'ash', OnlineBook.courseFor(id), Date.now())
+        localStorage.setItem('golfer-maker-online-1-ash', JSON.stringify([seat]))
+    }""")
+    settings(page)
+    tap(page, "memberLogin")
+    page.locator("[data-do=memberRestore]").wait_for()
+    capture_events(page)
+    page.evaluate("""() => {
+        const put = Storage.prototype.setItem
+        Storage.prototype.setItem = function(key, value) {
+            if (key === 'gm-season-sync-ash') {
+                Storage.prototype.setItem = put
+                // This is the exact on-disk image a crash at the same step would leave.
+                const keys = [saveKey, 'golfer-maker-online-1-ash', 'gm-restore-ash']
+                sessionStorage.crash = JSON.stringify(keys.map(k => [k, localStorage.getItem(k)]))
+                throw new DOMException('Quota', 'QuotaExceededError')
+            }
+            put.call(this, key, value)
+        }
+    }""")
+    tap(page, "memberRestore")
+    page.locator("#membership [role=alert]").filter(has_text="저장 공간").wait_for()
+    expect_events(page, season_save_failed=1, restore_finished=0)
+    prior = """[state.week, JSON.parse(localStorage.getItem(saveKey)).game.week, OnlineSync.seats('ash'),
+        JSON.parse(localStorage.getItem('golfer-maker-online-1-ash')).length,
+        JSON.parse(localStorage.getItem('gm-season-sync-ash')).rev, localStorage.getItem('gm-restore-ash')]"""
+    assert page.evaluate(prior) == [1, 1, 1, 1, 0, None]
+    page.evaluate("JSON.parse(sessionStorage.crash).forEach(([k,v]) => localStorage.setItem(k,v))")
+    page.reload()
+    page.locator(HOME).wait_for()
+    page.wait_for_function("() => MemberView.profile()?.uid === 'ash'")
+    assert page.evaluate(prior) == [1, 1, 1, 1, 0, None]
+
+    # The first explicit keep uses the original save. The second write should
+    # be automatic, even though the conflict dialog has already been closed.
+    capture_events(page)
+    settings(page)
+    tap(page, "memberKeep")
+    page.wait_for_function("() => !!window.resumeWrite")
+    page.tap(CLOSE)
+    page.tap("button.balance")
+    page.locator("[data-do=buy]:enabled").first.tap()
+    tap(page, "confirm")
+    page.tap(CLOSE)
+    assert page.evaluate("[state.money, state.owned.length]") == [300, 1]
+    page.evaluate("resumeWrite()")
+    page.wait_for_function("() => JSON.parse(sessionStorage.remote).rev === 4")
+    remote = "JSON.parse(JSON.parse(sessionStorage.remote).data)"
+    assert page.evaluate(remote + ".game.money") == 300
+    assert page.evaluate(remote + ".game.owned.length") == 1
+    assert page.evaluate(remote + ".rooms.length") == 1
+    expect_events(page, cloud_save_started=2, cloud_save_finished=2, cloud_save_failed=0)
+
+    # Recover an in-memory change after a failed autosave. A second failure
+    # must not upload the old snapshot or report a successful manual backup.
+    page.evaluate("""() => {
+        const put = Storage.prototype.setItem
+        Storage.prototype.setItem = function(key, value) {
+            if (key === saveKey) throw new DOMException('Quota', 'QuotaExceededError')
+            put.call(this, key, value)
+        }
+        window.allowSave = () => { Storage.prototype.setItem = put }
+        state.money -= 10
+        save()
+    }""")
+    settings(page)
+    tap(page, "memberBackup")
+    page.locator("#sync-state").filter(has_text="저장 공간").wait_for()
+    assert page.evaluate(remote + ".game.money") == 300
+    expect_events(page, cloud_save_started=2, cloud_save_finished=2, season_save_failed=2)
+    page.evaluate("allowSave()")
+    tap(page, "memberBackup")
+    page.locator("#sync-state").filter(has_text="계정에 저장됨").wait_for()
+    assert page.evaluate(remote + ".game.money") == 290
+    tap(page, "memberBackup")
+    expect_events(page, cloud_save_started=3, cloud_save_finished=3)
+    page.reload()
+    page.locator(HOME).wait_for()
+    assert page.evaluate("[state.money, state.owned.length, OnlineSync.seats('ash')]") == [290, 1, 1]
+    assert not errors, errors
+    page.close()
+    print("PASS restore rollback, interrupted restart, conflict catch-up, manual retry and unchanged backup", flush=True)
+
+
+def check_pending_account_switch(browser):
+    if urlsplit(SITE).hostname not in ("localhost", "127.0.0.1"):
+        return
+    errors = []
+    page = phone(browser, errors, large=True, staged=True)
+    page.route("**/assets/firebase-transport.js", lambda r: r.fulfill(content_type="text/javascript", body="""
+        export async function connect() { throw Error('offline') }
+    """))
+    page.route("**/assets/members-api.js", lambda r: r.fulfill(content_type="text/javascript", body="""
+        export const ready = async () => sessionStorage.signed || null
+        export const guest = () => sessionStorage.signed ? null : 'oldAnon'
+        export const emailLogin = async () => sessionStorage.signed = 'mailUser'
+        export const pendingEmail = () => 'pending@example.test'
+        export const logout = async () => { delete sessionStorage.signed }
+        export const errorText = () => '다시 시도'
+    """))
+    create(page, "아침연습")
+    page.evaluate("""() => {
+        const id = '0123456789abcdef0123456789abcdef'
+        const seat = OnlineBook.begin([], state, id, 'oldAnon', OnlineBook.courseFor(id), Date.now())
+        localStorage.setItem('golfer-maker-online-1', JSON.stringify([seat]))
+    }""")
+    page.reload()
+    settings(page)
+    tap(page, "memberEmail")
+    page.fill("#auth-email", "pending@example.test")
+    page.fill("#auth-password", token_hex(8))
+    tap(page, "emailSubmit")
+    page.locator("#auth-notice").filter(has_text="온라인 경기 1개").wait_for()
+    tap(page, "emailSubmit")
+    page.locator("#email-verification").wait_for()
+    page.locator("[data-do=memberSwitch]").wait_for()
+    page.reload()
+    settings(page)
+    tap(page, "memberSwitch")
+    page.locator("[data-do=memberLogin]").wait_for()
+    assert page.evaluate("sessionStorage.signed || null") is None
+    assert page.evaluate(GUEST_BOOK) == ["oldAnon"]
+    page.evaluate("""() => {
+        const id = '1123456789abcdef0123456789abcdef'
+        const seat = OnlineBook.begin([], state, id, 'mailUser', OnlineBook.courseFor(id), Date.now())
+        localStorage.setItem('golfer-maker-online-1', JSON.stringify([...OnlineSync.rooms(), seat]))
+        sessionStorage.signed = 'mailUser'
+    }""")
+    page.reload()
+    settings(page)
+    page.locator("#email-verification").wait_for()
+    assert not page.locator("[data-do=memberSwitch]").count()
+    assert page.evaluate(GUEST_BOOK) == ["oldAnon", "mailUser"]
+    assert not errors, errors
+    page.close()
+    print("PASS email verification only blocks switching for the current account's own seats", flush=True)
+
+
 def check_member_activation(browser):
     # Real consent controls with an in-memory receipt and sender. Keep these
     # synthetic opt-ins entirely local, including on the public QA route.
@@ -1112,6 +1280,8 @@ if __name__ == "__main__":
                 check_registration_steps(browser)
                 check_member_activation(browser)
             check_shared_device(browser)
+            check_cloud_recovery(browser)
+            check_pending_account_switch(browser)
         except Exception:
             trace = traceback.format_exc()
             print("::error::" + (trace[:640] + " " + trace[-480:]).replace("\n", " "))

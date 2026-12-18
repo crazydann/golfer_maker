@@ -69,16 +69,20 @@ const PlayStyles = (() => {
     return style?.selected ? style : null
   }
 
-  function bonus(log, holeId, aggressive) {
-    const style = chosen(log)
-    if (style && Number.isInteger(holeId) && holeId >= 0 && holeId < 3) {
-      const rule = styles[style.index]
-      if (rule.hole === holeId || rule.aggressive === Boolean(aggressive))
-        return rule.aggressive ? { birdie: 0, bogey: style.rank } : { birdie: style.rank, bogey: 0 }
-    }
-    return { birdie: 0, bogey: 0 }
+  // The 18-hole tour freezes only the equipped style and rank. On a par
+  // three it has no route choice, so neither tactical style applies there.
+  function match(style, holeId, aggressive) {
+    const rule = style && styles[style.index]
+    if (!rule || !Number.isInteger(holeId) || holeId < 0 || holeId > 2) return null
+    if (rule.hole !== holeId && (rule.aggressive == null || rule.aggressive !== aggressive)) return null
+    return { name: rule.name, birdie: rule.aggressive ? 0 : style.rank, bogey: rule.aggressive ? style.rank : 0 }
   }
 
-  return { record, select, list, chosen, bonus }
+  function bonus(log, holeId, aggressive) {
+    const effect = match(chosen(log), holeId, Boolean(aggressive))
+    return { birdie: effect?.birdie ?? 0, bogey: effect?.bogey ?? 0 }
+  }
+
+  return { record, select, list, chosen, match, bonus }
 })()
 if (typeof module !== 'undefined') module.exports = PlayStyles

@@ -14,6 +14,7 @@ let creating = null
 const guestSeason = 'golfer-maker-season-1'
 let saveKey = guestSeason
 let savedSnapshot
+let seasonDirty = false
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const fontKey = 'golfer-maker-large-text'
 const swingKey = 'golfer-maker-swing'
@@ -72,6 +73,8 @@ function readSeason() {
 // Check against the entire saved season so a stale editor cannot undo a later claim.
 function staleSeason() {
   try {
+    const owner = MemberView.localOwner()
+    if (owner && localStorage.getItem(CloudSeason.journal(owner)) !== null) return true
     return savedSnapshot !== undefined && localStorage.getItem(saveKey) !== savedSnapshot
   } catch {
     return false
@@ -85,25 +88,49 @@ window.addEventListener('pageshow', resumeSeason)
 window.addEventListener('storage', (e) => {
   if (e.key === saveKey) resumeSeason()
 })
-function save() {
+function reportSeasonFailure() {
+  usage.record('season_save_failed')
+}
+function save(candidate = state) {
   if (creating) return
   if (staleSeason()) return location.reload()
+  let game, snapshot
   try {
-    const game = PlayerStats.checkpoint(state, savedSnapshot)
-    const snapshot = JSON.stringify({ game, sound, graduates })
-    const changed = snapshot !== savedSnapshot
+    game = PlayerStats.checkpoint(candidate, savedSnapshot)
+    snapshot = JSON.stringify({ game, sound, graduates })
     localStorage.setItem(saveKey, snapshot)
-    if (game !== state) state.statHistory = game.statHistory
-    savedSnapshot = snapshot
-    $('save-status').textContent = ''
-    MemberView.changed()
-    return changed
   } catch {
-    $('save-status').textContent =
-      '자동 저장을 사용할 수 없어요. 새로고침하면 진행 상황을 잃습니다.'
-    usage.record('season_save_failed')
+    seasonDirty = true
+    $('save-status').textContent = candidate === state
+      ? '자동 저장을 사용할 수 없어요. 새로고침하면 진행 상황을 잃습니다.'
+      : '기기에 저장할 수 없어 변경을 취소했어요. 저장 공간을 확인해 주세요.'
+    reportSeasonFailure()
     return false
   }
+  const changed = snapshot !== savedSnapshot
+  if (game !== state) Object.assign(state, game)
+  savedSnapshot = snapshot
+  seasonDirty = false
+  $('save-status').textContent = ''
+  MemberView.changed()
+  return changed
+}
+
+// Keep the original result, claim or purchase on screen until the write commits.
+// Only the branches changed by an action are copied. Timers and view owners
+// retain the same season object, including during a retry from the putting screen.
+function trainingDraft() {
+  return { ...state, journey: { ...state.journey, training: structuredClone(state.journey?.training) } }
+}
+function commitAction(draft, selector) {
+  if (save(draft)) return true
+  const button = popup.querySelector(selector)
+  if (button && seasonDirty) {
+    button.textContent = '저장 실패 · 다시 시도'
+    button.setAttribute('aria-live', 'assertive')
+    DailyActions.paint(popup)
+  }
+  return false
 }
 
 // Compare only this action's local milestones. Restoring a save, rerendering
@@ -1474,8 +1501,9 @@ const actions = {
     if (!document.hidden) usage.record('shop_offer_viewed')
   },
   confirm: (n) => {
-    if (g.buy(state, n)) {
-      if (save()) usage.record('gear_purchased')
+    const draft = { ...state, owned: [...state.owned] }
+    if (g.buy(draft, n) && commitAction(draft, '[data-do=confirm]')) {
+      usage.record('gear_purchased')
       render()
       shop()
     }
@@ -1713,6 +1741,7 @@ function choices(field, label) {
 }
 
 function openCreator(mode) {
+  if (mode === 'replace' && Arena.beforeRestart()) return
   Induction.reset()
   const welcome = FriendlyView.welcome()
   const invited = mode === 'new' && Boolean(welcome)
@@ -1883,6 +1912,7 @@ function requestStart() {
 }
 
 function startSeason() {
+  if (creating === 'replace' && (staleSeason() || Arena.unsettled())) return location.reload()
   const nextYear = state.phase === 'end' && creating === 'replace'
   Routine.reset(true)
   if (creating === 'legacy') {

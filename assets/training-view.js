@@ -266,16 +266,12 @@ const TrainingView = (() => {
 
   function chooseStyle(index, displayed) {
     const now = Date.now()
-    const log = state.journey?.training
-    const previous = log && { ...log }
-    if (displayed !== day(now) || !Training.selectStyle(state, index, now)) {
+    const draft = trainingDraft()
+    if (displayed !== day(now) || !Training.selectStyle(draft, index, now)) {
       usage.record('play_style_blocked')
       return stylesPanel()
     }
-    if (!save()) {
-      state.journey.training = previous
-      return stylesPanel()
-    }
+    if (!commitAction(draft, `[data-do=trainStylePick][data-n="${index}"]`)) return
     usage.record('play_style_selected')
     playCue('confirm')
     render()
@@ -338,11 +334,11 @@ const TrainingView = (() => {
 
   function start(index, displayed) {
     const now = Date.now()
-    if (displayed !== day(now) || !Training.start(state, index, now)) return open()
-    if (save()) {
-      usage.record('training_started')
-      playCue('start')
-    }
+    const draft = trainingDraft()
+    if (displayed !== day(now) || !Training.start(draft, index, now)) return open()
+    if (!commitAction(draft, '[data-do=trainStart]')) return
+    usage.record('training_started')
+    playCue('start')
     render()
     open(index)
   }
@@ -382,15 +378,15 @@ const TrainingView = (() => {
     const now = Date.now()
     const { rows } = read(state, now)
     const milestones = activityMilestones(now)
-    const result = Training.claim(state, now, index)
+    const draft = trainingDraft()
+    const result = Training.claim(draft, now, index)
     if (!result) return open()
-    if (save()) {
-      usage.record('training_claimed')
-      if (!result.restore) usage.record('skill_level_changed')
-      milestones()
-      guideAfterClaim()
-      playCue(result.restore ? 'confirm' : 'reward')
-    }
+    if (!commitAction(draft, '[data-do=trainClaim]')) return
+    usage.record('training_claimed')
+    if (!result.restore) usage.record('skill_level_changed')
+    milestones()
+    guideAfterClaim()
+    playCue(result.restore ? 'confirm' : 'reward')
     render()
     open(result.index, { restore: result.restore, before: rows[result.index].power })
   }

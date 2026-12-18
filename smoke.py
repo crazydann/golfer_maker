@@ -8,7 +8,7 @@ from traceback import extract_tb
 
 from playwright.sync_api import sync_playwright
 
-from tools.guest_fixture import capture_events, event_counts, guest_page
+from tools.guest_fixture import capture_events, event_counts, fail_next_season_write, guest_page
 
 
 def open_game(page):
@@ -292,6 +292,11 @@ def check_season(browser, width, height):
     click("auto")
     click("shop")
     click("buy", 0)
+    before_purchase = game()
+    fail_next_season_write(page)
+    click("confirm")
+    assert game() == before_purchase == page.evaluate("JSON.parse(localStorage.getItem(saveKey)).game")
+    assert "다시 시도" in dialog.locator("[data-do=confirm]").inner_text()
     click("confirm")
     click("close")
     assert game()["money"] == 300

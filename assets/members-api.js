@@ -474,6 +474,42 @@ export function watchChallenge(to, room, changed, failed) {
   }, failed)
 }
 
+// Before joining only the invitation preview is readable. Its Firestore rule
+// checks the room's creation time, closure and blocks. Time passing alone does
+// not change a document, so renew active listeners to recheck the server rule.
+export function watchPreview(room, changed) {
+  if (!validRoom(room)) throw Error('invalid')
+  const { db, uid } = member()
+  const ref = golfDoc(db, 'roomInvites', room)
+  let stop, timer, active = true
+  function finish() {
+    active = false
+    clearTimeout(timer)
+    stop?.()
+  }
+  function listen() {
+    stop = onSnapshot(ref, { includeMetadataChanges: true }, snap => {
+      if (!active || snap.metadata.fromCache || snap.metadata.hasPendingWrites) return
+      const preview = account === uid && sameAccount(uid) && snap.data()
+      if (!preview || preview.count >= 4) finish()
+      else {
+        clearTimeout(timer)
+        timer = setTimeout(() => {
+          stop()
+          listen()
+        }, 60000)
+      }
+      changed(preview || null)
+    }, () => {
+      if (!active) return
+      finish()
+      changed(null)
+    })
+  }
+  listen()
+  return finish
+}
+
 export async function respond(room, status) {
   if (!validRoom(room) || !['accepted', 'declined'].includes(status)) throw Error('invalid')
   const { db, uid } = member()

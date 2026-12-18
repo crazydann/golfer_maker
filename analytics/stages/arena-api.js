@@ -9,6 +9,14 @@ export const directory = async () => {
   if (window.arenaFixture.unavailable) throw Error('offline')
   return window.arenaFixture.directory || []
 }
+export const directoryPage = async (uid, after, size) => {
+  const cards = await directory()
+  const start = after || 0
+  const profiles = cards.slice(start, start + size)
+  const own = cards.find(p => p.uid === uid)
+  if (!start && own && !profiles.includes(own)) profiles.push(own)
+  return {profiles, cursor: start + size < cards.length ? start + size : null}
+}
 export const publishGolfer = async (uid, value) => {
   if (window.arenaFixture.unavailable) throw Error('offline')
   const rows = window.arenaFixture.directory.filter(p => p.uid !== uid)

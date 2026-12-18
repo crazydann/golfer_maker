@@ -5,6 +5,20 @@ from collections import Counter
 from urllib.parse import urlsplit
 
 
+def fail_next_season_write(page):
+    """Fail one game save without interrupting settings or authentication."""
+    page.evaluate("""() => {
+        const write = Storage.prototype.setItem
+        Storage.prototype.setItem = function(key, value) {
+            if (this === localStorage && key === saveKey) {
+                Storage.prototype.setItem = write
+                throw new DOMException('Full', 'QuotaExceededError')
+            }
+            return write.call(this, key, value)
+        }
+    }""")
+
+
 def emulator_document(route, page):
     """Allow only the two local Firebase emulators in the isolated test page."""
     url = urlsplit(route.request.url)

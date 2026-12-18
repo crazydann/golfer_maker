@@ -7,6 +7,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const game = require('./engine.js')
 const book = require('./assets/online-book.js')
+const cloud = require('./assets/cloud-season.js')
 
 // OnlineSync is a browser script. Run it with an in-memory localStorage and
 // no Firebase configuration, as the file: protocol does.
@@ -29,14 +30,14 @@ function browser(saved) {
   }
   // The browser has one realm. Parse saves into the realm OnlineBook checks.
   const context = vm.createContext({
-    OnlineBook: book, localStorage, crypto: globalThis.crypto, JSON,
+    OnlineBook: book, CloudSeason: cloud, localStorage, crypto: globalThis.crypto, JSON,
     location: { protocol: 'file:' }, navigator: { onLine: true },
     document: { hidden: false, addEventListener() {} }, window: { addEventListener() {} },
     MemberView: { changed() {} },
   })
   vm.runInContext(source, context)
   const read = k => store.has(k) ? JSON.parse(store.get(k)) : null
-  return { sync: context.OnlineSync, read }
+  return { sync: context.OnlineSync, read, localStorage }
 }
 const tokens = data => (Array.isArray(data) ? data : data.rooms).map(e => e.token)
 
@@ -100,4 +101,27 @@ test('a damaged guest book stays where it is', () => {
   broken.sync.useAccount('guest')
   assert.deepEqual(broken.read(guestKey), [{ token: token(1), uid: 'guest' }])
   assert.equal(broken.read(guestKey + '-guest'), null)
+})
+
+test('backups require the current intact member book and stop during a restore', () => {
+  const mine = entry('ash', 1)
+  const { sync, localStorage, read } = browser({ [guestKey]: [mine] })
+  sync.useAccount('ash')
+  const key = sync.memberKey('ash')
+  assert.deepEqual(sync.checkedRooms('ash'), [mine])
+  assert.throws(() => sync.checkedRooms('oak'), /identity/)
+  localStorage.setItem(cloud.journal('ash'), 'pending')
+  assert.throws(() => sync.checkedRooms('ash'), /storage/)
+  assert.throws(() => sync.remove(mine.token), /storage/)
+  assert.deepEqual(read(key), [mine])
+  localStorage.removeItem(cloud.journal('ash'))
+  localStorage.setItem(key, '[]')
+  assert.throws(() => sync.checkedRooms('ash'), /conflict/)
+  sync.reloadMember('oak')
+  assert.deepEqual(sync.rooms(), [mine])
+  sync.reloadMember('ash')
+  assert.deepEqual(sync.checkedRooms('ash'), [])
+  localStorage.setItem(key, 'unreadable')
+  sync.reloadMember('ash')
+  assert.throws(() => sync.checkedRooms('ash'), /storage/)
 })

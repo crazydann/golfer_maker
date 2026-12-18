@@ -49,6 +49,7 @@ def check(browser):
     page.locator('#creator [data-do="begin"]').scroll_into_view_if_needed()
     page.tap("#creator [data-do=begin]")
     assert page.evaluate("state.phase === 'plan' && state.money === 1200")
+    expect(page.locator(HOME)).to_contain_text("오늘 60 G 더 벌기")
     # Observe the app's calls at the adapter boundary without live delivery.
     page.evaluate("""() => {
         window.signals = []
@@ -175,6 +176,7 @@ def check(browser):
     # follows the change in the dialog's visibility on some browsers.
     page.locator("#club-jobs").wait_for(state="detached")
     expect(page.locator(".balance[data-do=shop]")).to_have_text("1,230 G")
+    expect(page.locator(HOME)).to_contain_text("오늘 10 G 더 벌기")
     events = page.evaluate("signals")
     assert [props for name, props in events if name == "club_job_completed"] == [
         {"job_kind": kind, "job_reward": reward} for kind, reward in (

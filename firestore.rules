@@ -201,6 +201,60 @@ service cloud.firestore {
       return card.nickname == profile.nickname && card.accepts == profile.accepts;
     }
 
+    // A golfer's public opponent name must not resolve to a private member
+    // identity until the golfer explicitly accepts a challenge. Keep both
+    // directions of the mapping immutable, even when a public card replaces
+    // the handle. Pending invitations still need to reach their recipient.
+    function duelKey(uid) {
+      return /databases/$(database)/documents/services/golfer-maker/duelKeys/$(uid);
+    }
+    function duelOwner(handle) {
+      return /databases/$(database)/documents/services/golfer-maker/duelOwners/$(handle);
+    }
+    function duelHandle(handle) {
+      return /databases/$(database)/documents/services/golfer-maker/duelHandles/$(handle);
+    }
+    function aliasMatches(uid, profile) {
+      let key = getAfter(duelKey(uid));
+      return key == null || getAfter(duelHandle(key.data.handle)).data.accepts == profile.accepts;
+    }
+    function noAlias(uid) {
+      let key = getAfter(duelKey(uid));
+      return key == null || !existsAfter(duelHandle(key.data.handle));
+    }
+
+    match /services/golfer-maker/duelKeys/{uid} {
+      function validKey(p) {
+        return p.keys().hasOnly(['handle']) && p.handle is string
+          && p.handle.matches('^[a-f0-9]{32}$')
+          && getAfter(duelOwner(p.handle)).data.uid == uid
+          && existsAfter(duelHandle(p.handle));
+      }
+      allow get: if registered() && request.auth.uid == uid;
+      allow create: if registered() && request.auth.uid == uid && validKey(request.resource.data);
+    }
+    match /services/golfer-maker/duelOwners/{handle} {
+      allow create: if registered() && handle.matches('^[a-f0-9]{32}$')
+        && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == request.auth.uid
+        && getAfter(duelKey(request.auth.uid)).data.handle == handle;
+    }
+    match /services/golfer-maker/duelHandles/{handle} {
+      function validAlias(p, uid) {
+        return handle.matches('^[a-f0-9]{32}$')
+          && p.keys().hasOnly(['nickname', 'accepts'])
+          && p.nickname == handle.replace('^.{26}', '버디')
+          && p.accepts is bool && p.accepts == profileAfter(uid).accepts
+          && !existsAfter(directoryPath(uid));
+      }
+      allow get, list: if registered();
+      allow create, update: if registered()
+        && getAfter(duelKey(request.auth.uid)).data.handle == handle
+        && validAlias(request.resource.data, request.auth.uid);
+      allow delete: if registered() && get(duelKey(request.auth.uid)).data.handle == handle
+        && existsAfter(directoryPath(request.auth.uid));
+    }
+
     // A registration creates a card, two private indices and two UID-free
     // availability markers atomically. Sign-in alone cannot reveal a UID.
     match /services/golfer-maker/members/{uid} {
@@ -231,8 +285,9 @@ service cloud.firestore {
         && request.resource.data.changes == 0;
       allow update: if self(uid) && validProfile(request.resource.data)
         && validEdit(resource.data, request.resource.data)
-        && (!existsAfter(directoryPath(uid))
-          || mirrorsMember(getAfter(directoryPath(uid)).data, request.resource.data));
+        && (existsAfter(directoryPath(uid))
+          ? mirrorsMember(getAfter(directoryPath(uid)).data, request.resource.data)
+          : aliasMatches(uid, request.resource.data));
     }
 
     function claimsIndex() {
@@ -421,6 +476,17 @@ service cloud.firestore {
       let key = a < b ? a + '~' + b : b + '~' + a;
       return /databases/$(database)/documents/services/golfer-maker/relations/$(key);
     }
+    // No documents are written here. A successful lookup of a missing path
+    // permits showing the alias without revealing the recipient or relation.
+    match /services/golfer-maker/duelEligibility/{handle} {
+      function eligible(uid) {
+        let other = get(duelOwner(handle)).data.uid;
+        let rel = get(golfRelation(uid, other));
+        return uid != other && (rel == null || !(rel.data.status in ['accepted','blocked']));
+      }
+      allow get: if registered() && resource == null && handle.matches('^[a-f0-9]{32}$')
+        && exists(duelHandle(handle)) && eligible(request.auth.uid);
+    }
     // Only voluntary v51 cards are listable. Never fall back to listing the
     // membership index or the private stats collection.
     match /services/golfer-maker/golfers/{uid} {
@@ -444,8 +510,25 @@ service cloud.firestore {
           && p.form is string && p.form.matches('^[WDL]{0,5}$') && validGhost(p.ghost);
       }
       allow get, list: if registered();
-      allow create, update: if registered() && request.auth.uid == uid && validGolfer(request.resource.data);
-      allow delete: if registered() && request.auth.uid == uid;
+      allow create, update: if registered() && request.auth.uid == uid
+        && validGolfer(request.resource.data) && noAlias(uid);
+      allow delete: if registered() && request.auth.uid == uid && aliasMatches(uid, profileAfter(uid));
+    }
+
+    // A change between nickname and handle must not reset the sender's
+    // cooldown or allow a second pending invite to the same person.
+    function inviteMarker(a, b) {
+      let key = a + '~' + b;
+      return /databases/$(database)/documents/services/golfer-maker/arenaInvites/$(key);
+    }
+    function readyForInvite(old) {
+      return request.time >= old.createdAt + duration.value(24, 'h')
+        && (request.time >= old.createdAt + duration.value(48, 'h')
+          || get(/databases/$(database)/documents/services/golfer-maker/arena/$(old.room)).data.status != 'invited');
+    }
+    function otherRouteReady(a, b) {
+      let other = get(inviteMarker(a, b));
+      return other == null || readyForInvite(other.data);
     }
 
     // One directional marker per pair, committed with the matching invitation.
@@ -459,14 +542,9 @@ service cloud.firestore {
           && r.host == uid && r.status == 'invited' && r.createdAt == request.time
           && key == uid + '~' + r.to;
       }
-      function ready(old) {
-        return request.time >= old.createdAt + duration.value(24, 'h')
-          && (request.time >= old.createdAt + duration.value(48, 'h')
-            || get(/databases/$(database)/documents/services/golfer-maker/arena/$(old.room)).data.status != 'invited');
-      }
       allow get: if registered() && key.split('~')[0] == request.auth.uid;
       allow create: if registered() && validGate(request.resource.data, request.auth.uid);
-      allow update: if registered() && ready(resource.data) && validGate(request.resource.data, request.auth.uid);
+      allow update: if registered() && readyForInvite(resource.data) && validGate(request.resource.data, request.auth.uid);
     }
 
     // Private by default. A block or a removed friendship takes effect on
@@ -498,10 +576,18 @@ service cloud.firestore {
       function ends(r) {
         return r.week == 0 ? r.createdAt + duration.value(48, 'h') : starts(r.week + 7);
       }
+      function ownsAddress(uid, address) {
+        let key = get(duelKey(uid));
+        return key != null && address == '@' + key.data.handle;
+      }
+      function gated(a, address, creating) {
+        let gate = getAfter(inviteMarker(a, address)).data;
+        return gate.room == id && (!creating || gate.createdAt == request.time);
+      }
       function direct(a, b, creating) {
-        let key = a + '~' + b;
-        let gate = getAfter(/databases/$(database)/documents/services/golfer-maker/arenaInvites/$(key)).data;
-        return existsAfter(directoryPath(b)) && gate.room == id && (!creating || gate.createdAt == request.time);
+        let key = get(duelKey(b));
+        return existsAfter(directoryPath(b)) && gated(a, b, creating)
+          && (!creating || key == null || otherRouteReady(a, '@' + key.data.handle));
       }
       function invites(a, b, creating) {
         let rel = golfRelation(a, b);
@@ -510,16 +596,32 @@ service cloud.firestore {
           && b != a && profileAfter(b).accepts && status != 'blocked'
           && (status == 'accepted' || direct(a, b, creating));
       }
+      function aliasAllowed(a, b, address, creating) {
+        let relation = getAfter(golfRelation(a, b));
+        return a != b && ownsAddress(b, address) && profileAfter(b).accepts
+          && (relation == null || relation.data.status != 'blocked')
+          && gated(a, address, creating) && (!creating || otherRouteReady(a, b));
+      }
+      function inviteAlias(a, address, nickname) {
+        let handle = address.split('@')[1];
+        let target = get(duelOwner(handle)).data.uid;
+        let card = get(duelHandle(handle)).data;
+        return nickname == card.nickname && card.accepts
+          && aliasAllowed(a, target, address, true);
+      }
       function newArena(r, uid) {
         return r.keys().hasOnly(['host','to','week','status','createdAt','listedAt','players','names','done'])
           && r.host == uid && r.createdAt == request.time && r.players == [uid] && r.done == []
           && r.names is map && r.names[uid] == profileAfter(uid).nickname
-          && (r.to == '' ? r.names.keys().hasOnly([uid])
-            : r.names.keys().hasOnly([uid, r.to]) && r.names[r.to] == profileAfter(r.to).nickname)
+          && r.to is string && (r.to == '' ? r.names.keys().hasOnly([uid])
+            : r.names.keys().hasOnly([uid, r.to]))
           && r.week is int && (r.week == 0
             ? id.matches('^[0-9a-f]{32}$') && (r.to == ''
               ? r.status == 'open' && r.listedAt == request.time
-              : r.status == 'invited' && r.listedAt == null && invites(uid, r.to, true))
+              : r.status == 'invited' && r.listedAt == null
+                && (r.to.matches('^@[a-f0-9]{32}$')
+                  ? inviteAlias(uid, r.to, r.names[r.to])
+                  : invites(uid, r.to, true) && r.names[r.to] == profileAfter(r.to).nickname))
             : r.week > 0 && r.week < 1000000 && id == 'w' + string(r.week)
               && r.week % 7 == 4 && starts(r.week) <= request.time && request.time < ends(r)
               && r.to == '' && r.listedAt == null && r.status == 'playing');
@@ -527,17 +629,23 @@ service cloud.firestore {
       function joining(r, n, uid) {
         let rel = golfRelation(r.host, uid);
         return !(uid in r.players) && n.status == 'playing' && n.listedAt == null
-          && n.diff(r).affectedKeys().hasOnly(['players','names','status','listedAt'])
+          && n.diff(r).affectedKeys().hasOnly(['players','names','status','listedAt','to'])
           && n.players == r.players.concat([uid])
-          && n.names.diff(r.names).affectedKeys().hasOnly([uid]) && n.names[uid] == profileAfter(uid).nickname
-          && (r.week > 0 ? r.players.size() < 20
-            : (r.status == 'invited' && r.to == uid && invites(r.host, uid, false))
-              || (r.status == 'open' && (!existsAfter(rel) || getAfter(rel).data.status != 'blocked')));
+          && n.names[uid] == profileAfter(uid).nickname
+          && (r.to.matches('^@[a-f0-9]{32}$')
+            ? r.status == 'invited' && n.to == uid
+              && n.names.keys().hasOnly([r.host, uid]) && n.names[r.host] == r.names[r.host]
+              && aliasAllowed(r.host, uid, r.to, false)
+            : n.to == r.to && n.names.diff(r.names).affectedKeys().hasOnly([uid])
+              && (r.week > 0 ? r.players.size() < 20
+                : (r.status == 'invited' && r.to == uid && invites(r.host, uid, false))
+                  || (r.status == 'open' && (!existsAfter(rel) || getAfter(rel).data.status != 'blocked'))));
       }
       function closing(r, n, uid) {
         return r.status in ['open', 'invited'] && n.listedAt == null
           && n.diff(r).affectedKeys().hasOnly(['status','listedAt'])
-          && ((r.host == uid && n.status == 'cancelled') || (r.to == uid && n.status == 'declined'));
+          && ((r.host == uid && n.status == 'cancelled')
+            || (n.status == 'declined' && (r.to == uid || ownsAddress(uid, r.to))));
       }
       function finishing(r, n, uid) {
         return uid in r.players && !(uid in r.done)
@@ -547,7 +655,8 @@ service cloud.firestore {
       function visible(r, uid) {
         // Public matchmaking is opt-in. Remove the listing on join or
         // cancellation. The extra hour tolerates query transit and retries.
-        return uid in r.players || uid == r.to || r.listedAt >= request.time - duration.value(49, 'h');
+        return uid in r.players || uid == r.to || ownsAddress(uid, r.to)
+          || r.listedAt >= request.time - duration.value(49, 'h');
       }
       allow list: if registered() && visible(resource.data, request.auth.uid);
       allow get: if registered() && (resource == null || resource.data.week > 0

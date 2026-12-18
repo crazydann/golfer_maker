@@ -43,8 +43,8 @@ function rows(db, field, op, value) {
   return serverRows(query(collection(db, root, 'arena'), where(field, op, value)))
 }
 
-// Only explicit publications can be listed. Registration and friend-only
-// stats remain separate. The profile transaction keeps name and invites fresh.
+// Only explicit publications include a member's nickname. The separate
+// challenge cards below contain no account ID, stats or activity timestamp.
 function golfer(uid, p) {
   const updatedAt = Math.floor(p.updatedAt.toMillis())
   if (p.distance === 0) {
@@ -61,6 +61,88 @@ export async function directory(uid) {
   const docs = await serverRows(collection(db, root, 'golfers'))
   database(uid)
   return docs.map(d => golfer(d.id, d.data()))
+}
+
+const isHandle = value => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value)
+const isAlias = value => typeof value === 'string' && value.startsWith('@') && isHandle(value.slice(1))
+const duelName = handle => '버디' + handle.slice(-6)
+function duelProfile(handle, card) {
+  check(isHandle(handle) && card?.nickname === duelName(handle) && typeof card.accepts === 'boolean')
+  return { uid: '@' + handle, nickname: card.nickname, accepts: card.accepts,
+    basic: true, updatedAt: 0, duel: true }
+}
+
+// Until the v58 rules are published, ordinary profile edits and the inbox
+// must keep working. Never turn a failed roster read into an empty roster.
+function olderRules(error) {
+  if (error.code === 'permission-denied') return null
+  throw error
+}
+
+export async function duelRoster(uid, filterRelations = true) {
+  const db = database(uid)
+  const cards = await serverRows(collection(db, root, 'duelHandles'))
+  database(uid)
+  // Read the immutable key last. Another tab may have enrolled this golfer
+  // while the list was being fetched.
+  const key = await read(doc(db, root, 'duelKeys', uid))
+  database(uid)
+  const profiles = []
+  let self = null
+  for (const card of cards) {
+    const p = duelProfile(card.id, card.data())
+    if (key?.handle === card.id) self = p
+    else profiles.push(p)
+  }
+  if (!filterRelations) return { self, profiles }
+  // Only rules can pair an opaque handle with a friendship or block. A
+  // permitted read of a missing document means the card may appear here.
+  // Avoid a query per golfer when the viewer has no relationships at all.
+  const visible = []
+  for (let i = 0; i < profiles.length; i += 8) {
+    const batch = await Promise.all(profiles.slice(i, i + 8).map(async p => {
+      const eligibility = doc(db, root, 'duelEligibility', p.uid.slice(1))
+      const permitted = await getDocFromServer(eligibility).catch(olderRules)
+      return permitted && !permitted.exists() ? p : null
+    }))
+    database(uid)
+    visible.push(...batch.filter(Boolean))
+  }
+  return { self, profiles: visible }
+}
+
+async function restoreHandle(tx, db, uid, key, accepts) {
+  const handle = key.exists() ? key.data().handle : crypto.randomUUID().replaceAll('-', '')
+  const card = { nickname: duelName(handle), accepts }
+  const profile = duelProfile(handle, card)
+  const ref = doc(db, root, 'duelHandles', handle)
+  if (!key.exists()) {
+    tx.set(doc(db, root, 'duelKeys', uid), { handle })
+    tx.set(doc(db, root, 'duelOwners', handle), { uid })
+  } else {
+    const old = (await tx.get(ref)).data()
+    database(uid)
+    if (old?.nickname === card.nickname && old.accepts === accepts) return profile
+  }
+  tx.set(ref, card)
+  return profile
+}
+
+export async function ensureDuelHandle(uid) {
+  const db = database(uid)
+  const result = await runTransaction(db, async tx => {
+    database(uid)
+    if ((await tx.get(doc(db, root, 'golfers', uid))).exists()) return null
+    database(uid)
+    const [key, user] = await Promise.all([
+      tx.get(doc(db, root, 'duelKeys', uid)),
+      tx.get(doc(db, root, 'members', uid)),
+    ])
+    database(uid)
+    return restoreHandle(tx, db, uid, key, user.data()?.accepts)
+  })
+  database(uid)
+  return result
 }
 
 // Only the project owner can provision a reader. On older rulesets the
@@ -134,12 +216,20 @@ async function saveListing(uid, value, createOnly, expected) {
     database(uid)
     if (createOnly && current) return false
     if (!createOnly && !sameSharing(current, expected)) throw Error('listing-changed')
-    if (value === null) {
-      tx.delete(target)
-      return true
-    }
-    const { nickname, accepts } = (await tx.get(doc(db, root, 'members', uid))).data()
+    const [key, user] = await Promise.all([
+      tx.get(doc(db, root, 'duelKeys', uid)).catch(olderRules),
+      tx.get(doc(db, root, 'members', uid)),
+    ])
     database(uid)
+    const { nickname, accepts } = user.data()
+    if (value === null) {
+      const restored = key ? await restoreHandle(tx, db, uid, key, accepts) : null
+      tx.delete(target)
+      return restored
+    }
+    // Publishing switches identities atomically. Keep the private mapping
+    // so existing alias invitations and their cooldowns still work.
+    if (!current && key?.exists()) tx.delete(doc(db, root, 'duelHandles', key.data().handle))
     const { level, distance, average, rounds, wins, ties, losses, form } = value.basic ? withheld : value
     const { ghost } = value
     tx.set(target, { nickname, accepts, level, distance, average, rounds, wins, ties, losses, form,
@@ -274,6 +364,26 @@ async function reveal(db, uid, r, now) {
   }))
 }
 
+async function aliasInbox(db, uid) {
+  const key = await read(doc(db, root, 'duelKeys', uid)).catch(olderRules)
+  database(uid)
+  if (!key) return []
+  check(isHandle(key.handle))
+  const address = '@' + key.handle
+  const docs = await rows(db, 'to', '==', address)
+  return docs.map(d => {
+    const r = snapshot(d.id, d.data())
+    check(r.to === address)
+    // Keep ArenaBook's familiar recipient address locally. The server room
+    // retains only the alias until this golfer explicitly joins the game.
+    r.to = uid
+    r.aliasInvite = true
+    r.names = { ...r.names, [uid]: r.names[address] }
+    delete r.names[address]
+    return r
+  })
+}
+
 export async function list(uid, week, pendingIds) {
   const db = database(uid)
   if (owner !== uid) {
@@ -284,14 +394,15 @@ export async function list(uid, week, pendingIds) {
   // Correct stale device dates, including a refresh just after KST midnight.
   const today = Math.floor((now + 9 * 3600000) / day)
   if (today < week || today >= week + 7) week = today - (today + 3) % 7
-  const [seats, invitations, offers, current] = await Promise.all([
+  const [seats, invitations, offers, current, aliases] = await Promise.all([
     rows(db, 'players', 'array-contains', uid),
     rows(db, 'to', '==', uid),
     rows(db, 'listedAt', '>=', new Date(now - 2 * day)),
     read(room(db, 'w' + week)),
+    aliasInbox(db, uid),
   ])
   database(uid)
-  const byId = new Map()
+  const byId = new Map(aliases.map(r => [r.id, r]))
   for (const d of [...invitations, ...seats]) {
     const r = snapshot(d.id, d.data())
     const old = byId.get(r.id)
@@ -321,7 +432,14 @@ export async function list(uid, week, pendingIds) {
   return { mine, open, weekly, weeks, now }
 }
 
-async function change(uid, id, action, to = '', week = 0, card = '') {
+async function addressedTo(tx, db, uid, target) {
+  if (!isAlias(target)) return target === uid
+  const key = await tx.get(doc(db, root, 'duelKeys', uid))
+  database(uid)
+  return key.data()?.handle === target.slice(1)
+}
+
+async function change(uid, id, action, to = '', week = 0, card = '', expectedName) {
   const db = database(uid)
   const ref = room(db, id)
   await runTransaction(db, async tx => {
@@ -340,7 +458,7 @@ async function change(uid, id, action, to = '', week = 0, card = '') {
       return
     }
     if (action === 'cancelled' || action === 'declined') {
-      check(action === 'cancelled' ? old?.host === uid : old?.to === uid)
+      check(action === 'cancelled' ? old?.host === uid : await addressedTo(tx, db, uid, old?.to))
       if (old.status === action) return
       check(['open', 'invited'].includes(old.status))
       tx.update(ref, { status: action, listedAt: null })
@@ -356,18 +474,24 @@ async function change(uid, id, action, to = '', week = 0, card = '') {
         return
       }
       check(week ? old.week === week && old.players.length < 20 :
-        old.status === 'open' || (old.status === 'invited' && old.to === uid))
+        old.status === 'open' || (old.status === 'invited' && await addressedTo(tx, db, uid, old.to)))
     } else check(action === 'create' || week)
+    const alias = isAlias(to)
+    check(!to || alias || /^[a-zA-Z0-9_-]{1,128}$/.test(to))
     const profile = (await tx.get(doc(db, root, 'members', uid))).data()
-    const invited = to && (await tx.get(doc(db, root, 'members', to))).data()
+    const invited = to && (await tx.get(alias ? doc(db, root, 'duelHandles', to.slice(1)) :
+      doc(db, root, 'members', to))).data()
     database(uid)
     check(profile && (!to || invited?.accepts))
     if (to) {
+      if (expectedName !== undefined) check(invited.nickname === expectedName)
+      // The owner mapping is private. Only rules can check blocks and the
+      // recipient's actual profile for an alias invitation.
       const pair = [uid, to].sort().join('~')
-      const relation = (await tx.get(doc(db, root, 'relations', pair))).data()
+      const relation = alias ? null : (await tx.get(doc(db, root, 'relations', pair))).data()
       check(uid !== to && relation?.status !== 'blocked')
       if (relation?.status !== 'accepted') {
-        check((await tx.get(doc(db, root, 'golfers', to))).exists())
+        if (!alias) check((await tx.get(doc(db, root, 'golfers', to))).exists())
         const gate = doc(db, root, 'arenaInvites', uid + '~' + to)
         const prior = (await tx.get(gate)).data()
         if (prior) {
@@ -382,9 +506,14 @@ async function change(uid, id, action, to = '', week = 0, card = '') {
     }
     database(uid)
     const names = { ...old?.names, [uid]: profile.nickname }
-    if (to) names[to] = invited.nickname
+    if (to) names[to] = alias ? duelProfile(to.slice(1), invited).nickname : invited.nickname
     if (old) {
-      tx.update(ref, { status: 'playing', players: [...old.players, uid], names, listedAt: null })
+      const patch = { status: 'playing', players: [...old.players, uid], names, listedAt: null }
+      if (isAlias(old.to)) {
+        delete names[old.to]
+        patch.to = uid
+      }
+      tx.update(ref, patch)
     } else {
       const status = week ? 'playing' : to ? 'invited' : 'open'
       tx.set(ref, { week, host: uid, to, status, names, players: [uid], done: [],
@@ -394,7 +523,7 @@ async function change(uid, id, action, to = '', week = 0, card = '') {
   database(uid)
 }
 
-export const create = (uid, id, to = '') => change(uid, id, 'create', to)
+export const create = (uid, id, to = '', expectedName) => change(uid, id, 'create', to, 0, '', expectedName)
 export const enterWeek = (uid, week) => change(uid, 'w' + week, 'week', '', week)
 export const join = (uid, id) => change(uid, id, 'join')
 export const decline = (uid, id) => change(uid, id, 'declined')

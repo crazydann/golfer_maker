@@ -50,7 +50,7 @@ const GolfPortfolio = (() => {
     adjustment_reversed: [false, true],
   }
   const product = {
-    version: '57.0',
+    version: '58.0',
     service: 'golfer-maker', path: '/golfer_maker/',
     marketingEvent: 'pilot_training_home_viewed',
     eventOptions: {
@@ -101,7 +101,7 @@ const GolfPortfolio = (() => {
     events: new Set(`service_opened replay_started session_started
       player_stats_viewed activity_previewed
       friend_pin_changed friend_pin_save_failed friend_filter_selected friend_comparison_viewed
-      golfer_directory_loaded golfer_directory_empty golfer_directory_failed golfer_history_listed golfer_history_failed visitor_page_loaded visitor_page_failed golfer_search_applied golfer_sort_changed
+      golfer_directory_loaded golfer_directory_empty golfer_directory_failed duel_roster_listed duel_roster_failed golfer_history_listed golfer_history_failed visitor_page_loaded visitor_page_failed golfer_search_applied golfer_sort_changed
       golfer_listing_offered
       golfer_profile_published golfer_profile_hidden golfer_publish_failed golfer_quick_suggested golfer_comparison_viewed golfer_invited
       ghost_hub_viewed ghost_result_viewed ghost_settled ghost_reward_claimed ghost_save_failed

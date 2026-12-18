@@ -24,6 +24,15 @@ export async function directoryHistory(uid, week) {
   if (fixture.historyError) throw Error('unavailable')
   return structuredClone(fixture.history || [])
 }
+export async function ensureDuelHandle(uid) {
+  return structuredClone(fixture.duels?.self || null)
+}
+export async function duelRoster(uid, filterRelations = true) {
+  if (fixture.duelError) throw Object.assign(Error('unavailable'), {code:'permission-denied'})
+  const roster = structuredClone(fixture.duels || {self:null, profiles:[]})
+  if (filterRelations) roster.profiles = roster.profiles.filter(p => p.uid !== fixture.hiddenDuel)
+  return roster
+}
 export async function operatorNames(uid) {
   if (fixture.operatorError) throw Error('unavailable')
   return structuredClone(await fixture.operatorNames || null)
@@ -58,9 +67,10 @@ export async function publishGolfer(uid, value) {
   if (value) fixture.profiles.push({...value, uid, nickname, accepts, updatedAt: Date.now()})
   return true
 }
-export async function create(uid, id, to) {
-  const target = fixture.profiles.find(p => p.uid === to)
-  if (!target?.accepts || uid === to) throw Error('unavailable')
+export async function create(uid, id, to, expectedName) {
+  const target = fixture.profiles.find(p => p.uid === to) || fixture.duels?.profiles.find(p => p.uid === to)
+  if (!target?.accepts || uid === to || (expectedName !== undefined && expectedName !== target.nickname))
+    throw Error('unavailable')
   fixture.games.push({id, week:0, createdAt:Date.now(), status:'invited', host:uid, to,
     players:[uid], done:[], cards:{}, names:{[uid]:MemberView.profile().nickname, [to]:target.nickname}})
 }
@@ -546,6 +556,96 @@ def check_visitors(page):
       .filter(([event]) => event.startsWith('visitor_page_')).every(args => args.length === 1)""")
 
 
+def check_duel_handles(page):
+    # A normal member can discover and challenge an offline player even when
+    # neither has published a profile and they have never met.
+    page.tap(CLOSE)
+    capture_events(page)
+    page.evaluate("""() => {
+      const handle = (suffix, accepts = true) => ({
+        uid:'@' + 'a'.repeat(26) + suffix, nickname:'버디' + suffix,
+        basic:true, duel:true, updatedAt:0, accepts,
+      })
+      fixture.social([])
+      fixture.operatorNames = null
+      fixture.profiles = []
+      fixture.history = []
+      fixture.duels = {self:handle('b51ef0'), profiles:[handle('ce021d'), handle('a69c48', false)]}
+      fixture.duelError = true
+    }""")
+    page.tap(HOME)
+    tap(page, "golfBrowse")
+    wait_events(page, golfer_directory_loaded=1, golfer_directory_empty=0,
+                duel_roster_failed=1, duel_roster_listed=0)
+    assert page.locator("#golf-partial").is_visible()
+    assert not page.locator("#golf-results .gd-empty, #golf-results .gd-row").count()
+    page.evaluate("fixture.duelError = false")
+    tap(page, "golfRefresh")
+    wait_events(page, golfer_directory_loaded=2, golfer_directory_empty=0,
+                duel_roster_failed=1, duel_roster_listed=1)
+    assert not page.locator("#golf-partial").is_visible()
+    assert not page.locator("#golf-operator, #golf-results [data-do=golfContact]").count()
+    assert "버디b51ef0" in page.inner_text("#golf-directory .gd-head > div[data-amp-block]")
+    assert "버디b51ef0" not in page.inner_text("#golf-results")
+    assert "2명" in page.inner_text("#golf-count") and not page.input_value("#golf-query")
+    rows = page.locator("#golf-results [data-do=golfPlayer]")
+    assert rows.count() == 2 and "버디ce021d" in rows.first.inner_text()
+    assert rows.evaluate_all("items => items.every(el => el.closest('[data-amp-block]'))")
+    assert "@" not in page.inner_text("#golf-directory")
+    rows.filter(has_text="버디a69c48").tap()
+    profile = page.locator("#golf-profile")
+    assert profile.locator("[data-do=golfInvite]").is_disabled()
+    assert not profile.locator("[data-do=golfAdd]").count()
+    tap(page, "golfBack")
+    page.fill("#golf-query", "CE021D")
+    wait_events(page, golfer_search_applied=1)
+    assert rows.count() == 1 and "버디ce021d" in rows.first.inner_text()
+    rows.first.tap()
+    assert "버디ce021d" in profile.inner_text() and "대결명" in profile.inner_text()
+    assert profile.locator("h3").evaluate("el => !!el.closest('[data-amp-block]')")
+    assert not profile.locator("table, [data-do=golfAdd], [data-do=golfPlayGhost]").count()
+    balance = page.evaluate("state.money")
+    tap(page, "golfInvite")
+    page.locator("#arena-setup").filter(has_text="버디ce021d").wait_for()
+    assert page.evaluate("state.money") == balance
+    expect_events(page, arena_reserved=0, arena_invited=0, golfer_invited=0)
+    tap(page, "arenaConfirm")
+    page.locator("#arena-detail").filter(has_text="수락 대기").wait_for()
+    assert page.evaluate("state.money") == balance - 3
+    assert page.evaluate("fixture.games.at(-1).to") == "@" + "a" * 26 + "ce021d"
+    # Opening the same player without searching must resume the pending
+    # invitation instead of charging for a second match.
+    page.tap(CLOSE)
+    page.tap(HOME)
+    tap(page, "golfBrowse")
+    rows.filter(has_text="버디ce021d").tap()
+    tap(page, "golfInvite")
+    page.locator("#arena-detail").filter(has_text="수락 대기").wait_for()
+    assert page.evaluate("state.money") == balance - 3
+    assert page.evaluate("fixture.games.filter(room => room.to.startsWith('@')).length") == 1
+
+    # A block arriving while the profile is open revokes the alias action.
+    # Only the server knows which account is behind the anonymous nickname.
+    page.tap(CLOSE)
+    page.tap(HOME)
+    tap(page, "golfBrowse")
+    rows.filter(has_text="버디ce021d").tap()
+    profile.wait_for()
+    page.evaluate("""() => {
+      fixture.hiddenDuel = fixture.duels.profiles[0].uid
+      fixture.social([{pair:['account_qa','private_qa'], from:'private_qa', status:'blocked'}])
+    }""")
+    rows.filter(has_text="버디a69c48").wait_for()
+    assert not profile.count() and rows.count() == 1
+    assert "버디ce021d" not in page.inner_text("#golf-results")
+    expect_events(page, arena_reserved=1, arena_invited=1, golfer_invited=1,
+                  duel_roster_failed=1, duel_roster_listed=3,
+                  golfer_directory_empty=0, golfer_comparison_viewed=0, friend_request_sent=0,
+                  golfer_profile_published=0)
+    assert page.evaluate("""() => signals.every(args =>
+      !/_qa|새벽아침|버디|ce021d|a69c48|b51ef0|@[a-f0-9]{32}|12345678/i.test(JSON.stringify(args)))""")
+
+
 def check(browser):
     errors = []
     page = phone(browser, errors, large=True, staged=True)
@@ -571,6 +671,15 @@ def check(browser):
     page.locator("#social-list .social-empty").filter(has_text="친구 0명").wait_for()
     for action in ("socialAdd", "socialShare", "golfBrowse"):
         assert page.locator(f"#social [data-do={action}]").is_visible()
+    # An undated alias roster must not push page 2 of the public cards
+    # behind every alias when the player asks for the next ten golfers.
+    page.evaluate("""() => {
+      fixture.duels = {profiles:Array.from({length:12}, (_, i) => {
+        const handle = String(i).padStart(32, '0')
+        return {uid:'@' + handle, nickname:'버디' + handle.slice(-6), duel:true,
+          updatedAt:0, accepts:true, basic:true}
+      })}
+    }""")
     history = page.evaluate("fixture.historyReads")
     tap(page, "golfBrowse")
     wait_events(page, golfer_directory_loaded=1, golfer_search_applied=0)
@@ -586,6 +695,7 @@ def check(browser):
     assert count == 10
     tap(page, "golfMore")
     rows.nth(19).wait_for()
+    assert "대결명" not in rows.nth(19).inner_text()
     assert page.evaluate("fixture.pageReads") == [12, 12]
     assert page.evaluate("fixture.historyReads") == history
     assert "여름골퍼" in rows.first.inner_text() and "한강골퍼" in rows.nth(1).inner_text()
@@ -607,6 +717,7 @@ def check(browser):
     assert "여름골퍼" in rows.first.inner_text()
     wait_events(page, golfer_sort_changed=2)
     assert page.evaluate("fixture.pageReads") == [12, 12, 2]
+    page.evaluate("fixture.duels = null")
     seen = page.evaluate("signals.filter(([e]) => e === 'golfer_comparison_viewed').length")
     rows.filter(has_text="한강골퍼").tap()
     profile = page.locator("#golf-profile")
@@ -658,9 +769,10 @@ def check(browser):
     check_history_directory(page)
     check_operator_directory(page)
     check_visitors(page)
+    check_duel_handles(page)
     assert not errors, errors
     page.close()
-    print("PASS guest visits, history, friends, operator access, public listings, search, ghost and 18-hole invitations")
+    print("PASS guest visits, history, friends, operator access, public listings, search, ghost and 18-hole invitations by nickname and alias")
 
 
 if __name__ == "__main__":

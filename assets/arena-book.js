@@ -51,6 +51,7 @@ const ArenaBook = (() => {
       rank: null, result: null, reward: null, leaders: [], mine: mine ? T.gross(mine) :
         T.done(round) ? T.gross(round) : null, other: null,
     }
+    if (room.aliasInvite === true) out.aliasInvite = true
     if (['cancelled','declined'].includes(room.status)) out.status = room.status
     else if (week && !member) out.status = players.length >= 20 || closed ? 'full' : 'available'
     else if (!week && done.length === 2 && member) {

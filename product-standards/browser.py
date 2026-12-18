@@ -364,7 +364,20 @@ def exercise_directory(page, receiver):
     until(page, lambda: props("visitor_page_failed"), "Missing visitor failure")
     assert len(props("visitor_page_failed")) == 1
     assert not receiver.errors, receiver.errors
-    print("Verified HTTP V2 · empty and public lists, nickname-only, search, comparison, invite and retry")
+    # Both visit fixtures above have successfully read an empty player directory.
+    until(page, lambda: len(props("golfer_directory_empty")) == 3, "Missing empty player directories")
+    page.evaluate(stage, "directory:duel-failed")
+    until(page, lambda: props("duel_roster_failed"), "Missing duel roster failure")
+    page.evaluate(stage, "directory:duel")
+    until(page, lambda: props("duel_roster_listed"), "Missing duel roster result")
+    assert len(props("duel_roster_listed")) == len(props("duel_roster_failed")) == 1
+    assert len(props("golfer_directory_empty")) == 3
+    rows.filter(has_text="버디87a41c").tap()
+    page.locator('#golf-profile [data-do=golfInvite]').tap()
+    confirm.tap()
+    until(page, lambda: len(props("golfer_invited")) == 2, "Missing confirmed alias invitation")
+    assert not receiver.errors and "87a41c" not in json.dumps(receiver.events, ensure_ascii=False)
+    print("Verified HTTP V2 · empty and public lists, nickname-only, duel names, search, invite and retry")
 
 
 def exercise_club_jobs(page, receiver, bindings):

@@ -1100,6 +1100,10 @@ const SocialView = (() => {
   return {
     start, stop, open, inviteToRoom, friendInvite, link, pending, teaser, joined, outgoing, roomsChanged, friendName,
     blocked, connection, visit, resolveFriend, waitForList, directoryFriends, loadDirectoryFriends, findGolfer,
+    // A new block or friendship must also filter the anonymous duel names.
+    // This revision is local to the signed-in view, never sent to analytics.
+    duelFilter: () => [...hidden, ...[...relations.keys()].filter(id =>
+      ['blocked', 'accepted'].includes(relations.get(id).status))].sort().join('~'),
     relationsReady: () => !!owner && owner === me()?.uid && liveList,
     actions: {
       social: open, socialBack: () => home(), socialAdd: add, socialFind: find, socialShare: share,

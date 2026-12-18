@@ -309,7 +309,7 @@ const Arena = (() => {
     if (to && !name) return SocialView.actions.social()
     const opponent = to || row?.uid
     if (blocked(opponent)) return lobby()
-    draft = { uid: owner, kind, to, name, opponent, direct: !!directoryName, id: row?.id,
+    draft = { uid: owner, kind, to, name, opponent, direct: !!directoryName, aliasInvite: !!row?.aliasInvite, id: row?.id,
       ends: row?.ends || (kind === 'weekly' ? B.deadline(B.monday(data.now)) : now() + 172800000) }
     V.setup({ ...draft, balance: state.money })
   }
@@ -362,7 +362,7 @@ const Arena = (() => {
       }
       if (cup) await api.enterWeek(uid, week)
       else if (request.id) await api.join(uid, id)
-      else await api.create(uid, id, request.to)
+      else await api.create(uid, id, request.to, request.direct ? request.name : undefined)
       if (!ready(uid)) return
       usage.record('arena_reserved')
       if (request.to) usage.record('arena_invited')

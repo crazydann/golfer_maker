@@ -23,8 +23,17 @@ def check_creator_events(browser):
     page.goto(capture.ORIGIN + capture.SCOPE)
     form = capture.ConsentForm(page)
     form.check_dialog()
-    assert not receiver.events
+    guide = page.locator("#popup[open] #signup-guide")
+    assert not receiver.events and not guide.count()
     form.save()
+    guide.wait_for()
+    assert guide.evaluate("el => el.scrollWidth <= el.clientWidth && el.closest('dialog').matches(':modal')")
+    # A mobile banner must not cover the sticky dialog header.
+    page.locator("#popup .dialog-head [data-do=close]").tap(trial=True)
+    assert guide.locator("[data-do=memberGuideStart]").is_enabled()
+    guide.locator("[data-do=memberGuideLater]").tap()
+    guide.wait_for(state="hidden")
+    assert page.evaluate("usage.consent() && !MemberView.profile()")
     capture.until(page, lambda: receiver.properties("creator_viewed"), "First visible creator after consent")
     page.evaluate(capture.RETURN)
     page.tap("[data-do=induction]")
@@ -38,13 +47,51 @@ def check_creator_events(browser):
 
     page.reload()
     capture.until(page, lambda: len(receiver.properties("creator_viewed")) == 2, "Fresh creator after reload")
+    assert not guide.count()
     page.tap("[data-do=begin]")
     capture.until(page, lambda: receiver.properties("golfer_created"), "First successful save")
     assert len(receiver.properties("golfer_created")) == 1
     assert len(receiver.properties("creator_viewed")) == 2
+    check_returning_signup(page)
     assert not receiver.errors, receiver.errors
     context.close()
     print("PASS creator · consent, repeated visibility, failed write and saved golfer")
+
+
+def check_returning_signup(page):
+    # Recreate the upgrade from a release without the guide. Preserve both
+    # the real participation decision and the golfer that was just saved.
+    before = page.evaluate("localStorage.getItem(saveKey)")
+    assert before and page.evaluate("localStorage.getItem('gm.signup-guide.v1') === '1'")
+    page.evaluate("""() => {
+        localStorage.removeItem('gm.signup-guide.v1')
+        localStorage.setItem('golfer-maker-large-text', 'on')
+    }""")
+    # Only the local session lookup is needed. Do not initiate Google login
+    # or request a verification email, even in the intercepted test browser.
+    page.route("**/assets/members-api.js", lambda route: route.fulfill(
+        content_type="text/javascript", body="export const ready = async () => null"))
+    page.reload()
+    guide = page.locator("#popup[open] #signup-guide")
+    guide.wait_for()
+    assert page.locator("#career").is_visible()
+    assert page.evaluate("usage.consent() && document.documentElement.classList.contains('large')")
+    assert page.locator("#popup").evaluate("el => el.scrollWidth <= el.clientWidth")
+    guide.locator("[data-do=memberGuideStart]").tap()
+    panel = page.locator("#popup[open] #membership")
+    panel.locator("[data-do=memberLogin]").wait_for()
+    assert not guide.count() and panel.locator("[data-do=memberEmail]").is_visible()
+    assert not panel.locator("#member-season").is_checked()
+    panel.locator("#member-season").check()
+    panel.locator("[data-do=emailJoin]").tap()
+    assert panel.locator("#auth-password").get_attribute("autocomplete") == "new-password"
+    assert panel.locator("#member-season").is_checked()
+    page.tap('#popup .dialog-head [data-do=close]')
+    page.reload()
+    page.locator("#career").wait_for()
+    assert page.evaluate("usage.consent() && !localStorage.getItem('gm-session')")
+    assert not guide.count() and page.evaluate("localStorage.getItem(saveKey)") == before
+    print("PASS 320×620 · returning guest, one-time guide, direct email signup and intact local save")
 
 
 def check_onboarding(browser):
@@ -130,6 +177,10 @@ def check_onboarding(browser):
         notice.locator("[data-consent=accept]").click()
         notice.wait_for(state="hidden")
         assert page.evaluate("!usage.choice().pending && usage.marketingEnabled()")
+        popup.locator("#signup-guide").wait_for()
+        check_width("signup guide")
+        popup.locator('.dialog-head [data-do="close"]').click()
+        popup.wait_for(state="hidden")
     click("begin")
     assert not banner.count(), "Participation must not add a daily action banner"
     initial = saved()
@@ -209,6 +260,7 @@ def check_onboarding(browser):
     assert not banner.count()
     if configured:
         assert not page.locator('#consent-center[open]').count()
+        assert not popup.locator("#signup-guide:visible").count()
         assert page.evaluate("!usage.choice().pending && usage.marketingEnabled()")
     assert saved() == equipped
     for action in ("near", "step", "lesson"):

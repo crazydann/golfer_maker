@@ -374,16 +374,64 @@ const MemberView = (() => {
     authStarted()
     return season
   }
+  // Guide only an active trial guest. Keep the hint independent of account
+  // records and of the 24-hour participation receipt, including on upgrade.
+  const guideKey = 'gm.signup-guide.v1'
+  let guideSeen = false
+  function offerSignup() {
+    if (guideSeen || document.hidden || !navigator.onLine || locked || busy || owner || user ||
+        task || member || prefers() || document.querySelector('dialog[open]') ||
+        (creating ? creating !== 'new' : state.phase !== 'plan' || $('career').hidden) ||
+        (location.hash && location.hash !== '#home') ||
+        document.activeElement?.matches('input, textarea, select, [contenteditable]')) return
+    const view = usage.choice()
+    if (!view?.guest || view.here !== 'golf' || view.pending || !usage.consent()) return
+    try {
+      if (localStorage.getItem(guideKey) === '1') { guideSeen = true; return }
+    } catch { return }
+    const external = InviteGate.inApp()
+    const carry = hasSeason && savedSnapshot
+    show('무료 가입 안내', `<section id="signup-guide" class="${external ? 'external' : ''}">
+      <div class="signup-cover">
+        <small>GOLFER MAKER &nbsp; / &nbsp; MEMBERS</small>
+        <h3>내 골퍼로 18홀 대결</h3>
+        <p>골퍼를 계정에 저장하고, 다른 골퍼에게 대결을 신청하세요.</p>
+      </div>
+      <ol>
+        <li><b>Google 또는 이메일로 인증</b>
+          ${external ? '<small>지금은 앱 안에서 보고 있어요. Safari나 Chrome에서 가입해 주세요.</small>' :
+            carry ? '<small>키우던 골퍼를 이어가려면 ‘연결’을 선택하세요.</small>' : ''}</li>
+        <li><b>닉네임 정하기</b><small>전체 골퍼에 닉네임을 공개할지는 직접 선택해요.</small></li>
+        <li><b>회원으로 시범 서비스 참여 확인</b></li>
+      </ol>
+      <button class="primary" data-do="memberGuideStart">${external ? '외부 브라우저로 여는 방법' : '무료 가입 · 로그인'} ${icon('arrow', 20)}</button>
+      <button class="member-sub" data-do="memberGuideLater">게스트로 계속하기</button>
+    </section>`)
+    guideSeen = true
+    try { localStorage.setItem(guideKey, '1') } catch { /* Once for this page. */ }
+    usage.record('signup_guide_viewed')
+  }
+  function dismissSignup() {
+    if (popup.open && $('signup-guide')) usage.record('signup_guide_dismissed')
+  }
+  function startSignup() {
+    if (!popup.open || !$('signup-guide')) return
+    usage.record('signup_guide_started')
+    // In-app browsers need the copy instructions even if Firebase can't load.
+    if (InviteGate.inApp()) return signedOut()
+    return open()
+  }
   function signedOut() {
     if (!document.hidden) usage.record('auth_screen_viewed')
     panel(`<div class="member-cover"><h3>어디서든 내 골퍼로</h3>
       <p>친구를 초대해 함께 완주하고 회원 배지를 모으세요.</p></div>
       ${InviteGate.inApp() ? InviteGate.guide() : `${seasonChoice()}<div class="member-methods">
         <button class="member-google" data-do="memberLogin">Google로 계속하기</button>
-        <button class="secondary full" data-do="memberEmail">이메일로 계속하기</button>
-      </div>`}
+        <button class="secondary full" data-do="emailJoin">이메일로 가입하기</button>
+      </div><button class="member-sub" data-do="memberEmail">기존 이메일로 로그인</button>`}
       <button class="member-sub" data-do="close">가입 없이 계속하기</button>
-      <small>기존 회원은 가입할 때 사용한 방법을 선택하세요. 이 기기에 회원 기록이 있으면 그 기록을 먼저 열어요.</small>
+      <small>${InviteGate.inApp() ? '외부 브라우저에서는 참여를 다시 확인해요. 이곳에 저장한 게스트 기록은 자동으로 옮겨지지 않아요.' :
+        '기존 회원은 가입할 때 사용한 방법을 선택하세요. 이 기기에 회원 기록이 있으면 그 기록을 먼저 열어요.'}</small>
       ${legal(true)}`)
     previewSeason()
   }
@@ -1031,7 +1079,9 @@ const MemberView = (() => {
     updating: () => !!(busy || task || syncing || timeout || conflict),
     profile: () => member, api: () => service, localOwner: () => owner, isGuest,
     creator, changed, open, link, listen, honor, prepare, pauseIfUnavailable,
+    offerSignup, dismissSignup,
     actions: {
+      memberGuideStart: startSignup, memberGuideLater: () => { dismissSignup(); popup.close() },
       usageInfo,
       member: open, memberLogin: login,
       memberEmail: () => emailForm('login'), emailJoin: () => emailForm('join'),

@@ -53,6 +53,38 @@ test('unconfigured, development, guest, unconsented and stale profiles send noth
   assert.deepEqual(sent, [])
 })
 
+test('member delivery pauses when the settings UI or only the active receipt becomes unreadable', async () => {
+  for (const fault of ['controls', 'storage']) {
+    const { client, env, sent, entries } = fixture({ ...project, participationSessionKey: 'gm-session' })
+    const controls = { open() {}, pending() {}, links() {} }
+    const get = env.localStorage.getItem
+    env.ConsentCenter = controls
+    env.navigator.onLine = false
+    assert.ok(client.choice().save({ golf: 15, baro: 0, link: false }, true))
+    assert.ok(client.localParticipation(uid))
+    env.navigator.onLine = true
+    assert.ok(await client.record('training_claimed'))
+    const receipt = 'portfolio.choice.v3.' + uid
+    const saved = entries.get(receipt)
+    const pending = client.record('training_claimed')
+    if (fault === 'controls') env.ConsentCenter = undefined
+    else env.localStorage.getItem = key => {
+      if (key === receipt) throw new Error('unavailable')
+      return get(key)
+    }
+    assert.equal(client.participationIssue(), fault)
+    assert.equal(await pending, false)
+    assert.equal(client.localParticipation(uid), false)
+    assert.equal(client.deliveryReady() || client.replayEnabled() || client.engagementEnabled(), false)
+    assert.equal(client.choice(), null)
+    env.ConsentCenter = controls
+    env.localStorage.getItem = get
+    assert.equal(await client.record('training_claimed'), false, 'recovery requires a fresh page')
+    assert.equal(sent.length, 1)
+    assert.equal(entries.get(receipt), saved)
+  }
+})
+
 test('one destination, one foreground event and only allowlisted non-personal properties', async () => {
   const { client, sent, env } = fixture()
   assert.equal(client.setConsent(true), true)

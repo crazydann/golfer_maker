@@ -1,11 +1,50 @@
 """Test a first visit on mobile Chromium. Override the server with GOLFER_URL."""
 
+from importlib import import_module
 from os import getenv
 from shutil import which
 
 from playwright.sync_api import sync_playwright
 
-from tools.guest_fixture import capture_events, event_counts, guest_page, isolate_analytics
+from tools.guest_fixture import capture_events, event_counts, fail_next_season_write, guest_page, isolate_analytics
+
+
+def check_creator_events(browser):
+    # Serve the app and intercept Analytics locally, including the real guest form.
+    capture = import_module("product-standards.capture")
+    receiver = capture.Receiver(guest=True)
+    context = browser.new_context(service_workers="block", viewport={"width": 320, "height": 620},
+                                  has_touch=True, is_mobile=True, reduced_motion="reduce")
+    context.route("**/*", receiver.intercept)
+    context.route_web_socket("**/*", lambda socket: socket.close())
+    page = context.new_page()
+    page.set_default_timeout(10000)
+    page.on("pageerror", lambda error: receiver.errors.append(str(error)))
+    page.goto(capture.ORIGIN + capture.SCOPE)
+    form = capture.ConsentForm(page)
+    form.check_dialog()
+    assert not receiver.events
+    form.save()
+    capture.until(page, lambda: receiver.properties("creator_viewed"), "First visible creator after consent")
+    page.evaluate(capture.RETURN)
+    page.tap("[data-do=induction]")
+    page.tap(".induction-tools [data-do=close]")
+    fail_next_season_write(page)
+    page.tap("[data-do=begin]")
+    capture.until(page, lambda: receiver.properties("season_save_failed"), "First save failure")
+    assert page.evaluate("!localStorage.getItem(saveKey)")
+    assert not receiver.properties("golfer_created")
+    assert len(receiver.properties("creator_viewed")) == 1
+
+    page.reload()
+    capture.until(page, lambda: len(receiver.properties("creator_viewed")) == 2, "Fresh creator after reload")
+    page.tap("[data-do=begin]")
+    capture.until(page, lambda: receiver.properties("golfer_created"), "First successful save")
+    assert len(receiver.properties("golfer_created")) == 1
+    assert len(receiver.properties("creator_viewed")) == 2
+    assert not receiver.errors, receiver.errors
+    context.close()
+    print("PASS creator · consent, repeated visibility, failed write and saved golfer")
 
 
 def check_onboarding(browser):
@@ -237,6 +276,7 @@ if __name__ == "__main__":
     with sync_playwright() as playwright:
         chromium = playwright.chromium.launch(executable_path=which("chromium"))
         try:
+            check_creator_events(chromium)
             check_onboarding(chromium)
             check_animation(chromium)
         finally:

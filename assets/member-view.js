@@ -25,51 +25,88 @@ const MemberView = (() => {
   const restoreKeys = uid => ({
     season: guestSeason + '-' + uid, book: OnlineSync.memberKey(uid), revision: legacyRevision + '-' + uid,
   })
-  function selectStorage(uid, restoring) {
-    if (!/^[A-Za-z0-9_-]{1,128}$/.test(uid)) throw Error('identity')
+  function commit(key, before, after) {
+    if (localStorage.getItem(key) !== before) throw Error('conflict')
+    if (after === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, after)
+    if (localStorage.getItem(key) !== after) throw Error('storage')
+  }
+  function selectStorage(uid, restoring, adoptGuest = false) {
+    if (typeof uid !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(uid)) throw Error('identity')
     const keys = restoreKeys(uid)
     const destination = keys.season
     revision = keys.revision
+    let marker = localStorage.getItem(session)
+    const pending = marker?.startsWith('{') ? JSON.parse(marker) : null
+    if (pending && (pending.uid !== uid || (pending.source !== null && !JSON.parse(pending.source)?.game)))
+      throw Error('identity')
+    if (!restoring && marker !== null) throw Error('conflict')
     // The book loads before Firebase. Recover this owner's interrupted
     // replacement before readSeason or any sync listeners can see half of it.
-    if (service.sameAccount(uid) && CloudSeason.recover(localStorage, uid, keys)) OnlineSync.reloadMember(uid)
+    if (service?.sameAccount(uid) && CloudSeason.recover(localStorage, uid, keys)) OnlineSync.reloadMember(uid)
     // Old releases kept the open member season and link matches in the
-    // guest slots. Move each once, before allowing access to either profile.
-    const legacy = restoring && !localStorage.getItem(revision)
-    const base = legacy && localStorage.getItem(legacyRevision)
-    if (base && JSON.parse(base).uid !== uid) throw Error('identity')
+    // guest slots. v53 could write a scoped revision before removing these.
+    const scoped = localStorage.getItem(revision), base = localStorage.getItem(legacyRevision)
+    if (scoped !== null && JSON.parse(scoped)?.uid !== uid) throw Error('identity')
+    if (base !== null && (JSON.parse(base)?.uid !== uid || pending || !restoring)) throw Error('identity')
+    // A session without a revision can also be a login interrupted before
+    // enrollment. It cannot establish ownership of the guest's season.
+    const legacy = base !== null
     const local = localStorage.getItem(guestSeason)
     const saved = localStorage.getItem(destination)
-    if (legacy && saved && local && saved !== local) throw Error('conflict')
     if (!restoring && savedSnapshot !== local) throw Error('conflict')
-    const move = local && (legacy || !restoring && !saved)
-    // Keep the original golfer until all necessary writes have succeeded.
-    if (move) localStorage.setItem(destination, local)
-    if (legacy) FriendlyView.useAccount(uid, true)
-    if (!localStorage.getItem(revision)) {
-      localStorage.setItem(revision, base || JSON.stringify({ uid, rev: 0 }))
+    const move = legacy ? scoped === null || saved !== null : !restoring && adoptGuest && saved === null
+    const source = pending ? pending.source : move ? local : null
+    if (source !== null && ((saved !== null && saved !== source) || (local !== null && local !== source)))
+      throw Error('conflict')
+    // Until the final session write, remember the exact choice and its
+    // original snapshot. Never infer a new guest transfer from a missing key.
+    if (!restoring) {
+      marker = JSON.stringify({ uid, source })
+      commit(session, null, marker)
     }
-    if (!restoring) localStorage.setItem(session, uid)
-    if (move) localStorage.removeItem(guestSeason)
-    if (legacy) localStorage.removeItem(legacyRevision)
-    else FriendlyView.useAccount(uid)
-    saveKey = destination
+    if (source !== null && saved === null) commit(destination, null, source)
+    OnlineSync.migrateSeats(uid)
+    // v53 moved the link book before writing the scoped revision. A new
+    // guest may already own a different link book by the time we resume.
+    FriendlyView.useAccount(uid, legacy && scoped === null)
+    if (source !== null && local !== null) {
+      if (localStorage.getItem(destination) !== source) throw Error('conflict')
+      commit(guestSeason, source, null)
+    }
+    if (scoped === null) commit(revision, null, base || JSON.stringify({ uid, rev: 0 }))
+    if (base !== null) commit(legacyRevision, base, null)
+    if (service?.sameAccount(uid)) {
+      OnlineSync.useAccount(uid)
+      if (marker !== uid) commit(session, marker, uid)
+      saveKey = destination
+    }
   }
   function watch(uid) {
     owner = uid
     unwatch?.()
     unwatch = service.watchAccount?.(uid, hideAndReload)
   }
+  function lockStorage() {
+    locked = true
+    show('내 멤버십', '<section id="membership"><p role="alert">기록을 보호하기 위해 화면을 잠갔어요. 연결과 기기 저장 공간을 확인하고 다시 시도해 주세요.</p>' + retryButton + '</section>', false)
+  }
   async function prepare(start) {
     const id = prefers()
     if (!id) {
+      try {
+        // A v53 interrupted upgrade may already have signed out.
+        const base = localStorage.getItem(legacyRevision)
+        if (base !== null) selectStorage(JSON.parse(base).uid, true)
+        OnlineSync.recoverGuest()
+      } catch { return lockStorage() }
       FriendlyView.useAccount(null)
       return start()
     }
     const signingOut = id.startsWith('!')
-    const uid = signingOut ? id.slice(1) : id
     $('save-status').textContent = signingOut ? '로그아웃하고 있어요…' : '기기에서 로그인 상태를 확인하고 있어요…'
     try {
+      const uid = id.startsWith('{') ? JSON.parse(id).uid : signingOut ? id.slice(1) : id
       service = await import('./members-api.js')
       const current = await service.localAccount()
       if (prefers() !== id) return hideAndReload()
@@ -77,17 +114,14 @@ const MemberView = (() => {
         if (signingOut && current === uid) await service.logout()
         // Never fall back to displaying an older member's unscoped records.
         if (!signingOut) selectStorage(uid, true)
-        if (prefers() === id) localStorage.removeItem(session)
+        if (prefers() === id) commit(session, id, null)
         return hideAndReload()
       }
+      if (!service.sameAccount(uid)) return hideAndReload()
       selectStorage(uid, true)
       watch(uid)
       $('save-status').textContent = ''
-    } catch {
-      locked = true
-      show('내 멤버십', '<section id="membership"><p role="alert">기록을 보호하기 위해 화면을 잠갔어요. 연결과 기기 저장 공간을 확인하고 다시 시도해 주세요.</p>' + retryButton + '</section>', false)
-      return
-    }
+    } catch { return lockStorage() }
     start()
   }
   const localFailure = '기기에 저장하지 못했어요. 저장 공간을 확인하고 다시 시도해 주세요.'
@@ -125,14 +159,14 @@ const MemberView = (() => {
   }
   // Before golf enrollment, a login session may exist without a golfer.
   // Never run the registered player's save-and-logout flow in that case.
-  function canSwitch() {
+  function canSwitch(verifying = false) {
     return !!user && !member && !prefers() && !syncing && !conflict && !connected &&
-      !OnlineSync.seats(user)
+      (verifying || !OnlineSync.seats(user))
   }
-  function switchButton() {
+  function switchButton(verifying = false) {
     if (!user || member || prefers()) return ''
-    return canSwitch()
-      ? '<button class="member-sub" data-do="memberSwitch">다른 계정으로 로그인</button>'
+    return canSwitch(verifying)
+      ? `<button class="member-sub" data-do="memberSwitch">${verifying ? '로그아웃 · 다른 계정으로 로그인' : '다른 계정으로 로그인'}</button>`
       : '<small>진행 중인 온라인 대결과 점수 전송을 마치면 계정을 바꿀 수 있어요.</small>'
   }
   // Logging in to an existing account replaces this browser's anonymous user.
@@ -142,7 +176,7 @@ const MemberView = (() => {
     '남은 홀과 보내지 못한 점수는 친구 경기에 반영되지 않아요.'
   function seatsWarned() { usage.record('guest_match_warning_viewed') }
   function seatsLeft() { usage.record('guest_match_login_continued') }
-  function leaveSeats(uid) {
+  function leaveSeats(uid, season) {
     panel(`<div id="guest-seats" role="alert"><h3>게스트 경기를 두고 로그인할까요?</h3>
         <p>이미 가입한 계정이에요. 로그인하면 ${seatsNote(uid)}</p></div>
       <small>경기를 마치고 점수를 보낸 뒤 로그인하면 친구 경기에 빈자리가 남지 않아요.</small>
@@ -150,16 +184,18 @@ const MemberView = (() => {
       <button class="member-sub" data-do="memberLeaveGuest">경기를 두고 로그인</button>`)
     // The Google window may still cover this tab when its answer arrives.
     const warning = $('guest-seats')
+    warning.season = season
     observeMilestone(warning, warning, seatsWarned)
   }
   async function leaveGuest() {
     if (busy || !service || !$('guest-seats')) return
     busy = true
     try {
+      const season = $('guest-seats').season
       seatsLeft()
       stage('기존 계정으로 로그인하고 있어요…')
-      user = await service.continueLogin()
-      await fetchAccount()
+      user = await authenticate(() => service.continueLogin())
+      await fetchAccount(false, season)
     } catch (err) { if (onScreen()) problem(err) }
     finally { busy = false }
   }
@@ -300,27 +336,68 @@ const MemberView = (() => {
   }
 
   function authStarted() { usage.record('auth_started') }
+  async function authenticate(request) {
+    const eligible = usage.consent() && usage.isGuest()
+    try { return await request() }
+    catch (error) {
+      // The seat warning is a choice within the same pending sign-in.
+      // Never turn a subsequent profile, consent or backup error into an auth failure.
+      if (eligible && error?.message !== 'guest-seats' && usage.isGuest()) {
+        const cancelled = ['auth/popup-closed-by-user', 'auth/cancelled-popup-request'].includes(error?.code)
+        usage.record('auth_finished', { outcome: cancelled ? 'cancelled' : 'failed' })
+      }
+      throw error
+    }
+  }
+  function seasonChoice(signup = false) {
+    if (owner || !hasSeason || !savedSnapshot) return ''
+    return `<label class="gd-check" data-amp-block><input id="member-season" type="checkbox" autocomplete="off">
+      <span>연결 (선택)
+        <small>내 골퍼일 때만 선택하세요. ${signup ? '선택하지 않으면 새 골퍼로 시작해요.' : '미선택 시 이 기기에 따로 보관해요.'}</small>
+      </span></label>`
+  }
+  function previewSeason(requested) {
+    if (!hasSeason || owner) return
+    const choice = $('member-season')
+    if (!choice) return
+    choice.nextElementSibling.prepend('‘' + playerName() + '’ ')
+    choice.season = savedSnapshot
+    choice.checked = requested === savedSnapshot
+  }
+  function requestedSeason() {
+    const choice = $('member-season')
+    return choice?.checked ? choice.season : null
+  }
+  function startLogin() {
+    const season = requestedSeason()
+    if (season) usage.record('guest_season_link_requested')
+    authStarted()
+    return season
+  }
   function signedOut() {
     if (!document.hidden) usage.record('auth_screen_viewed')
-    panel(`<div class="member-cover"><small>GOLFER MAKER</small><h3>어디서든 내 골퍼로</h3>
-      <p>내 골퍼를 계정에 저장하고 닉네임으로 친구를 초대하세요. 함께 완주하면 회원 카드의 배지가 바뀌어요.</p></div>
-      ${legal(true)}
-      ${InviteGate.inApp() ? InviteGate.guide() : `<div class="member-methods">
+    panel(`<div class="member-cover"><h3>어디서든 내 골퍼로</h3>
+      <p>친구를 초대해 함께 완주하고 회원 배지를 모으세요.</p></div>
+      ${InviteGate.inApp() ? InviteGate.guide() : `${seasonChoice()}<div class="member-methods">
         <button class="member-google" data-do="memberLogin">Google로 계속하기</button>
         <button class="secondary full" data-do="memberEmail">이메일로 계속하기</button>
       </div>`}
       <button class="member-sub" data-do="close">가입 없이 계속하기</button>
-      <small>기존 회원은 가입할 때 사용한 방법을 선택하세요.</small>`)
+      <small>기존 회원은 가입할 때 사용한 방법을 선택하세요. 이 기기에 회원 기록이 있으면 그 기록을 먼저 열어요.</small>
+      ${legal(true)}`)
+    previewSeason()
   }
 
   function emailForm(mode) {
     if (busy || !service) return
     const create = mode === 'join', reset = mode === 'reset'
     const previous = $('auth-email')?.value || ''
+    const requested = requestedSeason()
     const title = create ? '이메일로 가입하기' : reset ? '비밀번호 재설정' : '이메일 로그인'
     panel(`<h3>${title}</h3>
       ${create ? '<small>메일 인증 후 닉네임을 정해요. 친구에게 이메일은 보이지 않아요.</small>'
         : reset ? '<small>가입한 이메일로 비밀번호를 바꿀 수 있는 링크를 보내요.</small>' : ''}
+      ${create || reset ? '' : seasonChoice()}
       <form id="member-credentials" method="post">
         <label for="auth-email">이메일</label>
         <input id="auth-email" type="email" required autocomplete="username" autocapitalize="none" spellcheck="false"
@@ -339,6 +416,7 @@ const MemberView = (() => {
         `<button class="secondary full" data-do="emailJoin">이메일로 가입하기</button>
         <button class="member-sub" data-do="emailReset">비밀번호 재설정</button>
         <button class="member-sub" data-do="member">다른 로그인 방법</button>`}`)
+    previewSeason(requested)
     const form = $('member-credentials'), email = $('auth-email'), password = $('auth-password')
     const submit = form.querySelector('[type=submit]')
     let label = submit.textContent, warned = false, left = false
@@ -384,10 +462,10 @@ const MemberView = (() => {
             <button class="primary" data-do="memberEmail">이메일 로그인</button>`)
           return
         }
-        authStarted()
-        user = await service.emailLogin(email.value.trim(), password.value, create)
+        const season = startLogin()
+        user = await authenticate(() => service.emailLogin(email.value.trim(), password.value, create))
         if (onScreen()) stage(create ? '인증 메일을 보내고 있어요…' : '골퍼를 확인하고 있어요…')
-        await fetchAccount(create)
+        await fetchAccount(create, season)
       } catch (error) {
         if (!onScreen()) return
         if (!form.isConnected) return problem(error)
@@ -403,7 +481,7 @@ const MemberView = (() => {
   }
 
   function verification(address, warning = '') {
-    panel(`<div id="email-verification">
+    panel(`<div id="email-verification" data-amp-block>
         <h3>이메일을 인증해 주세요</h3>
         <strong id="verify-address"></strong>
         <p>메일 속 링크를 누른 뒤 이 화면으로 돌아와 아래 버튼을 눌러 주세요.</p>
@@ -412,9 +490,12 @@ const MemberView = (() => {
       <small id="auth-notice" role="status"></small>
       <button class="primary" data-do="emailVerify">인증 완료 · 계속하기</button>
       <button class="secondary full" data-do="emailResend">인증 메일 다시 받기</button>
-      ${switchButton()}
+      ${switchButton(true)}
       <button class="member-sub" data-do="close">나중에 인증하기</button>`)
-    $('verify-address').textContent = address
+    // A pending sign-in can outlive the person using this browser.
+    const hint = part => (part?.length > 1 ? [...part][0] : '') + '•••'
+    const [name, domain] = address.split('@')
+    $('verify-address').textContent = hint(name) + '@' + hint(domain)
     $('auth-notice').textContent = warning
   }
   async function verify(resend) {
@@ -490,8 +571,8 @@ const MemberView = (() => {
       !document.hidden && !$('consent-center')?.open && usage.consent() && !usage.isGuest()
     const watch = () => {
       checkVisibleCard = null
-      if (!current() || !navigator.onLine) return
-      if (!usage.deliveryReady()) {
+      if (!element.isConnected || !popup.open || member !== p) return
+      if (!current() || !navigator.onLine || !usage.deliveryReady()) {
         checkVisibleCard = watch
         return
       }
@@ -501,8 +582,8 @@ const MemberView = (() => {
         if (created) usage.record('membership_activated')
       })
     }
-    if (created && window.ConsentCenter?.pending(usage)) {
-      usageInfo()
+    if ($('consent-center')?.open || window.ConsentCenter?.pending(usage)) {
+      if (!$('consent-center')?.open) usageInfo()
       $('consent-center')?.addEventListener('close', watch, { once: true })
     } else watch()
   }
@@ -510,11 +591,39 @@ const MemberView = (() => {
   function usageInfo() {
     if (usage.available()) window.ConsentCenter?.open(usage)
   }
+  // This path must work without the consent script or any browser storage.
+  // A retry restores the normal sign-in and consent checks from the beginning.
+  function pauseIfUnavailable() {
+    const issue = usage.participationIssue()
+    if (!issue) return false
+    if ($('participation-recovery')?.open) return true
+    usage.reset()
+    const dialog = document.createElement('dialog')
+    dialog.id = 'participation-recovery'
+    dialog.className = 'amp-private'
+    dialog.setAttribute('aria-labelledby', 'participation-title')
+    dialog.setAttribute('aria-describedby', 'participation-help')
+    const hint = issue === 'storage'
+      ? '이 브라우저에서 사이트 데이터 저장을 허용한 뒤 다시 시도해 주세요.'
+      : '참여 설정 화면을 불러오지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.'
+    dialog.innerHTML = `<div class="dialog-head"><h2 id="participation-title">참여 설정을 확인할 수 없어요</h2></div>
+      <div class="content">
+        <p id="participation-help">${hint} 그동안 게임과 분석 전송은 멈춰 있어요.</p>
+        <button type="button" class="primary" id="participation-retry">다시 시도</button>
+        <div class="member-legal"><a id="participation-exit" href="vendor/amplitude/privacy.html#rights" rel="noreferrer">게임 나가기 · 개인정보 관리와 문의</a></div>
+      </div>`
+    dialog.oncancel = event => event.preventDefault()
+    dialog.querySelector('#participation-retry').onclick = () => location.reload()
+    document.body.append(dialog)
+    dialog.showModal()
+    return true
+  }
   // Keep the shared Firebase sign-in for a later email check or nickname
   // attempt. Outside enrollment a player without a golf account is a guest.
   // The previous guest grant was cleared on login and must not be restored.
   const isGuest = () => !owner && !member && (!user || !onScreen())
   function requireParticipation() {
+    if (pauseIfUnavailable()) return true
     if (locked || usage.consent() || !window.ConsentCenter?.pending(usage)) return false
     // The shared client defers notices behind open dialogs. A withdrawal
     // must also pause a training or match dialog without discarding it.
@@ -522,17 +631,18 @@ const MemberView = (() => {
     return true
   }
   function guardAction(event) {
-    if (event.target.closest?.('#consent-center')) return
+    if (event.target.closest?.('#consent-center, #participation-recovery')) return
     // Firebase may have restored this device's identity while the member
     // profile is still unreachable. Keep account recovery available, but
     // don't mistake the absence of an analytics identity for permission.
-    if (owner && !member && usage.configured) {
+    if (!requireParticipation()) {
+      if (!owner || member || !usage.configured) return
       if (event.target.closest?.('#membership, [data-do=member], [data-do=settings], [data-do=close]')) return
       if (prefers() === owner && service.sameAccount(owner) && usage.localParticipation(owner)) return
       if (event.type === 'click') {
         panel('<p role="alert">온라인에서 회원 참여 동의를 확인한 뒤 계속할 수 있어요.</p>' + retryButton + logoutButton())
       }
-    } else if (!requireParticipation()) return
+    }
     event.preventDefault()
     event.stopImmediatePropagation()
   }
@@ -574,20 +684,43 @@ const MemberView = (() => {
       else card(created)
     }
   }
-  async function activate(profile, interactive, created = false, listNickname = false) {
+  // The new account may start with an empty season on a shared phone.
+  // Resume only the welcome UI in this tab, never an upload or publication.
+  const welcomeKey = 'gm-welcome'
+  function resumeWelcome(uid) {
+    try {
+      const pending = JSON.parse(sessionStorage.getItem(welcomeKey))
+      sessionStorage.removeItem(welcomeKey)
+      return pending?.uid === uid && Date.now() >= pending.at && Date.now() - pending.at < 120000
+    } catch { return false }
+  }
+  async function activate(profile, interactive, created = false, listNickname = false, season = null) {
     if (locked || profile.uid !== user || !service.sameAccount(user) ||
         prefers() !== owner || staleSeason()) return hideAndReload()
     if (!member || member.uid !== profile.uid) usage.clearGuest()
     if (!owner) {
-      selectStorage(user, false)
-      // A returning member's unsent save wins over the guest slot. That
-      // guest's own season is left untouched for when this member signs out.
-      if (savedSnapshot !== localStorage.getItem(saveKey)) return hideAndReload()
-      watch(user)
+      try {
+        // Login alone never moves a device's guest season. The preview
+        // applies only to the exact save and this authentication attempt.
+        selectStorage(user, false, !!season && season === savedSnapshot)
+        watch(user)
+        if (savedSnapshot !== localStorage.getItem(saveKey)) {
+          if (created) {
+            locked = true
+            member = profile
+            show('가입 완료', '<section id="membership"><p role="status">기기 기록은 따로 두고 내 계정을 열고 있어요…</p></section>', false)
+            await GolferDirectory.activate(profile.uid, true, listNickname)
+            try { sessionStorage.setItem(welcomeKey, JSON.stringify({ uid: profile.uid, at: Date.now() })) } catch {}
+          }
+          return hideAndReload()
+        }
+      } catch {
+        if (prefers() !== owner) return hideAndReload()
+        return lockStorage()
+      }
     }
     member = profile
     connected = false
-    OnlineSync.useAccount(user)
     usage.activate()
     requireParticipation()
     // Do not attribute enrollment to a guest or replay after a later opt-in.
@@ -597,12 +730,26 @@ const MemberView = (() => {
     // Registration and the optional listing are separate operations. Never
     // hold up the membership card or cloud restoration for a directory write.
     GolferDirectory.activate(profile.uid, created, listNickname)
+    const welcome = resumeWelcome(profile.uid)
     await reconcile(interactive, created)
     if (locked) return
+    if (welcome) {
+      // Opening a new modal above the mandatory notice would make its
+      // controls inert. Recheck the signed-in owner after the notice closes.
+      const showWelcome = () => {
+        if (locked || popup.open || conflict || member !== profile ||
+            prefers() !== profile.uid || !service.sameAccount(profile.uid)) return
+        if (usage.configured && !usage.consent()) return
+        card(true)
+      }
+      const notice = $('consent-center')
+      if (notice?.open) notice.addEventListener('close', showWelcome, { once: true })
+      else showWelcome()
+    }
     OnlineSync.refresh(true)
     if (connected && !creating) Arena.refresh(null, true)
   }
-  async function fetchAccount(send = false) {
+  async function fetchAccount(send = false, season = null) {
     if (user && !member) {
       usage.clearGuest()
       paintUsage()
@@ -621,10 +768,10 @@ const MemberView = (() => {
     }
     const profile = await service.getProfile(user)
     if (!profile) {
-      if (onScreen()) editor(false)
+      if (onScreen()) editor(false, season)
       return
     }
-    await activate(profile, !!onScreen())
+    await activate(profile, !!onScreen(), false, false, season)
   }
   function initialize() {
     if (task) return task
@@ -657,37 +804,54 @@ const MemberView = (() => {
   async function login() {
     if (busy || !service) return
     busy = true
+    const season = startLogin()
     try {
-      authStarted()
-      const handshake = service.login(guestSeats)
+      const handshake = authenticate(() => service.login(guestSeats))
       stage('Google 로그인을 기다리고 있어요…')
       user = await handshake
-      await fetchAccount()
+      await fetchAccount(false, season)
     } catch (err) {
       if (err.message !== 'guest-seats') { if (onScreen()) problem(err) }
-      else if (onScreen()) leaveSeats(service.guest())
+      else if (onScreen()) leaveSeats(service.guest(), season)
       else service.cancelLogin()
     }
     finally { busy = false }
   }
 
   async function switchAccount() {
-    if (busy || task || !canSwitch() || staleSeason()) return
+    const verifying = !!$('email-verification')
+    if (busy || task || !canSwitch(verifying) || (!verifying && staleSeason())) return
+    if (verifying && guestSeats(user) && !window.confirm(
+      `진행 중인 온라인 경기 ${OnlineSync.seats(user)}개를 이 기기에 따로 보관하고 로그아웃할까요?\n` +
+      '남은 홀과 미전송 점수를 이어가려면 이 기기에서 같은 계정으로 로그인하고 이메일 인증과 가입을 마쳐야 해요.'
+    )) return
     busy = true
     try {
-      // Reset cached room credentials while keeping the local golfer,
-      // invitations and all guest scorecards in this browser.
+      // A linked email may still own its old anonymous seats. Separate them
+      // before ending Auth, without registering a golfer or moving the season.
+      if (verifying) {
+        if (!service.sameAccount(user)) return hideAndReload()
+        OnlineSync.migrateSeats(user)
+      }
       OnlineSync.useAccount(null)
-      stage('계정을 전환하고 있어요…')
+      stage('로그아웃하고 있어요…')
       await service.logout()
       user = null
       paintUsage()
       if (onScreen()) signedOut()
-    } catch (error) { if (onScreen()) problem(error) }
+    } catch (error) {
+      if (!onScreen()) return
+      if (verifying && user) {
+        if (!service.sameAccount(user)) return hideAndReload()
+        const address = service.pendingEmail()
+        if (address) return verification(address, '로그아웃하지 못했어요. ' + message(error))
+      }
+      problem(error)
+    }
     finally { busy = false }
   }
 
-  function editor(rename) {
+  function editor(rename, requested = null) {
     panel(`<h3>${rename ? '새 닉네임 정하기' : '골퍼 메이커 가입'}</h3>
       <p>${rename ? '한 번만 바꿀 수 있어요. 선수 이름은 유지돼요.' : '친구에게 보여줄 닉네임을 정해 주세요. 선수 이름과 달라도 돼요.'}</p>
       <label for="member-name">한글·영문·숫자 2~8자</label>
@@ -695,18 +859,20 @@ const MemberView = (() => {
       <small id="member-error" role="alert" hidden></small>
       <small id="member-check" role="status"></small>
       <div id="member-suggestions"></div>
-      ${rename ? '' : `<label class="gd-check" data-amp-block><input type="checkbox" id="member-listing">
+      ${rename ? '' : `${seasonChoice(true)}
+        <label class="gd-check" data-amp-block><input type="checkbox" id="member-listing">
         <span>전체 골퍼에 닉네임 공개 (선택)
           <small>친구가 아닌 회원도 나를 찾고 대결을 신청할 수 있어요. 실력과 기록은 비공개예요.</small>
           <small>${GolferDirectory.disclosure}</small>
         </span></label>
-        <small>목록에 공개하지 않아도 닉네임과 회원번호로 친구를 찾을 수 있어요. 선수와 훈련 기록은 내 계정에 저장돼요.</small>
+        <small>목록에 공개하지 않아도 닉네임과 회원번호로 친구를 찾을 수 있어요. 계정에 연결한 선수와 훈련 기록은 자동으로 저장돼요.</small>
         ${legal(true)}`}
-      <button class="primary" data-do="memberRegister" disabled>${rename ? '이 이름으로 변경' : '가입하고 골퍼 연결하기'}</button>
+      <button class="primary" data-do="memberRegister" disabled>${rename ? '이 이름으로 변경' : '회원 가입하기'}</button>
       ${rename ? '' : `<button class="member-sub" data-do="close">나중에 가입하기</button>
         ${switchButton()}`}`)
     const input = $('member-name')
     const submit = popup.querySelector('[data-do=memberRegister]')
+    if (!rename) previewSeason(requested)
     const name = () => input.value.normalize().trim()
     const label = submit.textContent
     let debounce, checkVersion = 0
@@ -759,12 +925,15 @@ const MemberView = (() => {
     input.addEventListener('keydown', e => {
       if (!rename && e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) submit.click()
     })
-    if (!rename && hasSeason) { input.value = playerName().replaceAll(' ', ''); check() }
+    if (!rename && hasSeason && requestedSeason()) { input.value = playerName().replaceAll(' ', ''); check() }
     submit.onclick = async () => {
       if (submit.disabled || busy) return
       const value = name()
       clearTimeout(debounce)
       checkVersion++
+      const link = $('member-season')
+      const season = requestedSeason()
+      if (link) link.disabled = true
       const listing = $('member-listing')
       const listNickname = !!listing?.checked
       if (listing) listing.disabled = true
@@ -783,11 +952,12 @@ const MemberView = (() => {
           if (onScreen()) card()
         } else {
           const { profile, created } = await service.register(value)
-          await activate(profile, true, created, listNickname)
+          await activate(profile, true, created, listNickname, created ? season : null)
         }
       } catch (e) {
         input.disabled = false
         if (listing) listing.disabled = false
+        if (link) link.disabled = false
         submit.removeAttribute('aria-busy')
         submit.textContent = label
         options.forEach(button => { button.disabled = false })
@@ -817,6 +987,8 @@ const MemberView = (() => {
     // A tap can reach the page before the storage event from another tab.
     for (const type of ['pointerdown', 'keydown', 'click', 'submit']) window.addEventListener(type, guardAction, true)
     window.addEventListener('consentchange', paintUsage)
+    window.addEventListener('online', paintUsage)
+    document.addEventListener('visibilitychange', paintUsage)
     window.addEventListener('consentchange', GolferDirectory.paintOffer)
     window.addEventListener('pageshow', checkSession)
     document.addEventListener('visibilitychange', () => { if (!document.hidden) checkSession() })
@@ -853,7 +1025,7 @@ const MemberView = (() => {
     },
     updating: () => !!(busy || task || syncing || timeout || conflict),
     profile: () => member, api: () => service, localOwner: () => owner, isGuest,
-    creator, changed, open, link, listen, honor, prepare,
+    creator, changed, open, link, listen, honor, prepare, pauseIfUnavailable,
     actions: {
       usageInfo,
       member: open, memberLogin: login,

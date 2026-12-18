@@ -9,8 +9,7 @@ const game = require('./engine.js')
 const book = require('./assets/online-book.js')
 const cloud = require('./assets/cloud-season.js')
 
-// OnlineSync is a browser script. Run it with an in-memory localStorage and
-// no Firebase configuration, as the file: protocol does.
+// Use in-memory storage and, for online entry only, a local Firebase stand-in.
 const source = fs.readFileSync(path.join(__dirname, 'assets/online-sync.js'), 'utf8') +
   '\n;globalThis.OnlineSync = OnlineSync'
 const guestKey = 'golfer-maker-online-1'
@@ -21,7 +20,7 @@ const entry = (uid, n) => book.begin([], state, token(n), uid, 5, now)
 const finish = e => [0, 1, 2].reduce((prev, i) => book.play(prev, i, i % 2, i === 1), e)
 const sent = e => ({ ...e, players: { ...e.players, [e.uid]: book.project(e.me) } })
 
-function browser(saved) {
+function browser(saved, api) {
   const store = new Map(Object.entries(saved).map(([k, v]) => [k, JSON.stringify(v)]))
   const localStorage = {
     getItem: k => store.has(k) ? store.get(k) : null,
@@ -29,17 +28,58 @@ function browser(saved) {
     removeItem: k => store.delete(k),
   }
   // The browser has one realm. Parse saves into the realm OnlineBook checks.
+  const events = []
   const context = vm.createContext({
     OnlineBook: book, CloudSeason: cloud, localStorage, crypto: globalThis.crypto, JSON,
-    location: { protocol: 'file:' }, navigator: { onLine: true },
+    location: { protocol: api ? 'https:' : 'file:' }, navigator: { onLine: true },
+    transport: Promise.resolve({ connect: () => api }),
+    usage: { record: (...args) => events.push(args) }, sameAudience: () => () => api.current,
     document: { hidden: false, addEventListener() {} }, window: { addEventListener() {} },
     MemberView: { changed() {} },
   })
-  vm.runInContext(source, context)
+  vm.runInContext(source.replace("import('./firebase-config.js')", 'Promise.resolve({emulator:true})')
+    .replace("import('./firebase-transport.js')", 'transport'), context)
   const read = k => store.has(k) ? JSON.parse(store.get(k)) : null
-  return { sync: context.OnlineSync, read, localStorage }
+  return { sync: context.OnlineSync, read, localStorage, events }
 }
 const tokens = data => (Array.isArray(data) ? data : data.rooms).map(e => e.token)
+
+test('server seat confirmation and final local save have distinct outcomes for create and join', async () => {
+  for (const invite of [null, { token: token(1), course: 5 }]) {
+    const success = invite ? 'match_joined' : 'match_created'
+    for (const stage of ['draft', 'rejected', 'save', 'switched', 'ok']) {
+      const doc = { version: 1, course: 5, host: 'host', players: entry('host', 1).players }
+      function respond() {
+        if (stage === 'rejected') throw Error('refused')
+        if (stage === 'switched') api.current = false
+      }
+      const api = {
+        uid: 'guest', current: true,
+        transact(id, create) { create(null); respond() },
+        join(id, append) { doc.players.guest = append({ count: 1, course: 5 }); respond() },
+        read: async () => doc,
+      }
+      const { sync, events, localStorage, read } = browser({}, api)
+      const write = localStorage.setItem
+      localStorage.setItem = (key, value) => {
+        const final = Array.isArray(JSON.parse(value))
+        if (stage === 'draft' || (final && ['save', 'switched'].includes(stage))) throw Error('storage')
+        write(key, value)
+      }
+      const pending = sync.enter(state, invite)
+      if (stage === 'ok') {
+        assert.equal((await pending).me.id, invite ? 2 : 1)
+        assert.deepEqual(events, [[success]])
+      } else {
+        await assert.rejects(pending, stage === 'rejected' ? /refused/ : /storage/)
+        if (stage === 'save' || stage === 'switched') {
+          assert.equal(read(guestKey).joining.uid, 'guest')
+          assert.deepEqual(events, stage === 'switched' ? [] : [[success], ['match_save_failed']])
+        } else assert.deepEqual(events, [['match_entry_failed']])
+      }
+    }
+  }
+})
 
 test('unfinished or unsent matches count as seats only for the user who holds them', () => {
   const finished = sent(finish(entry('guest', 3)))
@@ -101,6 +141,86 @@ test('a damaged guest book stays where it is', () => {
   broken.sync.useAccount('guest')
   assert.deepEqual(broken.read(guestKey), [{ token: token(1), uid: 'guest' }])
   assert.equal(broken.read(guestKey + '-guest'), null)
+})
+
+test('a malformed guest slot stays blocked through logout without blocking unrelated member restores', () => {
+  const pending = entry('pending', 1), own = entry('member', 2)
+  const member = guestKey + '-member'
+  for (const raw of ['{', JSON.stringify([pending, {}]),
+    JSON.stringify({ rooms: [pending], joining: {} }), JSON.stringify({ rooms: [pending], joining: false })]) {
+    const { sync, localStorage } = browser({ [guestKey]: [pending], [member]: [own] })
+    assert.equal(sync.seats('pending'), 1)
+    localStorage.setItem(guestKey, raw)
+    sync.migrateSeats('pending')
+    sync.useAccount(null)
+    assert.equal(sync.rooms().length, 0)
+    assert.equal(sync.seats('pending'), 0)
+    assert.throws(() => sync.remove(pending.token), /storage/)
+    assert.equal(localStorage.getItem(sync.memberKey('pending')), null)
+    sync.migrateSeats('member')
+    sync.useAccount('member')
+    sync.migrateSeats('member')
+    assert.deepEqual(sync.checkedRooms('member'), [own])
+    sync.useAccount(null)
+    assert.equal(sync.rooms().length, 0)
+    assert.equal(localStorage.getItem(guestKey), raw)
+  }
+})
+
+test('migration does not suppress storage access errors or a damaged destination', () => {
+  const mine = entry('ash', 1)
+  const { sync, localStorage, read } = browser({ [guestKey]: [mine], [guestKey + '-ash']: [{}] })
+  assert.throws(() => sync.migrateSeats('ash'), /storage/)
+  assert.deepEqual(read(guestKey), [mine])
+  localStorage.getItem = () => { throw Error('denied') }
+  assert.throws(() => sync.migrateSeats('ash'), /denied/)
+})
+
+test('a failed guest move can resume after either write without losing a seat or draft', () => {
+  const mine = entry('ash', 1), old = entry('oak', 2), draft = entry('ash', 3)
+  const member = guestKey + '-ash'
+  for (const failedKey of [member, guestKey]) {
+    const { sync, read, localStorage } = browser({ [guestKey]: { rooms: [mine, old], joining: draft } })
+    const write = localStorage.setItem
+    localStorage.setItem = (key, value) => {
+      if (key === failedKey) throw Error('storage')
+      write(key, value)
+    }
+    assert.throws(() => sync.migrateSeats('ash'), /storage/)
+    assert.deepEqual(read(guestKey), { rooms: [mine, old], joining: draft })
+    assert.equal(sync.owner(), null)
+    localStorage.setItem = write
+    sync.migrateSeats('ash')
+    sync.migrateSeats('ash')
+    assert.deepEqual(read(member), { rooms: [mine], joining: draft })
+    assert.deepEqual(read(guestKey), [old])
+    assert.deepEqual(sync.rooms(), [old])
+    assert.equal(sync.hasReservation(), false)
+  }
+})
+
+test('a prior signout with interrupted migration hides member seats, keeps unrelated guests and preserves the account book', () => {
+  const mine = entry('ash', 1), other = entry('oak', 2), available = entry('ash', 3)
+  const member = guestKey + '-ash'
+  for (const saved of [[], [mine], [available]]) {
+    const { sync, read } = browser({
+      [guestKey]: [mine, other], [member]: saved, 'gm-season-sync-ash': { uid: 'ash', rev: 1 },
+    })
+    sync.recoverGuest()
+    assert.deepEqual(sync.rooms(), [other])
+    assert.deepEqual(read(guestKey), [other])
+    assert.deepEqual(read(member), saved.includes(available) ? [available, mine] : [mine])
+  }
+})
+
+test('a divergent or foreign destination cannot replace either side of a seat move', () => {
+  const mine = entry('ash', 1), member = guestKey + '-ash'
+  for (const other of [finish(mine), entry('oak', 2)]) {
+    const { sync, read } = browser({ [guestKey]: [mine], [member]: [other] })
+    assert.throws(() => sync.migrateSeats('ash'), /conflict|identity/)
+    assert.deepEqual(read(guestKey), [mine])
+    assert.deepEqual(read(member), [other])
+  }
 })
 
 test('backups require the current intact member book and stop during a restore', () => {

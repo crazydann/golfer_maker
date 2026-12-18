@@ -18,6 +18,18 @@ const publish = (entry, send = entry) =>
 const join = (entry, uid) => book.begin([], state, entry.token, uid, entry.course, now, room(entry))
 const finish = entry => [0, 1, 2].reduce((prev, i) => book.play(prev, i, i % 2, i === 1), entry)
 
+test('a seat merge is idempotent and never evicts, overwrites or accepts a foreign golfer', () => {
+  const full = Object.freeze(Array.from({ length: book.limit }, (_, i) =>
+    Object.freeze({ ...host, token: i.toString(16).padStart(32, '0') })))
+  const next = book.mergeSeats('host', full.slice(0, 1), full)
+  assert.deepEqual(next, full)
+  assert.deepEqual(book.mergeSeats('host', next, full), full)
+  assert.throws(() => book.mergeSeats('host', full, [host]), /conflict/)
+  assert.throws(() => book.mergeSeats('host', [host], [finish(host)]), /conflict/)
+  assert.throws(() => book.mergeSeats('host', [host], [join(host, 'visitor')]), /identity/)
+  assert.throws(() => book.mergeSeats('visitor', [host], []), /identity/)
+})
+
 test('online invitations use an exact secret fragment and never accept unrelated URLs', () => {
   const fragment = '#match=' + key
   const site = 'https://crazydann.github.io/golfer_maker/'

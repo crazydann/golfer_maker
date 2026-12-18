@@ -21,7 +21,8 @@ def check(browser, width, height, large=False):
         page.add_init_script("localStorage.setItem('golfer-maker-large-text', 'on')")
     page.goto(getenv("GOLFER_URL", "http://127.0.0.1:8000/"))
     page.evaluate("document.fonts.ready")
-    capture_events(page)
+    # Closing coaching must not act like a new delivery grant for the creator.
+    capture_events(page, consent=False)
 
     def expect(**counts):
         seen = event_counts(page)

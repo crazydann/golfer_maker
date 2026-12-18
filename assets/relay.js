@@ -356,6 +356,8 @@ const Relay = (() => {
       retry(0)
       return
     }
+    // A restoration retry enters preview again. Count only the resolved link.
+    inviteOpened()
     if (!load()) return
     const index = snapshot.cards.findIndex(c => same(c, card))
     const change = compare(snapshot.cards[index], card)

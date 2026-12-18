@@ -126,6 +126,21 @@ const OnlineBook = (() => {
     return true
   }
 
+  // Recovery is repeatable only when duplicate tokens refer to the exact
+  // same saved seat. Never evict an older room to make a migration fit.
+  function mergeSeats(uid, rooms, incoming) {
+    if (!validUid(uid) || !valid(rooms) || !valid(incoming) ||
+        rooms.some(e => e.uid !== uid) || incoming.some(e => e.uid !== uid)) throw Error('identity')
+    const merged = [...rooms]
+    for (const seat of incoming) {
+      const existing = merged.find(e => e.token === seat.token)
+      if (!existing) merged.push(seat)
+      else if (JSON.stringify(existing) !== JSON.stringify(seat)) throw Error('conflict')
+    }
+    if (merged.length > limit) throw Error('conflict')
+    return merged
+  }
+
   function begin(book, state, token, uid, course, now, doc = null) {
     if (doc !== null && (!verify(doc) || doc.course !== course || Object.hasOwn(doc.players, uid))) return null
     const players = doc ? snapshot(doc.players) : {}
@@ -219,6 +234,6 @@ const OnlineBook = (() => {
     return [...rows.values()]
   }
 
-  return { validPreview, validDraft, draft, confirm, inviteOpen, limit, token, courseFor, fragment, project, verify, valid, begin, play, sync, put, dirty, pending, full, seats, progress, opponents }
+  return { validPreview, validDraft, draft, confirm, inviteOpen, limit, token, courseFor, fragment, project, verify, valid, mergeSeats, begin, play, sync, put, dirty, pending, full, seats, progress, opponents }
 })()
 if (typeof module !== 'undefined') module.exports = OnlineBook

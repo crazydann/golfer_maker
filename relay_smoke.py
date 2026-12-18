@@ -6,6 +6,7 @@ from shutil import which
 from playwright.sync_api import sync_playwright
 
 from friendly_smoke import CLOSE, GUEST, HOME, HOST, SITE, phone, season, tap
+from tools.guest_fixture import capture_events, event_counts
 
 
 def button(page, action, number=None):
@@ -51,13 +52,21 @@ def check(browser):
     assert not host.evaluate("Relay.pending()")
     guest = phone(browser, first, errors, large=True)
     assert guest.evaluate("location.hash.startsWith('#relay=') && !document.getElementById('relay')")
+    capture_events(guest)
     guest_original = start(guest, GUEST)
     button(guest, "Decline")
+    assert event_counts(guest)["invite_opened"] == 1
     assert not guest.evaluate("Relay.pending()")
+    button(guest, "Paste")
+    guest.fill("#relay-input", "#relay=invalid")
+    button(guest, "Read")
+    assert event_counts(guest)["relay_link_rejected"] == 1
+    assert event_counts(guest)["invite_opened"] == 1
     button(guest, "Paste")
     guest.fill("#relay-input", first)
     button(guest, "Read")
     button(guest, "Accept")
+    assert guest.evaluate("signals.filter(([name]) => name === 'invite_opened')") == [["invite_opened"]] * 2
     guest.reload()
     lobby(guest)
     button(guest, "Resume", 0)

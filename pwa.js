@@ -24,13 +24,20 @@
     if (installPrompt) {
       const prompt = installPrompt
       installPrompt = null
+      const current = usage.deliveryReady() && sameAudience()
+      let decision = 'failed'
       try {
         await prompt.prompt()
-        if ((await prompt.userChoice).outcome === 'accepted') markInstalled()
-        return
+        const { outcome } = await prompt.userChoice
+        if (outcome === 'accepted' || outcome === 'dismissed') decision = outcome
       } catch {
         // The browser may have withdrawn the one-time prompt.
       }
+      // The result is a browser choice. Neither acceptance nor a button
+      // press proves that the PWA was installed or subsequently opened.
+      if (current && current() && usage.deliveryReady()) usage.record('install_prompt_resolved', { decision })
+      if (decision === 'accepted') markInstalled()
+      if (decision !== 'failed') return
     }
     InviteGate.installHelp()
   }
@@ -56,7 +63,7 @@
   if (navigator.onLine) setOfflineStatus('새 버전과 오프라인 파일 확인 중…')
   else checkOffline()
   window.AppUpdates.watch({
-    version: 53, probe: 'golfer-maker:check-assets', reply: 'golfer-maker:assets',
+    version: 54, probe: 'golfer-maker:check-assets', reply: 'golfer-maker:assets',
     register: () => navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' })
       .catch(error => {
         setOfflineStatus('오프라인 파일을 받지 못했어요. 온라인에서 다시 열어 주세요.')

@@ -4,7 +4,6 @@
       "do:abandon": 1,
       "do:album": 1,
       "do:auto": 1,
-      "do:autoSwing": 1,
       "do:buy": 1,
       "do:choice": 1,
       "do:clear": 1,
@@ -36,7 +35,6 @@
       "do:shotBook": 1,
       "do:skip": 1,
       "do:studio": 1,
-      "do:textSize": 1,
       "do:tour": 3,
       "do:update": 1,
       "do:yearOffer": 1,
@@ -532,7 +530,7 @@
       "do:arenaConfirm": {"count": 1, "screen": "arena_setup", "event": "arena_reserved", "stage": "analytics/stages/duels.js", "scenario": "arena:setup"},
       "do:arenaJoin": {"count": 1, "screen": "arena_detail", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "arena:invited"},
       "do:arenaDecline": {"count": 1, "screen": "arena_detail", "event": "arena_declined", "stage": "analytics/stages/duels.js", "scenario": "arena:invited"},
-      "do:arenaCancel": {"count": 1, "screen": "arena_detail", "event": "arena_refunded", "stage": "analytics/stages/duels.js", "scenario": "arena:waiting"},
+      "do:arenaCancel": {"count": 1, "screen": "arena_detail", "event": "arena_cancelled", "stage": "analytics/stages/duels.js", "scenario": "arena:waiting"},
       "do:arenaPlay": {"count": 1, "screen": "arena_detail", "event": "tour_setup_viewed", "stage": "analytics/stages/duels.js", "scenario": "arena:play"},
       "do:arenaSubmit": {"count": 1, "screen": "arena_detail", "event": "arena_score_sent", "stage": "analytics/stages/duels.js", "scenario": "arena:unsent"},
       "do:arenaReview": {"count": 1, "screen": "arena_detail", "event": "tour_review_viewed", "stage": "analytics/stages/duels.js", "scenario": "arena:complete"},
@@ -646,6 +644,8 @@
         "event": "golfer_created"
       },
       "do:clubStore": {"count": 1, "screen": "shop", "event": "club_job_viewed", "stage": "analytics/stages/duels.js", "scenario": "store"},
+      "do:textSize": {"count": 1, "screen": "settings", "event": "setting_changed", "stage": "analytics/stages/audio.js"},
+      "do:autoSwing": {"count": 1, "screen": "settings", "event": "setting_changed", "stage": "analytics/stages/audio.js"},
       "do:musicVolume": {"count": 1, "screen": "settings", "event": "audio_preferences_changed", "stage": "analytics/stages/audio.js", "index": 0},
       "do:volume": {"count": 1, "screen": "settings", "event": "audio_preferences_changed", "stage": "analytics/stages/audio.js", "index": 0},
       "do:sound": {"count": 1, "screen": "settings", "event": "audio_preferences_changed", "stage": "analytics/stages/audio.js"},
@@ -669,6 +669,11 @@
       }
     },
     "assets/member-view.js": {
+      "id:member-season": {"count": 1, "exclude": "개인 기록 연결을 고르는 인증 양식의 값은 제외. 요청 시 guest_season_link_requested만 집계"},
+      "id:participation-retry": {"count": 1, "exclude": "참여 확인 불가 상태의 복구 전용 버튼"},
+      "id:participation-exit": {"count": 1, "exclude": "참여 확인 불가 상태에서 개인정보 문의로 나가는 경로"},
+      "handler:click": {"count": 1, "exclude": "참여 확인 중단 시 새로고침 전용 처리"},
+      "handler:cancel": {"count": 1, "exclude": "참여 확인 불가 안내를 우회하지 않도록 닫기 방지"},
       "id:member-listing": {"count": 1, "exclude": "회원가입 화면의 닉네임 공개 선택과 입력값은 분석에서 제외"},
       "do:usageInfo": {
         "count": 1,

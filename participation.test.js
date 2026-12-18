@@ -11,7 +11,7 @@ const script = name => fs.readFileSync(path.join(__dirname, 'assets', name + '.j
 // Use the real guest receipt without any network access. The Firebase login
 // and modal are local stand-ins, with a separate lifecycle for each.
 function fixture() {
-  const store = new Map()
+  const store = new Map(), books = []
   const localStorage = {
     getItem: key => store.get(key) ?? null,
     setItem: (key, value) => store.set(key, value),
@@ -35,18 +35,20 @@ function fixture() {
   const view = vm.runInNewContext(script('member-view')
     .replaceAll("import('./members-api.js')", 'backend') + '\nMemberView', {
     backend, window, document, popup, usage, localStorage,
-    $: id => id === 'consent-center' ? notice : new EventTarget(),
+    $: id => id === 'consent-center' ? notice : id === 'member-season' ? null : new EventTarget(),
     show: (_, html) => { popup.open = true; popup.html = html },
     hasSeason: false, InviteGate: { inApp: () => false },
-    guestSeason: 'season', saveKey: 'season', FriendlyView: { useAccount() {} }, CloudSeason: { recover: () => false },
+    guestSeason: 'season', saveKey: 'season', FriendlyView: { useAccount(...args) { books.push(args) } },
+    CloudSeason: { recover: () => false },
     GolferDirectory: { paintOffer() {} },
-    OnlineSync: { configured: () => true, seats: () => 0, memberKey: uid => 'rooms-' + uid },
+    OnlineSync: { configured: () => true, seats: () => 0, memberKey: uid => 'rooms-' + uid,
+      useAccount() {}, migrateSeats() {}, recoverGuest() {} },
   })
   usage.bindConsentCloud(() => null)
   const join = () => usage.choice().save({ golf: 15, baro: 0, link: false }, true)
   assert.ok(join())
   view.listen()
-  return { window, popup, notice, usage, view, backend, store, join }
+  return { window, popup, notice, usage, view, backend, store, join, books }
 }
 
 for (const step of ['member-name', 'email-verification']) {
@@ -68,6 +70,27 @@ for (const step of ['member-name', 'email-verification']) {
     assert.equal(usage.consent(), true)
   })
 }
+
+test('only provider cancellations and failures count as auth outcomes, without error text', async () => {
+  const { view, usage, backend } = fixture()
+  const events = []
+  usage.record = (...args) => events.push(args)
+  backend.errorText = () => '다시 시도'
+  for (const code of ['auth/popup-closed-by-user', 'auth/network-request-failed', null]) {
+    backend.login = async () => {
+      if (!code) return 'demo'
+      throw Object.assign(Error('private@example.test'), { code })
+    }
+    backend.getProfile = async () => { throw Error('offline') }
+    await view.open()
+    await view.actions.memberLogin()
+  }
+  assert.equal(events.filter(([name]) => name === 'auth_started').length, 3)
+  assert.deepEqual(JSON.parse(JSON.stringify(events.filter(([name]) => name === 'auth_finished'))), [
+    ['auth_finished', { outcome: 'cancelled' }],
+    ['auth_finished', { outcome: 'failed' }],
+  ])
+})
 
 test('closing login keeps the original grant only until authentication succeeds', async () => {
   const { view, usage, backend, popup, notice } = fixture()
@@ -129,6 +152,61 @@ test('offline owners need a current local member decision without enabling any s
   assert.equal(usage.consent() || usage.deliveryReady() || usage.replayEnabled() || usage.engagementEnabled(), false)
   backend.sameAccount = () => false
   assert.equal(attempt(), false)
+})
+
+test('a bare session or interrupted login without a transfer choice leaves guest records intact', async () => {
+  for (const id of ['demo', JSON.stringify({ uid: 'demo', source: null })]) {
+    const { backend, store, view, books } = fixture()
+    backend.localAccount = async () => 'demo'
+    backend.sameAccount = uid => uid === 'demo'
+    store.set('gm-session', id)
+    store.set('season', 'guest')
+    await view.prepare(() => {})
+    assert.equal(view.localOwner(), 'demo')
+    assert.equal(store.get('gm-session'), 'demo')
+    assert.equal(store.get('season'), 'guest')
+    assert.equal(store.has('season-demo'), false)
+    assert.deepEqual(books, [['demo', false]])
+  }
+})
+
+test('an interrupted v53 migration after logout cleans only the identical legacy season', async () => {
+  for (const matching of [true, false]) {
+    const { store, view, books, popup } = fixture()
+    const base = JSON.stringify({ uid: 'demo', rev: 1 })
+    store.set('gm-season-sync', base)
+    store.set('gm-season-sync-demo', base)
+    store.set('season-demo', 'private')
+    store.set('season', matching ? 'private' : 'other')
+    let started = false
+    await view.prepare(() => { started = true })
+    assert.equal(started, matching)
+    assert.equal(store.get('season-demo'), 'private')
+    assert.equal(store.get('season'), matching ? undefined : 'other')
+    assert.equal(store.has('gm-season-sync'), !matching)
+    assert.equal(store.has('gm-session'), false)
+    if (matching) assert.deepEqual(books, [['demo', false], [null]])
+    else assert.match(popup.html, /memberRetry/)
+  }
+})
+
+test('pending transfers refuse a changed guest save or a foreign revision', async () => {
+  const source = JSON.stringify({ game: { week: 3 } })
+  for (const foreign of [false, true]) {
+    const { backend, store, view, popup } = fixture()
+    backend.localAccount = async () => 'demo'
+    backend.sameAccount = uid => uid === 'demo'
+    store.set('gm-session', JSON.stringify({ uid: 'demo', source }))
+    store.set('season', foreign ? source : 'different')
+    if (foreign) store.set('gm-season-sync-demo', JSON.stringify({ uid: 'other', rev: 1 }))
+    const before = new Map(store)
+    let started = false
+    await view.prepare(() => { started = true })
+    assert.equal(started, false)
+    assert.equal(view.localOwner(), null)
+    assert.match(popup.html, /memberRetry/)
+    assert.deepEqual(store, before)
+  }
 })
 
 test('the listing milestone stays eligible while awaiting confirmation, never after dismissal', async () => {

@@ -106,8 +106,25 @@ const ProductUsage = (() => {
     const valid = value => value && validLevel(value.golf) && validLevel(value.baro) &&
       typeof value.link === 'boolean' && (!value.link || !!(value.golf && value.baro))
     const fields = ({ golf, baro, link }) => ({ golf, baro, link })
+    // A saved grant is unusable if the participant cannot review or withdraw
+    // it. Keep a failed page paused until a fresh load checks both controls
+    // and storage again. Missing/expired receipts still use the normal prompt.
+    let paused
+    function participationIssue() {
+      if (!configured || !config.participationSessionKey || paused) return paused
+      const ui = env.ConsentCenter
+      if (typeof ui?.open !== 'function' || typeof ui.pending !== 'function' || typeof ui.links !== 'function') {
+        paused = 'controls'
+      } else {
+        try {
+          const id = env.localStorage.getItem(config.participationSessionKey)
+          env.localStorage.getItem(key(validUid(id) ? id : guest))
+        } catch { paused = 'storage' }
+      }
+      return paused
+    }
     function account() {
-      if (!configured) return null
+      if (!configured || participationIssue()) return null
       try {
         const uid = currentMember()
         if (!uid && guestReady?.()) return guest
@@ -771,7 +788,15 @@ const ProductUsage = (() => {
         const promotion = name === product.marketingEvent
         if (promotion && (!pilotView || session !== pilotView || !(permission(uid) & MARKETING))) return false
         if (!authorized(uid) || !online() || (opening && opened === uid)) return false
+        const wasActive = session?.active && session.uid === uid
         const time = Date.now(), s = ensureSession(uid, time), version = revision
+        // A canvas gesture or an embedded game's message can be the first
+        // action after idle. Restore observation before dispatching it, just
+        // like a parent click. activate marks the session active synchronously.
+        if (wasActive && !s.active && !native && !opening && name !== 'session_started') {
+          activate()
+          if (!s.active || !current(s)) return false
+        }
         if (opening) opened = uid
         const props = { service, schema_version: 1, display_mode: standalone() ? 'standalone' : 'browser' }
         if (name === 'control_activated') {
@@ -907,10 +932,10 @@ const ProductUsage = (() => {
       void usage.record('control_activated', control)
     }
     const consent = () => !!permission(account())
-    const usage = { configured, available: () => !!account(), isGuest: () => account() === guest,
+    const usage = { configured, participationIssue, available: () => !!account(), isGuest: () => account() === guest,
       // Read-only for offline play. Never use a local owner as a sender,
       // create a consent draft for them, or start any SDK without account().
-      localParticipation: uid => configured && validUid(uid) && permission(uid) === pilot,
+      localParticipation: uid => configured && !participationIssue() && validUid(uid) && permission(uid) === pilot,
       isEnabled: consent, consent, deliveryReady: () => online() && authorized(account()),
       replayEnabled: () => !!(permission(account()) & REPLAY),
       engagementEnabled: () => !!(permission(account()) & ENGAGE), setEngagement,

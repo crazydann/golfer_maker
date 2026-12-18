@@ -569,6 +569,121 @@ def competition_replay(page, receiver):
     print(SERVICE, "verified personal stats, rivals, discovery, ghost and arena masking with readable controls")
 
 
+def golf_participation_recovery(browser):
+    """Exercise the production entry point with real consent UI and only local routes."""
+    saved = None
+    for fault in ("controls", "storage", "returning", "network"):
+        context = browser.new_context(service_workers="block", viewport={"width": 360, "height": 740},
+                                      has_touch=True, is_mobile=True, storage_state=saved if fault == "returning" else None)
+        receiver = Receiver(guest=True, capture_guest=True)
+        context.route("**/*", receiver.intercept)
+        context.route_web_socket("**/*", lambda socket: socket.close())
+        page = context.new_page()
+        page.on("pageerror", lambda error: receiver.errors.append(str(error)))
+        if fault in ("controls", "returning"):
+            page.route("**/vendor/amplitude/consent.js", lambda route: route.abort(), times=1)
+        elif fault == "storage":
+            page.add_init_script("""if (window === top && !sessionStorage.retry) {
+                sessionStorage.retry = 'yes'
+                Object.defineProperty(window, 'localStorage', {
+                    get() { throw new DOMException('Storage unavailable', 'SecurityError') }
+                })
+            }""")
+        else:
+            page.route("**/*.amplitude.com/**", lambda route: route.abort())
+        page.goto(ORIGIN + SCOPE)
+        ui = ConsentForm(page)
+        if fault != "network":
+            paused = page.locator("#participation-recovery[open]")
+            paused.wait_for()
+            page.evaluate("document.documentElement.style.fontSize = '140%'")
+            page.keyboard.press("Escape")
+            assert paused.evaluate("el => el.matches(':modal.amp-private') && el.scrollWidth <= el.clientWidth")
+            assert not page.locator("[data-do=begin], #schedule [data-do=training]").count()
+            assert not page.evaluate("usage.consent() || usage.deliveryReady() || usage.replayEnabled() || usage.engagementEnabled()")
+            assert paused.locator("#participation-exit").get_attribute("href") == "vendor/amplitude/privacy.html#rights"
+            page.evaluate(RETURN)
+            page.wait_for_timeout(300)
+            assert not receiver.calls and not receiver.errors, (fault, receiver.calls, receiver.errors)
+            with page.expect_navigation():
+                page.tap("#participation-retry")
+        if fault != "returning":
+            ui.check_unselected()
+            assert not receiver.calls
+            ui.save()
+        if fault == "controls":
+            saved = context.storage_state()
+        assert page.evaluate("usage.consent()")
+        if fault != "network":
+            until(page, lambda: receiver.properties("replay_started"), "Missing Replay after recovery")
+            assert len(receiver.properties("service_opened")) == 1 and not receiver.properties("control_activated")
+        page.tap("[data-do=begin]")
+        page.locator("#schedule [data-do=training]").wait_for()
+        if fault == "returning":
+            ui.open_settings()
+            ui.check_settings()
+            ui.decline()
+            assert not page.evaluate("usage.consent() || usage.deliveryReady()")
+        assert not receiver.errors, (fault, receiver.errors)
+        context.close()
+    print(SERVICE, "verified participation recovery, returning guest withdrawal and analytics outage")
+
+
+def golf_member_welcome(browser):
+    """A separate guest season reloads into a new account before member consent."""
+    context = browser.new_context(service_workers="block", viewport={"width": 360, "height": 740},
+                                  has_touch=True, is_mobile=True, reduced_motion="reduce")
+    receiver = Receiver()
+    context.route("**/*", receiver.intercept)
+    context.route_web_socket("**/*", lambda socket: socket.close())
+    page = context.new_page()
+    page.on("pageerror", lambda error: receiver.errors.append(str(error)))
+    # Keep production identity and consent binding. Replace only Firebase.
+    page.route("**/assets/portfolio.js", lambda route: route.fulfill(path=ROOT / "assets/portfolio.js"))
+    page.route("**/assets/arena-api.js", lambda route: route.fulfill(
+        content_type="text/javascript", body="export const touchDirectory = async () => true"))
+    page.route("**/assets/members-api.js", lambda route: route.fulfill(content_type="text/javascript", body="""
+        export const ready = async () => localStorage.getItem('gm-session'), localAccount = ready
+        export const sameAccount = uid => uid === localStorage.getItem('gm-session'), verifiedMember = sameAccount
+        export const verifiedEmail = uid => sameAccount(uid) ? 'verified+profile@example.test' : null
+        export const getProfile = async uid => ({uid, nickname:'테스트', number:'12345678', changes:0, accepts:true})
+        export const readSave = async () => null, watchSocial = () => () => {}
+        export const readConsent = async () => JSON.parse(sessionStorage.receipt || 'null')
+        export async function saveConsent(head, value, since) {
+            await new Promise(resolve => { window.confirmReceipt = resolve })
+            const receipt = { ...value, since, revision: head + 1, time: Date.now() }
+            sessionStorage.receipt = JSON.stringify(receipt)
+            return receipt
+        }
+    """))
+    page.add_init_script("""if (window === top && !localStorage.getItem('gm-session')) {
+        const uid = %s
+        localStorage.setItem('gm-session', uid)
+        sessionStorage.setItem('gm-welcome', JSON.stringify({uid, at: Date.now()}))
+    }""" % json.dumps(MEMBER))
+    page.goto(ORIGIN + SCOPE)
+    ui = ConsentForm(page)
+    page.wait_for_function("MemberView.profile() && !MemberView.updating()")
+    assert not page.locator("#popup[open]").count(), "Welcome card obscured required member consent"
+    ui.check_unselected()
+    assert not receiver.calls
+    ui.save()
+    page.wait_for_function("typeof window.confirmReceipt === 'function'")
+    page.locator("#popup[open] .member-welcome").wait_for()
+    assert not page.evaluate("usage.deliveryReady()") and not receiver.calls
+    page.evaluate("window.confirmReceipt()")
+    until(page, lambda: receiver.properties("membership_activated") and receiver.properties("member_card_viewed"),
+          "Missing verified welcome")
+    page.reload()
+    until(page, lambda: len(receiver.properties("service_opened")) >= 2, "Member did not resume")
+    page.wait_for_function("MemberView.profile() && !MemberView.updating()")
+    assert not page.locator("#popup[open] .member-welcome").count()
+    assert len(receiver.properties("membership_activated")) == len(receiver.properties("member_card_viewed")) == 1
+    assert not receiver.properties("membership_created") and not receiver.errors, receiver.errors
+    context.close()
+    print(SERVICE, "verified member consent before welcome, delayed receipt and one activation across reload")
+
+
 def guest_entry(browser, query="", standalone=False):
     # Follow a real first visit from the public route. No patched identity or SDK
     # hooks, and the receiver terminates every request locally.
@@ -869,6 +984,9 @@ if __name__ == "__main__":
         chromium = pw.chromium.launch(executable_path=which("google-chrome") or which("chromium"),
                                       args=["--host-resolver-rules=MAP * ~NOTFOUND"])
         try:
+            if GOLF:
+                golf_participation_recovery(chromium)
+                golf_member_welcome(chromium)
             heatmaps(chromium)
             heatmaps(chromium, short=True)
             guest_entry(chromium)

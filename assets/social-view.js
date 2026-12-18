@@ -683,7 +683,7 @@ const SocialView = (() => {
         </div>
         <section class="rival-share">
           <b>친구끼리 실력 비교</b>
-          <small>기본 능력치 4개와 최근 정규 18홀 최대 10경기의 경기 수, 평균 타수, 그린 적중률, 홀당 퍼트를 친구에게만 공개해요. 새 기록을 반영하려면 공유를 중지한 뒤 다시 공유하세요.</small>
+          <small>기본 능력치 4개와 최근 정규 18홀 최대 10경기의 경기 수, 평균 타수, 그린 적중률, 홀당 퍼트를 친구에게만 공개해요. 온라인 경기는 결과가 확정된 뒤에만 포함해요. 새 기록을 반영하려면 공유를 중지한 뒤 다시 공유하세요.</small>
           <button class="secondary" data-do="arenaShareStats" disabled>공유 설정 확인 중</button>
         </section>`}`, roomId ? '' : lobby)
     drawList()

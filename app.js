@@ -790,6 +790,17 @@ function records() {
       back(),
   )
 }
+function saveToggle(key, enabled, setting, warning) {
+  const option = enabled ? 'on' : 'off'
+  try {
+    localStorage.setItem(key, option)
+  } catch {
+    usage.record('setting_save_failed')
+    return toast(warning)
+  }
+  usage.record('setting_changed', { setting_id: setting, option_id: option })
+}
+
 function settings() {
   const levels = ['끔', '작게', '보통', '크게']
   show(
@@ -1434,11 +1445,7 @@ const actions = {
   conclude: end,
   textSize: () => {
     const large = document.documentElement.classList.toggle('large')
-    try {
-      localStorage.setItem(fontKey, large ? 'on' : 'off')
-    } catch {
-      toast('글자 크기는 이번 실행에만 적용됩니다.')
-    }
+    saveToggle(fontKey, large, 'large_text', '글자 크기는 이번 실행에만 적용됩니다.')
     settings()
     popup.querySelector('[data-do=textSize]').focus()
   },
@@ -1548,11 +1555,7 @@ const actions = {
   skip: finishSwing,
   autoSwing: () => {
     autoSwing = !autoSwing
-    try {
-      localStorage.setItem(swingKey, autoSwing ? 'on' : 'off')
-    } catch {
-      toast('이 설정은 앱을 닫을 때까지 유지돼요.')
-    }
+    saveToggle(swingKey, autoSwing, 'auto_swing', '이 설정은 앱을 닫을 때까지 유지돼요.')
     settings()
     popup.querySelector('[data-do=autoSwing]')?.focus()
   },
@@ -1740,6 +1743,20 @@ function choices(field, label) {
     .join('')}</div>`
 }
 
+// The first render usually precedes participation. Measure the current,
+// uncovered draft once, without queueing anything from before the grant.
+function creatorViewed() {
+  if (!creating || document.hidden || document.querySelector('dialog[open]')) return
+  const view = $('creator').firstElementChild
+  if (!view || $('creator').hidden || seenMilestones.has(view) || !usage.deliveryReady()) return
+  seenMilestones.add(view)
+  usage.record('creator_viewed')
+}
+window.addEventListener('consentchange', creatorViewed)
+window.addEventListener('online', creatorViewed)
+document.addEventListener('visibilitychange', creatorViewed)
+document.addEventListener('close', creatorViewed, true)
+
 function openCreator(mode) {
   if (mode === 'replace' && Arena.beforeRestart()) return
   Induction.reset()
@@ -1830,7 +1847,7 @@ function openCreator(mode) {
   Induction.prefill(MemberView.profile()?.nickname)
   drawPlayer()
   scrollToStart()
-  if (!document.hidden) usage.record('creator_viewed')
+  requestAnimationFrame(creatorViewed)
 }
 
 function drawPlayer() {
@@ -1914,6 +1931,7 @@ function requestStart() {
 function startSeason() {
   if (creating === 'replace' && (staleSeason() || Arena.unsettled())) return location.reload()
   const nextYear = state.phase === 'end' && creating === 'replace'
+  const newGolfer = creating !== 'legacy'
   Routine.reset(true)
   if (creating === 'legacy') {
     state.player = g.normalizePlayer(draft)
@@ -1928,19 +1946,21 @@ function startSeason() {
     if (draftGoal) Journey.choose(state, draftGoal)
     Induction.apply(state)
     if (lesson) state.lesson = lesson
-    usage.record('golfer_created')
   }
   creating = null
   hasSeason = true
   line = 0
-  if (refresh() && nextYear) nextSeasonStarted()
+  const saved = save()
+  if (saved && newGolfer) usage.record('golfer_created')
+  renderCareer()
+  if (saved && nextYear) nextSeasonStarted()
   scrollToStart()
 }
 
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) GolferDirectory.paintOffer()
 })
-MemberView.prepare(() => {
+if (!MemberView.pauseIfUnavailable()) MemberView.prepare(() => {
   readSeason()
   if (hasSeason) renderCareer()
   else openCreator('new')

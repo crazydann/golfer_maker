@@ -75,6 +75,13 @@ const CloudSeason = (() => {
     const rooms = book === null ? [] : JSON.parse(book)
     if (JSON.parse(revision)?.uid !== uid || !games.valid(rooms) ||
         rooms.some(room => room.uid !== uid)) throw Error('identity')
+    // First restore on this device can follow a same-UID seat migration
+    // without importing the guest's season. Keep those seats in the active
+    // book. Explicitly replacing an existing golfer still replaces both.
+    if (season === null && rooms.length) {
+      const merged = games.mergeSeats(uid, JSON.parse(next.book), rooms)
+      next = { ...next, book: JSON.stringify(merged) }
+    }
     checkedWrite(storage, journal(uid), JSON.stringify({ uid, season, book, revision }))
     try {
       for (const [field, key] of Object.entries(keys)) checkedWrite(storage, key, next[field])

@@ -28,11 +28,16 @@ const payloads = {
     club_caddie_changed: '{ caddie_change: action.slice(7) }',
     club_equipment_changed: '{ equipment_change: change }',
   },
+  'pwa.js': { install_prompt_resolved: '{ decision }' },
   'app.js': {
+    setting_changed: '{ setting_id: setting, option_id: option }',
     shot_setup_changed: 'setup', tour_setup_changed: 'setup',
     shot_setup_cancelled: 'shotControl(control, method, tour)',
     match_hole_played: 'match', match_result_viewed: 'result',
     audio_preferences_changed: '{ audio_channel: channel, audio_level: setting }',
+  },
+  'assets/member-view.js': {
+    auth_finished: "{ outcome: cancelled ? 'cancelled' : 'failed' }",
   },
   'assets/online-view.js': {
     online_filter_selected: '{ room_filter: filter }',
@@ -94,6 +99,8 @@ export function validate({events, properties, components, actual, baseline, chan
   check(['golfer-maker','baro-align'].includes(service) && project === 'mk-demo-' + service, 'Wrong destination')
   const defined = properties.defined
   const contracts = service === 'golfer-maker' ? {
+    setting_changed: ['setting_id', 'option_id'], install_prompt_resolved: ['decision'],
+    auth_finished: ['outcome'],
     club_job_viewed: ['job_area'], club_job_action: ['job_control'], club_job_feedback: ['job_kind'],
     club_job_started: ['job_kind'], club_job_cancelled: ['job_kind'], club_job_completed: ['job_kind', 'job_reward'],
     club_caddie_changed: ['caddie_change'], club_equipment_changed: ['equipment_change'],
@@ -110,6 +117,9 @@ export function validate({events, properties, components, actual, baseline, chan
     tour_shot_played: ['half', 'hole_index', 'par', 'shot_route'], tour_putt_played: ['half', 'hole_index', 'putt_mode'], tour_comparison_viewed: ['result_band'],
   } : {}
   const allowed = {
+    setting_id: ['large_text', 'auto_swing'], option_id: ['on', 'off'],
+    decision: ['accepted', 'dismissed', 'failed'],
+    outcome: ['cancelled', 'failed'],
     job_area: ['work', 'golf', 'fit', 'store', 'log', 'play', 'result', 'up', 'item'],
     job_kind: ['picker', 'wedge', 'cafe', 'drive', 'putt', 'hole'],
     job_reward: ['paid', 'free'],

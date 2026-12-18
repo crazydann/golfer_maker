@@ -50,10 +50,13 @@ const GolfPortfolio = (() => {
     adjustment_reversed: [false, true],
   }
   const product = {
-    version: '53.0',
+    version: '54.0',
     service: 'golfer-maker', path: '/golfer_maker/',
     marketingEvent: 'pilot_training_home_viewed',
     eventOptions: {
+      setting_changed: { setting_id: ['large_text', 'auto_swing'], option_id: ['on', 'off'] },
+      install_prompt_resolved: { decision: ['accepted', 'dismissed', 'failed'] },
+      auth_finished: { outcome: ['cancelled', 'failed'] },
       ghost_settled: { result_band: ['win', 'tie', 'loss'] },
       arena_settled: { result_band: ['win', 'tie', 'loss'] },
       club_job_viewed: { job_area: jobAreas },
@@ -103,12 +106,13 @@ const GolfPortfolio = (() => {
       golfer_profile_published golfer_profile_hidden golfer_publish_failed golfer_quick_suggested golfer_comparison_viewed golfer_invited
       ghost_hub_viewed ghost_result_viewed ghost_settled ghost_reward_claimed ghost_save_failed
       arena_reserved arena_refunded arena_settled weekly_reward_claimed arena_save_failed
-      arena_invited arena_matched arena_declined arena_score_sent arena_sync_failed arena_stats_shared arena_stats_hidden
+      arena_invited arena_matched arena_declined arena_cancelled arena_score_sent arena_sync_failed arena_stats_shared arena_stats_hidden
       club_job_viewed club_job_action club_job_feedback club_job_started club_job_completed club_job_cancelled
       club_caddie_changed club_equipment_changed club_job_load_failed club_job_save_failed
       audio_preferences_changed audio_preferences_failed
       pilot_training_home_viewed match_turn_viewed rivalry_turn_viewed match_turn_rematch_sent session_resumed screen_viewed control_activated
-      standalone_opened auth_screen_viewed auth_started member_card_viewed cloud_save_failed cloud_save_started
+      setting_changed setting_save_failed install_prompt_viewed install_prompt_resolved
+      standalone_opened auth_screen_viewed auth_started auth_finished guest_season_link_requested member_card_viewed cloud_save_failed cloud_save_started
       cloud_save_finished restore_finished guest_match_warning_viewed guest_match_login_continued
       guest_match_login_cancelled creator_viewed golfer_option_changed coaching_step_completed
       coaching_plan_chosen golfer_created intro_mission_completed intro_reward_claimed opportunity_selected
@@ -137,7 +141,7 @@ const GolfPortfolio = (() => {
       field_save_failed field_snapshot_saved field_session_started field_session_cancelled
       online_filter_selected online_status_viewed online_round_completed score_sync_finished leaderboard_viewed golfer_creation_cancelled season_save_failed
       practice_load_failed share_cancelled share_failed friend_relation_failed link_round_created
-      link_round_joined match_entry_failed match_invitation_failed score_sync_failed screen_exited
+      link_round_joined match_entry_failed match_save_failed match_invitation_failed score_sync_failed screen_exited
       client_error_observed`.split(/\s+/)),
     actions: new Set(`data:aim data:club data:quick-club data:step data:retake data:shape do:abandon do:album do:answer do:applyPreset do:auto do:autoSwing
       do:playerStats do:statsPreview do:toSlot do:socialPin do:socialFilter do:socialRecent
@@ -237,7 +241,7 @@ const GolfPortfolio = (() => {
     }
     const guestReady = () => MemberView.isGuest() && !localStorage.getItem('gm-session')
     const verifiedEmail = uid => MemberView.profile()?.uid === uid ? MemberView.api()?.verifiedEmail(uid) : null
-    return create(config, currentMember, window, guestReady, verifiedEmail)
+    return create({ ...config, participationSessionKey: 'gm-session' }, currentMember, window, guestReady, verifiedEmail)
   }
   return { start, create, clubJob, userId: client.userId, config }
 })()

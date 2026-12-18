@@ -26,23 +26,28 @@ const OnlineSync = (() => {
   const subscriptions = new Map()
   const list = 'list'
 
+  function unpack(raw) {
+    const data = raw === null ? [] : JSON.parse(raw)
+    // While reserving a seat, the golfer and the book are one atomic
+    // storage write. Only confirmed seats are available for play.
+    const rooms = Array.isArray(data) ? data : data.rooms
+    const draft = Array.isArray(data) ? null : data.joining
+    if (!B.valid(rooms) || (draft != null && !B.validDraft(rooms, draft))) throw Error('storage')
+    return { rooms, draft }
+  }
+  function blockBook() {
+    book = []
+    joining = null
+    broken = true
+  }
   function load() {
     try {
       saved = localStorage.getItem(key)
-      const data = saved === null ? [] : JSON.parse(saved)
-      // While reserving a seat, the golfer and the book are one atomic
-      // storage write. Only confirmed seats are available for play.
-      const rooms = Array.isArray(data) ? data : data.rooms
-      const draft = Array.isArray(data) ? null : data.joining
-      if (!B.valid(rooms) || (draft && !B.validDraft(rooms, draft))) throw Error('storage')
+      const { rooms, draft } = unpack(saved)
       book = rooms
       joining = draft
       broken = false
-    } catch {
-      book = []
-      joining = null
-      broken = true
-    }
+    } catch { blockBook() }
   }
   load()
 
@@ -59,6 +64,59 @@ const OnlineSync = (() => {
     Number(joining?.uid === uid)
   const stored = (rooms, draft) => JSON.stringify(draft ? { rooms, joining: draft } : rooms)
 
+  // Read both slots on every attempt. Either a guest or a member slot can
+  // already be open in memory when a previous move is being resumed.
+  function migrateSeats(uid) {
+    if (reserving) throw Error('pending')
+    const source = localStorage.getItem(guestKey)
+    if (source === null) return
+    // Keep the entire damaged guest slot unreadable, including any rows
+    // cached before the damage. It cannot block an independent member book.
+    // Storage access errors and conflicts with a valid source still propagate.
+    let guest
+    try { guest = unpack(source) } catch {
+      if (key === guestKey) blockBook()
+      return
+    }
+    const { rooms, draft } = guest
+    const mine = rooms.filter(e => e.uid === uid)
+    const pending = draft?.uid === uid ? draft : null
+    if (!mine.length && !pending) return
+    if (localStorage.getItem(CloudSeason.journal(uid)) !== null) throw Error('conflict')
+    const destination = memberKey(uid), previous = localStorage.getItem(destination)
+    const target = unpack(previous)
+    const merged = B.mergeSeats(uid, target.rooms, mine)
+    if (target.draft && target.draft.uid !== uid) throw Error('identity')
+    if (pending && target.draft && JSON.stringify(pending) !== JSON.stringify(target.draft)) throw Error('conflict')
+    const nextDraft = pending || target.draft
+    if (nextDraft && !B.validDraft(merged, nextDraft)) throw Error('conflict')
+    const next = stored(merged, nextDraft)
+    const rest = rooms.filter(e => e.uid !== uid), other = pending ? null : draft
+    const remaining = rest.length || other ? stored(rest, other) : null
+    if (localStorage.getItem(destination) !== previous) throw Error('conflict')
+    if (next !== previous) localStorage.setItem(destination, next)
+    if (localStorage.getItem(destination) !== next || localStorage.getItem(guestKey) !== source)
+      throw Error('conflict')
+    if (remaining === null) localStorage.removeItem(guestKey)
+    else localStorage.setItem(guestKey, remaining)
+    if (localStorage.getItem(guestKey) !== remaining) throw Error('storage')
+    if (key === guestKey || key === destination) load()
+  }
+
+  // v53 could persist a member revision and sign out before moving that
+  // member's seats. Do not present them in the next guest's lobby.
+  function recoverGuest() {
+    if (account || broken) return
+    const owners = new Set(book.map(e => e.uid))
+    if (joining) owners.add(joining.uid)
+    for (const uid of owners) {
+      const marker = localStorage.getItem('gm-season-sync-' + uid)
+      if (marker === null) continue
+      if (JSON.parse(marker)?.uid !== uid) throw Error('identity')
+      migrateSeats(uid)
+    }
+  }
+
   function useAccount(uid) {
     if (reserving) throw Error('pending')
     connection = null
@@ -73,17 +131,7 @@ const OnlineSync = (() => {
     // A guest who links an account keeps the seats claimed with that UID.
     // Entries from an earlier anonymous user stay in the guest book and
     // never block the rest from moving.
-    if (!account && uid && !broken && !localStorage.getItem(destination)) {
-      const mine = book.filter(e => e.uid === uid)
-      const draft = joining?.uid === uid ? joining : null
-      if (mine.length || draft) {
-        const rest = book.filter(e => e.uid !== uid)
-        const other = draft ? null : joining
-        localStorage.setItem(destination, stored(mine, draft))
-        if (rest.length || other) localStorage.setItem(guestKey, stored(rest, other))
-        else localStorage.removeItem(guestKey)
-      }
-    }
+    if (!account && uid && !broken && !localStorage.getItem(destination)) migrateSeats(uid)
     account = uid
     key = destination
     problems.clear()
@@ -190,14 +238,24 @@ const OnlineSync = (() => {
   }
   async function enter(state, invitation) {
     const current = sameAudience()
+    let confirmed = false
     try {
-      return await reserve(state, invitation, current)
+      return await reserve(state, invitation, () => {
+        if (current()) {
+          if (invitation) usage.record('match_joined')
+          else usage.record('match_created')
+        }
+        confirmed = true
+      })
     } catch (error) {
-      if (current()) usage.record('match_entry_failed')
+      if (current()) {
+        if (confirmed) usage.record('match_save_failed')
+        else usage.record('match_entry_failed')
+      }
       throw error
     }
   }
-  async function reserve(state, invitation, audience) {
+  async function reserve(state, invitation, onConfirmed) {
     const api = await client()
     const restored = await recover(api)
     if (!invitation && restored?.me.id === 1) return restored
@@ -233,11 +291,8 @@ const OnlineSync = (() => {
           return { version: 1, host: uid, course, players: entry.players, closed: false }
         })
       }
-      // Only count a transaction once, outside Firebase's retryable callback.
-      if (audience()) {
-        if (invitation) usage.record('match_joined')
-        else usage.record('match_created')
-      }
+      // The server accepted the seat. A failed device write leaves a recoverable draft.
+      onConfirmed()
       return confirm(entry)
     } finally { reserving = false }
   }
@@ -409,7 +464,7 @@ const OnlineSync = (() => {
   }
 
   return {
-    setup, useAccount, memberKey, checkedRooms, listen, rememberLink, byToken, preview, enter, closeInvites, play, watch, leave, refresh, errorText, seats,
+    setup, useAccount, migrateSeats, recoverGuest, memberKey, checkedRooms, listen, rememberLink, byToken, preview, enter, closeInvites, play, watch, leave, refresh, errorText, seats,
     reloadMember(uid) { if (uid && account === uid) load() },
     owner: () => account, rooms: () => book, problem: id => problems.get(id),
     hasReservation: () => !!joining || reserving || !!recovery || sends.size > 0 || broken,

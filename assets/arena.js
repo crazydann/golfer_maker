@@ -44,21 +44,21 @@ const Arena = (() => {
     })
   }
   const visible = id => ownRows().find(r => r.id === id)
-  function cards(settledOnly = false) {
+  // A one-round average reveals the exact score. Both shared snapshots
+  // require a confirmed result, even when the member has already submitted.
+  function cards({ includeUnsettled = false } = {}) {
     let practice = []
     try {
       const key = TourBook.storageKey(account(), localStorage.getItem('gm-session'))
       practice = TourBook.read(localStorage, key).rows.map(entry => entry.round)
     } catch { /* A damaged local practice shelf must not overwrite a scorecard. */ }
-    const settled = settledOnly && new Set(ownRows().filter(r => r.status === 'complete').map(r => r.id))
+    const settled = !includeUnsettled && new Set(ownRows().filter(r => r.status === 'complete').map(r => r.id))
     const league = rooms().filter(r => r.done.includes(account()) &&
       (!settled || settled.has(r.id))).map(r => B.card(r, account()))
     return [...practice, ...league].filter(Boolean).sort((a, b) => b.day - a.day)
   }
-  const stats = () => B.stats(state.stats, cards())
-  // Only completed, revealed rounds may contribute to the public snapshot.
   function personal() {
-    const rounds = cards(true).filter(r => !r.daily && TourMatch.done(r))
+    const rounds = cards().filter(r => !r.daily && TourMatch.done(r))
     const summary = B.stats(state.stats, rounds)
     const recent = ownRows().filter(r => r.result).sort((a, b) => b.ends - a.ends)
     const latest = rounds[0]
@@ -164,7 +164,7 @@ const Arena = (() => {
       if (other) comparison = { uid: other, value: publicStats(opponent) }
       else comparison = null
       shared = !!self
-      localStats = publicStats(stats())
+      localStats = publicStats(B.stats(state.stats, cards({ includeUnsettled: true })))
       settle(uid, rejected)
       syncError = null
       schedule()
@@ -403,7 +403,7 @@ const Arena = (() => {
   }
   function shareStats() {
     if (shared == null || !ready(owner)) return
-    const value = shared ? null : stats()
+    const value = shared ? null : B.stats(state.stats, cards())
     return run(async (api, uid) => {
       await api.shareStats(uid, value)
       if (!ready(uid)) return
@@ -413,8 +413,10 @@ const Arena = (() => {
   }
   const useId = fn => (_, __, id) => fn(id)
   const respond = (id, cancel) => run(async (api, uid) => {
-    if (cancel) await api.cancel(uid, id)
-    else {
+    if (cancel) {
+      await api.cancel(uid, id)
+      if (ready(uid)) usage.record('arena_cancelled')
+    } else {
       await api.decline(uid, id)
       if (ready(uid)) usage.record('arena_declined')
     }

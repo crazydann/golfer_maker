@@ -102,8 +102,10 @@ def check(browser):
 
     page = handset(browser, errors, IOS)
     page.goto(SITE)
+    capture_events(page)
     tap(page, "#install")
     page.locator("dialog .install-steps").filter(has_text="Safari").wait_for()
+    page.wait_for_function("() => signals.some(([event]) => event === 'install_prompt_viewed')")
     tap(page, "dialog .dialog-head [data-do=close]")
     tap(page, "#creator [data-do=begin]")
     before = page.evaluate("localStorage.getItem(saveKey)")
@@ -111,9 +113,13 @@ def check(browser):
     tap(page, "dialog [data-do=friendStart]")
     for hole in (1, 2, 3):
         tap(page, f'#friend-tee[data-hole="{hole}"] [data-do=friendPlay][data-n="0"]')
+    assert event_counts(page)["install_prompt_viewed"] == 1
     tap(page, "#friend-board [data-do=install]")
     page.locator("#friend-board .gate-install .install-steps").filter(has_text="Safari").wait_for()
+    page.wait_for_function("() => signals.filter(([event]) => event === 'install_prompt_viewed').length === 2")
     tap(page, "#friend-board [data-do=gateLater]")
+    assert event_counts(page)["install_prompt_viewed"] == 2
+    assert not event_counts(page)["install_prompt_resolved"]
     assert not page.locator("#friend-board .gate-install").count()
     assert page.locator("#friend-board [data-do=friendShare]").is_visible()
     assert page.evaluate("localStorage.getItem(saveKey)") == before
@@ -123,21 +129,47 @@ def check(browser):
 
     page = handset(browser, errors, ANDROID)
     page.goto(SITE)
+    capture_events(page)
     tap(page, "#install")
     page.locator("dialog .install-steps").filter(has_text="Chrome").wait_for()
+    page.wait_for_function("() => signals.some(([event]) => event === 'install_prompt_viewed')")
     tap(page, "dialog .dialog-head [data-do=close]")
     # Simulate browser support. No prompt fires until the user asks for it.
     page.evaluate("""() => {
         window.prompts = 0
-        const e = new Event('beforeinstallprompt', {cancelable:true})
-        e.prompt = async () => { window.prompts++ }
-        e.userChoice = Promise.resolve({outcome:'accepted'})
-        window.dispatchEvent(e)
+        window.offer = outcome => {
+            const e = new Event('beforeinstallprompt', {cancelable:true})
+            e.prompt = async () => {
+                window.prompts++
+                if (outcome === 'failed') throw Error('withdrawn')
+            }
+            e.userChoice = outcome ? Promise.resolve({outcome, platform:'not-collected'})
+                : new Promise(resolve => { window.finish = resolve })
+            window.dispatchEvent(e)
+        }
+        offer('dismissed')
     }""")
     assert page.evaluate("window.prompts") == 0
     tap(page, "#install")
+    assert not page.locator("dialog[open]").count()
+    page.evaluate("offer('failed')")
+    tap(page, "#install")
+    page.wait_for_function("() => signals.filter(([event]) => event === 'install_prompt_viewed').length === 2")
+    tap(page, "dialog .dialog-head [data-do=close]")
+    page.evaluate("offer()")
+    tap(page, "#install")
+    page.evaluate("""() => {
+        usage.deliveryReady = () => false
+        finish({outcome:'dismissed'})
+    }""")
+    page.evaluate("() => { usage.deliveryReady = () => true; offer('accepted') }")
+    tap(page, "#install")
     page.locator("#install").wait_for(state="hidden")
-    assert page.evaluate("window.prompts") == 1
+    assert page.evaluate("window.prompts") == 4
+    assert event_counts(page)["install_prompt_viewed"] == 2
+    assert page.evaluate("signals.filter(([event]) => event === 'install_prompt_resolved')") == [
+        ["install_prompt_resolved", {"decision": value}] for value in ("dismissed", "failed", "accepted")
+    ]
     assert page.evaluate("InviteGate.afterMatch()") == ""
     page.close()
 

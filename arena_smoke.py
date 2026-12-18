@@ -8,7 +8,8 @@ from tools.guest_fixture import guest_page
 # Stand in for the Firestore module only. Rules and the real SDK are exercised
 # separately in the Firebase Emulator Suite. Both phones use the production engine.
 TRANSPORT = """
-export const stats = async () => null
+export const stats = async (uid, other) => uid === other ? window.sharedStats ?? null : null
+export const shareStats = async (uid, value) => { window.sharedStats = value }
 export const list = (uid,w) => exchange('list',uid,w)
 export const create = (uid,id,to='') => exchange('create',uid,id,to)
 export const join = (uid,id) => exchange('join',uid,id)
@@ -18,7 +19,7 @@ export const enterWeek = async (uid,w) => {
     })
     return exchange('week',uid,w)
 }
-export const cancel = (uid,id) => exchange('cancel',uid,id)
+export const cancel = (uid,id) => window.denyCancel ? Promise.reject({code:'permission-denied'}) : exchange('cancel',uid,id)
 export const decline = (uid,id) => exchange('decline',uid,id)
 export const submit = (uid,id,card) => exchange('submit',uid,id,card)
 """
@@ -120,6 +121,27 @@ def check(browser):
     def block(p, sender):
         p.evaluate("from => roster(from ? [{from,pair:['alice','bob'],status:'blocked'}] : [])", sender)
 
+    def friend_snapshot(local_rounds, *eligible_cards):
+        # Read the actual outbound payload, independently of the comparison
+        # shown to the owner. Never publish on refresh or attach metrics to events.
+        a.evaluate("actions.social()")
+        button = a.locator('#social [data-do=arenaShareStats]:enabled')
+        button.wait_for()
+        assert a.evaluate('window.sharedStats ?? null') is None
+        assert a.evaluate("Arena.rival('bob').mine.rounds") == local_rounds
+        assert a.evaluate("Arena.personal().rounds") == len(eligible_cards)
+        expected = a.evaluate("cards => ArenaBook.stats(state.stats, cards.map(TourBook.decode))", eligible_cards)
+        events = "signals.filter(([e])=>e==='arena_stats_shared'||e==='arena_stats_hidden')"
+        count = len(a.evaluate(events))
+        tap(a, 'arenaShareStats')
+        button.filter(has_text='공유 중지하기').wait_for()
+        assert a.evaluate('window.sharedStats') == expected
+        tap(a, 'arenaShareStats')
+        button.filter(has_text='친구에게 내 기록 공유').wait_for()
+        assert a.evaluate('window.sharedStats') is None
+        assert a.evaluate(events)[count:] == [['arena_stats_shared', None], ['arena_stats_hidden', None]]
+        lobby(a)
+
     def play(p, count):
         p.evaluate("""count => {
             for (let i = 0; i < count; i++) {
@@ -153,6 +175,7 @@ def check(browser):
     assert a.evaluate('TourView.current()') == saved
     play(a, 16)
     assert '제출 완료' in detail(a) and balance(a) == 1197
+    friend_snapshot(1)
 
     attach(b, 'bob')
     block(b, 'alice')
@@ -195,6 +218,9 @@ def check(browser):
     lobby(a)
     assert a.evaluate("signals.filter(([e])=>e==='arena_settled').length") == 1
     assert b.evaluate("signals.filter(([e])=>e==='arena_score_sent').length") == 1
+    duel = next(iter(games.values()))
+    own_card = duel['cards']['alice']
+    friend_snapshot(1, own_card)
     base = balance(a)
     a.evaluate("actions.arenaFriend(0,0,'bob')")
     tap(a, 'arenaConfirm')
@@ -216,13 +242,21 @@ def check(browser):
     b.locator('[data-do=arenaDetail]').filter(has_text='받은 초대').tap()
     tap(b, 'arenaDecline')
     b.locator('[data-do=arenaPublic]').wait_for()
+    responses = "signals.filter(([e])=>e==='arena_declined'||e==='arena_cancelled')"
+    assert b.evaluate(responses) == [['arena_declined', None]]
     lobby(a)
-    assert balance(a) == base
+    assert balance(a) == base and not a.evaluate(responses)
     tap(a, 'arenaPublic')
     tap(a, 'arenaConfirm')
+    a.evaluate("window.denyCancel = true")
     tap(a, 'arenaCancel')
     a.locator('[data-do=arenaPublic]').wait_for()
-    assert balance(a) == base
+    assert balance(a) == base - 3 and not a.evaluate(responses)
+    a.evaluate("window.denyCancel = false")
+    a.locator('[data-do=arenaDetail]').filter(has_text='상대 모집 중').tap()
+    tap(a, 'arenaCancel')
+    a.locator('[data-do=arenaPublic]').wait_for()
+    assert balance(a) == base and a.evaluate(responses) == [['arena_cancelled', None]]
     for accepted in (False, True):
         refunds = a.evaluate("signals.filter(([e])=>e==='arena_refunded').length")
         a.evaluate("window.deferWeek = true; delete window.finishWeek")
@@ -265,13 +299,24 @@ def check(browser):
     play(a, 18)
     assert '대기' in detail(a)
     protect_season(a)
-    week = next(r['week'] for r in games.values() if r['week'])
-    timestamp = (week + 7) * 86400000 - 32400000
+    cup = next(r for r in games.values() if r['week'])
+    cup_card = cup['cards']['alice']
+    friend_snapshot(2, own_card)
+    timestamp = (cup['week'] + 7) * 86400000 - 32400000
     lobby(a)
     assert balance(a) == base + 40
     lobby(a)
     assert a.evaluate("signals.filter(([e])=>e==='weekly_reward_claimed').length") == 1
     assert balance(a) == base + 40
+    friend_snapshot(2, own_card, cup_card)
+    # A valid personal card alone does not make a valid duel. Simulate
+    # cancellation after solo submission and a conflicting opponent fixture.
+    games[duel['id']] = dict(duel, status='cancelled', players=['alice'],
+                             done=['alice'], cards={'alice': own_card})
+    friend_snapshot(2, cup_card)
+    games[duel['id']] = dict(duel, cards={'alice': own_card, 'bob': cup_card})
+    friend_snapshot(2, cup_card)
+    games[duel['id']] = duel
     # A backup failure must never enter a new room or leave any G missing.
     before = len(games)
     a.evaluate('MemberView.syncArena = async () => false')

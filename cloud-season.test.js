@@ -62,6 +62,21 @@ function assertSet(store, expected) {
   assert.equal(store.has(cloud.journal('ash')), false)
 }
 
+test('restoring a first season preserves private seats already moved to this owner', () => {
+  const store = initial()
+  store.delete(keys.season)
+  const restore = rooms => cloud.replace(storage(store), 'ash', keys,
+    { ...replacement, book: JSON.stringify(rooms) })
+  assert.throws(() => restore([seat('oak')]), /identity/)
+  assert.throws(() => restore([book.play(seat('ash'), 0, 1, true)]), /conflict/)
+  assert.equal(store.get(keys.book), prior.book)
+  assert.equal(store.has(cloud.journal('ash')), false)
+  const second = book.begin([], game, '123456789abcdef0123456789abcdef0', 'ash', 5, 1777788777777)
+  restore([second])
+  assert.deepEqual(JSON.parse(store.get(keys.book)), [second, seat('ash')])
+  assert.equal(store.get(keys.season), replacement.season)
+})
+
 test('a failed restore at any write leaves the entire old golfer, online book and revision retriable', () => {
   for (let failure = 1; failure <= 6; failure++) {
     const store = initial()

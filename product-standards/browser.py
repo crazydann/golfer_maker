@@ -129,6 +129,8 @@ def exercise_capture(page, receiver, key, binding):
     """Verify an allowlisted tap and its outcome on the actual HTTP V2 transport."""
     from capture import until
     receiver.events.clear()
+    if key == "do:autoSwing":
+        page.emulate_media(reduced_motion="no-preference")
     page.evaluate(staged(binding["stage"]).read_text(encoding="utf-8"), binding.get("scenario"))
     for control in binding.get("before", []):
         page.locator(selector(control)).tap()
@@ -181,6 +183,30 @@ def exercise_capture(page, receiver, key, binding):
         assert len(receiver.properties("golfer_profile_published")) == int(key == "do:golfListMe")
         assert not receiver.properties("golfer_listing_offered")
     assert not receiver.errors, (key, receiver.errors)
+    if name == "setting_changed":
+        kind = "large_text" if key == "do:textSize" else "auto_swing"
+        target.tap()
+        until(page, lambda: len(receiver.properties(name)) == 2, "Missing second settings save")
+        changes = receiver.properties(name)
+        assert [p["setting_id"] for p in changes] == [kind, kind]
+        assert {p["option_id"] for p in changes} == {"on", "off"}
+        page.evaluate("""() => {
+          const save = Storage.prototype.setItem
+          Storage.prototype.setItem = function(key, value) {
+            if (key === fontKey || key === swingKey) {
+              Storage.prototype.setItem = save
+              throw Error('private-toggle-failure')
+            }
+            return save.call(this, key, value)
+          }
+        }""")
+        target.tap()
+        until(page, lambda: receiver.properties("setting_save_failed"), "Missing settings failure")
+        assert len(receiver.properties(name)) == 2 and len(receiver.properties("setting_save_failed")) == 1
+        assert "private-toggle-failure" not in json.dumps(receiver.events)
+        target.tap()
+        until(page, lambda: len(receiver.properties(name)) == 3, "Missing settings retry")
+        page.emulate_media(reduced_motion="reduce")
     if name == "audio_preferences_changed":
         exercise_audio(page, receiver, key, target)
     if key == "do:statsPreview":

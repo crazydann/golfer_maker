@@ -272,6 +272,9 @@ def check_registration_steps(browser):
     tap(page, "memberLogin")
     expect_events(page, auth_screen_viewed=1, auth_started=1)
     field = page.locator("#member-name")
+    assert not page.is_checked("#member-season")
+    assert not field.input_value()
+    page.check("#member-season")
     listing = page.locator("#membership #member-listing")
     listing.wait_for()
     assert not listing.is_checked()
@@ -305,7 +308,7 @@ def check_registration_steps(browser):
     tap(page, "memberBackup")
     status.filter(has_text="계정에 저장됨").wait_for()
     # The retry is a new upload. Redrawing the open card is not another view.
-    expect_events(page, member_card_viewed=1, cloud_save_started=2, cloud_save_failed=1, cloud_save_finished=1)
+    expect_events(page, membership_created=1, member_card_viewed=1, cloud_save_started=2, cloud_save_failed=1, cloud_save_finished=1)
     assert not page.locator(".member-welcome").count()
     # Honor tiers derive from this account's retained complete groups only.
     # No guest record, new save or change to actual gameplay is involved.
@@ -359,7 +362,10 @@ def check_shared_device(browser):
             uid, nickname:uid, number:'12345678', changes:0, accepts:true
         })
         export const readSave = async () => JSON.parse(sessionStorage.remote || 'null')
-        export const writeSave = async () => { throw Error('unavailable') }
+        export const writeSave = async () => {
+            sessionStorage.attempted = sessionStorage.identity
+            throw Error('unavailable')
+        }
         export const errorText = () => '연결 안 됨'
         export const watchSocial = () => () => {}
     """))
@@ -413,9 +419,31 @@ def check_shared_device(browser):
     # A second member can leave despite a failed upload, then recover only their own local save.
     other = create(page, "햇살골퍼")
     settings(page)
+    # An existing account with no save must never inherit a different
+    # person's golfer, even after an automatic restart and reconciliation.
+    choice = page.locator("#member-season")
+    choice.wait_for()
+    assert not choice.is_checked()
+    assert "햇살골퍼" in choice.evaluate("e => e.closest('label').textContent")
+    page.evaluate("sessionStorage.next = 'empty'")
+    page.tap("dialog [data-do=memberLogin]")
+    page.locator("#golfer-name").wait_for()
+    page.wait_for_function("() => MemberView.profile()?.uid === 'empty'")
+    page.tap("#creator [data-do=member]")
+    page.locator("#member-card").wait_for()
+    assert not page.evaluate("sessionStorage.attempted || localStorage.getItem(saveKey)")
+    assert page.evaluate("JSON.parse(localStorage.getItem(guestSeason)).game") == other
+    logout()
+    page.locator(HOME).wait_for()
+    assert page.evaluate("state") == other
+    settings(page)
+    capture_events(page)
+    choice.check()
     page.evaluate("sessionStorage.next = 'two'")
     tap(page, "memberLogin")
     page.locator("#sync-state").filter(has_text="연결 안 됨").wait_for()
+    expect_events(page, guest_season_link_requested=1, auth_started=1, auth_finished=0)
+    assert page.evaluate("sessionStorage.attempted") == 'two'
     page.tap(CLOSE)
     page.tap(HOME)
     page.locator("dialog [data-do=friendStart]").wait_for()
@@ -441,6 +469,145 @@ def check_shared_device(browser):
     assert not errors, errors
     page.close()
     print("PASS separate seasons and link matches, locked logout during conflict or sync failure", flush=True)
+
+
+def check_account_transfer(browser):
+    """Cold starts after failed local writes must not expose records to the next guest."""
+    if urlsplit(SITE).hostname not in ("localhost", "127.0.0.1"):
+        return
+    errors = []
+    for mode in ('legacy', 'interrupted', 'separate'):
+        legacy = mode == 'legacy'
+        page = phone(browser, errors, large=True, staged=True)
+        page.route("**/assets/members-api.js", lambda route: route.fulfill(content_type="text/javascript", body="""
+            export const ready = async () => sessionStorage.identity || null
+            export const localAccount = ready
+            export const sameAccount = uid => uid === sessionStorage.identity
+            export const verifiedMember = () => false
+            export const login = async () => sessionStorage.identity = 'test'
+            export const logout = async () => { delete sessionStorage.identity }
+            export const getProfile = async uid => {
+                // An interrupted registration is a returning session after
+                // recovery. Never backfill an earlier pre-consent signup.
+                usage.consent = () => true
+                usage.record = name => {
+                    if (name === 'membership_created') sessionStorage.reportedSignup = 'yes'
+                }
+                return sessionStorage.joined ?
+                    {uid, nickname:'테스트', number:'12345678', changes:0, accepts:true} : null
+            }
+            export const validName = () => true
+            export const nicknameAvailable = async () => true
+            export async function register() {
+                sessionStorage.joined = 'yes'
+                return {profile:await getProfile('test'), created:true}
+            }
+            export const readSave = async () => JSON.parse(sessionStorage.remote || 'null')
+            export const writeSave = async (data, rev) => {
+                sessionStorage.remote = JSON.stringify({rev:rev+1, data})
+                return rev+1
+            }
+            export const errorText = () => '다시 시도'
+            export const watchSocial = () => () => {}
+        """))
+        page.route("**/assets/firebase-transport.js", lambda route: route.fulfill(
+            content_type="text/javascript", body="export async function connect() { throw Error('offline') }"))
+        page.route("**/assets/arena-api.js", lambda route: route.fulfill(
+            content_type="text/javascript", body="""
+                export async function touchDirectory() { return true }
+                export async function offerListing() {
+                    sessionStorage.listings = String(Number(sessionStorage.listings || 0) + 1)
+                    return true
+                }
+            """))
+        original = create(page, "하늘")
+        if mode == 'separate':
+            settings(page)
+            tap(page, "memberLogin")
+            page.fill("#member-name", "테스트")
+            assert not page.is_checked("#member-season")
+            page.check("#member-listing")
+            page.tap("dialog [data-do=memberRegister]")
+            page.locator("#member-card").filter(has_text="첫 시즌 준비 중").wait_for()
+            assert page.evaluate("""() => !sessionStorage.remote && !localStorage.getItem(saveKey) &&
+                sessionStorage.listings === '1' && !sessionStorage.reportedSignup &&
+                !sessionStorage.getItem('gm-welcome')""")
+            tap(page, "memberLogout")
+            page.tap("dialog [data-do=confirmLogout]")
+            page.locator(HOME).wait_for()
+            assert page.evaluate("state") == original
+            assert not errors, errors
+            page.close()
+            continue
+        if legacy:
+            # v53 had already set the scoped revision when deleting the old season failed.
+            page.evaluate("""() => {
+                const snapshot = localStorage.getItem(saveKey)
+                const base = JSON.stringify({uid:'test', rev:1})
+                sessionStorage.identity = 'test'
+                sessionStorage.joined = 'yes'
+                sessionStorage.remote = JSON.stringify({rev:1, data:CloudSeason.pack(snapshot, [], 'test')})
+                localStorage.setItem('gm-session', 'test')
+                localStorage.setItem(saveKey + '-test', snapshot)
+                localStorage.setItem('gm-season-sync', base)
+                localStorage.setItem('gm-season-sync-test', base)
+            }""")
+            page.add_init_script("""if (!sessionStorage.interrupted) {
+                const remove = Storage.prototype.removeItem
+                Storage.prototype.removeItem = function(key) {
+                    if (key === 'golfer-maker-season-1') {
+                        sessionStorage.interrupted = 'yes'
+                        throw Error('interrupted')
+                    }
+                    return remove.call(this, key)
+                }
+            }""")
+            page.reload()
+            page.locator("dialog [data-do=memberRetry]").wait_for()
+            assert not page.locator("#career").is_visible()
+            page.tap("dialog [data-do=memberRetry]")
+        else:
+            page.evaluate("""() => {
+                const id = '11223344556677889900112233445566'
+                const seat = OnlineBook.begin([], state, id, 'test', OnlineBook.courseFor(id), Date.now())
+                localStorage.setItem('golfer-maker-online-1', JSON.stringify([seat]))
+            }""")
+            page.reload()
+            page.locator(HOME).wait_for()
+            settings(page)
+            tap(page, "memberLogin")
+            page.check("#member-season")
+            page.fill("#member-name", "테스트")
+            page.evaluate("""() => {
+                const write = Storage.prototype.setItem
+                Storage.prototype.setItem = function(key, value) {
+                    if (key === 'golfer-maker-online-1-test') {
+                        sessionStorage.interrupted = 'yes'
+                        throw new DOMException('Quota', 'QuotaExceededError')
+                    }
+                    return write.call(this, key, value)
+                }
+            }""")
+            page.tap("dialog [data-do=memberRegister]")
+            page.wait_for_function("() => !!sessionStorage.remote")
+            assert page.evaluate("JSON.parse(JSON.parse(sessionStorage.remote).data).rooms.length") == 1
+        page.locator(HOME).wait_for()
+        page.wait_for_function("() => MemberView.profile()?.uid === 'test'")
+        assert page.evaluate("""() => !sessionStorage.reportedSignup &&
+            sessionStorage.interrupted === 'yes' && playerName() === '하늘' &&
+            OnlineSync.owner() === 'test' && localStorage.getItem('gm-session') === 'test' &&
+            !localStorage.getItem(guestSeason) && !localStorage.getItem('gm-season-sync') &&
+            !localStorage.getItem('golfer-maker-online-1')""")
+        assert page.evaluate("OnlineSync.rooms().length") == (0 if legacy else 1)
+        settings(page)
+        tap(page, "memberLogout")
+        page.tap("dialog [data-do=confirmLogout]")
+        page.locator("#golfer-name").wait_for()
+        create(page, "손님")
+        assert page.evaluate("MemberView.isGuest() && !OnlineSync.rooms().length && playerName() === '손님'")
+        assert not errors, errors
+        page.close()
+    print("PASS interrupted legacy migration and guest seat transfer through upload, logout and guest restart", flush=True)
 
 
 def check_cloud_recovery(browser):
@@ -477,6 +644,7 @@ def check_cloud_recovery(browser):
         localStorage.setItem('golfer-maker-online-1-ash', JSON.stringify([seat]))
     }""")
     settings(page)
+    page.check("#member-season")
     tap(page, "memberLogin")
     page.locator("[data-do=memberRestore]").wait_for()
     capture_events(page)
@@ -569,8 +737,12 @@ def check_pending_account_switch(browser):
         export const ready = async () => sessionStorage.signed || null
         export const guest = () => sessionStorage.signed ? null : 'oldAnon'
         export const emailLogin = async () => sessionStorage.signed = 'mailUser'
-        export const pendingEmail = () => 'pending@example.test'
-        export const logout = async () => { delete sessionStorage.signed }
+        export const sameAccount = uid => uid === sessionStorage.signed
+        export const pendingEmail = () => sessionStorage.signed && 'pending@example.test'
+        export const logout = async () => {
+            if (sessionStorage.failLogout) throw Error('unavailable')
+            delete sessionStorage.signed
+        }
         export const errorText = () => '다시 시도'
     """))
     create(page, "아침연습")
@@ -587,7 +759,9 @@ def check_pending_account_switch(browser):
     tap(page, "emailSubmit")
     page.locator("#auth-notice").filter(has_text="온라인 경기 1개").wait_for()
     tap(page, "emailSubmit")
-    page.locator("#email-verification").wait_for()
+    page.locator("#email-verification[data-amp-block]").wait_for()
+    assert page.inner_text("#verify-address") == "p•••@e•••"
+    assert "pending@example.test" not in page.inner_html("#membership")
     page.locator("[data-do=memberSwitch]").wait_for()
     page.reload()
     settings(page)
@@ -598,17 +772,76 @@ def check_pending_account_switch(browser):
     page.evaluate("""() => {
         const id = '1123456789abcdef0123456789abcdef'
         const seat = OnlineBook.begin([], state, id, 'mailUser', OnlineBook.courseFor(id), Date.now())
-        localStorage.setItem('golfer-maker-online-1', JSON.stringify([...OnlineSync.rooms(), seat]))
+        const rooms = [...OnlineSync.rooms(), seat]
+        const token = '2123456789abcdef0123456789abcdef'
+        const joining = OnlineBook.draft(rooms, state, token, 'mailUser', OnlineBook.courseFor(token), Date.now(), 1)
+        localStorage.setItem('golfer-maker-online-1', JSON.stringify({rooms, joining}))
         sessionStorage.signed = 'mailUser'
     }""")
     page.reload()
     settings(page)
     page.locator("#email-verification").wait_for()
-    assert not page.locator("[data-do=memberSwitch]").count()
+    assert page.inner_text("#verify-address") == "p•••@e•••"
+    assert "로그아웃" in page.inner_text("[data-do=memberSwitch]")
+    season = page.evaluate("localStorage.getItem(saveKey)")
+    notices = []
+
+    def cancel(dialog):
+        notices.append(dialog.message)
+        dialog.dismiss()
+
+    page.once("dialog", cancel)
+    tap(page, "memberSwitch")
+    assert len(notices) == 1 and "온라인 경기 2개" in notices[0] and "같은 계정" in notices[0]
+    assert page.evaluate("sessionStorage.signed") == "mailUser"
     assert page.evaluate(GUEST_BOOK) == ["oldAnon", "mailUser"]
+    assert page.evaluate("OnlineSync.seats('mailUser')") == 2
+
+    # A blocked private write must not end authentication or lose the draft.
+    page.evaluate("""() => {
+        const write = Storage.prototype.setItem
+        Storage.prototype.setItem = function (key, value) {
+            if (key === OnlineSync.memberKey('mailUser')) {
+                Storage.prototype.setItem = write
+                throw Error('storage')
+            }
+            return write.call(this, key, value)
+        }
+    }""")
+    page.once("dialog", lambda dialog: dialog.accept())
+    tap(page, "memberSwitch")
+    page.locator("#auth-notice").filter(has_text="저장 공간").wait_for()
+    assert page.evaluate("sessionStorage.signed") == "mailUser"
+    assert page.evaluate("OnlineSync.seats('mailUser')") == 2
+    assert page.evaluate(GUEST_BOOK) == ["oldAnon", "mailUser"]
+
+    # A rejected logout must leave a masked, retryable screen. Only this
+    # identity's confirmed and interrupted games move to its private book.
+    page.evaluate("sessionStorage.failLogout = '1'")
+    page.once("dialog", lambda dialog: dialog.accept())
+    tap(page, "memberSwitch")
+    page.locator("#auth-notice").filter(has_text="로그아웃하지 못했어요").wait_for()
+    assert "pending@example.test" not in page.inner_html("#membership")
+    assert page.evaluate("sessionStorage.signed") == "mailUser"
+    page.evaluate("delete sessionStorage.failLogout")
+    tap(page, "memberSwitch")
+    page.locator("[data-do=memberLogin]").wait_for()
+    assert page.evaluate("sessionStorage.signed || null") is None
+    assert not page.evaluate("OnlineSync.seats('mailUser')")
+    page.reload()
+    settings(page)
+    page.locator("[data-do=memberLogin]").wait_for()
+    assert not page.locator("#verify-address").count()
+    assert page.evaluate("localStorage.getItem(saveKey)") == season
+    assert page.evaluate(GUEST_BOOK) == ["oldAnon"]
+    assert page.evaluate("OnlineSync.rooms().map(room => room.uid)") == ["oldAnon"]
+    assert page.evaluate("""() => {
+      const saved = JSON.parse(localStorage.getItem(OnlineSync.memberKey('mailUser')))
+      return saved.rooms.length === 1 && saved.rooms[0].uid === 'mailUser' && saved.joining.uid === 'mailUser'
+    }""")
     assert not errors, errors
     page.close()
-    print("PASS email verification only blocks switching for the current account's own seats", flush=True)
+    print("PASS masked verification, cancel, retry and private game storage on pending logout", flush=True)
 
 
 def check_member_activation(browser):
@@ -616,14 +849,29 @@ def check_member_activation(browser):
     # synthetic opt-ins entirely local, including on the public QA route.
     if urlsplit(SITE).hostname not in ("localhost", "127.0.0.1"):
         return
-    for leave in (False, True):
+    for returning, leave in ((False, False), (False, True), (True, False), (True, True)):
         errors = []
         page = phone(browser, errors, large=True, staged=True)
+        if returning:
+            page.route("**/assets/members-api.js", lambda r: r.fulfill(content_type="text/javascript", body="""
+                export const ready = async () => null, login = async () => 'demo'
+                export const sameAccount = uid => uid === 'demo'
+                export const watchSocial = () => () => {}
+                export const readSave = async () => null, writeSave = async () => 1
+                export async function getProfile(uid) {
+                    await new Promise(resolve => {window.confirmMember = resolve})
+                    return {uid, nickname:'테스트', number:'12345678', changes:0, accepts:true}
+                }
+            """))
         create(page, "한마루")
         settings(page)
+        page.check("#member-season")
         tap(page, "memberLogin")
-        page.fill("#member-name", "친구골퍼")
-        tap(page, "memberRegister")
+        if not returning:
+            page.locator("#member-name").wait_for()
+            assert page.is_checked("#member-season")
+            page.fill("#member-name", "친구골퍼")
+            tap(page, "memberRegister")
         page.wait_for_function("() => !!window.confirmMember")
         page.evaluate("""() => {
           // Use the real delivery checks with an isolated network sink.
@@ -663,14 +911,14 @@ def check_member_activation(browser):
         page.evaluate("confirmReceipt()")
         page.wait_for_function("() => usage.deliveryReady()")
         if not leave:
-            page.wait_for_function("() => signals.some(e=>e.event_type==='membership_activated')")
+            page.wait_for_function("() => signals.some(e=>e.event_type==='member_card_viewed')")
             page.evaluate("dispatchEvent(new Event('consentchange'))")
             page.tap(CLOSE)
         page.evaluate("MemberView.open()")
         page.locator("#member-card").wait_for()
         page.wait_for_function("() => signals.filter(e=>e.event_type==='member_card_viewed').length===" + str(1 if leave else 2))
         assert page.evaluate("signals.filter(e=>e.event_type.startsWith('membership_')).map(e=>e.event_type)") == (
-            [] if leave else ["membership_activated"])
+            [] if leave or returning else ["membership_activated"])
         assert page.evaluate("signals.every(e=>e.user_id==='demo@example.test')")
         assert not errors, errors
         page.close()
@@ -748,6 +996,7 @@ def register(page, nickname, duplicate=None, shared_uid=None, email=None, *, lis
         tap(page, "memberLogin")
         field.wait_for()
         print("PASS same project UID, account switch, separate opt-in and unchanged local golfer", flush=True)
+    page.check("#member-season")
     submit = page.locator("[data-do=memberRegister]")
     if duplicate:
         field.fill(duplicate.swapcase())
@@ -851,6 +1100,7 @@ def check_email_member(browser, suffix):
     page.locator("#email-verification").wait_for()
     confirm_demo_mail(page, email)
     tap(page, "emailVerify")
+    page.check("#member-season")
     page.fill("#member-name", "아침" + suffix)
     tap(page, "memberRegister")
     page.locator("#sync-state").filter(has_text="계정에 저장됨").wait_for()
@@ -908,6 +1158,8 @@ def check_email_member(browser, suffix):
     seat = guest_match(other)
     settings(other)
     tap(other, "memberEmail")
+    assert not other.is_checked("#member-season")
+    other.check("#member-season")
     other.fill("#auth-email", email)
     other.fill("#auth-password", password)
     tap(other, "emailSubmit")
@@ -971,6 +1223,7 @@ def check_guest_seats(browser, errors, identity, number):
     assert page.evaluate("localStorage.getItem('gm-session')") is None
     assert page.evaluate("uid => OnlineSync.seats(uid)", seat) == 1
     settings(page)
+    page.check("#member-season")
     tap(page, "memberLogin")
     warning.wait_for()
     warning.scroll_into_view_if_needed()
@@ -1280,6 +1533,7 @@ if __name__ == "__main__":
                 check_registration_steps(browser)
                 check_member_activation(browser)
             check_shared_device(browser)
+            check_account_transfer(browser)
             check_cloud_recovery(browser)
             check_pending_account_switch(browser)
         except Exception:

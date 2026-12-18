@@ -131,6 +131,28 @@ test('30 min inactivity starts a new session without recounting a page load', as
   assert.notEqual(calls[0].device_id, calls[2].device_id)
 })
 
+test('a manual event after 30 idle minutes starts its session before the first action', async t => {
+  let now = 1700000000000
+  t.mock.method(Date, 'now', () => now)
+  const { client, calls } = fixture()
+  assert.ok(client.setConsent(true))
+  client.activate()
+  await Promise.resolve()
+
+  // An iframe can report actions without a click in the parent document.
+  const event = golf ? 'club_job_action' : 'client_error_observed'
+  const send = control => client.record(event, golf ? { job_control: control } : undefined)
+  now += 30 * 60 * 1000
+  const resumed = now
+  assert.ok(await send('drive_aim'))
+  now++
+  assert.ok(await send('drive_hit'))
+  assert.deepEqual(calls.map(c => c.event_type),
+    ['service_opened', 'session_started', 'session_started', event, event])
+  assert.notEqual(calls[1].session_id, resumed)
+  assert.deepEqual(calls.slice(2).map(c => c.session_id), [resumed, resumed, resumed])
+})
+
 test('engagement needs its own opt-in and cannot migrate from Replay or a guest session', () => {
   const { client, login } = fixture()
   assert.equal(client.setEngagement(true), false)

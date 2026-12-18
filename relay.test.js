@@ -94,6 +94,7 @@ test('pending login, account switches and cross-tab changes cannot overwrite som
   let member = null, retry
   const browser = runInNewContext(readFileSync(require.resolve('./assets/relay.js'), 'utf8') + '\nRelay', {
     MemberView: { profile: () => member },
+    inviteOpened: () => events.push('invite_opened'),
     localStorage: { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) },
     usage: { record: event => events.push(event) },
     location: { origin: 'https://example.com', pathname: '/' },
@@ -105,6 +106,7 @@ test('pending login, account switches and cross-tab changes cannot overwrite som
   values.set('gm-session', 'a')
   assert.equal(browser.fromLink(relay.encode(first)), true)
   assert.equal(browser.pending(), false)
+  assert.deepEqual(events, [], 'restoration is still pending')
   member = { uid: 'a' }
   retry()
   browser.actions.relayAccept()
@@ -121,5 +123,5 @@ test('pending login, account switches and cross-tab changes cannot overwrite som
   values.set('gm-session', 'a')
   values.set('gm-relay-1-member-a', JSON.stringify([[relay.encode(second), 1]]))
   browser.actions.relayPlay(1, 1)
-  assert.deepEqual(events, ['relay_link_accepted', 'relay_save_failed', 'relay_save_failed'])
+  assert.deepEqual(events, ['invite_opened', 'relay_link_accepted', 'relay_save_failed', 'relay_save_failed'])
 })

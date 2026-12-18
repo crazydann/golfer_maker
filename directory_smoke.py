@@ -671,6 +671,15 @@ def check(browser):
     page.locator("#social-list .social-empty").filter(has_text="친구 0명").wait_for()
     for action in ("socialAdd", "socialShare", "golfBrowse"):
         assert page.locator(f"#social [data-do={action}]").is_visible()
+    # An undated alias roster must not push page 2 of the public cards
+    # behind every alias when the player asks for the next ten golfers.
+    page.evaluate("""() => {
+      fixture.duels = {profiles:Array.from({length:12}, (_, i) => {
+        const handle = String(i).padStart(32, '0')
+        return {uid:'@' + handle, nickname:'버디' + handle.slice(-6), duel:true,
+          updatedAt:0, accepts:true, basic:true}
+      })}
+    }""")
     history = page.evaluate("fixture.historyReads")
     tap(page, "golfBrowse")
     wait_events(page, golfer_directory_loaded=1, golfer_search_applied=0)
@@ -686,6 +695,7 @@ def check(browser):
     assert count == 10
     tap(page, "golfMore")
     rows.nth(19).wait_for()
+    assert "대결명" not in rows.nth(19).inner_text()
     assert page.evaluate("fixture.pageReads") == [12, 12]
     assert page.evaluate("fixture.historyReads") == history
     assert "여름골퍼" in rows.first.inner_text() and "한강골퍼" in rows.nth(1).inner_text()
@@ -707,6 +717,7 @@ def check(browser):
     assert "여름골퍼" in rows.first.inner_text()
     wait_events(page, golfer_sort_changed=2)
     assert page.evaluate("fixture.pageReads") == [12, 12, 2]
+    page.evaluate("fixture.duels = null")
     seen = page.evaluate("signals.filter(([e]) => e === 'golfer_comparison_viewed').length")
     rows.filter(has_text="한강골퍼").tap()
     profile = page.locator("#golf-profile")

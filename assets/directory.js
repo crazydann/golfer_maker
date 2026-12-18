@@ -201,9 +201,13 @@ const GolferDirectory = (() => {
   const firstSize = pageSize + 2
   // Skip the owner and blocks in either direction before deciding the list is
   // empty. A card touched while scrolling may move across a page boundary.
+  // Only public profiles advance the server's timestamp cursor. Contacts and
+  // undated aliases must not displace unread, more recent public profiles.
+  const visibleProfiles = list => list.profiles.filter(p =>
+    p.uid !== list.uid && !SocialView.blocked(p.uid)).length
   async function fill(list, screen, all = false) {
     const cards = new Map(list.profiles.map(p => [p.uid, p]))
-    let count = list.profiles.filter(p => p.uid !== list.uid && !SocialView.blocked(p.uid)).length
+    let count = visibleProfiles(list)
     const server = await api()
     while (list.cursor && (all || count < list.limit) && visible(screen, list.uid)) {
       const next = await server.directoryPage(list.uid, list.cursor, all ? 100 : firstSize)
@@ -354,7 +358,7 @@ const GolferDirectory = (() => {
     const request = active.request = (active.request || 0) + 1
     const all = book.sort === 'skill' || !!normalize(book.query)
     const live = () => book === active && active.request === request && visible(screen, active.uid)
-    const more = () => active.cursor && (all || roster().length < active.limit)
+    const more = () => active.cursor && (all || visibleProfiles(active) < active.limit)
     if (more()) {
       const button = screen.querySelector('[data-do=golfMore]')
       if (button && !all) {

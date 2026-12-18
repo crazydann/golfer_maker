@@ -99,6 +99,14 @@ def check(browser):
 
 
 if __name__ == "__main__":
+    import os, sys, traceback
+    def annotate(exc, value, tb):
+        local = [f for f in traceback.extract_tb(tb) if f.filename.startswith(os.getcwd() + '/')]
+        print('::error::' + exc.__name__ + ' on ' + ', '.join(os.path.basename(f.filename) + ' ' + str(f.lineno) + ' ' + f.name for f in local[-9:]), flush=True)
+        sys.__excepthook__(exc, value, tb)
+    sys.excepthook = annotate
+    print('::notice::Running ' + os.path.basename(__file__), flush=True)
+
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=which("google-chrome") or which("chromium"))
         check(browser)

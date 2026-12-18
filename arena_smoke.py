@@ -228,7 +228,9 @@ def check(browser):
         a.evaluate("window.deferWeek = true; delete window.finishWeek")
         tap(a, 'arenaWeekly')
         tap(a, 'arenaConfirm')
-        a.wait_for_function("!!window.finishWeek")
+        # Web Locks can defer the callback beyond the first poll. A function
+        # predicate also works on later polls under the site's script policy.
+        a.wait_for_function("() => typeof window.finishWeek === 'function'")
         assert balance(a) == base - 10
         # Even a read more than five minutes later must not release an active
         # transaction in another tab. Exercise both server outcomes.

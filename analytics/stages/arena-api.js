@@ -9,6 +9,11 @@ export const directory = async () => {
   if (window.arenaFixture.unavailable) throw Error('offline')
   return window.arenaFixture.directory || []
 }
+export const duelRoster = async () => {
+  if (window.arenaFixture.duelFailure) throw Error('permission-denied')
+  return { self: null, profiles: window.arenaFixture.duelProfiles || [] }
+}
+export const ensureDuelHandle = async () => null
 export const visitorPage = async (uid, after, size) => {
   if (window.arenaFixture.visitsFailed) throw Error('unavailable')
   const visits = window.arenaFixture.visits || []

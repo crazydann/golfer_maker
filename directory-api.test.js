@@ -39,8 +39,12 @@ async function runTransaction(db, action) {
 function fixture(overrides = {}) {
   const db = new Map([['members/mine', { ...profile, number: '12345678' }]])
   const account = { db, uid }
-  const api = vm.runInNewContext(source + '\n;({ directory, directoryPage, directoryHistory, operatorNames, list, offerListing, publishGolfer, touchDirectory })', {
+  const api = vm.runInNewContext(source + `
+    ;({ directory, directoryPage, directoryHistory, operatorNames, list, offerListing, publishGolfer, touchDirectory,
+      ensureDuelHandle, duelRoster, create, join, decline, cancel })
+  `, {
     member: () => account, runTransaction, serverTimestamp: () => fresh, setTimeout, clearTimeout,
+    crypto: require('node:crypto').webcrypto,
     doc: (db, root, type, id) => type + '/' + id,
     collection: (db, root, type) => type,
     onSnapshot(type, options, next) {
@@ -309,4 +313,189 @@ test('Account changes during an offer reject the write and cannot look like a mi
   await assert.rejects(offer, /identity/)
   await assert.rejects(status, /identity/)
   assert.equal(db.has(listing), false)
+})
+
+// Reuse the same store for both clients, with independent Firebase identities.
+// Permissions and access counts are additionally tested by the emulator.
+function challengeFixture(legacy = false) {
+  const denied = Object.assign(Error('denied'), { code:'permission-denied' })
+  const reads = []
+  const doc = (db, root, type, id) => type + '/' + id
+  const get = async key => {
+    reads.push(key)
+    if (legacy && key.startsWith('duel')) throw denied
+    const value = db.get(key)
+    return { data: () => value, exists: () => value !== undefined }
+  }
+  const store = {
+    doc, getDocFromServer:get, serverTimestamp:() => fresh,
+    runTransaction: (db, action) => runTransaction(db, tx => action({
+      ...tx, async get(key) { await get(key); return tx.get(key) },
+    })),
+    where: (field, op, value) => ({field, op, value}),
+    query: (type, filter) => ({type, ...filter}),
+    onSnapshot(query, options, next, fail) {
+      const { type, field, op, value } = typeof query === 'string' ? {type:query} : query
+      if (legacy && type === 'duelHandles') {
+        queueMicrotask(() => fail(denied))
+        return () => {}
+      }
+      const docs = []
+      for (const [path, data] of db) {
+        if (!path.startsWith(type + '/')) continue
+        if (field && !(op === '==' && data[field] === value ||
+            op === 'array-contains' && data[field].includes(value))) continue
+        docs.push({ id:path.split('/')[1], data:() => data })
+      }
+      queueMicrotask(() => next({ docs, metadata: {} }))
+      return () => {}
+    },
+  }
+  const {api, db, account} = fixture(store)
+  const player = nickname => ({ nickname, key:nickname, changes:0, accepts:true, number:'12345678' })
+  db.set('members/mine', player('비공개회원'))
+  db.set('members/host', player('초대자'))
+  const members = fs.readFileSync(path.join(__dirname, 'assets/members-api.js'), 'utf8')
+    .replace(/^import \{[^}]+\} from '[^']+'$/gm, '').replace(/^export /gm, '')
+  const setInvites = vm.runInNewContext(members + "\naccount = 'mine'; setInvites", {
+    ...store, service:() => ({ db, auth:{currentUser:{uid:account.uid, emailVerified:true}} }),
+  })
+  return {api, db, account, reads, setInvites}
+}
+
+test('A private golfer gets one persistent handle across retries, invite switches and public card changes', async () => {
+  const {api, db, account, setInvites} = challengeFixture()
+  const [p, again] = await Promise.all([api.ensureDuelHandle(uid), api.ensureDuelHandle(uid)])
+  const key = p.uid.slice(1)
+  assert.match(key, /^[a-f0-9]{32}$/)
+  assert.deepEqual(p, again)
+  assert.equal([...db.keys()].filter(k => k.startsWith('duel')).length, 3)
+  assert.equal(db.get('duelOwners/' + key).uid, uid)
+  assert.deepEqual({...db.get('duelHandles/' + key)}, {nickname:'버디' + key.slice(-6), accepts:true})
+  const self = await api.duelRoster(uid)
+  assert.deepEqual(self.self, p)
+  assert.equal(self.profiles.length, 0)
+  await setInvites(false)
+  assert.deepEqual({...db.get('duelHandles/' + key)}, {nickname:p.nickname, accepts:false})
+  await api.offerListing(uid)
+  assert.equal(db.has('duelHandles/' + key), false)
+  assert.equal(await api.ensureDuelHandle(uid), null)
+  assert.equal(db.get(listing).nickname, '비공개회원')
+  await setInvites(true)
+  assert.equal(db.get(listing).accepts, true)
+  assert.deepEqual(await api.publishGolfer(uid, null, {basic:true}), p)
+  assert.equal(db.has(listing), false)
+  account.uid = 'host'
+  const list = await api.duelRoster('host', false)
+  assert.equal(list.self, null)
+  assert.deepEqual(list.profiles[0], p)
+  assert.doesNotMatch(JSON.stringify(list), /mine|12345678|비공개회원/)
+})
+
+test('Eligibility hides blocked and accepted players in bounded batches, propagates transport failures and account changes', async () => {
+  let action, active = 0, peak = 0, calls = 0
+  const docs = Array.from({length:18}, (_, i) => {
+    const id = String(i).padStart(32, '0')
+    return {id, data:() => ({nickname:'버디' + id.slice(-6), accepts:true})}
+  })
+  const {api, account} = fixture({
+    onSnapshot(type, opts, next) {
+      assert.equal(type, 'duelHandles')
+      queueMicrotask(() => next({docs, metadata:{}}))
+      return () => {}
+    },
+    async getDocFromServer(path) {
+      if (path === 'duelKeys/mine') return {data:() => null}
+      assert.match(path, /^duelEligibility\//)
+      calls++
+      peak = Math.max(peak, ++active)
+      await Promise.resolve()
+      active--
+      if (action === 'switch') account.uid = 'host'
+      if (action === 'error') throw Error('offline')
+      if (path.endsWith('00')) throw Object.assign(Error('denied'), {code:'permission-denied'})
+      return { exists: () => false }
+    },
+  })
+  assert.equal((await api.duelRoster(uid, false)).profiles.length, 18)
+  assert.equal(calls, 0)
+  const list = await api.duelRoster(uid)
+  assert.equal(list.profiles.length, 17)
+  assert.equal(list.profiles[0].uid, '@' + docs[1].id)
+  assert.equal(peak, 8)
+  action = 'error'
+  await assert.rejects(api.duelRoster(uid), /offline/)
+  action = 'switch'
+  await assert.rejects(api.duelRoster(uid), /identity/)
+})
+
+test('An offline alias invitation needs no private recipient reads and reveals the member only after acceptance', async () => {
+  const {api, db, account, reads} = challengeFixture()
+  const p = await api.ensureDuelHandle(uid)
+  const id = 'a'.repeat(32)
+  account.uid = 'host'
+  reads.length = 0
+  await api.create('host', id, p.uid, p.nickname)
+  await api.create('host', id, p.uid, p.nickname)
+  assert.equal(db.get('arenaInvites/host~' + p.uid).room, id)
+  const [sent] = (await api.list('host', 1)).mine
+  assert.equal(sent.to, p.uid)
+  assert.doesNotMatch(JSON.stringify(sent), /mine|비공개회원/)
+  assert.doesNotMatch(reads.join(' '), /duelOwners|mine|relations|members\/@/)
+  account.uid = 'other'
+  await assert.rejects(api.decline('other', id), /unavailable/)
+  await assert.rejects(api.join('other', id), /unavailable/)
+  account.uid = uid
+  await api.offerListing(uid)
+  const [received] = (await api.list(uid, 1)).mine
+  assert.equal(received.aliasInvite, true)
+  assert.equal(received.to, uid)
+  assert.equal(received.names.mine, p.nickname)
+  assert.equal(db.get('arena/' + id).to, p.uid)
+  await api.join(uid, id)
+  await api.join(uid, id)
+  const joined = (await api.list(uid, 1)).mine
+  assert.equal(joined.length, 1)
+  assert.equal(joined[0].to, uid)
+  assert.deepEqual({...joined[0].names}, {host:'초대자',mine:'비공개회원'})
+  assert.deepEqual([...joined[0].players], ['host', uid])
+  assert.equal(joined[0].aliasInvite, undefined)
+})
+
+test('Invitation checks the selected nickname, current visibility, receiver switch and cooldown after decline', async () => {
+  const {api, db, account, setInvites} = challengeFixture()
+  const p = await api.ensureDuelHandle(uid)
+  const id = 'b'.repeat(32)
+  await setInvites(false)
+  account.uid = 'host'
+  await assert.rejects(api.create('host', id, p.uid), /unavailable/)
+  account.uid = uid
+  await setInvites(true)
+  await api.offerListing(uid)
+  account.uid = 'host'
+  await assert.rejects(api.create('host', id, p.uid), /unavailable/)
+  await assert.rejects(api.create('host', id, uid, '변경전'), /unavailable/)
+  assert.equal(db.has('arena/' + id), false)
+  account.uid = uid
+  await api.publishGolfer(uid, null, {basic:true})
+  account.uid = 'host'
+  await api.create('host', id, p.uid)
+  account.uid = uid
+  await api.decline(uid, id)
+  assert.equal(db.get('arena/' + id).to, p.uid)
+  account.uid = 'host'
+  await assert.rejects(api.create('host', 'c'.repeat(32), p.uid), /cooldown/)
+})
+
+test('Older rules preserve inbox, member updates and existing publications without fabricating an empty roster', async () => {
+  const {api, db, setInvites} = challengeFixture(true)
+  await assert.rejects(api.duelRoster(uid), {code:'permission-denied'})
+  await assert.rejects(api.ensureDuelHandle(uid), {code:'permission-denied'})
+  await setInvites(false)
+  await api.offerListing(uid)
+  assert.equal(db.get(listing).accepts, false)
+  await api.publishGolfer(uid, null, {basic:true})
+  assert.equal(db.has(listing), false)
+  assert.equal(db.has('duelKeys/mine'), false)
+  assert.equal((await api.list(uid, 1)).mine.length, 0)
 })

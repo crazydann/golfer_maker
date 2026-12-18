@@ -1,8 +1,10 @@
 # 골퍼 메이커에서 가입 전 방문까지 확인하기
 
+대결 상대는 **대결 라운지 → 전체 골퍼**의 회원 목록에서 고르세요. 게스트 방문 기록에는 대결을 신청할 수 없습니다. 재접속하지 않은 비공개 회원에게 대결을 신청하려면 [이전 골퍼의 대결명 등록](duel-handles.md)을 확인하세요.
+
 ## 지금부터 들어오는 게스트
 
-[운영자 설정 안내](https://crazydann.github.io/golfer_maker/setup.html#rules)에서 v57 통합 규칙을 복사합니다. [Firestore 규칙](https://console.firebase.google.com/project/golfer-maker-mvp/firestore/rules)을 백업하고, 기존에 따로 바꾼 부분이 없는지 대조한 뒤 게시합니다. 등록된 게임 회원은 **대결 라운지 → 전체 골퍼 → 게스트 방문**을 볼 수 있습니다.
+[운영자 설정 안내](https://crazydann.github.io/golfer_maker/setup.html#rules)에서 v58 통합 규칙을 복사합니다. [Firestore 규칙](https://console.firebase.google.com/project/golfer-maker-mvp/firestore/rules)을 백업하고, 기존에 따로 바꾼 부분이 없는지 대조한 뒤 게시합니다. 등록된 게임 회원은 **대결 라운지 → 전체 골퍼 → 게스트 방문**을 볼 수 있습니다.
 
 게스트가 새 방문 안내를 직접 확인하고 시범 서비스에 참여할 때 등록합니다. 선수 생성, 경기, 회원가입이 없어도 표시됩니다. 브라우저의 한 참여 기간은 최대 24시간입니다. 같은 기간에 새로고침하면 한 건을 유지합니다. 저장 공간이나 참여 기간이 달라지면 같은 사람의 방문이 여러 건으로 잡힐 수 있습니다. 번호는 현재 화면 안에서만 쓰는 순번입니다.
 

@@ -223,9 +223,9 @@ async function saveListing(uid, value, createOnly, expected) {
     database(uid)
     const { nickname, accepts } = user.data()
     if (value === null) {
-      if (key) await restoreHandle(tx, db, uid, key, accepts)
+      const restored = key ? await restoreHandle(tx, db, uid, key, accepts) : null
       tx.delete(target)
-      return true
+      return restored
     }
     // Publishing switches identities atomically. Keep the private mapping
     // so existing alias invitations and their cooldowns still work.

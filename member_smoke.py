@@ -1721,6 +1721,9 @@ if __name__ == "__main__":
             check_account_transfer(browser)
             check_cloud_recovery(browser)
             check_pending_account_switch(browser)
+            if EMULATOR:
+                from tools.seed_duel_handles_test import check_emulator
+                check_emulator()
         except Exception:
             trace = traceback.format_exc()
             print("::error::" + (trace[:640] + " " + trace[-480:]).replace("\n", " "))

@@ -27,7 +27,8 @@ const GolferDirectory = (() => {
     return roster.filter(p => p.uid !== me.uid && (mode !== 'ghost' || p.ghost) &&
       (mode !== 'quick' || p.accepts !== false) && normalize(p.nickname).includes(keyword))
       .sort((a, b) => (sort === 'skill' ? gap(a, me) - gap(b, me) : 0) ||
-        b.updatedAt - a.updatedAt || a.nickname.localeCompare(b.nickname, 'ko'))
+        b.updatedAt - a.updatedAt || Number(a.accepts === false) - Number(b.accepts === false) ||
+        a.nickname.localeCompare(b.nickname, 'ko'))
   }
   function activity(p) {
     const days = ArenaBook.date(Date.now()) - ArenaBook.date(p.updatedAt)
@@ -567,7 +568,7 @@ const GolferDirectory = (() => {
       <small>상대가 카드를 저장한 시점의 기록이에요. 평균은 내 골퍼로 완주한 최근 10경기까지 반영해요.</small>`}
       ${mode === 'ghost' ? ghost + invite : invite + ghost}
       ${quick && list.length > 1 ? '<button class="secondary" data-do="golfNext">다른 상대 추천</button>' : ''}
-      ${p.duel ? '<p>이 골퍼는 자동 대결명을 사용해요. 상대가 수락하면 서로의 회원 닉네임으로 경기해요.</p>' :
+      ${p.duel ? '<p>신청하면 내 회원 닉네임이 상대에게 보여요. 상대의 회원 닉네임은 수락 후에 확인할 수 있어요.</p>' :
         `<button class="secondary" data-do="golfAdd" data-amp-block>${relation === 'accepted' ? '친구 정보' : relation ? '친구 신청 확인' : '친구 추가 · 프로필 보기'}</button>`}
       <p>1대1 대결은 참가 조건을 보고 확정할 때 3 G가 들어요. 두 사람 모두 48시간 안에 완주하면 결과가 열려요.${p.ghost ? ' 기록 대결은 무료예요.' : ''}</p>
     </section>`, true, back('golfBack','골퍼 목록으로 돌아가기'))
@@ -618,11 +619,10 @@ const GolferDirectory = (() => {
     controls.forEach(el => { el.disabled = true })
     $('golf-status').textContent = '공개 설정을 저장하고 있어요…'
     try {
-      await write(uid, async () => (await api()).publishGolfer(uid, card, self), hide)
+      const saved = await write(uid, async () => (await api()).publishGolfer(uid, card, self), hide)
       if (!visible(el, uid)) return
       book.self = card
-      book.myDuel = hide ? await registerDuelName(uid) : null
-      if (!visible(el, uid)) return
+      book.myDuel = hide && saved?.duel ? saved : null
       book.conflict = false
       browse(hide ? '닉네임과 기록을 숨겼어요.' : '전체 골퍼에 공개 설정을 저장했어요.')
     } catch (error) {

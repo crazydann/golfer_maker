@@ -70,16 +70,28 @@ def check(browser, *, live=False, missing=False, stale=None):
     page.locator("#copy:enabled").wait_for()
     page.locator("#rules").filter(has_text="바로얼라인").wait_for()
     guidance = page.locator("#rules").inner_text()
-    assert "골퍼 메이커 v57" in guidance and "v51" in guidance and "20261217-pilot-v2" in guidance
+    assert "골퍼 메이커 v58" in guidance and "v51" in guidance and "20261217-pilot-v2" in guidance
+    duels = page.locator("#duels")
+    for step in ("v58 통합 규칙", "친구 추가가 필요 없습니다", "고정 대결명", "재접속하지 않은 회원",
+                 "서버에 저장본이나 경기 참가 기록", "대결함", "게스트 방문 기록"):
+        assert step in duels.inner_text()
+    assert duels.locator("code.command").text_content() == "python3 tools/seed_duel_handles.py --apply"
+    assert page.locator('#rules a[href="#duels"]').is_visible()
+    shell = urlsplit(duels.locator('a[rel="noreferrer"][href^="https://shell.cloud.google.com/"]').get_attribute("href"))
+    assert shell.path == "/cloudshell/editor" and parse_qs(shell.query) == {
+        "project": ["golfer-maker-mvp"], "cloudshell_git_branch": ["main"],
+        "cloudshell_git_repo": ["https://github.com/crazydann/golfer_maker.git"],
+        "cloudshell_open_in_editor": ["tools/seed_duel_handles.py"],
+    }
     visits = page.locator("#visits").inner_text()
-    for step in ("v57 통합 보안 규칙", "익명", "최대 24시간", "전체 골퍼", "자동으로 추가되지 않습니다",
+    for step in ("v58 통합 보안 규칙", "익명", "최대 24시간", "전체 골퍼", "자동으로 추가되지 않습니다",
                  "visitSummary", "before57", "guestCount", "memberCount", "unknownCount", "number",
                  "0 이상의 정수", "모든 게임 회원", "세 숫자만"):
         assert step in visits
     history = "https://github.com/crazydann/golfer_maker/blob/main/docs/visitor-history.md"
     assert page.locator(f'#visits a[href="{history}"][rel="noreferrer"]').is_visible()
     roster = page.locator("#roster").inner_text()
-    for step in ("v56", "v57", "사용자 UID", "services/golfer-maker/rosterReaders/{UID}",
+    for step in ("v56", "v58", "사용자 UID", "services/golfer-maker/rosterReaders/{UID}",
                  "enabled", "boolean", "true", "false", "운영자 전용 · 전체 회원"):
         assert step in roster
     for target in ("authentication/users", "firestore/data"):
@@ -149,6 +161,10 @@ if __name__ == "__main__":
             for marker in ("match /services/baro-align/workouts/", "match /services/golfer-maker/arena/",
                            "match /services/golfer-maker/arenaStats/", "match /services/golfer-maker/arenaClock/",
                            "match /services/golfer-maker/golfers/", "match /services/golfer-maker/arenaInvites/",
+                           "match /services/golfer-maker/duelKeys/{uid}",
+                           "match /services/golfer-maker/duelOwners/{handle}",
+                           "match /services/golfer-maker/duelHandles/{handle}",
+                           "match /services/golfer-maker/duelEligibility/{handle}", "function inviteAlias(",
                            "match /services/golfer-maker/guestReceipts/{uid}",
                            "match /services/golfer-maker/guestEntries/{key}",
                            "allow get, list: if registered() && recent();",
@@ -164,7 +180,7 @@ if __name__ == "__main__":
                 check(browser, stale=marker)
             check(browser, missing=True)
             check(browser)
-            print("PASS operator guidance, rules clipboard and mobile login domain diagnostics")
+            print("PASS v58 duel handoff, rules clipboard and mobile login domain diagnostics")
             if LIVE:
                 status = check(browser, live=True)
                 level = "notice" if status == "ready" else "warning"

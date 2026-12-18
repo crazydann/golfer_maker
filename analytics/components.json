@@ -331,8 +331,10 @@
   },
   "reviewed": {
     "setup.html": {
+      "route:duels": {"count": 3, "exclude": "운영자용 과거 대결명 등록 안내에서 분석 SDK를 사용하지 않음"},
+      "route:rules": {"count": 2, "exclude": "운영자용 Firebase 규칙 게시 안내로 이동하는 링크는 제외"},
       "unkeyed:a": {
-        "count": 4,
+        "count": 6,
         "exclude": "운영자의 Firebase 규칙과 명단 권한 관리 링크이며 게임 분석 SDK를 사용하지 않음"
       },
       "unkeyed:summary": {

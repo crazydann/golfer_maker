@@ -121,6 +121,12 @@ async scenario => {
         window.arenaFixture.visitsFailed = scenario === 'directory:visits-failed'
         window.arenaFixture.visits = Array.from({length:13}, () => ({createdAt:Date.now()}))
       }
+      if (scenario === 'directory:duel' || scenario === 'directory:duel-failed') {
+        window.arenaFixture.directory = []
+        window.arenaFixture.duelFailure = scenario === 'directory:duel-failed'
+        window.arenaFixture.duelProfiles = [{uid:'@' + 'b'.repeat(26) + '87a41c',
+          nickname:'버디87a41c', accepts:true, updatedAt:0, duel:true, basic:true}]
+      }
       if (scenario === 'directory:operator') window.arenaFixture.operatorNames = ['이름확인']
       if (scenario === 'directory:accept' || scenario === 'directory:dismiss') {
         // Fresh synthetic members keep the saved decision independent across taps.

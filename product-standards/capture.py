@@ -677,12 +677,14 @@ def golf_member_welcome(browser):
     }""" % json.dumps(MEMBER))
     page.goto(ORIGIN + SCOPE)
     ui = ConsentForm(page)
-    page.wait_for_function("MemberView.profile() && !MemberView.updating()")
+    until(page, lambda: page.evaluate("!!MemberView.profile() && !MemberView.updating()"),
+          "Member profile did not finish loading")
     assert not page.locator("#popup[open]").count(), "Welcome card obscured required member consent"
     ui.check_unselected()
     assert not receiver.calls
     ui.save()
-    page.wait_for_function("typeof window.confirmReceipt === 'function'")
+    until(page, lambda: page.evaluate("typeof window.confirmReceipt === 'function'"),
+          "Member receipt callback missing")
     page.locator("#popup[open] .member-welcome").wait_for()
     assert not page.evaluate("usage.deliveryReady()") and not receiver.calls
     page.evaluate("window.confirmReceipt()")
@@ -690,7 +692,8 @@ def golf_member_welcome(browser):
           "Missing verified welcome")
     page.reload()
     until(page, lambda: len(receiver.properties("service_opened")) >= 2, "Member did not resume")
-    page.wait_for_function("MemberView.profile() && !MemberView.updating()")
+    until(page, lambda: page.evaluate("!!MemberView.profile() && !MemberView.updating()"),
+          "Member profile did not finish loading")
     assert not page.locator("#popup[open] .member-welcome").count()
     assert len(receiver.properties("membership_activated")) == len(receiver.properties("member_card_viewed")) == 1
     assert not receiver.properties("membership_created") and not receiver.errors, receiver.errors
@@ -759,7 +762,10 @@ def guest_entry(browser, query="", standalone=False):
     ui.finish("accept")
     choice = page.evaluate("JSON.parse(localStorage.getItem('portfolio.guest.v4'))")
     if GOLF:
-        page.wait_for_function("window.guestRegistrations === 1")
+        # Playwright's wait_for_function may evaluate a string inside the page,
+        # which Chrome can reject under the production script-src policy.
+        until(page, lambda: page.evaluate("window.guestRegistrations === 1"),
+              "Expected exactly one guest registration after accepting")
         assert page.evaluate("Object.keys(JSON.parse(localStorage.getItem('gm.guest-entry.v1')))") == ["end"]
     assert choice["version"] == "guest-20261216-v5" and choice[APP] == 15
     assert choice[PEER] == 0 and not choice["link"] and "device" not in choice

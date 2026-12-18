@@ -353,7 +353,7 @@ const MemberView = (() => {
     if (owner || !hasSeason || !savedSnapshot) return ''
     return `<label class="gd-check" data-amp-block><input id="member-season" type="checkbox" autocomplete="off">
       <span>연결 (선택)
-        <small>내 골퍼일 때만 선택하세요. ${signup ? '선택하지 않으면 새 골퍼로 시작해요.' : '미선택 시 이 기기에 따로 보관해요.'}</small>
+        <small>연결하면 훈련 기록도 이어져요. ${signup ? '선택하지 않으면 새 골퍼로 시작해요.' : '지금은 이 기기에만 저장돼 있어요.'}</small>
       </span></label>`
   }
   function previewSeason(requested) {
@@ -397,7 +397,7 @@ const MemberView = (() => {
     panel(`<h3>${title}</h3>
       ${create ? '<small>메일 인증 후 닉네임을 정해요. 친구에게 이메일은 보이지 않아요.</small>'
         : reset ? '<small>가입한 이메일로 비밀번호를 바꿀 수 있는 링크를 보내요.</small>' : ''}
-      ${create || reset ? '' : seasonChoice()}
+      ${reset ? '' : seasonChoice(create)}
       <form id="member-credentials" method="post">
         <label for="auth-email">이메일</label>
         <input id="auth-email" type="email" required autocomplete="username" autocapitalize="none" spellcheck="false"
@@ -480,7 +480,7 @@ const MemberView = (() => {
     }
   }
 
-  function verification(address, warning = '') {
+  function verification(address, warning = '', season = null) {
     panel(`<div id="email-verification" data-amp-block>
         <h3>이메일을 인증해 주세요</h3>
         <strong id="verify-address"></strong>
@@ -492,14 +492,17 @@ const MemberView = (() => {
       <button class="secondary full" data-do="emailResend">인증 메일 다시 받기</button>
       ${switchButton(true)}
       <button class="member-sub" data-do="close">나중에 인증하기</button>`)
-    // A pending sign-in can outlive the person using this browser.
+    // Keep the player's choice only for this attempt. An email retry can
+    // reuse the panel, but a reload or account switch cannot reuse the choice.
+    if (season) $('email-verification').linkRequest = { uid: user, season }
     const hint = part => (part?.length > 1 ? [...part][0] : '') + '•••'
     const [name, domain] = address.split('@')
     $('verify-address').textContent = hint(name) + '@' + hint(domain)
     $('auth-notice').textContent = warning
   }
   async function verify(resend) {
-    if (busy || !$('email-verification')) return
+    const panel = $('email-verification')
+    if (busy || !panel) return
     const notice = $('auth-notice')
     const controls = $('membership').querySelectorAll('button')
     controls.forEach(control => { control.disabled = true })
@@ -511,7 +514,9 @@ const MemberView = (() => {
         notice.textContent = '인증 메일을 다시 보냈어요.'
       } else {
         user = await service.checkVerification()
-        await fetchAccount()
+        const request = panel.linkRequest
+        const keep = panel.isConnected && request?.uid === user && request?.season === savedSnapshot
+        await fetchAccount(false, keep ? request.season : null)
       }
     } catch (error) { notice.textContent = message(error) }
     finally {
@@ -684,7 +689,7 @@ const MemberView = (() => {
       else card(created)
     }
   }
-  // The new account may start with an empty season on a shared phone.
+  // A new account may start with an empty season.
   // Resume only the welcome UI in this tab, never an upload or publication.
   const welcomeKey = 'gm-welcome'
   function resumeWelcome(uid) {
@@ -763,7 +768,7 @@ const MemberView = (() => {
         try { await service.sendVerification() }
         catch (error) { warning = message(error) }
       }
-      if (onScreen()) verification(pending, warning)
+      if (onScreen()) verification(pending, warning, season)
       return
     }
     const profile = await service.getProfile(user)

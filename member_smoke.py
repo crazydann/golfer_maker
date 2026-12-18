@@ -738,14 +738,33 @@ def check_pending_account_switch(browser):
         export const guest = () => sessionStorage.signed ? null : 'oldAnon'
         export const emailLogin = async () => sessionStorage.signed = 'mailUser'
         export const sameAccount = uid => uid === sessionStorage.signed
-        export const pendingEmail = () => sessionStorage.signed && 'pending@example.test'
+        let verified = false
+        export const pendingEmail = () => !verified && sessionStorage.signed && 'pending@example.test'
+        export const sendVerification = async () => {}
+        export const checkVerification = async () => { verified = true; return sessionStorage.signed }
+        export const getProfile = async () => null, validName = () => true, nicknameAvailable = async () => true
         export const logout = async () => {
             if (sessionStorage.failLogout) throw Error('unavailable')
+            verified = false
             delete sessionStorage.signed
         }
         export const errorText = () => '다시 시도'
     """))
     create(page, "아침연습")
+    settings(page)
+    for link in (True, False):
+        capture_events(page)
+        begin_email_signup(page, "pending@example.test", link=link)
+        expect_events(page, guest_season_link_requested=int(link))
+        tap(page, "emailResend")
+        page.locator("#auth-notice").filter(has_text="다시 보냈어요").wait_for()
+        tap(page, "emailVerify")
+        page.locator("#member-name").wait_for()
+        assert page.is_checked("#member-season") == link
+        expect_events(page, guest_season_link_requested=int(link))
+        tap(page, "memberSwitch")
+        page.locator("[data-do=memberLogin]").wait_for()
+        assert not page.is_checked("#member-season")
     page.evaluate("""() => {
         const id = '0123456789abcdef0123456789abcdef'
         const seat = OnlineBook.begin([], state, id, 'oldAnon', OnlineBook.courseFor(id), Date.now())
@@ -972,7 +991,7 @@ def check_basic(page, profile):
 def register(page, nickname, duplicate=None, shared_uid=None, email=None, *, listed=False):
     settings(page)
     if email:
-        begin_email_signup(page, email)
+        begin_email_signup(page, email, link=True)
         confirm_demo_mail(page, email)
         tap(page, "emailVerify")
     else:
@@ -996,7 +1015,11 @@ def register(page, nickname, duplicate=None, shared_uid=None, email=None, *, lis
         tap(page, "memberLogin")
         field.wait_for()
         print("PASS same project UID, account switch, separate opt-in and unchanged local golfer", flush=True)
-    page.check("#member-season")
+    if email:
+        assert page.is_checked("#member-season")
+        expect_events(page, guest_season_link_requested=1)
+    else:
+        page.check("#member-season")
     submit = page.locator("[data-do=memberRegister]")
     if duplicate:
         field.fill(duplicate.swapcase())
@@ -1069,9 +1092,17 @@ def confirm_demo_mail(page, email, new_password=None):
     assert reply.ok and reply.json()["email"] == email
 
 
-def begin_email_signup(page, email):
+def begin_email_signup(page, email, *, link=None):
+    if link is not None:
+        page.check("#member-season")
     tap(page, "memberEmail")
+    if link is not None:
+        assert page.is_checked("#member-season")
     tap(page, "emailJoin")
+    if link is not None:
+        assert page.is_checked("#member-season")
+        if not link:
+            page.uncheck("#member-season")
     page.fill("#auth-email", email)
     page.fill("#auth-password", "Demo!" + token_hex(8))
     tap(page, "emailSubmit")
@@ -1088,18 +1119,20 @@ def check_email_member(browser, suffix):
     # A player who has already connected to an online room has a guest UID.
     guest_uid = page.evaluate("import('./assets/firebase-transport.js').then(async m => (await m.connect()).uid)")
     settings(page)
-    begin_email_signup(page, email)
+    begin_email_signup(page, email, link=True)
     tap(page, "emailVerify")
     page.locator("#auth-notice").filter(has_text="인증 링크").wait_for()
     assert not page.locator("#member-name").count()
     assert page.evaluate("localStorage.getItem('gm-session')") is None
-    expect_events(page, auth_screen_viewed=1, auth_started=1)
+    expect_events(page, auth_screen_viewed=1, auth_started=1, guest_season_link_requested=1)
     page.reload()
     capture_events(page)
     settings(page)
     page.locator("#email-verification").wait_for()
     confirm_demo_mail(page, email)
     tap(page, "emailVerify")
+    assert not page.is_checked("#member-season")
+    expect_events(page, guest_season_link_requested=0)
     page.check("#member-season")
     page.fill("#member-name", "아침" + suffix)
     tap(page, "memberRegister")

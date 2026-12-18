@@ -19,7 +19,7 @@
 | `event_properties.service` | 골퍼 메이커는 `golfer-maker`를 사용합니다. 다른 앱도 자체 서비스 이름을 소문자 영문과 하이픈으로 고정합니다. |
 | `event_properties.schema_version` | 숫자 `1`입니다. |
 | `event_properties.display_mode` | 홈 화면 실행은 `standalone`, 일반 브라우저는 `browser`입니다. |
-| `app_version` | HTTP V2 이벤트 최상위의 앱별 배포 버전입니다. 골퍼 메이커 v54는 `54.0`, 바로얼라인 v8.22는 `8.22`를 보냅니다. 동의 버전과 구분하며 과거의 누락값은 비워 둡니다. |
+| `app_version` | HTTP V2 이벤트 최상위의 앱별 배포 버전입니다. 골퍼 메이커 v55는 `55.0`, 바로얼라인 v8.22는 `8.22`를 보냅니다. 동의 버전과 구분하며 과거의 누락값은 비워 둡니다. |
 | `insert_id` | 이벤트마다 새 UUID를 부여합니다. |
 | `time` | 이벤트 시각을 Unix 밀리초 정수로 기록합니다. |
 

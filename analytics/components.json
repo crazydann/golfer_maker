@@ -332,7 +332,7 @@
   "reviewed": {
     "setup.html": {
       "unkeyed:a": {
-        "count": 3,
+        "count": 4,
         "exclude": "운영자의 Firebase 규칙과 명단 권한 관리 링크이며 게임 분석 SDK를 사용하지 않음"
       },
       "unkeyed:summary": {
@@ -472,6 +472,8 @@
       "do:golfRetry": {"count": 1, "screen": "golf_directory", "event": "golfer_directory_failed", "stage": "analytics/stages/duels.js", "scenario": "directory:failed"},
       "do:arenaHub": {"count": 2, "screen": "golf_directory", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "directory:failed"},
       "do:golfBrowse": {"count": 1, "screen": "golf_directory", "event": "golfer_directory_loaded", "stage": "analytics/stages/duels.js", "scenario": "directory:ghost"},
+      "do:golfVisits": {"count": 1, "screen": "golf_directory", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "directory:visits"},
+      "do:golfVisitsMore": {"count": 1, "screen": "golf_directory", "event": "visitor_page_loaded", "stage": "analytics/stages/duels.js", "scenario": "directory:visits"},
       "do:golfRefresh": {"count": 1, "screen": "golf_directory", "event": "golfer_directory_loaded", "stage": "analytics/stages/duels.js", "scenario": "directory:empty"},
       "do:golfFind": {"count": 1, "screen": "golf_directory", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "directory:empty"},
       "do:golfContact": {"count": 1, "screen": "golf_directory", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "directory:contact"},

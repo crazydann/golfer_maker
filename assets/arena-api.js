@@ -97,6 +97,23 @@ export async function directoryPage(uid, after, size) {
   return { profiles, cursor }
 }
 
+// Guest records never join the public profile or match query. A page
+// boundary uses the document snapshot, even for identical timestamps.
+export async function visitorPage(uid, after, size) {
+  const db = database(uid)
+  const now = Date.now() + (lobbyClock?.uid === uid ? lobbyClock.offset : 0)
+  const cutoff = new Date(now - 365 * day + 60 * 60 * 1000)
+  const constraints = [where('createdAt', '>=', cutoff), orderBy('createdAt', 'desc'), limit(size + 1)]
+  if (after) constraints.push(startAfter(after))
+  const [docs, legacy] = await Promise.all([
+    serverRows(query(collection(db, root, 'guestEntries'), ...constraints)),
+    after ? null : read(doc(db, root, 'visitSummary', 'before57')),
+  ])
+  database(uid)
+  const entries = docs.slice(0, size).map(d => ({ createdAt: Math.floor(d.data().createdAt.toMillis()) }))
+  return { entries, cursor: docs.length > size ? docs[size - 1] : null, legacy }
+}
+
 // The deployed v51 rules require every stat. Reserve the impossible driver
 // distance of zero for withheld stats and strip these fields on read.
 const withheld = { level: 1, distance: 0, average: 0, rounds: 0, wins: 0, ties: 0, losses: 0, form: '' }

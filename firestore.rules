@@ -141,6 +141,59 @@ service cloud.firestore {
       return signedIn() && exists(/databases/$(database)/documents/services/golfer-maker/members/$(request.auth.uid));
     }
 
+    // A separate temporary sign-in writes one guest entry. Reject linked
+    // identities and even a stale anonymous token after golfer enrollment.
+    function visitingGuest() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'anonymous'
+        && request.auth.token.firebase.get('identities', {}).size() == 0
+        && !exists(/databases/$(database)/documents/services/golfer-maker/members/$(request.auth.uid));
+    }
+
+    // The private receipt and the random-key entry must be new in the same
+    // commit. No client can read the receipt or its UID-to-key association.
+    match /services/golfer-maker/guestReceipts/{uid} {
+      function newEntry(key) {
+        let target = /databases/$(database)/documents/services/golfer-maker/guestEntries/$(key);
+        return !exists(target) && getAfter(target).data.createdAt == request.time;
+      }
+      allow create: if visitingGuest() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['key', 'createdAt'])
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.key is string && request.resource.data.key.matches('^[a-f0-9]{32}$')
+        && request.resource.data.key != uid && newEntry(request.resource.data.key);
+    }
+
+    match /services/golfer-maker/guestEntries/{key} {
+      function newReceipt(uid) {
+        let target = /databases/$(database)/documents/services/golfer-maker/guestReceipts/$(uid);
+        return !exists(target) && getAfter(target).data.key == key;
+      }
+      function recent() {
+        return resource.data.createdAt >= request.time - duration.value(365, 'd');
+      }
+      // Retry by exact random key only, even if the temporary session ended.
+      allow get: if visitingGuest() && key.matches('^[a-f0-9]{32}$')
+        && (resource == null || recent());
+      allow get, list: if registered() && recent();
+      allow create: if visitingGuest() && key.matches('^[a-f0-9]{32}$')
+        && request.resource.data.keys().hasOnly(['createdAt'])
+        && request.resource.data.createdAt == request.time && newReceipt(request.auth.uid);
+    }
+
+    // An administrator may seed only the aggregate from earlier versions.
+    // Reject unexpected fields even on documents created outside these rules.
+    match /services/golfer-maker/visitSummary/before57 {
+      function validCount(value) {
+        return value is int && value >= 0 && value <= 1000000000;
+      }
+      function totalsOnly(data) {
+        return data.keys().hasOnly(['guestCount', 'memberCount', 'unknownCount'])
+          && validCount(data.guestCount) && validCount(data.memberCount) && validCount(data.unknownCount);
+      }
+      allow get: if registered() && (resource == null || totalsOnly(resource.data));
+    }
+
     function directoryPath(uid) {
       return /databases/$(database)/documents/services/golfer-maker/golfers/$(uid);
     }

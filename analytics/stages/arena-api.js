@@ -9,6 +9,13 @@ export const directory = async () => {
   if (window.arenaFixture.unavailable) throw Error('offline')
   return window.arenaFixture.directory || []
 }
+export const visitorPage = async (uid, after, size) => {
+  if (window.arenaFixture.visitsFailed) throw Error('unavailable')
+  const visits = window.arenaFixture.visits || []
+  const start = after || 0
+  return { entries: visits.slice(start, start+size), cursor: start+size < visits.length ? start+size : null,
+    legacy: null }
+}
 export const operatorNames = async () => window.arenaFixture.operatorNames || null
 export const directoryHistory = async () => {
   if (window.arenaFixture.historyError) throw Error('unavailable')

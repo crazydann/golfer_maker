@@ -1,7 +1,7 @@
 // Only handle this game's files. Other projects on the same Pages origin are independent.
 const root = self.registration.scope
 const prefix = 'golfer-maker:' + root + ':'
-const version = 56
+const version = 57
 const cacheName = prefix + version
 const shell = [
   './',
@@ -23,6 +23,8 @@ const shell = [
   'assets/arena.js',
   'assets/ghost.js',
   'assets/directory.js',
+  'assets/guest-entry.js',
+  'assets/guest-entry-api.js',
   'assets/lounge.js',
   'assets/arena-api.js',
   'assets/player-stats.css',

@@ -70,9 +70,16 @@ def check(browser, *, live=False, missing=False, stale=None):
     page.locator("#copy:enabled").wait_for()
     page.locator("#rules").filter(has_text="바로얼라인").wait_for()
     guidance = page.locator("#rules").inner_text()
-    assert "골퍼 메이커 v56" in guidance and "v51" in guidance and "20261217-pilot-v2" in guidance
+    assert "골퍼 메이커 v57" in guidance and "v51" in guidance and "20261217-pilot-v2" in guidance
+    visits = page.locator("#visits").inner_text()
+    for step in ("v57 통합 보안 규칙", "익명", "최대 24시간", "전체 골퍼", "자동으로 추가되지 않습니다",
+                 "visitSummary", "before57", "guestCount", "memberCount", "unknownCount", "number",
+                 "0 이상의 정수", "모든 게임 회원", "세 숫자만"):
+        assert step in visits
+    history = "https://github.com/crazydann/golfer_maker/blob/main/docs/visitor-history.md"
+    assert page.locator(f'#visits a[href="{history}"][rel="noreferrer"]').is_visible()
     roster = page.locator("#roster").inner_text()
-    for step in ("v56", "사용자 UID", "services/golfer-maker/rosterReaders/{UID}",
+    for step in ("v56", "v57", "사용자 UID", "services/golfer-maker/rosterReaders/{UID}",
                  "enabled", "boolean", "true", "false", "운영자 전용 · 전체 회원"):
         assert step in roster
     for target in ("authentication/users", "firestore/data"):
@@ -142,6 +149,12 @@ if __name__ == "__main__":
             for marker in ("match /services/baro-align/workouts/", "match /services/golfer-maker/arena/",
                            "match /services/golfer-maker/arenaStats/", "match /services/golfer-maker/arenaClock/",
                            "match /services/golfer-maker/golfers/", "match /services/golfer-maker/arenaInvites/",
+                           "match /services/golfer-maker/guestReceipts/{uid}",
+                           "match /services/golfer-maker/guestEntries/{key}",
+                           "allow get, list: if registered() && recent();",
+                           "match /services/golfer-maker/visitSummary/before57 {",
+                           "data.keys().hasOnly(['guestCount', 'memberCount', 'unknownCount'])",
+                           "allow get: if registered() && (resource == null || totalsOnly(resource.data));",
                            "match /services/golfer-maker/rosterReaders/{uid}",
                            "grant.data.enabled is bool && grant.data.enabled == true",
                            "allow list: if registered() && rosterEnabled();",

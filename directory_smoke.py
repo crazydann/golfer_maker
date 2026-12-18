@@ -540,6 +540,7 @@ def check_visitors(page):
                 friend_request_sent=0, arena_reserved=0, golfer_profile_published=0)
     assert not rows.count() and "불러오지" not in panel.inner_text()
     assert toggle.is_visible() and toggle.is_disabled() and "0건" in toggle.inner_text()
+    assert "이전 버전의 방문은 아직 집계되지 않았어요" in panel.locator("#golf-past").inner_text()
     assert page.locator("#golf-results .gd-empty").is_visible()
     assert page.evaluate("""() => signals
       .filter(([event]) => event.startsWith('visitor_page_')).every(args => args.length === 1)""")

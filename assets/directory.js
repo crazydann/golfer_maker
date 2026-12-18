@@ -399,6 +399,8 @@ const GolferDirectory = (() => {
         if (legacy) {
           $('golf-past').textContent = '이전 버전의 분석 기록 · 게스트 ' + legacy.guestCount +
             '개 · 회원 ' + legacy.memberCount + '개 · 유형 미확인 ' + legacy.unknownCount + '개'
+        } else if (!entries.length) {
+          $('golf-past').textContent = '새 안내에 동의한 게스트의 방문부터 기록해요. 이전 버전의 방문은 아직 집계되지 않았어요.'
         }
         list.hidden = !entries.length || !!roster().length
       }
@@ -451,7 +453,7 @@ const GolferDirectory = (() => {
         <button hidden data-do="golfVisits" aria-controls="golf-visit-list" aria-expanded="false">
           <strong>게스트 방문</strong>${icon('chevron',16)}</button>
         <div id="golf-visit-list" hidden>
-          <p>게임을 시작하지 않은 방문도 포함해요. 같은 브라우저에서 한 번 참여하면 최대 24시간 동안 한 건으로 세요. 게스트에게는 대결을 신청할 수 없어요.</p>
+          <p>새 안내에 동의하면 게임 시작 전에도 표시돼요. 같은 브라우저에서 한 번 참여하면 최대 24시간 동안 한 건으로 세요. 게스트에게는 대결을 신청할 수 없어요.</p>
           <ol></ol><button hidden data-do="golfVisitsMore">방문 기록 더 보기</button>
         </div>
         <p id="golf-past"></p>

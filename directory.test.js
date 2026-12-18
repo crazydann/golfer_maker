@@ -30,3 +30,16 @@ test('Recommendations skip closed invitations. Only shared rounds appear in the 
   assert.deepEqual(list(me, 'ghost'), ['tour'])
   assert.deepEqual(list(veteran, 'ghost'), [])
 })
+test('Nickname listings do not simulate a level or score, but can be searched, invited and share a round', () => {
+  const basic = { uid:'basic', nickname:'별빛골퍼', accepts:true, basic:true, updatedAt:60, ghost:null }
+  const closed = { ...basic, uid:'closed', nickname:'아침햇살', accepts:false, updatedAt:70, ghost:{} }
+  const roster = Object.freeze([basic, veteran, closed, newPlayer, sameScore, me])
+  const ids = (mode = 'all', sort = 'skill', query = '') =>
+    select(roster, me, mode, sort, query).map(p => p.uid)
+  assert.deepEqual(ids(), ['twin','new','tour','closed','basic'])
+  assert.deepEqual(ids('all', 'recent'), ['closed','basic','tour','twin','new'])
+  assert.deepEqual(ids('all', 'skill', '별빛'), ['basic'])
+  assert.deepEqual(ids('quick'), ['twin','tour','basic'])
+  assert.deepEqual(ids('ghost'), ['tour','closed'])
+  assert.deepEqual(select([basic, closed], me, 'quick', 'skill', ''), [basic])
+})

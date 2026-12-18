@@ -511,7 +511,7 @@ const MemberView = (() => {
       else card(created)
     }
   }
-  async function activate(profile, interactive, created = false) {
+  async function activate(profile, interactive, created = false, listNickname = false) {
     if (locked || profile.uid !== user || !service.sameAccount(user) ||
         prefers() !== owner || staleSeason()) return hideAndReload()
     if (!member || member.uid !== profile.uid) usage.clearGuest()
@@ -530,13 +530,12 @@ const MemberView = (() => {
     if (created && profile.uid === user && usage.consent()) usage.record('membership_created')
     paint()
     SocialView.start()
+    // Registration and the optional listing are separate operations. Never
+    // hold up the membership card or cloud restoration for a directory write.
+    GolferDirectory.activate(profile.uid, created, listNickname)
     await reconcile(interactive, created)
     OnlineSync.refresh(true)
-    if (connected && !creating) {
-      Arena.refresh()
-      const uid = profile.uid
-      import('./arena-api.js').then(api => api.touchDirectory?.(uid)).catch(() => {})
-    }
+    if (connected && !creating) Arena.refresh()
   }
   async function fetchAccount(send = false) {
     if (user && !member) {
@@ -628,7 +627,12 @@ const MemberView = (() => {
       <small id="member-error" role="alert" hidden></small>
       <small id="member-check" role="status"></small>
       <div id="member-suggestions"></div>
-      ${rename ? '' : `<small>가입하면 다른 골퍼가 닉네임과 회원번호로 나를 찾을 수 있어요. 선수와 훈련 기록은 내 계정에 저장돼요.</small>
+      ${rename ? '' : `<label class="gd-check" data-amp-block><input type="checkbox" id="member-listing">
+        <span>전체 골퍼에 닉네임 공개 (선택)
+          <small>친구가 아닌 회원도 나를 찾고 대결을 신청할 수 있어요. 실력과 기록은 비공개예요.</small>
+          <small>${GolferDirectory.disclosure}</small>
+        </span></label>
+        <small>목록에 공개하지 않아도 닉네임과 회원번호로 친구를 찾을 수 있어요. 선수와 훈련 기록은 내 계정에 저장돼요.</small>
         ${legal(true)}`}
       <button class="primary" data-do="memberRegister" disabled>${rename ? '이 이름으로 변경' : '가입하고 골퍼 연결하기'}</button>
       ${rename ? '' : `<button class="member-sub" data-do="close">나중에 가입하기</button>
@@ -693,6 +697,9 @@ const MemberView = (() => {
       const value = name()
       clearTimeout(debounce)
       checkVersion++
+      const listing = $('member-listing')
+      const listNickname = !!listing?.checked
+      if (listing) listing.disabled = true
       busy = input.disabled = submit.disabled = true
       enrolling = !rename
       submit.setAttribute('aria-busy', 'true')
@@ -708,10 +715,11 @@ const MemberView = (() => {
           if (onScreen()) card()
         } else {
           const { profile, created } = await service.register(value)
-          await activate(profile, true, created)
+          await activate(profile, true, created, listNickname)
         }
       } catch (e) {
         input.disabled = false
+        if (listing) listing.disabled = false
         submit.removeAttribute('aria-busy')
         submit.textContent = label
         options.forEach(button => { button.disabled = false })
@@ -736,6 +744,7 @@ const MemberView = (() => {
   }
   function listen() {
     window.addEventListener('consentchange', paintUsage)
+    window.addEventListener('consentchange', GolferDirectory.paintOffer)
     window.addEventListener('pageshow', checkSession)
     document.addEventListener('visibilitychange', () => { if (!document.hidden) checkSession() })
     if (prefers()) initialize()

@@ -289,6 +289,7 @@ const Checkin = (() => {
     if (el.dataset.ready !== String(now >= at) || el.dataset.claim !== String(session.readyCount)) {
       const pending = status(now)
       el.outerHTML = panel(now, pending)
+      GolferDirectory.paintOffer()
       el = document.querySelector('#schedule .checkin')
       DailyActions.paint(document, pending)
       refreshTaskList()

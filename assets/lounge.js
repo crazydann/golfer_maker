@@ -29,7 +29,7 @@ const Lounge = (() => {
     const ghost = Ghost.pending()
     return `<div class="lounge">
       <button class="lounge-hero" data-do="golfQuick">
-        <span><small>1대1 · 정규 18홀</small><b>빠른 대결</b>실력이 비슷한 골퍼 추천</span>
+        <span><small>1대1 · 정규 18홀</small><b>빠른 대결</b>초대를 받는 골퍼 추천</span>
         ${icon('arrow', 24)}
       </button>
       <div class="lounge-grid">

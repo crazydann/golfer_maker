@@ -7,7 +7,12 @@
     const active = () => !document.hidden && navigator.onLine !== false
     let registration, pending, retry, checking = false, queued = false, reloading = false
     let returning = true, quietSince = performance.now()
-    function touched() { quietSince = performance.now() }
+    function touched(event) {
+      quietSince = performance.now()
+      // A return may refresh an idle home immediately. Once the player
+      // starts interacting again, don't reload between two successive taps.
+      if (event && event.type !== 'scroll') returning = false
+    }
     function ask() {
       try { sw.controller?.postMessage(probe) } catch { /* controller replaced */ }
     }

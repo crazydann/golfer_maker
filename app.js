@@ -198,12 +198,12 @@ function stopMilestones() {
   for (const observer of visibleMilestones.values()) observer.disconnect()
   visibleMilestones.clear()
 }
-function observeMilestone(element, key, report) {
+function observeMilestone(element, key, report, active = () => popup.open) {
   visibleMilestones.get(key)?.disconnect()
   visibleMilestones.delete(key)
   if (!element || !key || seenMilestones.has(key) || !window.IntersectionObserver) return
   const observer = new IntersectionObserver(entries => {
-    if (document.hidden || !popup.open || !element.isConnected || observer !== visibleMilestones.get(key)) return
+    if (document.hidden || !active() || !element.isConnected || observer !== visibleMilestones.get(key)) return
     if (!entries.some(entry => entry.intersectionRatio >= 0.5)) return
     observer.disconnect()
     visibleMilestones.delete(key)
@@ -539,6 +539,7 @@ function schedule(now = Date.now()) {
   const checkin = Checkin.panel(now, pending)
   if (home) {
     $('schedule').innerHTML = checkin
+    GolferDirectory.paintOffer()
   } else {
     planView(now)
     $('schedule').querySelector('.schedule-tabs').insertAdjacentHTML('afterend', checkin)
@@ -648,6 +649,7 @@ popup.addEventListener('close', () => {
     stopMilestones()
     menuTrail.length = 0
     SwingStudio.stop()
+    GolferDirectory.paintOffer()
   }
 })
 function show(title, content, dismissible = true, up = '') {
@@ -1905,6 +1907,9 @@ function startSeason() {
   scrollToStart()
 }
 
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) GolferDirectory.paintOffer()
+})
 MemberView.prepare(() => {
   readSeason()
   if (hasSeason) renderCareer()

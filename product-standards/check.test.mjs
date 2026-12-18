@@ -120,7 +120,8 @@ test('duel and ghost settlements permit a single result category and no opponent
 })
 
 test('directory actions never accept search terms, sort values or player data', () => {
-  for (const name of ['golfer_directory_loaded', 'golfer_search_applied', 'golfer_sort_changed',
+  for (const name of ['golfer_directory_loaded', 'golfer_directory_empty', 'golfer_listing_offered',
+    'golfer_profile_published', 'golfer_profile_hidden', 'golfer_publish_failed', 'golfer_search_applied', 'golfer_sort_changed',
     'golfer_comparison_viewed', 'golfer_quick_suggested', 'golfer_invited']) {
     const check = arg => inventory({'assets/directory.js': `usage.record('${name}'${arg})`}).problems
     assert.deepEqual(check(''), [])

@@ -760,6 +760,151 @@ await commit(c, 200, remove(golfer))
 await request(a, golfer, 404)
 console.log('PASS nonfriend invitations, decline/cancel, atomic 24h limit, block, opt-out, acceptance and rename')
 
+// A golfer with no published card can receive a private invitation using
+// only a game handle. Neither the index nor an unanswered invitation may
+// contain the target's account ID, member number or private nickname.
+{
+  const player = await google(), notEnrolled = await google()
+  const person = profile('산책' + run, '22' + run + '9')
+  const handle = randomBytes(16).toString('hex')
+  const address = '@' + handle
+  const nickname = '버디' + handle.slice(-6)
+  const key = gameRoot + '/duelKeys/' + player.uid
+  const owner = gameRoot + '/duelOwners/' + handle
+  const handles = gameRoot + '/duelHandles'
+  const card = handles + '/' + handle
+  const eligible = gameRoot + '/duelEligibility/' + handle
+  const asName = gameRoot + '/golfers/' + player.uid
+  const asCard = (accepts = true) => put(asName, { ...basic, nickname: person.nickname, accepts }, 'updatedAt')
+  const asHandle = (accepts = true) => put(card, { nickname, accepts })
+  const claim = [put(key, { handle }), put(owner, { uid: player.uid }), asHandle()]
+  await commit(player, 403, ...claim)
+  await commit(player, 200, ...register(player, person))
+  await request(player, key, 404)
+  await request(a, eligible, 403)
+  for (const [i, part] of claim.entries()) {
+    await commit(player, 403, part)
+    await commit(player, 403, ...claim.filter((_, j) => j !== i))
+  }
+  await commit(a, 403, ...claim)
+  await commit(player, 403, put(key, { handle, uid: player.uid }), ...claim.slice(1))
+  await commit(player, 403, claim[0], put(owner, { uid: a.uid }), asHandle())
+  await commit(player, 403, claim[0], put(owner, { uid: player.uid, number: person.number }), asHandle())
+  await commit(player, 403, ...claim, asCard())
+  for (const extra of [{nickname: person.nickname}, {uid: player.uid}, {accepts: false}, {createdAt: 1}])
+    await commit(player, 403, claim[0], claim[1], put(card, { nickname, accepts: true, ...extra }))
+  await commit(player, 200, ...claim)
+  await request(player, key, 200)
+  for (const user of [null, guest, notEnrolled, a, player]) {
+    if (user !== player) await request(user, key, 403)
+    await request(user, owner, 403)
+    for (const id of ['duelKeys', 'duelOwners', 'duelEligibility'])
+      await request(user, gameRoot + '/' + id, 403)
+    if (user === a || user === player) continue
+    await request(user, card, 403)
+    await request(user, handles, 403)
+    await request(user, eligible, 403)
+  }
+  for (const target of [key, owner, card]) await commit(player, 403, remove(target))
+  await commit(player, 403, put(key, { handle: randomBytes(16).toString('hex') }))
+  await commit(player, 403, put(owner, { uid: a.uid }))
+  await commit(a, 403, asHandle())
+  await commit(a, 403, put(gameRoot + '/duelKeys/' + a.uid, { handle }))
+  await commit(a, 403, put(eligible, {}))
+  await commit(player, 403, asCard())
+  await commit(player, 403, asHandle(false))
+  await commit(player, 403, patch(member(player), { accepts: false }))
+  const publicEntries = await request(a, handles, 200)
+  const item = publicEntries.documents.find(row => row.name === base + card)
+  assert.deepEqual(item.fields, wire({nickname, accepts:true}).mapValue.fields)
+  await request(a, eligible, 404)
+  await request(player, eligible, 403)
+
+  const pair = [a.uid, player.uid].sort()
+  const relation = gameRoot + '/relations/' + pair.join('~')
+  const relate = (user, status) => put(relation, { pair, from: user.uid, status })
+  await commit(a, 200, relate(a, 'pending'))
+  await commit(player, 200, relate(a, 'accepted'))
+  await request(a, eligible, 403)
+  await commit(a, 200, remove(relation))
+  await request(a, eligible, 404)
+
+  const marker = (from, target) => gameRoot + '/arenaInvites/' + from.uid + '~' + target
+  const invite = (room, from = a, target = address, name = nickname) => {
+    const hostName = from === a ? renamed.nickname : from === b ? q.nickname : person.nickname
+    return [
+      put(room, { host: from.uid, to: target, week: 0, status: 'invited', listedAt: null,
+        names: { [from.uid]: hostName, [target]: name }, players: [from.uid], done: [] }, 'createdAt'),
+      put(marker(from, target), { room: room.split('/').at(-1) }, 'createdAt'),
+    ]
+  }
+  const respond = (room, extra = {}) => patch(room, { to: player.uid, players: [a.uid, player.uid],
+    names: { ...lobbyNames, [player.uid]: person.nickname }, status: 'playing', ...extra })
+  const room = arena()
+  const [intent, gate] = invite(room)
+  const direct = () => invite(arena(), a, player.uid, person.nickname)
+  const incoming = fieldQuery('arena', 'to', 'EQUAL', address)
+  const switchAccepts = accepts => commit(player, 200, patch(member(player), { accepts }), asHandle(accepts))
+  await commit(player, 403, ...invite(room, player))
+  await commit(a, 403, ...invite(room, a, address, person.nickname))
+  await commit(a, 403, ...invite(room, a, '@' + randomBytes(16).toString('hex')))
+  await commit(a, 403, ...direct())
+  await commit(a, 403, intent)
+  await commit(a, 403, gate)
+  await commit(a, 403, intent, direct()[1])
+  await switchAccepts(false)
+  await commit(a, 403, intent, gate)
+  await switchAccepts(true)
+  for (const who of [a, player]) {
+    await commit(who, 200, relate(who, 'blocked'))
+    await request(a, eligible, 403)
+    await commit(a, 403, intent, gate)
+    await commit(who, 200, remove(relation))
+  }
+  await commit(a, 200, intent, gate)
+  await commit(a, 403, ...invite(arena()))
+  await request(b, room, 403)
+  await request(b, queryPath, 403, incoming)
+  await request(a, queryPath, 403, incoming)
+  await request(player, room, 200)
+  const pendingRoom = await request(a, room, 200)
+  for (const hidden of [player.uid, person.nickname, person.number])
+    assert.ok(!JSON.stringify(pendingRoom).includes(hidden))
+  const invitations = await request(player, queryPath, 200, incoming)
+  assert.ok(invitations.some(row => row.document?.name === base + room))
+  await commit(b, 403, respond(room))
+  await commit(b, 403, patch(room, {status:'declined'}))
+  await commit(player, 403, respond(room, { to:address }))
+  await commit(player, 403, respond(room, { names:{...lobbyNames, [address]:nickname, [player.uid]:person.nickname} }))
+  await commit(player, 403, respond(room, { names:{[a.uid]: '가짜', [player.uid]:person.nickname} }))
+  await commit(player, 403, respond(room, { names:{...lobbyNames, [player.uid]:nickname} }))
+  await switchAccepts(false)
+  await commit(player, 403, respond(room))
+  await switchAccepts(true)
+  await commit(player, 200, relate(player, 'blocked'))
+  await commit(player, 403, respond(room))
+  await commit(player, 200, remove(relation))
+
+  // Withdrawing the alias cannot reset a pending invite's cooldown. Even
+  // after switching to a full card the original address reaches the owner.
+  await commit(player, 200, remove(card), asCard())
+  await request(a, eligible, 403)
+  await request(player, room, 200)
+  await commit(a, 403, ...direct())
+  await commit(player, 200, respond(room))
+  const joined = (await request(a, room, 200)).fields
+  assert.equal(joined.to.stringValue, player.uid)
+  assert.deepEqual(joined.names, wire({ ...lobbyNames, [player.uid]: person.nickname }))
+  await request(b, room, 403)
+  await commit(player, 403, remove(asName))
+  await commit(player, 200, remove(asName), asHandle())
+  const second = arena()
+  await commit(b, 200, ...invite(second, b))
+  await commit(player, 200, patch(second, {status:'declined'}))
+  await commit(b, 403, ...invite(arena(), b))
+  console.log('PASS immutable opponent handles, eligibility, private inbox, 18-hole invitation gates and accept/decline')
+}
+
 await commit(a, 200, relation(a, 'blocked'))
 await request(b, stats, 403)
 await commit(a, 200, remove(stats))

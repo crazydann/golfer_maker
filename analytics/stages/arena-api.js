@@ -14,6 +14,12 @@ export const publishGolfer = async (uid, value) => {
   const rows = window.arenaFixture.directory.filter(p => p.uid !== uid)
   if (value) rows.unshift({ ...value, uid, nickname: '나', accepts: true, updatedAt: Date.now() })
   window.arenaFixture.directory = rows
+  return true
+}
+export const touchDirectory = async uid => (await directory()).some(p => p.uid === uid)
+export const offerListing = async uid => {
+  if (await touchDirectory(uid)) return false
+  return publishGolfer(uid, { basic: true, ghost: null })
 }
 export const create = async (uid, id, to) => {
   window.arenaFixture.room = { id, createdAt: Date.now(), host: uid, to, players: [uid], done: [],

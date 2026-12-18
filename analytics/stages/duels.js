@@ -116,7 +116,19 @@ async scenario => {
         ...opponent, uid: 'fixture' + i, nickname: '샘플' + i, updatedAt: opponent.updatedAt - i - 1, level: 10 + i,
       }))]
       window.arenaFixture.unavailable = scenario === 'directory:failed'
+      if (scenario === 'directory:accept' || scenario === 'directory:dismiss') {
+        // Fresh synthetic members keep the saved decision independent across taps.
+        const profile = { ...MemberView.profile(), uid: scenario.replace(':', '-') }
+        MemberView.profile = () => profile
+        await GolferDirectory.activate(profile.uid, false, false)
+        return actions.home()
+      }
       if (scenario === 'directory:published') window.arenaFixture.directory.push({ ...opponent, uid: 'test' })
+      if (scenario === 'directory:empty') window.arenaFixture.directory = [{ ...opponent, uid: 'test' }]
+      if (scenario === 'directory:basic') {
+        const { uid, nickname, accepts, updatedAt } = opponent
+        window.arenaFixture.directory = [{ uid, nickname, accepts, updatedAt, basic: true, ghost: null }]
+      }
       if (scenario === 'directory:search') {
         await actions.golfBrowse()
         $('golf-query').value = '샘플'

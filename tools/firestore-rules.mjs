@@ -528,6 +528,7 @@ const golfer = golfers + '/' + c.uid
 const ghost = { seed: 4294967295, day: 21000, daily: false, scores: Array(18).fill(4) }
 const published = { nickname: r.nickname, accepts: true, level: 3, distance: 200, average: 72, rounds: 1,
   wins: 4, ties: 1, losses: 2, form: 'WWLDW', ghost }
+const basic = { level: 1, distance: 0, average: 0, rounds: 0, wins: 0, ties: 0, losses: 0, form: '', ghost: null }
 const publish = (overrides = {}) => put(golfer, { ...published, ...overrides }, 'updatedAt')
 const browse = { structuredQuery: { from: [{ collectionId: 'golfers' }] } }
 await request(a, golfer, 404)
@@ -536,11 +537,21 @@ await commit(a, 403, publish())
 await commit(c, 403, put(golfer, { ...published, updatedAt: 1 }))
 for (const bad of [
   { nickname: renamed.nickname }, { accepts: false }, { uid: c.uid }, { number: r.number }, { level: 0 },
+  { basic: true },
   { distance: 501 }, { rounds: 0 }, { average: 0 }, { wins: -1 }, { ties: -1 }, { losses: -1 },
   { form: 'WDLLWW' }, { form: 'OWN' }, { ghost: { ...ghost, extra: true } }, { ghost: { ...ghost, day: -5 } },
   { ghost: { ...ghost, seed: 0 } }, { ghost: { ...ghost, daily: 1 } }, { ghost: { ...ghost, scores: [4] } },
   { ghost: { ...ghost, scores: Array(18).fill(0) } }, { ghost: { ...ghost, scores: Array(18).fill(11) } },
 ]) await commit(c, 403, publish(bad))
+// The nickname-only option uses the existing v51 shape after registration.
+const mailListing = golfers + '/' + verified.uid
+const mailCard = put(mailListing, { nickname: '메일' + run, accepts: true, ...basic }, 'updatedAt')
+await commit(pending, 403, mailCard)
+await commit(verified, 200, mailCard)
+await request(a, mailListing, 200)
+await commit(verified, 200, remove(mailListing))
+await commit(c, 200, publish(basic))
+await commit(c, 200, publish({ ...basic, ghost }))
 await commit(c, 200, publish({ ghost: null, rounds: 0, average: 0, form: '' }))
 await commit(c, 200, publish())
 for (const outsider of [null, guest, pending, await google()]) {
@@ -562,7 +573,7 @@ console.log('PASS registered-only directory, opt-in, ownership, current identity
 // either player's block, or renew a pending invite by inventing another room ID.
 const gate = gameRoot + '/arenaInvites/' + a.uid + '~' + c.uid
 const directed = target => [fixture(target, c.uid), put(gate, { room: target.split('/').at(-1) }, 'createdAt')]
-const setAccepts = accepts => commit(c, 200, patch(member(c), { accepts }), publish({ accepts }))
+const setAccepts = accepts => commit(c, 200, patch(member(c), { accepts }), publish({ ...basic, accepts }))
 const strangerPair = [a.uid, c.uid].sort()
 const strangerRel = gameRoot + '/relations/' + strangerPair.join('~')
 const block = user => commit(user, 200, put(strangerRel, { pair: strangerPair, from: user.uid, status: 'blocked' }))
@@ -620,7 +631,8 @@ await commit(c, 200, publish())
 const thirdRoom = arena()
 await commit(a, 200, ...directed(thirdRoom))
 await commit(c, 200, admit(thirdRoom, c, r.nickname))
-await commit(c, 200, ...rename(c, r, renameC), publish({ nickname: renameC.nickname }))
+await commit(c, 200, publish(basic))
+await commit(c, 200, ...rename(c, r, renameC), publish({ ...basic, nickname: renameC.nickname }))
 await commit(c, 200, remove(golfer))
 await request(a, golfer, 404)
 console.log('PASS nonfriend invitations, decline/cancel, atomic 24h limit, block, opt-out, acceptance and rename')

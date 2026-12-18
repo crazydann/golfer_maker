@@ -50,7 +50,7 @@ const GolfPortfolio = (() => {
     adjustment_reversed: [false, true],
   }
   const product = {
-    version: '51.0',
+    version: '52.0',
     service: 'golfer-maker', path: '/golfer_maker/',
     marketingEvent: 'pilot_training_home_viewed',
     eventOptions: {
@@ -98,7 +98,8 @@ const GolfPortfolio = (() => {
     events: new Set(`service_opened replay_started session_started
       player_stats_viewed activity_previewed
       friend_pin_changed friend_pin_save_failed friend_filter_selected friend_comparison_viewed
-      golfer_directory_loaded golfer_directory_failed golfer_search_applied golfer_sort_changed
+      golfer_directory_loaded golfer_directory_empty golfer_directory_failed golfer_search_applied golfer_sort_changed
+      golfer_listing_offered
       golfer_profile_published golfer_profile_hidden golfer_publish_failed golfer_quick_suggested golfer_comparison_viewed golfer_invited
       ghost_hub_viewed ghost_result_viewed ghost_settled ghost_reward_claimed ghost_save_failed
       arena_reserved arena_refunded arena_settled weekly_reward_claimed arena_save_failed
@@ -142,7 +143,8 @@ const GolfPortfolio = (() => {
       do:playerStats do:statsPreview do:toSlot do:socialPin do:socialFilter do:socialRecent
       do:loungeRivals do:arenaInbox do:golfQuick do:golfBrowse do:golfGhosts do:golfPublish do:golfSort
       do:golfPlayer do:golfMore do:golfClear do:golfInvite do:golfAdd do:golfPlayGhost do:golfSave do:golfHide
-      do:golfBack do:golfRetry do:golfNext id:golf-share-ghost do:ghostHub do:ghostResume do:ghostBoard
+      do:golfBack do:golfRetry do:golfNext do:golfListMe do:golfNotNow id:golf-share-stats id:golf-share-ghost
+      do:ghostHub do:ghostResume do:ghostBoard
       do:member do:arenaHub do:arenaFriend do:arenaShareStats do:arenaPublic do:arenaWeekly do:arenaJoin do:arenaDetail
       do:arenaConfirm do:arenaCancel do:arenaDecline do:arenaPlay do:arenaSubmit do:arenaReview do:arenaRanks
       do:clubJobs do:clubStore

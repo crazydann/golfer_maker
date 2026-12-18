@@ -466,6 +466,8 @@
       "do:socialResume": {"count": 1, "screen": "social", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "social", "before": ["do:socialPlayer"]}
     },
     "assets/directory.js": {
+      "do:golfListMe": {"count": 1, "screen": "home", "event": "golfer_profile_published", "stage": "analytics/stages/duels.js", "scenario": "directory:accept"},
+      "do:golfNotNow": {"count": 1, "screen": "home", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "directory:dismiss"},
       "do:member": {"count": 1, "screen": "golf_directory", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "directory:guest", "index": -1},
       "do:tourHub": {"count": 1, "screen": "golf_directory", "event": "tour_lobby_viewed", "stage": "analytics/stages/duels.js", "scenario": "directory:guest", "index": -1},
       "do:golfRetry": {"count": 1, "screen": "golf_directory", "event": "golfer_directory_failed", "stage": "analytics/stages/duels.js", "scenario": "directory:failed"},
@@ -474,10 +476,11 @@
       "do:golfMore": {"count": 1, "screen": "golf_directory", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "directory:browse"},
       "do:golfSort": {"count": 1, "screen": "golf_directory", "event": "golfer_sort_changed", "stage": "analytics/stages/duels.js", "scenario": "directory:browse", "index": 1},
       "do:golfClear": {"count": 1, "screen": "golf_directory", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "directory:search"},
-      "do:golfPlayer": {"count": 1, "screen": "golf_directory", "event": "golfer_comparison_viewed", "stage": "analytics/stages/duels.js", "scenario": "directory:browse", "index": 0},
+      "do:golfPlayer": {"count": 2, "screen": "golf_directory", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "directory:basic"},
       "do:golfPublish": {"count": 1, "screen": "golf_directory", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "directory:browse"},
-      "do:golfSave": {"count": 1, "screen": "golf_publication", "event": "golfer_profile_published", "stage": "analytics/stages/duels.js", "scenario": "directory:publish"},
+      "do:golfSave": {"count": 1, "screen": "golf_publication", "event": "golfer_profile_published", "stage": "analytics/stages/duels.js", "scenario": "directory:publish", "before": ["id:golf-share-stats"]},
       "do:golfHide": {"count": 1, "screen": "golf_publication", "event": "golfer_profile_hidden", "stage": "analytics/stages/duels.js", "scenario": "directory:published"},
+      "id:golf-share-stats": {"count": 1, "screen": "golf_publication", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "directory:publish"},
       "id:golf-share-ghost": {"count": 1, "screen": "golf_publication", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "directory:published"},
       "do:golfInvite": {"count": 1, "screen": "golf_profile", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "directory:quick"},
       "do:golfPlayGhost": {"count": 1, "screen": "golf_profile", "event": "tour_setup_viewed", "stage": "analytics/stages/duels.js", "scenario": "directory:quick"},
@@ -666,6 +669,7 @@
       }
     },
     "assets/member-view.js": {
+      "id:member-listing": {"count": 1, "exclude": "회원가입 화면의 닉네임 공개 선택과 입력값은 분석에서 제외"},
       "do:usageInfo": {
         "count": 1,
         "exclude": "설정과 멤버십에서 분석 참여 설정을 여는 행동은 제외"

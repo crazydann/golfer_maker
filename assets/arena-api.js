@@ -51,38 +51,71 @@ export async function directory(uid) {
   database(uid)
   return docs.map(d => {
     const p = d.data()
-    return { ...p, uid: d.id, updatedAt: Math.floor(p.updatedAt.toMillis()) }
+    const updatedAt = Math.floor(p.updatedAt.toMillis())
+    if (p.distance === 0) {
+      const { nickname, accepts, ghost } = p
+      return { uid: d.id, nickname, accepts, updatedAt, basic: true, ghost }
+    }
+    return { ...p, uid: d.id, updatedAt }
   })
 }
 
-export async function publishGolfer(uid, value) {
+// The deployed v51 rules require every stat. Reserve the impossible driver
+// distance of zero for withheld stats and strip these fields on read.
+const withheld = { level: 1, distance: 0, average: 0, rounds: 0, wins: 0, ties: 0, losses: 0, form: '' }
+
+async function saveListing(uid, value, createOnly) {
   const db = database(uid)
   const target = doc(db, root, 'golfers', uid)
-  await runTransaction(db, async tx => {
+  const saved = await runTransaction(db, async tx => {
     database(uid)
-    if (value === null) return tx.delete(target)
+    if (value === null) {
+      tx.delete(target)
+      return true
+    }
+    if (createOnly) {
+      if ((await tx.get(target)).exists()) return false
+      database(uid)
+    }
     const { nickname, accepts } = (await tx.get(doc(db, root, 'members', uid))).data()
     database(uid)
-    const { level, distance, average, rounds, wins, ties, losses, form, ghost } = value
+    const { level, distance, average, rounds, wins, ties, losses, form } = value.basic ? withheld : value
+    const { ghost } = value
     tx.set(target, { nickname, accepts, level, distance, average, rounds, wins, ties, losses, form,
       ghost: ghost ? { seed: ghost.seed, day: ghost.day, daily: ghost.daily, scores: ghost.scores } : null,
       updatedAt: serverTimestamp() })
+    return true
   })
   database(uid)
+  return saved
 }
 
-// Activity is intentionally coarse. A retry after unpublishing never
+export function publishGolfer(uid, value) {
+  return saveListing(uid, value, false)
+}
+
+// An invitation to list can outlive the screen that offered it. Respect any
+// publication made in another tab or on another device while it was open.
+export function offerListing(uid) {
+  return saveListing(uid, { basic: true }, true)
+}
+
+// Only detailed cards refresh activity. A retry after unpublishing never
 // recreates a profile or touches its stats or shared round.
 export async function touchDirectory(uid) {
   const db = database(uid)
   const target = doc(db, root, 'golfers', uid)
-  await runTransaction(db, async tx => {
+  const listed = await runTransaction(db, async tx => {
     const p = (await tx.get(target)).data()
     database(uid)
-    if (p && Date.now() >= p.updatedAt.toMillis() + day / 4) {
+    if (!p) return false
+    if (p.distance !== 0 && Date.now() >= p.updatedAt.toMillis() + day / 4) {
       tx.update(target, { updatedAt: serverTimestamp() })
     }
+    return true
   })
+  database(uid)
+  return listed
 }
 
 async function clock(db, uid) {

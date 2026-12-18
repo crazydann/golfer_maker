@@ -535,6 +535,7 @@ def competition_replay(page, receiver):
         ("social", ".rival-compare td b"),
         ("arena:rivals", ".lounge-rival h3"),
         ("directory:browse", "#golf-results .gd-row"),
+        ("directory:basic", "#golf-profile .gd-person"),
         ("directory:quick", "#golf-profile tbody td"),
         ("directory:published", "#golf-publication .gd-check small"),
         ("ghost:hub", ".ghost-record b"),
@@ -548,6 +549,13 @@ def competition_replay(page, receiver):
         page.evaluate(stage, scenario)
         if scenario == "social":
             page.locator("[data-do=socialPlayer]").tap()
+        if scenario == "directory:basic":
+            page.locator("#golf-results [data-do=golfPlayer]").tap()
+        if scenario == "directory:published":
+            for selector in ("#golf-share-stats", "#golf-share-ghost"):
+                target = page.locator(selector)
+                assert target.evaluate("el => !!el.closest('[data-amp-block]')")
+                target.tap()
         # The receiver rejects the marker anywhere in an HTTP or Replay payload.
         page.locator(protected).first.evaluate("(node, marker) => node.textContent = marker", PRIVATE)
         if scenario == "directory:browse":

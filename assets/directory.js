@@ -17,6 +17,7 @@ const GolferDirectory = (() => {
   // With no comparable 18-hole average, match on player level. Never treat
   // an empty scorecard as a zero-stroke round.
   function gap(p, me) {
+    if (p.basic) return Infinity
     const level = Math.abs(me.level - p.level)
     if (!me.rounds) return level
     return p.rounds ? Math.abs(me.average - p.average) + level / 2 : 8 + level
@@ -45,6 +46,90 @@ const GolferDirectory = (() => {
   const chosen = () => current() && $('golf-profile') && roster().find(p => p.uid === book.focus)
   const visible = (el, uid) => popup.open && el.isConnected && uid === account()
   const retry = `<button class="secondary" data-do="golfRetry">다시 불러오기</button>`
+
+  const disclosure = '공개하면 모든 회원이 닉네임, 계정 ID, 갱신 시각과 초대 수신 여부를 조회할 수 있어요.'
+  const preference = uid => 'gm-listing-choice-' + uid
+  let offer, activation = 0
+
+  function decided(uid) {
+    // This local flag only suppresses prompts. The public card in Firestore
+    // is authoritative, never create one from a locally remembered choice.
+    try { localStorage.setItem(preference(uid), '1') } catch {}
+    activation++
+    offer = null
+    paintOffer()
+  }
+
+  async function activate(uid, created, listNickname) {
+    if (uid !== account()) return
+    const request = ++activation
+    offer = null
+    paintOffer()
+    if (created && !listNickname) return decided(uid)
+    if (listNickname) return listMe(uid)
+    try {
+      const listed = await (await api()).touchDirectory(uid)
+      if (request !== activation || uid !== account() || listed !== false || localStorage.getItem(preference(uid))) return
+      offer = {uid}
+      paintOffer()
+    } catch { /* A failed lookup is not a private card. Retry on the next visit. */ }
+  }
+
+  function paintOffer() {
+    const old = $('golfer-offer')
+    if (!offer || offer.uid !== account()) return old?.remove()
+    const host = document.querySelector('#schedule .club-details')
+    if (!host) return
+    if (!old) host.insertAdjacentHTML('afterbegin', `<section id="golfer-offer" aria-label="전체 골퍼 공개 안내">
+      <h3>닉네임으로 대결 상대를 만나세요</h3>
+      <p>전체 골퍼에 올리면 친구가 아닌 회원도 18홀 대결을 신청할 수 있어요. 실력과 기록은 비공개예요.</p>
+      <small>${disclosure}</small>
+      <div><button data-do="golfNotNow">비공개 유지</button>
+      <button data-do="golfListMe">닉네임 공개</button></div>
+      <p role="status"></p></section>`)
+    const el = $('golfer-offer')
+    for (const button of el.querySelectorAll('button')) button.disabled = saving
+    el.querySelector('[role=status]').textContent = offer.notice || ''
+    const active = () => !popup.open && !$('consent-center')?.open && offer?.uid === account()
+    if (active()) observeMilestone(el, offer, () => usage.record('golfer_listing_offered'), active)
+    else $('consent-center')?.addEventListener('close', paintOffer, { once: true })
+  }
+
+  async function write(uid, operation, hide = false) {
+    try {
+      const changed = await operation()
+      if (uid !== account()) return
+      decided(uid)
+      if (hide) usage.record('golfer_profile_hidden')
+      else if (changed !== false) usage.record('golfer_profile_published')
+      return changed
+    } catch (error) {
+      if (uid === account()) usage.record('golfer_publish_failed')
+      throw error
+    }
+  }
+
+  async function listMe(uid) {
+    if (!uid || saving || uid !== account()) return
+    saving = true
+    if (offer) offer.notice = '닉네임을 공개하고 있어요…'
+    paintOffer()
+    try {
+      const changed = await write(uid, async () => (await api()).offerListing(uid))
+      if (uid !== account()) return
+      const message = changed ? '전체 골퍼에 닉네임을 공개했어요.' : '기존 공개 설정을 유지했어요.'
+      if ($('member-card')) $('member-card').after(Object.assign(document.createElement('small'), { textContent: message }))
+      else if (!popup.open) toast(message)
+    } catch {
+      if (uid !== account()) return
+      offer ??= {uid}
+      offer.notice = '공개 여부를 확인하지 못했어요. 연결 후 다시 시도해 주세요.'
+      if ($('member-card')) $('member-card').after(Object.assign(document.createElement('small'), { textContent: offer.notice }))
+    } finally {
+      saving = false
+      paintOffer()
+    }
+  }
 
   async function load(mode = 'all', target) {
     const uid = account()
@@ -77,12 +162,7 @@ const GolferDirectory = (() => {
         if (!ok || book !== loaded || !current()) return
         book.me = { ...Arena.personal(), uid }
         book.fresh = true
-        if ($('golf-publication') && !saving) {
-          const input = $('golf-share-ghost')
-          const checked = !input.disabled && input.checked
-          publish(true)
-          $('golf-share-ghost').checked = checked && !$('golf-share-ghost').disabled
-        }
+        if ($('golf-publication') && !saving) publish(true)
       })
       const list = roster()
       if (target === 'publish') publish(true)
@@ -90,6 +170,7 @@ const GolferDirectory = (() => {
       else if (mode === 'quick' && list.length) profile(list[0].uid, true)
       else browse(target ? '지금은 이 골퍼의 공개 카드를 볼 수 없어요.' : '')
       usage.record('golfer_directory_loaded')
+      if (!target && mode === 'all' && !list.length) usage.record('golfer_directory_empty')
     } catch {
       if (!visible(screen, uid)) return
       screen.innerHTML = `<p role="status">골퍼 목록에 연결하지 못했어요. 연결 상태를 확인하거나 잠시 후 다시 시도해 주세요.</p>
@@ -98,7 +179,12 @@ const GolferDirectory = (() => {
     }
   }
   function row(p) {
-    const label = SocialView.connection(p.uid) === 'accepted' ? '내 친구' : p.accepts === false ? '초대 끔' : ''
+    const friend = SocialView.connection(p.uid) === 'accepted'
+    const label = friend ? '내 친구' : p.accepts === false ? '초대 끔' : ''
+    if (p.basic) return `<button class="gd-row" data-do="golfPlayer" data-field="${esc(p.uid)}" data-amp-block>
+      ${badge(p)}<span class="gd-id"><b>${esc(p.nickname)}</b><span>실력 비공개${friend ? ' · 내 친구' : ''}</span></span>
+      <span class="gd-side"><small>${p.accepts === false ? '초대 닫힘' : '1대1 대결'}</small>${p.ghost ? '<em>기록 대결</em>' : ''}</span>
+      ${icon('chevron', 16)}</button>`
     return `<button class="gd-row" data-do="golfPlayer" data-field="${esc(p.uid)}" data-amp-block>
       ${badge(p)}<span class="gd-id"><b>${esc(p.nickname)}</b> <small>Lv.${p.level}</small>
         <span>${p.rounds ? '평균 ' : ''}${average(p)}${label ? ' · ' + label : ''}</span></span>
@@ -110,13 +196,16 @@ const GolferDirectory = (() => {
     const rows = roster()
     const searching = !!normalize(book.query)
     const ghost = book.mode === 'ghost'
+    $('golf-directory').classList.toggle('gd-no-players', !rows.length && !book.query)
     $('golf-clear').hidden = !book.query
     $('golf-count').textContent = (searching ? '검색 결과 ' : '공개 골퍼 ') + rows.length + '명'
     $('golf-results').innerHTML = rows.length ? rows.slice(0, book.limit).map(row).join('') +
       (rows.length > book.limit ? `<button class="secondary" data-do="golfMore">더 보기 · ${book.limit} / ${rows.length} ${icon('down', 17)}</button>` : '') :
       `<div class="gd-empty"><h3>${searching ? '일치하는 골퍼가 없어요' : ghost ? '공개된 18홀 기록이 없어요' :
         book.mode === 'quick' ? '지금 추천할 상대가 없어요' : '아직 다른 공개 골퍼가 없어요'}</h3>
-      <p>${searching ? '닉네임의 일부만 입력해 보세요.' : '온라인 18홀에서 공개 경기를 열고 상대를 기다릴 수도 있어요.'}</p>
+      <p>${searching ? '닉네임의 일부만 입력해 보세요.' : book.mode === 'all' ?
+        '예전에 플레이한 회원도 닉네임을 직접 공개하면 여기에 나타나요. 상대가 접속하지 않아도 대결을 신청할 수 있어요.' :
+        '온라인 18홀에서 공개 경기를 열고 상대를 기다릴 수도 있어요.'}</p>
       ${searching ? '' : '<button class="secondary" data-do="arenaHub">온라인 18홀 보기</button>'}</div>`
   }
   function browse(notice = '') {
@@ -124,15 +213,15 @@ const GolferDirectory = (() => {
     const {mode, self, sort} = book
     show(heading(mode), `<section id="golf-directory" class="arena gd" data-mode="${mode}">
       ${notice ? `<p role="status">${notice}</p>` : ''}
-      <div class="gd-head"><div><h3 id="golf-count" data-amp-block aria-live="polite"></h3><small>${mode === 'ghost' ? '완주 기록을 공유한 회원' : '카드를 공개한 회원만 보여요'}</small></div>
-        <button data-do="golfPublish">${self ? '공개 설정' : '내 카드 공개'}${icon('chevron', 15)}</button></div>
+      <div class="gd-head"><div><h3 id="golf-count" data-amp-block aria-live="polite"></h3><small data-amp-block>${mode === 'ghost' ? '완주 기록을 공유한 회원' : self ? '내 닉네임 공개 중 · 본인 제외' : '내 닉네임 비공개'}</small></div>
+        <button data-do="golfPublish">${self ? '공개 설정' : '닉네임 공개'}${icon('chevron', 15)}</button></div>
       <div class="gd-search" data-amp-block><input id="golf-query" type="search" maxlength="32" aria-label="닉네임 검색"
         autocomplete="off" enterkeyhint="search" placeholder="닉네임 검색" data-private>
         <button id="golf-clear" data-do="golfClear" aria-label="검색어 지우기" hidden>×</button></div>
-      <div class="gd-switch">${[['skill','실력 비슷한 순'],['recent','최근 활동순']].map(([id, label]) =>
+      <div class="gd-switch">${[['skill','실력 비슷한 순'],['recent','최근 갱신순']].map(([id, label]) =>
         `<button data-do="golfSort" data-field="${id}" aria-pressed="${sort === id}">${label}</button>`).join('')}</div>
       <div id="golf-results" data-amp-block></div>
-      <p>같은 실력대는 18홀 평균 타수와 레벨로 찾아요. 최근 1대1 결과는 왼쪽이 최신이에요.</p>
+      <p class="gd-hint">실력순은 18홀 평균과 레벨이 비슷한 골퍼부터 보여요. 실력을 공개하지 않은 골퍼는 그다음에 표시돼요.</p>
       ${mode === 'all' ? '' : '<button class="secondary" data-do="golfBrowse">전체 골퍼 보기</button>'}
     </section>`, true, mode === 'ghost' ? back('ghostHub','기록 대결로 돌아가기') : home())
     const input = $('golf-query')
@@ -173,40 +262,45 @@ const GolferDirectory = (() => {
     const invite = `<button class="primary" data-do="golfInvite" ${!pending && p.accepts === false ? 'disabled' : ''}>
       ${pending ? '진행 중인 대결 확인' : p.accepts === false ? '지금은 초대를 받지 않아요' : '1대1 대결 신청 · 18홀'}${icon('arrow', 18)}</button>`
     const ghost = p.ghost ? `<button class="${mode === 'ghost' ? 'primary' : 'secondary'}" data-do="golfPlayGhost">기록 대결 · 바로 치기 ${icon('flag', 18)}</button>` : ''
-    show(quick ? '빠른 대결' : '실력 비교', `<section class="arena gd" id="golf-profile">
-      <div class="gd-person" data-amp-block>${badge(p)}<div><small>${quick ? '나와 실력이 비슷한 골퍼' : activity(p)}</small>
-      <h3>${esc(p.nickname)} · Lv.${p.level}</h3></div></div>
-      <table data-amp-block aria-label="나와 상대의 게임 기록 비교"><thead><tr><th>게임 기록</th><th>나</th><th>상대</th></tr></thead>
+    show(quick ? '빠른 대결' : p.basic ? '골퍼 카드' : '실력 비교', `<section class="arena gd" id="golf-profile">
+      <div class="gd-person" data-amp-block>${badge(p)}<div><small>${p.basic ? '실력 비공개' : quick ? '나와 실력이 비슷한 골퍼' : activity(p)}</small>
+      <h3>${esc(p.nickname)}${p.basic ? '' : ' · Lv.' + p.level}</h3></div></div>
+      ${p.basic ? '' : `<table data-amp-block aria-label="나와 상대의 게임 기록 비교"><thead><tr><th>게임 기록</th><th>나</th><th>상대</th></tr></thead>
         <tbody>${rows.map(([label, format]) => `<tr><th scope="row">${label}</th><td>${format(me)}</td><td>${format(p)}</td></tr>`).join('')}</tbody></table>
       ${!book.fresh ? '<p role="status">내 온라인 전적 일부가 아직 반영되지 않았어요.</p>' : ''}
-      <small>상대가 카드를 저장한 시점의 기록이에요. 평균은 내 골퍼로 완주한 최근 10경기까지 반영해요.</small>
+      <small>상대가 카드를 저장한 시점의 기록이에요. 평균은 내 골퍼로 완주한 최근 10경기까지 반영해요.</small>`}
       ${mode === 'ghost' ? ghost + invite : invite + ghost}
       ${quick && list.length > 1 ? '<button class="secondary" data-do="golfNext">다른 상대 추천</button>' : ''}
       <button class="secondary" data-do="golfAdd" data-amp-block>${relation === 'accepted' ? '친구 정보' : relation ? '친구 신청 확인' : '친구 추가 · 프로필 보기'}</button>
       <p>1대1 대결은 참가 조건을 보고 확정할 때 3 G가 들어요. 두 사람 모두 48시간 안에 완주하면 결과가 열려요.${p.ghost ? ' 기록 대결은 무료예요.' : ''}</p>
     </section>`, true, back('golfBack','골퍼 목록으로 돌아가기'))
     const el = $('golf-profile')
-    observeMilestone(el.querySelector('table'), el, () => usage.record('golfer_comparison_viewed'))
+    if (!p.basic) observeMilestone(el.querySelector('table'), el, () => usage.record('golfer_comparison_viewed'))
     if (quick) usage.record('golfer_quick_suggested')
   }
 
   function publish(loaded = false) {
     if (!current() || (!loaded && !$('golf-results'))) return load('all', 'publish')
     const {me, self, fresh} = book
-    const card = me.ghost || Ghost.card(self?.ghost)
-    show('내 카드 공개 설정', `<section class="arena gd" id="golf-publication">
-      <div class="ar-cover" data-amp-block><small>${self ? '공개 중 · 새로 저장할 기록' : '비공개 · 미리 보기'}</small>
-      <h3>${esc(MemberView.profile().nickname)} · Lv.${me.level}</h3>
-      <p>${average(me)} · 드라이버 ${me.distance}m · ${record(me)}</p></div>
-      <p>전체 골퍼에 공개하면 친구가 아닌 회원도 나를 찾고 대결을 신청할 수 있어요. 초대 수신은 내 멤버십에서 바꿀 수 있어요.</p>
-      <p>차단한 사람을 포함한 모든 회원이 닉네임, 계정 ID, 게임 기록 요약, 최근 활동 시각과 초대 수신 여부를 조회할 수 있어요. 기록은 직접 저장할 때 갱신돼요.</p>
+    const card = fresh && me.ghost || Ghost.card(self?.ghost)
+    const detailed = self && !self.basic
+    const unavailable = !fresh && (detailed || self?.ghost)
+    show('전체 골퍼 공개 설정', `<section class="arena gd" id="golf-publication">
+      <div class="ar-cover" data-amp-block><small>${self ? '닉네임 공개 중' : '비공개 · 미리 보기'}</small>
+      <h3>${esc(MemberView.profile().nickname)}</h3>
+      <p>친구가 아닌 회원도 나를 찾고 18홀 대결을 신청할 수 있어요.</p></div>
+      <p>${disclosure} 차단한 사람은 앱 목록에서만 숨겨져요. 초대 수신은 내 멤버십에서 바꿀 수 있어요.</p>
+      <label class="gd-check" data-amp-block><input type="checkbox" id="golf-share-stats"
+        ${detailed ? 'checked' : ''} ${fresh ? '' : 'disabled'}><span>실력 비교 허용 (선택)
+        <small>${fresh ? `Lv.${me.level} · ${average(me)} · 드라이버 ${me.distance}m · ${record(me)}` : '전적 확인 중'}</small>
+        <small>최근 5경기 결과, 경기 수와 최근 활동 시각도 공개해요.</small></span></label>
       <label class="gd-check" data-amp-block><input type="checkbox" id="golf-share-ghost"
-        ${card ? self?.ghost ? 'checked' : '' : 'disabled'}><span>기록 대결 허용 (선택)
-        <small>${card ? `${card.scores.reduce((a,b) => a+b)}타 · 18홀 코스와 홀별 타수를 함께 공개해요.` :
+        ${self?.ghost ? 'checked' : ''} ${fresh && card ? '' : 'disabled'}><span>기록 대결 허용 (선택)
+        <small>${card ? `${card.scores.reduce((a,b) => a+b)}타 · 18홀 코스와 홀별 타수를 공개해요.` :
         '내 골퍼로 18홀을 완주하면 기록을 공유할 수 있어요.'}</small></span></label>
-      <small>비공개로 바꾸면 목록에서 사라져요. 이미 시작한 대결에는 기록이 남아요.</small>
-      ${fresh ? '<button class="primary" data-do="golfSave">' + (self ? '공개 카드 갱신' : '내 카드 공개하기') + '</button>' :
-        '<p role="status">전적을 갱신하지 못했어요. 다시 불러온 뒤 공개해 주세요.</p>' + retry}
+      <small>선택한 기록은 저장할 때 갱신돼요. 비공개로 바꿔도 이미 시작한 대결에는 기록이 남아요.</small>
+      ${fresh ? '' : '<p role="status">아직 전적을 확인하지 못했어요. 기록을 바꾸려면 다시 불러와 주세요.</p>' + retry}
+      <button class="primary" data-do="golfSave" ${unavailable ? 'disabled' : ''}>${self ? '공개 설정 저장' : '전체 골퍼에 공개하기'}</button>
       ${self ? '<button class="secondary" data-do="golfHide">비공개로 전환</button>' : ''}
       <p id="golf-status" role="status"></p>
     </section>`, true, back('golfBack', '골퍼 목록으로 돌아가기'))
@@ -214,27 +308,30 @@ const GolferDirectory = (() => {
 
   async function saveCard(hide) {
     const el = $('golf-publication')
-    if (!el || !current() || saving || (!hide && !book.fresh)) return
-    const {uid, me, self} = book
+    if (!el || !current() || saving) return
+    const {uid, me, self, fresh} = book
+    const stats = $('golf-share-stats').checked
     const ghost = $('golf-share-ghost').checked ? me.ghost || Ghost.card(self?.ghost) : null
+    if (!hide && !fresh && (stats || ghost || self && (!self.basic || self.ghost))) return
+    const card = hide ? null : stats ? {...me, ghost} : {basic:true, ghost}
     saving = true
-    const controls = el.querySelectorAll('button, input:not(:disabled)')
+    const controls = el.querySelectorAll('button:enabled, input:enabled')
     controls.forEach(el => { el.disabled = true })
     $('golf-status').textContent = '공개 설정을 저장하고 있어요…'
     try {
-      await (await api()).publishGolfer(uid, hide ? null : {...me, ghost})
-      if (account() !== uid) return
-      if (hide) usage.record('golfer_profile_hidden')
-      else usage.record('golfer_profile_published')
+      await write(uid, async () => (await api()).publishGolfer(uid, card), hide)
       if (!visible(el, uid)) return
-      book.self = hide ? null : {...me, ghost}
-      browse(hide ? '내 카드를 비공개로 바꿨어요.' : '내 카드를 공개했어요.')
+      book.self = card
+      browse(hide ? '내 카드를 비공개로 바꿨어요.' : '전체 골퍼에 공개 설정을 저장했어요.')
     } catch {
-      if (account() === uid) usage.record('golfer_publish_failed')
       if (!visible(el, uid)) return
+      if (!fresh && book.fresh) publish(true)
       $('golf-status').textContent = '저장하지 못했어요. 연결 상태를 확인하고 다시 시도해 주세요.'
       controls.forEach(el => { el.disabled = false })
-    } finally { saving = false }
+    } finally {
+      saving = false
+      paintOffer()
+    }
   }
 
   function relationsChanged() {
@@ -243,7 +340,9 @@ const GolferDirectory = (() => {
     if ($('golf-profile') && SocialView.blocked(book.focus)) browse('지금은 이 골퍼를 찾을 수 없어요.')
   }
 
-  return { select, relationsChanged, actions: {
+  return { select, relationsChanged, activate, paintOffer, disclosure, actions: {
+    golfListMe: () => listMe(offer?.uid),
+    golfNotNow: () => { if (!saving && offer && offer.uid === account()) decided(offer.uid) },
     golfBrowse: () => load(), golfGhosts: () => load('ghost'), golfQuick: () => load('quick'),
     golfRetry: () => load($('golf-directory')?.dataset.mode, $('golf-publication') ? 'publish' : null),
     golfBack: () => browse(), golfPublish: () => publish(), golfSave: () => saveCard(false), golfHide: () => saveCard(true),

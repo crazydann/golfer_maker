@@ -150,6 +150,19 @@ def exercise_capture(page, receiver, key, binding):
     target.wait_for()
     frames = "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
     page.evaluate(frames)
+    if key in ("do:golfListMe", "do:golfNotNow"):
+        page.locator("#golfer-offer").scroll_into_view_if_needed()
+        until(page, lambda: receiver.properties("golfer_listing_offered"), "Missing visible home offer")
+        page.evaluate("actions.home()")
+        if key == "do:golfListMe":
+            page.evaluate("arenaFixture.unavailable = true")
+            target.tap()
+            until(page, lambda: receiver.properties("golfer_publish_failed"), "Missing failed home listing")
+            page.evaluate("arenaFixture.unavailable = false")
+            assert not page.evaluate("arenaFixture.directory.some(p => p.basic)")
+        page.evaluate(frames)
+        assert len(receiver.properties("golfer_listing_offered")) == 1
+        assert not receiver.properties("golfer_profile_published")
     receiver.events.clear()
     target.tap()
     name = binding["event"]
@@ -162,6 +175,11 @@ def exercise_capture(page, receiver, key, binding):
     taps = receiver.properties("control_activated")
     assert [(p["action_id"], p["screen_id"]) for p in taps] == [(key, binding["screen"])], (key, taps)
     assert len(receiver.properties(name)) == 1, (key, name, receiver.properties(name))
+    if key in ("do:golfListMe", "do:golfNotNow"):
+        assert not receiver.properties("golfer_profile_hidden")
+        assert page.evaluate("arenaFixture.directory.some(p => p.basic)") == (key == "do:golfListMe")
+        assert len(receiver.properties("golfer_profile_published")) == int(key == "do:golfListMe")
+        assert not receiver.properties("golfer_listing_offered")
     assert not receiver.errors, (key, receiver.errors)
     if name == "audio_preferences_changed":
         exercise_audio(page, receiver, key, target)
@@ -250,6 +268,9 @@ def exercise_directory(page, receiver):
     query.fill("샘플23")
     until(page, lambda: props("golfer_search_applied"), "Missing applied nickname filter")
     assert len(props("golfer_search_applied")) == rows.count() == 1
+    query.fill("샘플999")
+    until(page, lambda: len(props("golfer_search_applied")) == 2, "Missing zero-result search")
+    assert not rows.count() and not props("golfer_directory_empty")
     page.locator('#golf-directory [data-do=golfClear]').tap()
     rows.first.tap()
     until(page, lambda: props("golfer_comparison_viewed"), "Missing public comparison")
@@ -269,15 +290,35 @@ def exercise_directory(page, receiver):
     assert len(props("golfer_quick_suggested")) == 1
     page.evaluate(stage, "directory:failed")
     until(page, lambda: props("golfer_directory_failed"), "Missing directory read failure")
+    assert not props("golfer_directory_empty")
+    # A quick suggestion can also show a comparison before we leave it.
+    comparisons = len(props("golfer_comparison_viewed"))
+    page.evaluate(stage, "directory:basic")
+    rows.first.tap()
+    page.locator("#golf-profile [data-do=golfInvite]").wait_for()
+    assert not page.locator("#golf-profile table").count()
+    page.evaluate(stage, "directory:empty")
+    until(page, lambda: props("golfer_directory_empty"), "Missing successful empty list")
+    assert not rows.count()
+    page.evaluate("GolferDirectory.relationsChanged()")
     page.evaluate(stage, "directory:publish")
+    assert not page.locator("#golf-share-stats").is_checked()
+    assert not page.locator("#golf-share-ghost").is_checked()
     page.evaluate("window.arenaFixture.unavailable = true")
     page.locator('#golf-publication [data-do=golfSave]').tap()
     until(page, lambda: props("golfer_publish_failed"), "Missing publication failure")
     assert not props("golfer_profile_published")
+    page.evaluate("window.arenaFixture.unavailable = false")
+    page.locator('#golf-publication [data-do=golfSave]').tap()
+    until(page, lambda: props("golfer_profile_published"), "Missing successful listing after retry")
+    assert page.evaluate("arenaFixture.directory.some(p => p.uid === 'test' && p.basic && !p.ghost)")
+    assert len(props("golfer_comparison_viewed")) == comparisons, "Nickname-only profiles have no comparison"
+    for event in ("golfer_directory_empty", "golfer_publish_failed", "golfer_profile_published"):
+        assert len(props(event)) == 1, (event, props(event))
     data = json.dumps(receiver.events, ensure_ascii=False)
-    assert not any(secret in data for secret in ("샘플23", "SyntheticGolfer391", "SensitiveMarker391"))
+    assert not any(secret in data for secret in ("샘플23", "샘플999", "SyntheticGolfer391", "SensitiveMarker391"))
     assert not receiver.errors, receiver.errors
-    print("Verified HTTP V2 · public list, search, comparison, direct invite, suggestion and failures")
+    print("Verified HTTP V2 · empty and public lists, nickname-only, search, comparison, invite and retry")
 
 
 def exercise_club_jobs(page, receiver, bindings):

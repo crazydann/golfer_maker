@@ -272,6 +272,10 @@ def check_registration_steps(browser):
     tap(page, "memberLogin")
     expect_events(page, auth_screen_viewed=1, auth_started=1)
     field = page.locator("#member-name")
+    listing = page.locator("#membership #member-listing")
+    listing.wait_for()
+    assert not listing.is_checked()
+    assert listing.evaluate("el => !!el.closest('[data-amp-block]')")
     submit = page.locator("[data-do=memberRegister]")
     field.fill("관리자")
     assert submit.is_disabled()
@@ -279,9 +283,10 @@ def check_registration_steps(browser):
     assert submit.is_enabled()
     tap(page, "memberRegister")
     page.locator("#member-suggestions button").first.wait_for()
-    assert submit.is_disabled()
+    assert submit.is_disabled() and listing.is_enabled() and not listing.is_checked()
     field.fill("바다골퍼")
     field.press("Enter")
+    assert listing.is_disabled()
     assert submit.is_disabled() and submit.get_attribute("aria-busy") == "true"
     assert not page.locator("#member-card").count()
     page.evaluate("confirmMember()")
@@ -291,7 +296,8 @@ def check_registration_steps(browser):
     status = page.locator("#sync-state")
     assert "저장하는 중" in status.inner_text()
     # The local save is not a finished account save.
-    expect_events(page, member_card_viewed=1, cloud_save_started=1, cloud_save_finished=0)
+    expect_events(page, member_card_viewed=1, cloud_save_started=1, cloud_save_finished=0,
+                  golfer_profile_published=0, golfer_publish_failed=0)
     page.evaluate("failBackup()")
     status.filter(has_text="다시 시도").wait_for()
     expect_events(page, cloud_save_failed=1, cloud_save_finished=0)
@@ -523,7 +529,31 @@ def companion_login(page):
     }""")
 
 
-def register(page, nickname, duplicate=None, shared_uid=None, email=None):
+def public_card(page, uid):
+    """Read the directory through a signed-in member's SDK, without a UI cache."""
+    return page.evaluate("""async other => {
+        const api = await import('./assets/arena-api.js')
+        return (await api.directory(MemberView.profile().uid)).find(p => p.uid === other) || null
+    }""", uid)
+
+
+def check_basic(page, profile):
+    card = public_card(page, profile["uid"])
+    assert card and set(card) == {"uid", "nickname", "accepts", "updatedAt", "basic", "ghost"}
+    assert card["basic"] is True and card["ghost"] is None and card["updatedAt"] > 0
+    assert card["nickname"] == profile["nickname"] and card["accepts"] is profile["accepts"]
+    # v51 rules still require numeric fields. Verify the raw server document
+    # contains placeholders, not actual stats hidden only by the UI or API.
+    assert page.evaluate("""async other => {
+        const { doc, getDocFromServer } = await import('./assets/firebase-sdk.js')
+        const { db } = MemberView.api().member()
+        const card = (await getDocFromServer(doc(db, 'services/golfer-maker/golfers', other))).data()
+        return card.level === 1 && card.distance === 0 && card.form === '' && card.ghost === null &&
+            ['rounds', 'average', 'wins', 'ties', 'losses'].every(k => card[k] === 0)
+    }""", profile["uid"])
+
+
+def register(page, nickname, duplicate=None, shared_uid=None, email=None, *, listed=False):
     settings(page)
     if email:
         begin_email_signup(page, email)
@@ -558,6 +588,10 @@ def register(page, nickname, duplicate=None, shared_uid=None, email=None):
         assert "이미 사용 중" in page.locator("#member-error").inner_text()
         assert submit.is_disabled(), "A taken nickname must be rejected even when its case differs"
     field.fill(nickname)
+    listing = page.locator("#membership #member-listing")
+    assert listing.is_visible() and not listing.is_checked()
+    if listed:
+        listing.check()
     tap(page, "memberRegister")
     page.locator("#member-card").filter(has_text=nickname).wait_for()
     profile = page.evaluate("MemberView.profile()")
@@ -565,6 +599,12 @@ def register(page, nickname, duplicate=None, shared_uid=None, email=None):
     assert profile["nickname"] == nickname
     assert not page.locator("dialog [data-do=usageInfo]").count()
     assert not page.evaluate("usage.available()")
+    if listed:
+        wait_events(page, golfer_profile_published=1, golfer_publish_failed=0)
+        check_basic(page, profile)
+    else:
+        assert public_card(page, profile["uid"]) is None
+        expect_events(page, golfer_profile_published=0, golfer_publish_failed=0)
     if shared_uid:
         assert profile["uid"] == shared_uid
         page.evaluate("signOutCompanion()")
@@ -681,6 +721,15 @@ def check_email_member(browser, suffix):
     assert restore.evaluate("state.player") == golf["player"]
     kept = kept_events(restore)
     assert (kept["auth_started"], kept["restore_finished"]) == (1, 1), kept
+    # This existing account never listed a profile in its original browser.
+    # Restoring it on another device offers a choice without publishing it.
+    restore.locator("#golfer-offer").wait_for()
+    assert public_card(restore, guest_uid) is None
+    capture_events(restore)
+    restore.tap("#golfer-offer [data-do=golfListMe]")
+    wait_events(restore, golfer_profile_published=1, golfer_publish_failed=0)
+    restore.locator("#golfer-offer").wait_for(state="hidden")
+    check_basic(restore, profile)
     restore.close()
 
     # Logging in replaces a guest who holds a seat. The guest decides first,
@@ -717,6 +766,19 @@ def check_email_member(browser, suffix):
     fresh.tap("#creator [data-do=member]")
     fresh.locator("#member-name").wait_for()
     assert fresh.evaluate("MemberView.profile()") is None
+    # An optional publication is a separate commit. A denied listing must
+    # leave the new member logged in, able to create a golfer, and unlisted.
+    capture_events(fresh)
+    fresh.fill("#member-name", "새벽" + suffix)
+    fresh.check("#member-listing")
+    with rejected_commit(fresh, "golfers"):
+        tap(fresh, "memberRegister")
+        fresh.locator("#member-card").wait_for()
+        wait_events(fresh, golfer_publish_failed=1, golfer_profile_published=0)
+    uid = fresh.evaluate("MemberView.profile().uid")
+    assert public_card(fresh, uid) is None
+    fresh.tap(CLOSE)
+    fresh.locator("#golfer-name").wait_for()
     assert not errors, errors
     fresh.close()
     print("PASS guest UID, verified email signup, password reset and fresh device restore", flush=True)
@@ -820,24 +882,13 @@ def check_directory(host, guest, nickname):
         page.tap(CLOSE)
         page.wait_for_function("uid => SocialView.connection(uid) === ''", arg=other)
 
-    def published():
-        return host.evaluate("""async other =>
-            (await fixture18.api.directory(fixture18.uid)).find(p => p.uid === other) || null""", b)
-
     # Playing a round, signing up and friend-only stats sharing are not consent
-    # to list a golfer. An unlisted member can still browse and send a challenge.
-    assert published() is None
-    guest.tap(HOME)
-    tap(guest, "golfBrowse")
-    tap(guest, "golfPublish")
-    tap(guest, "golfSave")
-    wait_events(guest, golfer_profile_published=1, golfer_publish_failed=0)
-    card = published()
-    assert card and card["nickname"] == nickname and card["ghost"] is None
-    assert card["rounds"] == 1 and card["average"] >= 18
+    # to list a golfer. Only the guest opted in, for a nickname-only card.
+    assert public_card(guest, a) is None
+    check_basic(host, guest.evaluate("MemberView.profile()"))
     for accepts in (False, True):
         guest.evaluate("value => MemberView.api().setInvites(value)", accepts)
-        assert published()["accepts"] is accepts
+        assert public_card(host, b)["accepts"] is accepts
 
     host.tap(HOME)
     tap(host, "golfBrowse")
@@ -855,7 +906,6 @@ def check_directory(host, guest, nickname):
     wait_events(host, arena_invited=1, golfer_invited=1, arena_reserved=1)
     assert host.evaluate("state.money") == before - 3
 
-    guest.tap(CLOSE)
     guest.tap(HOME)
     tap(guest, "arenaInbox")
     guest.locator("[data-do=arenaDetail]").filter(has_text="받은 초대").tap()
@@ -873,10 +923,26 @@ def check_directory(host, guest, nickname):
     guest.tap(HOME)
     tap(guest, "golfBrowse")
     tap(guest, "golfPublish")
+    stats = guest.locator("#golf-share-stats")
+    assert not stats.is_checked() and not guest.locator("#golf-share-ghost").is_checked()
+    stats.check()
+    tap(guest, "golfSave")
+    wait_events(guest, golfer_profile_published=2, golfer_publish_failed=0)
+    card = public_card(host, b)
+    assert card and card["nickname"] == nickname and card["ghost"] is None
+    assert card["rounds"] == 1 and card["average"] >= 18 and card["distance"] > 0
+    # A stale signup or home offer must never replace a detailed v51 card.
+    assert guest.evaluate("fixture18.api.offerListing(fixture18.uid)") is False
+    assert public_card(host, b) == card
+    tap(guest, "golfPublish")
+    assert stats.is_checked()
     tap(guest, "golfHide")
     wait_events(guest, golfer_profile_hidden=1, golfer_publish_failed=0)
-    assert published() is None
-    print("PASS member publication, nickname browsing, nonfriend 18-hole invite, decline, refund and hiding", flush=True)
+    assert guest.evaluate("fixture18.api.touchDirectory(fixture18.uid)") is False
+    assert public_card(host, b) is None
+    guest.tap(CLOSE)
+    assert not guest.locator("#golfer-offer").is_visible()
+    print("PASS nickname-only browsing and invite, decline, refund, optional stats and unlisting", flush=True)
 
 
 def check_members(browser):
@@ -898,7 +964,7 @@ def check_members(browser):
     guest = phone(browser, errors, "bob" + suffix, large=True)
     capture_events(guest)
     create(guest, "한강주말골퍼")
-    assert register(guest, friend, duplicate=name, email="bob" + suffix + "@example.test") != number
+    assert register(guest, friend, duplicate=name, email="bob" + suffix + "@example.test", listed=True) != number
     print("PASS Google and verified email registration, nickname conflict and distinct member numbers", flush=True)
 
     # A request is not a friendship. The recipient must see the notification and opt in.
@@ -998,6 +1064,9 @@ def check_members(browser):
     assert restored["player"] == golf["player"] and restored["stats"] == golf["stats"]
     restore.wait_for_function("number => MemberView.profile()?.number === number", arg=number)
     assert restore.evaluate("OnlineSync.rooms().length === 1")
+    restore.tap("#golfer-offer [data-do=golfNotNow]")
+    restore.locator("#golfer-offer").wait_for(state="hidden")
+    assert public_card(restore, shared_uid) is None
     settings(restore)
     tap(restore, "memberLogout")
     restore.tap("dialog [data-do=confirmLogout]")

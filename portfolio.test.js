@@ -81,6 +81,25 @@ test('one destination, one foreground event and only allowlisted non-personal pr
   assert.doesNotMatch(JSON.stringify(sent), /demoSharedMember01|x@y|do-not-share|#match/)
 })
 
+test('directory impressions and outcomes exclude signup controls, disclosure choices and player details', async () => {
+  const { client, env, sent } = fixture()
+  const events = ['golfer_listing_offered', 'golfer_directory_empty', 'golfer_profile_published',
+    'golfer_profile_hidden', 'golfer_publish_failed']
+  const details = { nickname: '비공개', uid, listed: true, basic: true, count: 2, stats: false, ghost: null }
+  for (const event of events) assert.equal(await client.record(event, details), false)
+  assert.equal(client.setConsent(true), true)
+  env.document = { querySelector: () => null }
+  for (const id of ['id:member-listing', 'id:golf-query', 'do:golfListMe:' + uid]) {
+    assert.equal(await client.record('control_activated', id), false)
+  }
+  for (const event of events) assert.equal(await client.record(event, details), true)
+  assert.equal(sent.length, events.length)
+  for (const { body } of sent) {
+    assert.deepEqual(body.events[0].event_properties, { service: 'golfer-maker', schema_version: 1,
+      display_mode: 'browser', entry_type: 'unmarked', visitor_type: 'member', identity_scope: 'member_app' })
+  }
+})
+
 test('saved match choices are fixed options captured at action time and excluded from other events', async () => {
   const { client, sent } = fixture()
   const hole = 'match_hole_played'

@@ -145,3 +145,32 @@
   .gd-row .glyph { display: none; }
   .gd-side { max-width: 6.7rem; }
 }
+#golfer-offer {
+  display: grid;
+  gap: 7px;
+  margin: 16px 12px;
+  padding: 18px;
+  border: 1px solid #e4c48763;
+  border-radius: 18px;
+  background: linear-gradient(115deg, #173c34, #0c2a25);
+  text-align: left;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+#golfer-offer h3 { color: var(--gold); font-size: 1.07rem; line-height: 1.45; margin: 0; }
+#golfer-offer p { font-size: .96rem; margin: 0; line-height: 1.55; }
+#golfer-offer small { color: var(--muted); font-size: .86rem; line-height: 1.5; }
+#golfer-offer div { display: flex; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+#golfer-offer button {
+  flex: 1 0 6em;
+  min-height: 46px;
+  border-radius: 24px;
+  font-size: .94rem;
+  color: var(--ink);
+  border: 1px solid var(--rule);
+}
+#golfer-offer [data-do=golfListMe] { color: #122a23; background: #f3d99e; }
+#golfer-offer [role=status]:empty { display: none; }
+.gd-check { line-height: 1.45; }
+.gd-check:has(input:checked) { background: #e5c5760b; border-color: var(--gold); }
+.gd-no-players :is(.gd-search, .gd-switch, .gd-hint) { display: none; }

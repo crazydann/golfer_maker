@@ -20,11 +20,19 @@ export async function directory() {
   if (fixture.offline) throw Error('unavailable')
   return structuredClone(fixture.profiles)
 }
+export const touchDirectory = async uid => fixture.profiles.some(p => p.uid === uid)
 export async function publishGolfer(uid, value) {
   if (fixture.offline) throw Error('unavailable')
   fixture.profiles = fixture.profiles.filter(p => p.uid !== uid)
   const {nickname, accepts} = MemberView.profile()
   if (value) fixture.profiles.push({...value, uid, nickname, accepts, updatedAt: Date.now()})
+  return true
+}
+export async function create(uid, id, to) {
+  const target = fixture.profiles.find(p => p.uid === to)
+  if (!target?.accepts || uid === to) throw Error('unavailable')
+  fixture.games.push({id, week:0, createdAt:Date.now(), status:'invited', host:uid, to,
+    players:[uid], done:[], cards:{}, names:{[uid]:MemberView.profile().nickname, [to]:target.nickname}})
 }
 export async function join(uid, id) {
   const r = fixture.games.find(r => r.id === id)
@@ -82,26 +90,46 @@ HISTORY = """() => {
 }"""
 
 
+def own_card(page):
+    return page.evaluate("fixture.profiles.find(p => p.uid === 'account_qa')")
+
+
 def check_publication(page):
     page.tap(HOME)
     page.evaluate("fixture.offline = true")
     tap(page, "golfBrowse")
-    wait_events(page, golfer_directory_failed=1)
+    wait_events(page, golfer_directory_failed=1, golfer_directory_empty=0)
+    assert not page.locator("#golf-results .gd-empty").count()
+    assert not page.locator("#golf-directory [data-do=golfPublish]").count()
     page.evaluate("fixture.offline = false")
     tap(page, "golfRetry")
     tap(page, "golfPublish")
+    stats = page.locator("#golf-share-stats")
     ghost = page.locator("#golf-share-ghost")
     ghost.wait_for()
+    assert not stats.is_checked() and not ghost.is_checked()
+    assert stats.evaluate("el => !!el.closest('[data-amp-block]')")
+    tap(page, "golfSave")
+    wait_events(page, golfer_profile_published=1)
+    assert not page.locator("#golfer-offer").count()
+    basic = own_card(page)
+    assert basic["basic"] and not basic["ghost"]
+    assert set(basic) == {"uid", "nickname", "accepts", "updatedAt", "basic", "ghost"}
+    tap(page, "golfPublish")
+    assert not stats.is_checked() and not ghost.is_checked()
+    stats.check()
     assert not ghost.is_checked()
     ghost.check()
     page.evaluate("fixture.offline = true")
     tap(page, "golfSave")
-    wait_events(page, golfer_publish_failed=1, golfer_profile_published=0)
+    wait_events(page, golfer_publish_failed=1, golfer_profile_published=1)
+    assert own_card(page) == basic
     page.evaluate("fixture.offline = false")
     tap(page, "golfSave")
-    wait_events(page, golfer_profile_published=1)
-    own = page.evaluate("fixture.profiles.find(p => p.uid === 'account_qa')")
+    wait_events(page, golfer_profile_published=2)
+    own = own_card(page)
     assert own["form"] == "D" and len(own["ghost"]["scores"]) == 18
+    assert "basic" not in own  # Existing v51 snapshots lack this field.
     # Freshly fetched lists may contain our own card. Neither it nor a
     # blocked account (in either direction) should appear as an opponent.
     page.evaluate("""() => {
@@ -110,31 +138,141 @@ def check_publication(page):
       })))
     }""")
     page.tap(CLOSE)
-    page.tap(HOME)
-    tap(page, "golfBrowse")
-    page.locator("#golf-count").filter(has_text="24명").wait_for()
-    assert "새벽아침" not in page.inner_text("#golf-results")
+
+    def pending_history():
+        page.tap(HOME)
+        page.evaluate("() => { fixture.sync = new Promise(resolve => { fixture.release = resolve }) }")
+        tap(page, "golfBrowse")
+        page.locator("#golf-count").filter(has_text="24명").wait_for()
+        assert "새벽아침" not in page.inner_text("#golf-results")
+        tap(page, "golfPublish")
+        assert stats.is_disabled() and ghost.is_disabled()
+
+    # A stale local record must not erase an existing detailed v51 card.
+    # Keep both selected options, and allow removal even before sync.
+    pending_history()
+    save = page.locator("[data-do=golfSave]")
+    assert save.is_disabled() and page.locator("[data-do=golfHide]").is_enabled()
+    assert stats.is_checked() and ghost.is_checked()
+    assert own_card(page) == own
+    page.evaluate("() => fixture.release(null)")
+    page.locator("#golf-share-stats:enabled").wait_for()
+    assert save.is_enabled() and ghost.is_enabled()
+    assert stats.is_checked() and ghost.is_checked()
+    assert own_card(page) == own
+    expect_events(page, golfer_profile_published=2, golfer_profile_hidden=0)
+    stats.uncheck()
+    assert ghost.is_checked()
+    tap(page, "golfSave")
+    wait_events(page, golfer_profile_published=3)
+    shared = own_card(page)
+    assert set(shared) == set(basic) and shared["basic"] and shared["ghost"] == own["ghost"]
+    tap(page, "golfPublish")
+    assert not stats.is_checked() and ghost.is_checked()
+    ghost.uncheck()
+    tap(page, "golfSave")
+    wait_events(page, golfer_profile_published=4)
+    saved = own_card(page)
+    assert saved == {**basic, "updatedAt": saved["updatedAt"]}
     tap(page, "golfPublish")
     tap(page, "golfHide")
     wait_events(page, golfer_profile_hidden=1)
-    assert not page.evaluate("fixture.profiles.some(p => p.uid === 'account_qa')")
+    assert not own_card(page)
     page.tap(CLOSE)
 
     # Browsing can finish while the match history is still unavailable. A late
     # reply must never publish the partial record or reload the roster.
-    page.tap(HOME)
-    page.evaluate("() => { fixture.sync = new Promise(resolve => { fixture.release = resolve }) }")
-    tap(page, "golfBrowse")
-    page.locator("#golf-count").filter(has_text="24명").wait_for()
-    tap(page, "golfPublish")
-    page.locator("#golf-publication [data-do=golfRetry]").wait_for()
-    assert not page.locator("[data-do=golfSave]").count()
+    pending_history()
+    assert save.is_enabled()
     before = page.evaluate("signals.filter(([e]) => e === 'golfer_directory_loaded').length")
     page.evaluate("() => fixture.release(null)")
-    page.locator("#golf-publication [data-do=golfSave]").wait_for()
+    page.locator("#golf-share-stats:enabled").wait_for()
+    assert not stats.is_checked() and not ghost.is_checked()
     assert page.evaluate("signals.filter(([e]) => e === 'golfer_directory_loaded').length") == before
-    assert not page.evaluate("fixture.profiles.some(p => p.uid === 'account_qa')")
+    assert not own_card(page)
     page.tap(CLOSE)
+
+    # Nickname-only publication can finish before the round history arrives.
+    pending_history()
+    tap(page, "golfSave")
+    wait_events(page, golfer_profile_published=5)
+    assert own_card(page)["basic"]
+    page.evaluate("() => fixture.release(null)")
+    page.tap(CLOSE)
+
+
+def check_basic_directory(page):
+    # A completed match is not a publication. No other member should be
+    # listed when the only snapshots belong to me or a blocked player.
+    capture_events(page)
+    page.evaluate("fixture.profiles = fixture.profiles.filter(p => ['account_qa', 'far_qa'].includes(p.uid))")
+    page.tap(HOME)
+    tap(page, "golfBrowse")
+    wait_events(page, golfer_directory_loaded=1, golfer_directory_empty=1, golfer_directory_failed=0)
+    assert page.locator("#golf-count").inner_text().endswith("0명")
+    assert page.locator("#golf-results .gd-empty").is_visible()
+    assert not page.locator("#golf-directory [data-do=golfPlayer], #golf-directory [data-do=golfRetry]").count()
+    tap(page, "golfPublish")
+    assert not page.locator("#golf-share-stats").is_checked()
+    assert page.locator("[data-do=golfHide]").is_visible()
+    tap(page, "golfBack")
+    expect_events(page, golfer_directory_empty=1, golfer_profile_published=0)
+    page.tap(CLOSE)
+
+    # Neither a nickname nor an independently shared scorecard implies
+    # consent to display stats, or to receive direct match requests.
+    page.evaluate("""() => {
+      const basic = fixture.profiles.find(p => p.uid === 'account_qa')
+      fixture.profiles.push(
+        {...basic, uid:'open_qa', nickname:'솔바람', updatedAt:Date.now()},
+        {...basic, uid:'ghost_qa', nickname:'안개숲', accepts:false,
+         updatedAt:Date.now()-60000, ghost:Arena.personal().ghost})
+    }""")
+    page.tap(HOME)
+    tap(page, "golfBrowse")
+    wait_events(page, golfer_directory_loaded=2, golfer_directory_empty=1)
+    rows = page.locator("#golf-results [data-do=golfPlayer]")
+    assert rows.count() == 2 and "솔바람" in rows.first.inner_text()
+    assert "기록 대결" in rows.last.inner_text()
+    assert not page.input_value("#golf-query")
+    profile = page.locator("#golf-profile")
+    for i, name in enumerate(("솔바람", "안개숲")):
+        text = rows.nth(i).inner_text()
+        rows.nth(i).tap()
+        assert name in profile.inner_text()
+        assert not profile.locator("table").count()
+        assert profile.locator("h3").evaluate("el => !!el.closest('[data-amp-block]')")
+        assert profile.locator("[data-do=golfInvite]").is_enabled() == (i == 0)
+        assert profile.locator("[data-do=golfPlayGhost]").is_visible() == (i == 1)
+        for fragment in ("Lv.", "0m", "0타", "첫 라운드 전", "전적 없음", "undefined", "NaN"):
+            assert fragment not in text + profile.inner_text(), fragment
+        if not i:
+            tap(page, "golfBack")
+    tap(page, "golfPlayGhost")
+    assert page.inner_text("#ghost-opponent[data-amp-block]") == "안개숲"
+    page.tap(CLOSE)
+
+    page.tap(HOME)
+    tap(page, "golfQuick")
+    wait_events(page, golfer_quick_suggested=1)
+    assert "솔바람" in profile.inner_text() and not profile.locator("table").count()
+    assert "실력이 비슷한" not in profile.inner_text()
+    tap(page, "golfAdd")
+    page.locator("#social [data-do=socialRequest]").wait_for()
+    page.tap(CLOSE)
+    page.tap(HOME)
+    tap(page, "golfBrowse")
+    rows.first.tap()
+    tap(page, "golfInvite")
+    page.locator("#arena-setup").filter(has_text="솔바람").wait_for()
+    expect_events(page, golfer_invited=0, arena_reserved=0)
+    tap(page, "arenaConfirm")
+    page.locator("#arena-detail").filter(has_text="수락 대기").wait_for()
+    assert page.evaluate("fixture.games.at(-1).to") == "open_qa"
+    expect_events(page, golfer_invited=1, arena_reserved=1, arena_invited=1,
+                  golfer_directory_empty=1, golfer_comparison_viewed=0)
+    assert page.evaluate("""() => signals.every(args =>
+      !/_qa|솔바람|안개숲|새벽아침|12345678/.test(JSON.stringify(args)))""")
 
 
 def check(browser):
@@ -152,6 +290,8 @@ def check(browser):
     expect_events(page, golfer_directory_loaded=0, golfer_directory_failed=0)
     page.tap(CLOSE)
     page.evaluate(STAGE)
+    page.evaluate("GolferDirectory.activate('account_qa', false, false)")
+    assert page.locator("#golfer-offer").is_visible() and not own_card(page)
     friends.tap()
     page.locator("#social-list .social-empty").filter(has_text="친구 0명").wait_for()
     for action in ("socialAdd", "socialShare", "golfBrowse"):
@@ -230,9 +370,11 @@ def check(browser):
     wait_events(page, arena_reserved=1, arena_matched=1, arena_invited=0)
     assert page.evaluate("""() => signals.every(args =>
       !/_qa|한강골퍼|여름골퍼|연습중|없는골퍼|12345678/.test(JSON.stringify(args)))""")
+    page.tap(CLOSE)
+    check_basic_directory(page)
     assert not errors, errors
     page.close()
-    print("PASS zero friends, nickname list without typing, sort, search, nonfriend rivals and 18-hole acceptance")
+    print("PASS private history, nickname-only and detailed listings, sort, search, ghost and 18-hole invitations")
 
 
 if __name__ == "__main__":

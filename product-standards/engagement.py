@@ -170,12 +170,22 @@ def exercise(browser, receiver):
     assert ui.step("accept").is_disabled()
     page.wait_for_timeout(300)
     assert not receiver.scripts and not receiver.resources and not receiver.calls
+    if GOLF:
+        assert not page.locator("#popup[open] #signup-guide").count()
     ui.marketing.tap()
     assert ui.step("accept").is_enabled()
     ui.finish("accept")
     until(page, lambda: receiver.properties("service_opened"), "Missing guest event")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     if GOLF:
+        from capture import dismiss_signup_guide
+        receiver.phase = "guest signup guide"
+        until(page, lambda: receiver.properties("signup_guide_viewed"), "Missing guest guide view")
+        assert not receiver.scripts and not receiver.resources, "Engagement started on the signup guide"
+        dismiss_signup_guide(page)
+        until(page, lambda: receiver.properties("signup_guide_dismissed"), "Missing guest guide dismissal")
+        assert len(receiver.properties("signup_guide_viewed")) == len(receiver.properties("signup_guide_dismissed")) == 1
+        assert not receiver.properties("signup_guide_started")
         page.wait_for_timeout(300)
         assert not receiver.scripts and not receiver.resources, "Engagement started on a private screen"
         page.locator('[data-do="begin"]').tap()

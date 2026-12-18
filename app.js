@@ -1439,7 +1439,7 @@ const actions = {
   settings,
   records,
   edit,
-  close: () => popup.close(),
+  close: closePopup,
   menuBack,
   growth,
   album,
@@ -1583,8 +1583,13 @@ const actions = {
   younger: () => stepAge(-1),
   begin: requestStart,
 }
+function closePopup() {
+  MemberView.dismissSignup()
+  popup.close()
+}
 popup.addEventListener('cancel', (e) => {
   if (!canClose) e.preventDefault()
+  else MemberView.dismissSignup()
   if (currentSwing) finishSwing()
 })
 // Read the red dot before any handler runs. A field button's own handler
@@ -1601,7 +1606,7 @@ document.addEventListener('click', (e) => {
   if (e.target === popup && canClose) {
     const r = popup.getBoundingClientRect()
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
-      popup.close()
+      closePopup()
   }
   const b = e.target.closest('button[data-do], button[data-task]')
   if (!b || b.disabled || !b.dataset.do) return
@@ -1753,6 +1758,11 @@ function creatorViewed() {
   seenMilestones.add(view)
   usage.record('creator_viewed')
 }
+// A fresh participation decision is saved while its dialog is still open.
+// Wait for close before offering signup or counting the uncovered creator.
+document.addEventListener('close', event => {
+  if (event.target.id === 'consent-center') MemberView.offerSignup()
+}, true)
 window.addEventListener('consentchange', creatorViewed)
 window.addEventListener('online', creatorViewed)
 document.addEventListener('visibilitychange', creatorViewed)
@@ -1967,4 +1977,7 @@ if (!MemberView.pauseIfUnavailable()) MemberView.prepare(() => {
   else openCreator('new')
   FriendlyView.listen()
   MemberView.listen()
+  MemberView.offerSignup()
+  document.addEventListener('visibilitychange', MemberView.offerSignup)
+  window.addEventListener('pageshow', MemberView.offerSignup)
 })

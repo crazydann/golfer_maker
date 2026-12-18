@@ -62,6 +62,10 @@ def selector(key):
 
 
 def exercise(browser, key, binding, *, check_start=False):
+    if key in ("do:memberGuideStart", "do:memberGuideLater"):
+        for external in (False, True):
+            exercise_signup_guide(browser, key, binding["event"], external)
+        return
     context = browser.new_context(service_workers="block", viewport={"width": 390, "height": 844},
                                   has_touch=True, is_mobile=True, reduced_motion="reduce")
     try:
@@ -91,9 +95,45 @@ def exercise(browser, key, binding, *, check_start=False):
         context.close()
 
 
+def exercise_signup_guide(browser, key, event, external):
+    """Use a fresh guest for each choice because the guide only appears once."""
+    from capture import ConsentForm, ORIGIN, SCOPE, Receiver, until
+    options = {"user_agent": "Mozilla/5.0 (Linux; Android 13) KAKAOTALK"} if external else {}
+    context = browser.new_context(service_workers="block", viewport={"width": 390, "height": 844},
+                                  has_touch=True, is_mobile=True, reduced_motion="reduce", **options)
+    try:
+        receiver = Receiver(guest=True)
+        context.route("**/*", receiver.intercept)
+        context.route("**/assets/members-api.js", lambda route: route.fulfill(path=staged("analytics/stages/members-api.js")))
+        context.route_web_socket("**/*", lambda socket: socket.close())
+        page = context.new_page()
+        page.on("pageerror", lambda error: receiver.errors.append(str(error)))
+        page.goto(ORIGIN + SCOPE)
+        form = ConsentForm(page)
+        form.check_dialog()
+        assert not receiver.calls and not page.locator("#popup[open] #signup-guide").count()
+        form.save()
+        screen = "signup_guide_external" if external else "signup_guide"
+        props = receiver.properties
+        until(page, lambda: props("signup_guide_viewed") and
+              any(p["screen_id"] == screen for p in props("screen_viewed")), "Missing " + screen)
+        page.locator("#popup[open] #signup-guide " + selector(key)).tap()
+        start = key == "do:memberGuideStart"
+        destination = "auth_screen_viewed" if start else "creator_viewed"
+        until(page, lambda: props("control_activated") and props(event) and props(destination), key)
+        assert len(props("signup_guide_viewed")) == len(props(event)) == 1
+        assert not props("signup_guide_dismissed" if start else "signup_guide_started")
+        assert not props("auth_started"), "Opening the membership screen is not authentication"
+        assert [(p["screen_id"], p["action_id"]) for p in props("control_activated")] == [(screen, key)]
+        assert not receiver.errors, receiver.errors
+        print("Verified HTTP V2", screen, key, "→", event)
+    finally:
+        context.close()
+
+
 def capture_bindings(browser, bindings):
     """Run app-specific scenarios as one consenting guest in an offline context."""
-    from capture import ConsentForm, ORIGIN, SCOPE, Receiver
+    from capture import ConsentForm, ORIGIN, SCOPE, Receiver, dismiss_signup_guide
     context = browser.new_context(service_workers="block", viewport={"width": 390, "height": 844},
                                   has_touch=True, is_mobile=True, reduced_motion="reduce")
     try:
@@ -106,6 +146,7 @@ def capture_bindings(browser, bindings):
         page.on("pageerror", lambda error: receiver.errors.append(str(error)))
         page.goto(ORIGIN + SCOPE)
         ConsentForm(page).save()
+        dismiss_signup_guide(page)
         nested = {}
         for key, binding in bindings:
             if binding.get("frame") == "club-jobs":

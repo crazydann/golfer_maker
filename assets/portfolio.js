@@ -10,6 +10,7 @@ const GolfPortfolio = (() => {
     '#arena-hub': 'arena_hub', '#arena-setup': 'arena_setup',
     '#arena-detail': 'arena_detail', '#arena-inbox': 'arena_inbox',
     '#club-jobs': 'club_jobs',
+    '#signup-guide.external': 'signup_guide_external', '#signup-guide': 'signup_guide',
     '#membership': 'membership', '#social': 'social', '#online-room': 'online_round', '#online-list': 'online_list',
     '#field-duel': 'field_duel', '#relay': 'relay', '#club-round': 'club_round',
     '#club-mission': 'club_mission', '#club-group': 'club_group', '#clubhouse': 'clubhouse',
@@ -50,7 +51,7 @@ const GolfPortfolio = (() => {
     adjustment_reversed: [false, true],
   }
   const product = {
-    version: '58.0',
+    version: '59.0',
     service: 'golfer-maker', path: '/golfer_maker/',
     marketingEvent: 'pilot_training_home_viewed',
     eventOptions: {
@@ -112,7 +113,8 @@ const GolfPortfolio = (() => {
       audio_preferences_changed audio_preferences_failed
       pilot_training_home_viewed match_turn_viewed rivalry_turn_viewed match_turn_rematch_sent session_resumed screen_viewed control_activated
       setting_changed setting_save_failed install_prompt_viewed install_prompt_resolved
-      standalone_opened auth_screen_viewed auth_started auth_finished guest_season_link_requested member_card_viewed cloud_save_failed cloud_save_started
+      standalone_opened signup_guide_viewed signup_guide_started signup_guide_dismissed
+      auth_screen_viewed auth_started auth_finished guest_season_link_requested member_card_viewed cloud_save_failed cloud_save_started
       cloud_save_finished restore_finished guest_match_warning_viewed guest_match_login_continued
       guest_match_login_cancelled creator_viewed golfer_option_changed coaching_step_completed
       coaching_plan_chosen golfer_created intro_mission_completed intro_reward_claimed opportunity_selected
@@ -149,6 +151,7 @@ const GolfPortfolio = (() => {
       do:golfPlayer do:golfContact do:golfFind do:golfRefresh do:golfVisits do:golfVisitsMore do:golfMore do:golfClear do:golfInvite do:golfAdd do:golfPlayGhost do:golfSave do:golfHide
       do:golfBack do:golfRetry do:golfNext do:golfListMe do:golfNotNow id:golf-share-stats id:golf-share-ghost
       do:ghostHub do:ghostResume do:ghostBoard
+      do:memberGuideStart do:memberGuideLater
       do:member do:arenaHub do:arenaFriend do:arenaShareStats do:arenaPublic do:arenaWeekly do:arenaJoin do:arenaDetail
       do:arenaConfirm do:arenaCancel do:arenaDecline do:arenaPlay do:arenaSubmit do:arenaReview do:arenaRanks
       do:clubJobs do:clubStore

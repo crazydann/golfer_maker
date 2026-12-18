@@ -7,7 +7,7 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "product-standards"))
-from capture import ConsentForm, ORIGIN, REPLAY_ID, Receiver, SCOPE, until
+from capture import ConsentForm, ORIGIN, REPLAY_ID, Receiver, SCOPE, dismiss_signup_guide, until
 
 STAGE = (ROOT / "analytics/stages/duels.js").read_text()
 ALLOWED = {"control_type", "shot_stage", "gesture_type", "adjustment_reversed",
@@ -75,6 +75,8 @@ def check(browser):
     page.on("pageerror", lambda e: receiver.errors.append(str(e)))
     page.goto(ORIGIN + SCOPE)
     ConsentForm(page).save()
+    dismiss_signup_guide(page)
+    until(page, lambda: receiver.properties("signup_guide_dismissed"), "Missing guest guide dismissal")
     until(page, lambda: any(t == 2 for _, t in receiver.frames), "Missing initial Replay snapshot")
     exercise(page, receiver, "putt", ['[data-step="0.1"]'] * 2 + ['[data-aim="1"]'],
              ["[for=putt-power]", ".putt-line output"], ["#putt-result", "#putt-guide"],

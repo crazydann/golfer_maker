@@ -677,6 +677,9 @@
       }
     },
     "assets/member-view.js": {
+      "do:memberGuideStart": {"count": 1, "event": "signup_guide_started"},
+      "do:memberGuideLater": {"count": 1, "event": "signup_guide_dismissed"},
+      "do:emailJoin": {"count": 1, "exclude": "보호된 인증 화면 안에서 이메일 가입 양식으로 전환. 실제 인증 요청은 auth_started로 확인"},
       "id:member-season": {"count": 1, "exclude": "개인 기록 연결을 고르는 인증 양식의 값은 제외. 요청 시 guest_season_link_requested만 집계"},
       "id:participation-retry": {"count": 1, "exclude": "참여 확인 불가 상태의 복구 전용 버튼"},
       "id:participation-exit": {"count": 1, "exclude": "참여 확인 불가 상태에서 개인정보 문의로 나가는 경로"},

@@ -41,6 +41,7 @@ def review_guest_consent(page):
         page.keyboard.press("Escape")
         assert dialog.is_visible() and not dialog.locator("[data-consent=close]").count()
         assert page.evaluate("!usage.consent() && !usage.marketingEnabled()")
+        assert not page.locator("#popup[open] #signup-guide").count()
 
     def participate():
         assert not dialog.locator("input:checked").count()
@@ -75,6 +76,8 @@ def review_guest_consent(page):
         }"""), "The participant must only grant permission for this app"
 
     dialog.wait_for()
+    guide = page.locator("#popup[open] #signup-guide")
+    assert not guide.count() and page.evaluate("localStorage.getItem('gm.signup-guide.v1') === null")
     assert not page.locator(".usage-invite, .usage-invite-slot, [data-do=usageSetup], [data-do=usageDecline]").count()
     assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth")
     assert dialog.locator(".cc-wrap").evaluate("el => el.scrollWidth <= el.clientWidth")
@@ -91,8 +94,15 @@ def review_guest_consent(page):
     assert dialog.is_visible() and not dialog.locator("[data-consent=close]").count()
     decline.tap()
     paused()
+    assert page.evaluate("localStorage.getItem('gm.signup-guide.v1') === null")
     back.tap()
     participate()
+    guide.wait_for()
+    assert guide.locator("[data-do=memberGuideStart]").is_enabled()
+    assert guide.locator("[data-do=memberGuideLater]").is_enabled()
+    page.keyboard.press("Escape")
+    guide.wait_for(state="hidden")
+    assert page.evaluate("usage.consent() && localStorage.getItem('gm.signup-guide.v1') === '1'")
     page.tap('[data-do=settings]')
     page.tap('#popup [data-do=usageInfo]')
     dialog.wait_for()
@@ -106,7 +116,8 @@ def review_guest_consent(page):
     all_options.wait_for()
     assert not page.evaluate("usage.consent()")
     participate()
-    print("PASS pilot participation, required choices, per-app isolation, withdrawal and re-entry")
+    assert not guide.count()
+    print("PASS pilot participation, one-time signup guide, per-app isolation, withdrawal and re-entry")
 
 
 def check(browser):

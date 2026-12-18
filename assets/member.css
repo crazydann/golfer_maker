@@ -144,3 +144,48 @@
   #member-card > small { font-size: .73rem; letter-spacing: .05em; }
   #member-card .member-honor { padding: 9px; }
 }
+
+/* A single guest introduction, outside the protected account forms. */
+#signup-guide {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+#signup-guide .signup-cover {
+  padding: clamp(15px, 4vw, 22px);
+  border: 1px solid #e3c48a70;
+  border-radius: 16px;
+  background: linear-gradient(100deg, #071c1af5, #112621bb 58%, #15241e30),
+    url(holes/2.webp) 55% 52% / cover;
+}
+#signup-guide .signup-cover small {
+  color: #ffe1a4;
+  font: 650 .75rem/1.35 DM, sans-serif;
+  letter-spacing: .13em;
+}
+#signup-guide h3 { margin: 15px 0 4px; font-size: 1.5rem; letter-spacing: -.03em; }
+#signup-guide p { margin: 0; max-width: 19em; font-size: .94rem; line-height: 1.5; }
+#signup-guide ol { margin: 3px 0 8px; padding: 0; list-style: none; counter-reset: signup; }
+#signup-guide li { position: relative; padding: 12px 0 12px 38px; counter-increment: signup; }
+#signup-guide li + li { border-top: 1px solid var(--rule); }
+#signup-guide li::before {
+  content: counter(signup, decimal-leading-zero);
+  position: absolute;
+  left: 0;
+  color: var(--gold);
+  font: 590 .92rem/1.6 DM, sans-serif;
+}
+#signup-guide li b { font-weight: 620; }
+#signup-guide li small { display: block; font-size: .88rem; line-height: 1.5; color: var(--muted); margin-top: 3px; }
+#signup-guide .primary { padding-inline: 12px; }
+#signup-guide .member-sub { color: var(--muted); text-decoration: underline; text-underline-offset: 4px; }
+@media (max-width: 365px), (max-height: 720px) {
+  #popup:has(#signup-guide) .content { padding: 12px 15px 8px; }
+  #signup-guide h3 { margin-top: 6px; font-size: 1.28rem; }
+  #signup-guide .signup-cover { padding: 12px 14px; }
+  #signup-guide li { padding: 8px 0 8px 31px; }
+  #signup-guide ol { margin: 0; }
+}

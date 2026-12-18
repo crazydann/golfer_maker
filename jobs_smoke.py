@@ -45,6 +45,8 @@ def check(browser):
         dialog.locator('[data-consent="accept"]').tap()
         dialog.wait_for(state="hidden")
         assert page.evaluate("usage.consent()")
+        page.tap("#popup[open] #signup-guide [data-do=memberGuideLater]")
+        page.locator("#popup[open]").wait_for(state="hidden")
     page.evaluate("document.fonts.ready")
     page.locator('#creator [data-do="begin"]').scroll_into_view_if_needed()
     page.tap("#creator [data-do=begin]")

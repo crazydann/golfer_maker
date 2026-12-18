@@ -319,6 +319,15 @@ def until(page, condition, reason):
         page.wait_for_timeout(50)
 
 
+def dismiss_signup_guide(page):
+    """Explicitly continue as a guest after participation, leaving the grant untouched."""
+    if not GOLF:
+        return
+    guide = page.locator('#popup[open] #signup-guide')
+    guide.get_by_role('button', name="게스트로 계속하기").tap(timeout=7000)
+    guide.wait_for(state="hidden")
+
+
 class ConsentForm:
     """Drive the real guest or member form without granting permission from a test hook."""
 
@@ -626,11 +635,16 @@ def golf_participation_recovery(browser):
             assert not receiver.calls
             ui.save()
         if fault == "controls":
+            page.locator("#popup[open] #signup-guide").wait_for()
             saved = context.storage_state()
         assert page.evaluate("usage.consent()")
         if fault != "network":
             until(page, lambda: receiver.properties("replay_started"), "Missing Replay after recovery")
             assert len(receiver.properties("service_opened")) == 1 and not receiver.properties("control_activated")
+        if fault == "returning":
+            assert not page.locator("#popup[open] #signup-guide").count()
+        else:
+            dismiss_signup_guide(page)
         page.tap("[data-do=begin]")
         page.locator("#schedule [data-do=training]").wait_for()
         if fault == "returning":
@@ -780,18 +794,29 @@ def guest_entry(browser, query="", standalone=False):
         return
     until(page, lambda: receiver.properties("screen_viewed"), "Missing first guest screen")
     assert page.url == base
-    assert receiver.properties("screen_viewed")[0]["screen_id"] == ("creator" if GOLF else "home")
+    assert receiver.properties("screen_viewed")[0]["screen_id"] == ("signup_guide" if GOLF else "home")
     assert not receiver.properties("control_activated"), "Consent controls must remain private"
     until(page, lambda: any(t == 2 for _, t in receiver.frames) and receiver.properties("replay_started"),
           "Missing guest capture with remote recording enabled")
     assert {PUBLIC_LABEL, ("range", "37")} <= receiver.snapshot, "Missing readable controls in guest snapshot"
+    if GOLF:
+        assert len(receiver.properties("signup_guide_viewed")) == 1
+        dismiss_signup_guide(page)
+        until(page, lambda: receiver.properties("signup_guide_dismissed") and
+              receiver.properties("screen_viewed")[-1]["screen_id"] == "creator", "Missing creator after guide")
     first_control = page.locator('[data-do=induction]' if GOLF else 'a[href="#exercises"]')
     label = first_control.inner_text().strip()
     assert label and label in receiver.snapshot, "The actual first control is unreadable in Replay"
     first_control.tap()
-    until(page, lambda: len(receiver.properties("screen_viewed")) == 2, "Missing first navigation")
+    until(page, lambda: len(receiver.properties("screen_viewed")) == (3 if GOLF else 2), "Missing first navigation")
     assert len(receiver.properties("service_opened")) == len(receiver.properties("session_started")) == 1
-    action, = receiver.properties("control_activated")
+    if GOLF:
+        assert [s["screen_id"] for s in receiver.properties("screen_viewed")] == ["signup_guide", "creator", "induction"]
+        later, action = receiver.properties("control_activated")
+        assert later["action_id"] == "do:memberGuideLater" and later["screen_id"] == "signup_guide"
+        assert later[REPLAY_ID] == action[REPLAY_ID]
+    else:
+        action, = receiver.properties("control_activated")
     assert action["action_id"] == ("do:induction" if GOLF else "route:exercises")
     assert len({e["device_id"] for e in receiver.events}) == 1
     for event in receiver.events:
@@ -906,6 +931,7 @@ def guest_controls(browser, legacy):
     assert all(REPLAY_ID not in e["event_properties"] for e in receiver.events)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     if GOLF:
+        dismiss_signup_guide(page)
         page.locator('[data-do="begin"]').tap()
     ui.open_settings()
     ui.check_settings()
@@ -940,6 +966,7 @@ def heatmaps(browser, *, short=False):
     ui.save()
     until(page, lambda: receiver.properties("replay_started"), "Recording missing before heatmap test")
     if GOLF:
+        dismiss_signup_guide(page)
         page.tap("[data-do=begin]")
         page.locator("[data-do=schedule]").wait_for()
     def showing(view):

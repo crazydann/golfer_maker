@@ -3,6 +3,7 @@ const $ = (id) => document.getElementById(id)
 const g = Golf
 const usage = GolfPortfolio.start()
 usage.bindConsentCloud?.(() => MemberView.api())
+if (usage.configured) window.GolfGuestEntry.install(usage, window)
 const playerName = () => state.player?.name || '한여름'
 function portrait(player) {
   if (!player) return 'assets/players/0-1.webp'

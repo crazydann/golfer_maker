@@ -116,6 +116,11 @@ async scenario => {
         ...opponent, uid: 'fixture' + i, nickname: '샘플' + i, updatedAt: opponent.updatedAt - i - 1, level: 10 + i,
       }))]
       window.arenaFixture.unavailable = scenario === 'directory:failed'
+      if (scenario === 'directory:visits' || scenario === 'directory:visits-failed') {
+        window.arenaFixture.directory = []
+        window.arenaFixture.visitsFailed = scenario === 'directory:visits-failed'
+        window.arenaFixture.visits = Array.from({length:13}, () => ({createdAt:Date.now()}))
+      }
       if (scenario === 'directory:operator') window.arenaFixture.operatorNames = ['이름확인']
       if (scenario === 'directory:accept' || scenario === 'directory:dismiss') {
         // Fresh synthetic members keep the saved decision independent across taps.

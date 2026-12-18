@@ -68,6 +68,11 @@ def isolate_analytics(page):
         // The app can be controlled by its service worker after a PWA reload.
         // Stub the SDKs and stop external fetches before they reach the worker.
         if (window === window.top && location.origin === 'https://crazydann.github.io') {
+            // Do not create anonymous Firebase accounts during public URL QA,
+            // even if the published service worker serves the JS directly.
+            Object.defineProperty(window, 'GolfGuestEntry', {
+                get: () => ({install() {}}), set() {}
+            })
             window.ProductReplay = {start: async () => false, stop() {}}
             window.ProductEngagement = {start: () => ({forward() {}, visible() {}})}
             const original = window.fetch.bind(window)

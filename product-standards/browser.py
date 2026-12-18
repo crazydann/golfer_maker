@@ -353,6 +353,17 @@ def exercise_directory(page, receiver):
     data = json.dumps(receiver.events, ensure_ascii=False)
     assert not any(secret in data for secret in ("샘플23", "샘플999", "SyntheticGolfer391", "SensitiveMarker391"))
     assert not receiver.errors, receiver.errors
+    # Visitor history and playable profiles are independent. The raw rows
+    # and historical counts must never become event properties.
+    visits = len(props("visitor_page_loaded"))
+    page.evaluate(stage, "directory:visits")
+    until(page, lambda: len(props("visitor_page_loaded")) == visits + 1, "Missing visit page")
+    page.locator("[data-do=golfVisitsMore]").tap()
+    until(page, lambda: len(props("visitor_page_loaded")) == visits + 2, "Missing visit page turn")
+    page.evaluate(stage, "directory:visits-failed")
+    until(page, lambda: props("visitor_page_failed"), "Missing visitor failure")
+    assert len(props("visitor_page_failed")) == 1
+    assert not receiver.errors, receiver.errors
     print("Verified HTTP V2 · empty and public lists, nickname-only, search, comparison, invite and retry")
 
 

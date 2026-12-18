@@ -184,6 +184,14 @@ class Receiver:
             path = (ROOT / (unquote(url.path[len(SCOPE):]) or "index.html")).resolve()
             if not path.is_relative_to(ROOT) or ".git" in path.parts or not path.is_file():
                 route.abort()
+            elif GOLF and path.name == "guest-entry-api.js":
+                route.fulfill(content_type="text/javascript", body="""
+                    export async function recordVisit(key, valid) {
+                        if (!valid() || !/^[a-f0-9]{32}$/.test(key)) throw Error('invalid receipt')
+                        window.guestRegistrations = (window.guestRegistrations || 0) + 1
+                        return true
+                    }
+                """)
             elif not self.guest and path.name == "portfolio.js":
                 route.fulfill(body=path.read_text() + PROBE, content_type="text/javascript")
             else:
@@ -537,6 +545,7 @@ def competition_replay(page, receiver):
         ("directory:browse", "#golf-results .gd-row"),
         ("directory:contact", "#golf-results [data-do=golfContact]"),
         ("directory:operator", "#golf-operator li"),
+        ("directory:visits", "#golf-visit-list li"),
         ("directory:basic", "#golf-profile .gd-person"),
         ("directory:quick", "#golf-profile tbody td"),
         ("directory:published", "#golf-publication .gd-check small"),
@@ -743,9 +752,15 @@ def guest_entry(browser, query="", standalone=False):
             assert ui.step("accept").is_enabled()
     if not private:
         add_probe(page)
+    if GOLF:
+        assert not page.evaluate("window.guestRegistrations || localStorage.getItem('gm.guest-entry.v1')")
+        assert "익명 방문" in ui.dialog.inner_text()
     assert not receiver.calls, "Traffic while only drafting consent"
     ui.finish("accept")
     choice = page.evaluate("JSON.parse(localStorage.getItem('portfolio.guest.v4'))")
+    if GOLF:
+        page.wait_for_function("window.guestRegistrations === 1")
+        assert page.evaluate("Object.keys(JSON.parse(localStorage.getItem('gm.guest-entry.v1')))") == ["end"]
     assert choice["version"] == "guest-20261216-v5" and choice[APP] == 15
     assert choice[PEER] == 0 and not choice["link"] and "device" not in choice
     assert PEER not in choice["projects"] and PEER not in choice["until"]

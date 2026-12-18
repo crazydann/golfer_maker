@@ -11,6 +11,8 @@
     {"name": "golfer_directory_loaded", "status": "defined", "group": "소셜", "trigger": "목록·추천·공개 설정을 위한 공개 골퍼 조회 완료", "proposedProperties": [], "guard": "빈 목록 포함. 정렬·검색으로 인한 재표시와 구분하며 명단·인원수 제외"},
     {"name": "golfer_directory_empty", "status": "defined", "group": "소셜", "trigger": "전체 골퍼 기본 목록을 불러와 표시했지만 조회 가능한 친구와 경기 참가자를 포함해 상대가 없음", "proposedProperties": [], "guard": "조회 성공 건당 한 번. 검색·정렬·추천·기록 대결·공개 설정·오류와 구분하고 명단·인원수 제외"},
     {"name": "golfer_listing_offered", "status": "defined", "group": "소셜", "trigger": "홈에서 닉네임 공개 안내를 실제로 봄", "proposedProperties": [], "guard": "화면 밖·가려진 안내와 단순 재렌더 제외. 가입 화면 및 닉네임·선택값 제외"},
+    {"name": "visitor_page_loaded", "status": "defined", "group": "소셜", "trigger": "전체 골퍼에서 게스트 방문 목록 한 페이지를 확인하고 화면에 반영", "proposedProperties": [], "guard": "페이지 요청당 한 번. 빈 결과 포함. 명단·기록 시각·인원·권한 및 이전 집계 수치 제외"},
+    {"name": "visitor_page_failed", "status": "defined", "group": "소셜", "trigger": "게스트 방문 목록 조회 실패", "proposedProperties": [], "guard": "화면을 떠나거나 계정이 바뀌면 제외. 오류 원문과 주소 제외"},
     {"name": "golfer_history_listed", "status": "defined", "group": "소셜", "trigger": "전체 골퍼 기본 명단에 친구 또는 경기 참가 이력으로 추가한 상대가 있음", "proposedProperties": [], "guard": "최초 명단 구성당 한 번. 개별 노출·인원수·출처·이름·경기 ID 제외"},
     {"name": "golfer_history_failed", "status": "defined", "group": "소셜", "trigger": "전체 골퍼에서 친구 또는 경기 명단 일부를 확인하지 못함", "proposedProperties": [], "guard": "다른 정보가 표시될 수 있음. 빈 목록으로 간주하지 않으며 원문과 사용자 정보 제외"},
     {"name": "golfer_directory_failed", "status": "defined", "group": "소셜", "trigger": "공개 골퍼 목록을 불러오지 못함", "proposedProperties": [], "guard": "빈 목록과 구분. 요청 주소·오류 본문 제외"},

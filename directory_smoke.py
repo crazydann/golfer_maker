@@ -28,6 +28,14 @@ export async function operatorNames(uid) {
   if (fixture.operatorError) throw Error('unavailable')
   return structuredClone(await fixture.operatorNames || null)
 }
+export async function visitorPage(uid, after, size) {
+  if (fixture.visitsFailed) throw Error('unavailable')
+  const visits = fixture.visits || []
+  const start = after ?? 0
+  const entries = visits.slice(start, start + size).map(createdAt => ({createdAt}))
+  const cursor = start + entries.length < visits.length ? start + entries.length : null
+  return {entries, cursor, legacy: start ? null : fixture.legacy || null}
+}
 export async function directoryPage(uid, after, size) {
   const cards = (await directory()).sort((a,b) => b.updatedAt - a.updatedAt)
   const start = after ?? 0
@@ -463,6 +471,81 @@ def check_operator_directory(page):
       !/_qa|새벽아침|비공개ab|등록활동|12345678/.test(JSON.stringify(args)))""")
 
 
+def check_visitors(page):
+    page.tap(CLOSE)
+    capture_events(page)
+    # No playable cards. Several anonymous visits on the same day are still
+    # separate records. Pre-v57 aggregates never create individual rows.
+    page.evaluate("""() => {
+      fixture.profiles = []
+      fixture.visits = Array(13).fill(Date.now() - 3600000)
+      fixture.legacy = {guestCount: 157, memberCount: 249, unknownCount: 381}
+    }""")
+    page.tap(HOME)
+    tap(page, "golfBrowse")
+    wait_events(page, visitor_page_loaded=1, visitor_page_failed=0)
+    panel = page.locator("#golf-visitors[data-amp-block]")
+    toggle = panel.locator("[data-do=golfVisits]")
+    rows = panel.locator("#golf-visit-list li")
+    assert rows.first.is_visible() and rows.count() == 12
+    assert "게스트 방문" in toggle.inner_text() and toggle.get_attribute("aria-expanded") == "true"
+    assert not page.locator("#golf-operator, #golf-results .gd-row").count()
+    assert all(n in panel.locator("#golf-past").inner_text() for n in ("157", "249", "381"))
+    # A failure on the next page must keep the previous 12 and allow retry.
+    page.evaluate("fixture.visitsFailed = true")
+    tap(page, "golfVisitsMore")
+    wait_events(page, visitor_page_failed=1, visitor_page_loaded=1)
+    assert rows.count() == 12 and "불러오지" in panel.locator("[role=status]").inner_text()
+    page.evaluate("fixture.visitsFailed = false")
+    tap(page, "golfVisitsMore")
+    wait_events(page, visitor_page_loaded=2, visitor_page_failed=1)
+    assert rows.count() == 13 and len(set(rows.all_text_contents())) == 13
+    assert "불러오지" not in panel.inner_text() and "157" in panel.locator("#golf-past").inner_text()
+    assert not panel.locator("[data-do=golfVisitsMore]").is_visible()
+    assert not rows.locator("button, a, [data-do], [data-field], [role=button]").count()
+    assert panel.evaluate("el => el.scrollWidth <= el.clientWidth")
+    assert page.evaluate("""() => {
+      const html = document.getElementById('golf-visitors').innerHTML
+      return !/_qa|새벽아침|비공개ab|12345678/.test(html) && !html.includes(fixture.visits[0])
+    }""")
+
+    # No invitations from the visit panel. The existing opponent and the
+    # count of playable golfers stay separate from visits and old totals.
+    page.evaluate("""() => {
+      fixture.profiles = [fixture.publicLater]
+      fixture.visits.length = 1
+      fixture.legacy = null
+    }""")
+    tap(page, "golfRefresh")
+    wait_events(page, visitor_page_loaded=3)
+    assert "1명" in page.inner_text("#golf-count")
+    assert "솔바람" in page.inner_text("#golf-results")
+    assert not rows.first.is_visible() and "157" not in panel.inner_text()
+    tap(page, "golfVisits")
+    assert rows.count() == 1 and rows.first.is_visible()
+    tap(page, "golfVisits")
+    assert not rows.first.is_visible() and toggle.get_attribute("aria-expanded") == "false"
+    expect_events(page, visitor_page_loaded=3, visitor_page_failed=1)
+
+    # A failed read must not display a false zero or a stale visitor.
+    page.evaluate("fixture.visitsFailed = true")
+    tap(page, "golfRefresh")
+    wait_events(page, visitor_page_failed=2, visitor_page_loaded=3)
+    assert "불러오지" in panel.locator("[role=status]").inner_text()
+    assert not rows.count() and "0" not in panel.inner_text()
+    assert "솔바람" in page.inner_text("#golf-results")
+    page.evaluate("() => { fixture.visitsFailed = false; fixture.visits = []; fixture.profiles = [] }")
+    tap(page, "golfRefresh")
+    wait_events(page, visitor_page_loaded=4, visitor_page_failed=2, golfer_directory_failed=0,
+                friend_request_sent=0, arena_reserved=0, golfer_profile_published=0)
+    assert not rows.count() and "불러오지" not in panel.inner_text()
+    assert toggle.is_visible() and toggle.is_disabled() and "0건" in toggle.inner_text()
+    assert "이전 버전의 방문은 아직 집계되지 않았어요" in panel.locator("#golf-past").inner_text()
+    assert page.locator("#golf-results .gd-empty").is_visible()
+    assert page.evaluate("""() => signals
+      .filter(([event]) => event.startsWith('visitor_page_')).every(args => args.length === 1)""")
+
+
 def check(browser):
     errors = []
     page = phone(browser, errors, large=True, staged=True)
@@ -475,8 +558,9 @@ def check(browser):
     page.tap(HOME)
     tap(page, "golfBrowse")
     page.locator("#golf-directory [data-do=member]").wait_for()
-    assert not page.locator("#golf-operator").count()
-    expect_events(page, golfer_directory_loaded=0, golfer_directory_failed=0)
+    assert not page.locator("#golf-operator, #golf-visitors").count()
+    expect_events(page, golfer_directory_loaded=0, golfer_directory_failed=0,
+                  visitor_page_loaded=0, visitor_page_failed=0)
     page.tap(CLOSE)
     page.evaluate(STAGE)
     # A stale signup form may carry an opt-in even though a different device
@@ -573,9 +657,10 @@ def check(browser):
     check_basic_directory(page)
     check_history_directory(page)
     check_operator_directory(page)
+    check_visitors(page)
     assert not errors, errors
     page.close()
-    print("PASS history, friends, operator access, public listings, search, ghost and 18-hole invitations")
+    print("PASS guest visits, history, friends, operator access, public listings, search, ghost and 18-hole invitations")
 
 
 if __name__ == "__main__":

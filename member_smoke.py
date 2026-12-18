@@ -1329,6 +1329,40 @@ def check_arena(host, guest):
     print("PASS 18-hole invitation, delayed reveal, public listing, weekly retry and friend stats", flush=True)
 
 
+def check_guest_entry(host):
+    """Only the local emulator exercises the independent guest sign-in."""
+    if not EMULATOR or urlsplit(SITE).hostname not in ("localhost", "127.0.0.1"):
+        raise ValueError("Guest entry integration tests require local Firebase emulators")
+    assert host.evaluate("""async key => {
+        const { emulator, firebaseConfig } = await import('./assets/firebase-config.js')
+        if (!emulator || firebaseConfig.projectId !== 'demo-golfer-maker') throw Error('local-only')
+        const { recordVisit } = await import('./assets/guest-entry-api.js')
+        const { service } = await import('./assets/firebase-transport.js')
+        const { auth } = service()
+        const { api, uid } = fixture18
+        const signedIn = () => auth.currentUser?.uid === uid && !auth.currentUser.isAnonymous &&
+            MemberView.api().sameAccount(uid) && MemberView.profile()?.uid === uid
+        async function visitors() {
+            let cursor = null, total = 0
+            do {
+                const page = await api.visitorPage(uid, cursor, 12)
+                if (page.entries.some(row => !row.createdAt || Object.keys(row).length !== 1))
+                    throw Error('guest list must contain only creation times')
+                total += page.entries.length
+                cursor = page.cursor
+            } while (cursor)
+            return total
+        }
+        if (!signedIn()) return false
+        const before = await visitors()
+        for (let i = 0; i < 2; i++) {
+            if (!await recordVisit(key, () => true) || !signedIn()) return false
+        }
+        return (await visitors()) === before + 1 && signedIn()
+    }""", token_hex(16))
+    print("PASS duplicate guest visit adds one anonymous row without replacing member login", flush=True)
+
+
 def check_directory(host, guest, nickname):
     """The two members from check_arena have now removed their friendship."""
     a, b = (page.evaluate("fixture18.uid") for page in (host, guest))
@@ -1340,6 +1374,7 @@ def check_directory(host, guest, nickname):
     # to list a golfer. Only the guest opted in, for a nickname-only card.
     assert public_card(guest, a) is None
     check_basic(host, guest.evaluate("MemberView.profile()"))
+    check_guest_entry(host)
     # Even without a public card or a friendship, the other player in a
     # finished round remains visible to that opponent. Browsing is read-only.
     guest.tap(HOME)

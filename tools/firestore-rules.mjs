@@ -300,6 +300,68 @@ for (const root of ['', '/services/companion-demo']) {
 }
 console.log('PASS shared Google identity, isolated namespaces and UID-free availability checks')
 
+// A temporary guest submits a new pair once. No client, including the
+// writer, may enumerate or look up the private UID-to-entry mapping.
+{
+  const visitor = await anonymous()
+  const key = randomBytes(16).toString('hex')
+  const spare = randomBytes(16).toString('hex')
+  const receipt = user => gameRoot + '/guestReceipts/' + user.uid
+  const entry = id => gameRoot + '/guestEntries/' + id
+  const ticket = (user, id = key) => put(receipt(user), { key: id }, 'createdAt')
+  const arrival = (id = key) => put(entry(id), {}, 'createdAt')
+  const since = days => {
+    const q = fieldQuery('guestEntries', 'createdAt', 'GREATER_THAN_OR_EQUAL', 0)
+    q.structuredQuery.where.fieldFilter.value = { timestampValue: new Date(Date.now() - days * 86400000).toISOString() }
+    return q
+  }
+  await request(visitor, entry(key), 404)
+  await request(visitor, entry('not-a-key'), 403)
+  await commit(null, 403, ticket(visitor), arrival())
+  // Includes an old anonymous token whose UID now has membership.
+  for (const user of [a, d, third, await refresh(third), verified, unrelated])
+    await commit(user, 403, ticket(user), arrival())
+  for (const bad of ['BAD', '0'.repeat(31), 'A'.repeat(32), 'a'.repeat(33)])
+    await commit(visitor, 403, ticket(visitor, bad), arrival(bad))
+  await commit(visitor, 403, ticket(visitor))
+  await commit(visitor, 403, arrival())
+  await commit(visitor, 403, ticket(guest), arrival())
+  await commit(visitor, 403, ticket(visitor, spare), arrival())
+  await commit(visitor, 403, ticket(visitor), arrival(), arrival(spare))
+  await commit(visitor, 403, ticket(visitor), put(entry(key), { uid: visitor.uid }, 'createdAt'))
+  await commit(visitor, 403, put(receipt(visitor), { key, name: 'test' }, 'createdAt'), arrival())
+  await commit(visitor, 403, ticket(visitor), put(entry(key), { createdAt: 0 }))
+  await commit(visitor, 403, put(receipt(visitor), { key, createdAt: 0 }), arrival())
+  await request(visitor, entry(key), 404)
+  await commit(visitor, 200, ticket(visitor), arrival())
+  const fields = (await request(guest, entry(key), 200)).fields
+  assert.deepEqual(Object.keys(fields), ['createdAt'])
+  assert.ok(fields.createdAt.timestampValue)
+  await commit(visitor, 403, ticket(visitor), arrival())
+  await commit(visitor, 403, ticket(visitor, spare), arrival(spare))
+  await commit(guest, 403, ticket(guest))
+  await commit(guest, 403, ticket(guest), arrival())
+  for (const user of [null, visitor, guest, a]) {
+    await request(user, receipt(visitor), 403)
+    await request(user, gameRoot + '/guestReceipts', 403)
+    await request(user, gameRoot + '/guestEntries', 403)
+    await commit(user, 403, remove(receipt(visitor)))
+    await commit(user, 403, remove(entry(key)))
+  }
+  for (const user of [null, visitor, guest, d]) await request(user, queryPath, 403, since(1))
+  for (const user of [null, d]) await request(user, entry(key), 403)
+  await request(a, entry(key), 200)
+  const old = put(entry(spare), {})
+  old.update.fields.createdAt = { timestampValue: new Date(Date.now() - 366 * 86400000).toISOString() }
+  await commit({ token: 'owner' }, 200, old)
+  for (const user of [a, visitor]) await request(user, entry(spare), 403)
+  await request(a, queryPath, 403, since(367))
+  const visits = await request(a, queryPath, 200, since(364))
+  assert.ok(visits.some(row => row.document?.name === base + entry(key)))
+  assert.ok(!visits.some(row => row.document?.name === base + entry(spare)))
+  console.log('PASS one atomic anonymous visit, no receipt reads, exact retry and bounded member listing')
+}
+
 // Console grants are seeded solely in the local emulator. Exercise every
 // read, refusal and revocation with ordinary test identities.
 {
@@ -333,6 +395,26 @@ console.log('PASS shared Google identity, isolated namespaces and UID-free avail
   for (const collection of ['rosterReaders', 'members', 'saves', 'numbers', 'nicknames', 'takenNumbers'])
     await request(a, gameRoot + '/' + collection, 403)
   await request(a, save(verified), 403)
+  const summary = gameRoot + '/visitSummary/before57'
+  const counts = { guestCount: 2, memberCount: 1000000000, unknownCount: 0 }
+  await request(b, summary, 404)
+  await commit(a, 403, put(summary, counts))
+  for (const invalid of [{ ...counts, name: 'private' }, { ...counts, guestCount: -1 },
+    { ...counts, memberCount: 1000000001 }, { ...counts, unknownCount: '0' }, { guestCount: 1 }]) {
+    await commit(consoleUser, 200, put(summary, invalid))
+    await request(a, summary, 403)
+  }
+  await commit(consoleUser, 200, put(summary, counts))
+  for (const user of [null, guest, d]) await request(user, summary, 403)
+  for (const user of [a, b]) {
+    await request(user, summary, 200)
+    await request(user, gameRoot + '/visitSummary', 403)
+    await request(user, gameRoot + '/visitSummary/other', 403)
+    await commit(user, 403, put(summary, counts))
+    await commit(user, 403, remove(summary))
+  }
+  await commit(consoleUser, 200, remove(summary))
+  console.log('PASS registered get of exact historical totals, no operator client writes or extra data')
   await commit(consoleUser, 200, patch(grant(a), { enabled: false }))
   await request(a, queryPath, 403, names)
   await commit(consoleUser, 200, remove(grant(a)), remove(grant(d)))

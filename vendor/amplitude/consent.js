@@ -87,6 +87,7 @@ window.ConsentCenter = (() => {
         </div>
         <h2 id="cc-title" tabindex="-1" autofocus>${fresh ? '시범 서비스 테스트 참여' : '시범 서비스 참여 설정'}</h2>
         <p id="cc-intro">${fresh ? 'Amplitude 기능을 체험하는 가상 서비스입니다. 실제 이용 행동과 가상 광고에 대한 반응을 분석해요. 모든 항목에 동의해야 참여할 수 있어요.' : '아래 항목에 동의해 이 앱의 테스트에 참여 중이에요. 철회하면 이 앱의 이용과 새 정보 전송이 중단돼요.'}${guest ? '' : ' <b>인증된 로그인 이메일을 Amplitude 사용자 ID로 그대로 보내요.</b>'}</p>
+        ${guest && here === 'golf' && fresh ? '<p class="cc-state">참여하면 가입 전에도 전체 골퍼에 익명 방문 1건이 표시돼요. 목록에는 방문일만 보이고 회원은 등록 시각도 조회할 수 있어요. 임시 계정과 방문 기록은 Firebase에 최대 1년 보관해요.</p>' : ''}
         ${receipt}
         ${view.legacy || view.stoppedOnSync ? '<p class="cc-state">계속 참여하려면 새 안내를 확인하고 다시 동의해 주세요.</p>' : ''}
         ${view.delivered == null ? '' : `<p class="cc-state" data-consent="delivery">최근 이벤트 전송 · ${view.delivered ? '서버 응답 성공' : '응답 확인 실패'}</p>`}
@@ -170,8 +171,10 @@ window.ConsentCenter = (() => {
         saving = false
         paint()
         if (!complete()) return
-        if (view.save({ golf:view.golf, baro:view.baro, [here]:15, link:!!view[peer] }, true)) el.close()
-        else error()
+        if (view.save({ golf:view.golf, baro:view.baro, [here]:15, link:!!view[peer] }, true)) {
+          el.close()
+          if (guest && here === 'golf') usage.startGuestEntry?.()
+        } else error()
       }
       paint()
       focusTitle()

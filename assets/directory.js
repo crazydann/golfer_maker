@@ -219,10 +219,11 @@ const GolferDirectory = (() => {
   async function load(mode = 'all', target) {
     const uid = account()
     book = null
+    visits = null
     const title = heading(mode)
     if (!uid) return show(title, `<section class="arena" id="golf-directory">
       <div class="ar-cover"><small>대결 라운지 · 18홀</small><h3>다음 라운드의 상대를 만나세요</h3>
-      <p>로그인하면 친구와 함께 친 상대, 주간 대회 참가자와 공개 골퍼를 볼 수 있어요.</p></div>
+      <p>로그인하면 게스트 방문 기록과 친구, 함께 친 상대, 주간 대회 참가자와 공개 골퍼를 볼 수 있어요.</p></div>
       <button class="primary" data-do="member">가입 · 로그인</button>
       <button class="secondary" data-do="tourHub">가입 없이 무료 18홀 치기</button></section>`, true, home())
     show(title, `<section class="arena" id="golf-directory" data-mode="${mode}">
@@ -355,7 +356,7 @@ const GolferDirectory = (() => {
       (rows.length > book.limit || book.cursor ? `<button class="secondary" data-do="golfMore">더 보기${book.cursor ? '' : ' · ' + book.limit + ' / ' + rows.length} ${icon('down', 17)}</button>` : '') :
       main && incomplete ? '' :
       `<div class="gd-empty"><h3>${searching ? '일치하는 골퍼가 없어요' : ghost ? '공개된 18홀 기록이 없어요' :
-        book.mode === 'quick' ? '지금 추천할 상대가 없어요' : '아직 표시할 상대가 없어요'}</h3>
+        book.mode === 'quick' ? '지금 추천할 상대가 없어요' : '아직 대결할 상대가 없어요'}</h3>
       <p>${searching ? '닉네임의 일부만 입력해 보세요.' : book.mode === 'all' ?
         '내 친구와 함께 친 상대, 주간 대회 참가자, 공개 모집 중인 방장과 닉네임을 공개한 회원이 여기에 보여요.' :
         '온라인 18홀에서 공개 경기를 열고 상대를 기다릴 수도 있어요.'}</p>
@@ -376,6 +377,70 @@ const GolferDirectory = (() => {
       </details>`)
     } catch { /* Optional operator access never blocks normal play. */ }
   }
+  // This list contains guest participation windows, not accounts. A number
+  // belongs to one rendering only. Never offer a challenge or expose a key.
+  let visits
+  async function loadVisitors(screen, uid, more = false) {
+    const panel = screen?.querySelector('#golf-visitors')
+    if (!panel || !visible(screen, uid)) return
+    if (!more) visits = {panel, cursor:null, total:0}
+    const batch = visits
+    if (batch?.panel !== panel || batch.loading || (more && !batch.cursor)) return
+    batch.loading = true
+    const next = panel.querySelector('[data-do=golfVisitsMore]')
+    if (next) next.disabled = true
+    const live = () => visits === batch && visible(panel, uid)
+    try {
+      const {entries, cursor, legacy} = await (await api()).visitorPage(uid, batch.cursor, 12)
+      if (!live()) return
+      const list = $('golf-visit-list')
+      batch.cursor = cursor
+      if (!more) {
+        if (legacy) {
+          $('golf-past').textContent = '이전 버전의 분석 기록 · 게스트 ' + legacy.guestCount +
+            '개 · 회원 ' + legacy.memberCount + '개 · 유형 미확인 ' + legacy.unknownCount + '개'
+        } else if (!entries.length) {
+          $('golf-past').textContent = '새 안내에 동의한 게스트의 방문부터 기록해요. 이전 버전의 방문은 아직 집계되지 않았어요.'
+        }
+        list.hidden = !entries.length || !!roster().length
+      }
+      const fragment = document.createDocumentFragment()
+      for (const entry of entries) {
+        const date = new Date(entry.createdAt).toLocaleDateString('ko-KR', {
+          timeZone:'Asia/Seoul', year:'numeric', month:'long', day:'numeric',
+        })
+        const item = document.createElement('li')
+        item.textContent = '게스트 방문 ' + String(++batch.total).padStart(2, '0')
+        const time = document.createElement('small')
+        time.textContent = date
+        item.append(time)
+        fragment.append(item)
+      }
+      list.querySelector('ol').append(fragment)
+      next.hidden = !cursor
+      panel.querySelector('[role=status]').textContent = ''
+      const control = panel.querySelector('[data-do=golfVisits]')
+      control.disabled = !batch.total
+      control.hidden = false
+      control.setAttribute('aria-expanded', String(!list.hidden))
+      control.querySelector('strong').textContent = '게스트 방문 ' + batch.total + (cursor ? '건 이상' : '건')
+      usage.record('visitor_page_loaded')
+    } catch {
+      if (!live()) return
+      panel.querySelector('[role=status]').textContent =
+        '게스트 방문 기록을 불러오지 못했어요. 연결이나 방문 명단 설정을 확인해 주세요.'
+      usage.record('visitor_page_failed')
+    } finally {
+      batch.loading = false
+      if (next) next.disabled = false
+    }
+  }
+  function toggleVisitors() {
+    const list = $('golf-visit-list')
+    if (!current() || !list || !visits?.total) return
+    list.hidden = !list.hidden
+    visits.panel.querySelector('[data-do=golfVisits]').setAttribute('aria-expanded', String(!list.hidden))
+  }
   function browse(notice = '') {
     if (!current()) return
     const {mode, self, sort} = book
@@ -384,6 +449,16 @@ const GolferDirectory = (() => {
       <div class="gd-head"><div data-amp-block>${mode === 'all' ? `<strong>${esc(MemberView.profile().nickname)} · 나</strong>` : ''}
         <small>${mode === 'ghost' ? '완주 기록을 공유한 회원' : self ? '내 닉네임 공개 중' : '내 닉네임 비공개'}</small></div>
         <button data-do="golfPublish">${self ? '공개 설정' : '닉네임 공개'}${icon('chevron', 15)}</button></div>
+      ${mode === 'all' ? `<section id="golf-visitors" data-amp-block aria-label="방문 기록">
+        <button hidden data-do="golfVisits" aria-controls="golf-visit-list" aria-expanded="false">
+          <strong>게스트 방문</strong>${icon('chevron',16)}</button>
+        <div id="golf-visit-list" hidden>
+          <p>새 안내에 동의하면 게임 시작 전에도 표시돼요. 같은 브라우저에서 한 번 참여하면 최대 24시간 동안 한 건으로 세요. 게스트에게는 대결을 신청할 수 없어요.</p>
+          <ol></ol><button hidden data-do="golfVisitsMore">방문 기록 더 보기</button>
+        </div>
+        <p id="golf-past"></p>
+        <p role="status">게스트 방문 기록 확인 중…</p>
+      </section>` : ''}
       <div class="gd-head"><h3 id="golf-count" data-amp-block aria-live="polite"></h3>
         ${mode === 'all' ? '<button data-do="golfRefresh">새로고침</button>' : ''}</div>
       ${mode === 'all' ? '<p id="golf-partial" role="status" hidden>일부 친구나 경기 명단을 불러오지 못했어요. 새로고침해 주세요.</p>' : ''}
@@ -398,7 +473,10 @@ const GolferDirectory = (() => {
       ${mode === 'all' ? '' : '<button class="secondary" data-do="golfBrowse">전체 골퍼 보기</button>'}
     </section>`, true, mode === 'ghost' ? back('ghostHub','기록 대결로 돌아가기') : home())
     const input = $('golf-query')
-    if (mode === 'all') showOperatorRoster($('golf-directory'), book.uid)
+    if (mode === 'all') {
+      showOperatorRoster($('golf-directory'), book.uid)
+      loadVisitors($('golf-directory'), book.uid)
+    }
     input.value = book.query
     let timer, pending
     async function report() {
@@ -535,6 +613,8 @@ const GolferDirectory = (() => {
     golfRetry: () => load($('golf-directory')?.dataset.mode, $('golf-publication') ? 'publish' : null),
     golfBack: () => browse(), golfPublish: () => publish(), golfSave: () => saveCard(false), golfHide: () => saveCard(true),
     golfPlayer: (_, __, uid) => profile(uid),
+    golfVisits: toggleVisitors,
+    golfVisitsMore: () => loadVisitors($('golf-directory'), account(), true),
     golfContact: (_, __, uid) => contact(uid),
     golfFind: () => SocialView.findGolfer(), golfRefresh: () => load(),
     golfMore: () => { book.limit += pageSize; results() },

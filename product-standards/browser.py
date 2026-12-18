@@ -736,4 +736,4 @@ if __name__ == "__main__":
     sys.excepthook = annotate
     print('::notice::Running ' + os.path.basename(__file__), flush=True)
 
-    pass
+    main()

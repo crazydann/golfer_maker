@@ -314,6 +314,15 @@ def exercise_directory(page, receiver):
     page.evaluate(stage, "directory:quick")
     until(page, lambda: props("golfer_quick_suggested"), "Missing suggestion")
     assert len(props("golfer_quick_suggested")) == 1
+    page.evaluate(stage, "directory:contact")
+    until(page, lambda: props("golfer_history_listed"), "Missing past participant in directory")
+    assert not props("golfer_directory_empty") and not props("golfer_history_failed")
+    page.locator('[data-do=golfContact]').tap()
+    page.locator("#social").wait_for()
+    assert not props("friend_request_sent") and len(props("arena_reserved")) == 1
+    page.evaluate(stage, "directory:partial")
+    until(page, lambda: props("golfer_history_failed"), "Missing partial directory")
+    assert not props("golfer_directory_empty") and len(props("golfer_history_listed")) == 1
     page.evaluate(stage, "directory:failed")
     until(page, lambda: props("golfer_directory_failed"), "Missing directory read failure")
     assert not props("golfer_directory_empty")

@@ -9,6 +9,11 @@ export const directory = async () => {
   if (window.arenaFixture.unavailable) throw Error('offline')
   return window.arenaFixture.directory || []
 }
+export const operatorNames = async () => window.arenaFixture.operatorNames || null
+export const directoryHistory = async () => {
+  if (window.arenaFixture.historyError) throw Error('unavailable')
+  return window.arenaFixture.history || []
+}
 export const directoryPage = async (uid, after, size) => {
   const cards = await directory()
   const start = after || 0

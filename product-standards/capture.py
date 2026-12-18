@@ -535,6 +535,8 @@ def competition_replay(page, receiver):
         ("social", ".rival-compare td b"),
         ("arena:rivals", ".lounge-rival h3"),
         ("directory:browse", "#golf-results .gd-row"),
+        ("directory:contact", "#golf-results [data-do=golfContact]"),
+        ("directory:operator", "#golf-operator li"),
         ("directory:basic", "#golf-profile .gd-person"),
         ("directory:quick", "#golf-profile tbody td"),
         ("directory:published", "#golf-publication .gd-check small"),
@@ -551,6 +553,9 @@ def competition_replay(page, receiver):
             page.locator("[data-do=socialPlayer]").tap()
         if scenario == "directory:basic":
             page.locator("#golf-results [data-do=golfPlayer]").tap()
+        if scenario == "directory:operator":
+            page.locator("#golf-operator summary").tap()
+            assert page.locator("#golf-operator li").is_visible()
         if scenario == "directory:published":
             for selector in ("#golf-share-stats", "#golf-share-ghost"):
                 target = page.locator(selector)

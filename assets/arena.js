@@ -247,6 +247,14 @@ const Arena = (() => {
     draft = null
     return run()
   }
+  function openListing(id) {
+    draft = null
+    return run(null, () => {
+      const listing = visible(id)
+      if (listing?.status === 'open' && listing.kind === 'public') prepare('public', null, listing)
+      else lobby('모집이 끝났어요. 다른 경기를 골라 주세요.')
+    })
+  }
   function beforeRestart() {
     if (!unsettled()) return false
     if (ready(state.journey.arena.uid) && !operation) {
@@ -421,7 +429,7 @@ const Arena = (() => {
       if (ready(uid)) usage.record('arena_declined')
     }
   })
-  return { refresh, recent, rival, sharing, pending, saveRound, returnTo, submit, direct, history: ownRows, personal,
+  return { refresh, recent, rival, sharing, pending, saveRound, returnTo, submit, direct, openListing, history: ownRows, personal,
     unsettled, beforeRestart, relationsChanged,
     actions: {
       arenaHub: hub, arenaFriend: useId(friend), arenaPublic: () => prepare('public'),

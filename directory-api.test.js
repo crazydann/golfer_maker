@@ -39,7 +39,7 @@ async function runTransaction(db, action) {
 function fixture(overrides = {}) {
   const db = new Map([['members/mine', { ...profile, number: '12345678' }]])
   const account = { db, uid }
-  const api = vm.runInNewContext(source + '\n;({ directory, directoryPage, list, offerListing, publishGolfer, touchDirectory })', {
+  const api = vm.runInNewContext(source + '\n;({ directory, directoryPage, directoryHistory, operatorNames, list, offerListing, publishGolfer, touchDirectory })', {
     member: () => account, runTransaction, serverTimestamp: () => fresh, setTimeout, clearTimeout,
     doc: (db, root, type, id) => type + '/' + id,
     collection: (db, root, type) => type,
@@ -53,6 +53,33 @@ function fixture(overrides = {}) {
   })
   return { api, db, account }
 }
+
+test('Only an explicit grant reads nickname keys, with no account numbers, UID mappings or saved games', async () => {
+  const calls = []
+  let grant, changed = false
+  const { api, account } = fixture({
+    async getDocFromServer(key) {
+      assert.equal(key, 'rosterReaders/mine')
+      if (!grant) throw Error('old rules')
+      return { data: () => ({ enabled: grant }) }
+    },
+    onSnapshot(key, options, next) {
+      calls.push(key)
+      if (changed) account.uid = 'another'
+      queueMicrotask(() => next({ docs: [{ id: '비공개' }, { id: '골퍼' }], metadata: {} }))
+      return () => {}
+    },
+  })
+  assert.equal(await api.operatorNames(uid), null)
+  grant = 'true'
+  assert.equal(await api.operatorNames(uid), null)
+  assert.deepEqual(calls, [])
+  grant = true
+  assert.deepEqual(Array.from(await api.operatorNames(uid)), ['골퍼', '비공개'])
+  assert.deepEqual(calls, ['takenNames'])
+  changed = true
+  await assert.rejects(api.operatorNames(uid), /identity/)
+})
 
 test('Pages use the server document as a cursor on ties and fetch a missing owner only once', async () => {
   const docs = ['third', 'second', 'first'].map(id => ({
@@ -87,6 +114,93 @@ test('Pages use the server document as a cursor on ties and fetch a missing owne
   assert.deepEqual(Array.from(next.profiles, p => p.uid), ['first'])
   assert.equal(next.cursor, null)
   assert.deepEqual(reads, [listing])
+})
+
+test('Past participants come from my joined rounds, tournament rosters and live offers without reading cards', async () => {
+  const day = 86400000, now = Date.UTC(2026, 11, 27, 15) // Monday, midnight KST
+  const game = (id, players, age, values = {}) => ({
+    id, data: () => ({
+      host: players[0], players, done: players, names: Object.fromEntries(players.map(p => [p, p + '님'])),
+      status: 'playing', week: 0, to: '', createdAt: { toMillis: () => now - age }, ...values,
+    }),
+  })
+  const seats = [
+    game('before', [uid, 'a'], 4 * day),
+    game('latest', ['a', uid], 3 * day, { to: uid }),
+    game('joined', [uid, 'b'], day, { done: [] }),
+    game('pending', [uid], 5000, { to: 'target', status: 'invited', names: { mine: '나', target: '초대' } }),
+    game('rejected', [uid], 5000, { to: 'absent', status: 'declined', names: { mine: '나', absent: '거절' } }),
+    game('cancelled', ['never', uid], 1000, { status: 'cancelled' }),
+    game('unrelated', ['private', 'unknown'], day),
+    game('w20808', [uid, 'c'], 7 * day, { week: 20808 }),
+  ]
+  const offers = [
+    game('old', ['expired'], 2 * day, { status: 'open' }),
+    game('public', ['b'], 1000, { status: 'open' }),
+    game('closed', ['closed'], 500, { status: 'cancelled' }),
+    game('self', [uid], 1000, { status: 'open' }),
+  ]
+  const tournaments = new Map([
+    ['arena/w20815', game('w20815', ['a', 'd'], 0, { week: 20815 })],
+    ['arena/w20801', game('w20801', ['e'], 14 * day, { week: 20801 })],
+  ])
+  const calls = []
+  const { api } = fixture({
+    Date: class extends Date { static now() { return now } },
+    where: (field, op, value) => [field, op, value],
+    query: (collection, constraint) => [collection, ...constraint],
+    onSnapshot([collection, field, op, value], options, next) {
+      calls.push([collection, field, op, field === 'listedAt' ? value.getTime() : value])
+      const docs = field === 'players' ? seats : offers
+      queueMicrotask(() => next({ docs, metadata: {} }))
+      return () => {}
+    },
+    getDocFromServer: async key => {
+      calls.push(key)
+      return tournaments.get(key) || { data: () => undefined }
+    },
+    runTransaction: () => assert.fail('Browsing must not perform a database write'),
+  })
+  assert.deepEqual(structuredClone(await api.directoryHistory(uid, 20808)), [
+    { uid: 'd', nickname: 'd님', origin: 'weekly', updatedAt: now, room: 'w20815' },
+    { uid: 'b', nickname: 'b님', origin: 'open', updatedAt: now - 1000, room: 'public' },
+    { uid: 'a', nickname: 'a님', origin: 'round', updatedAt: now - 3 * day, room: 'latest' },
+    { uid: 'c', nickname: 'c님', origin: 'weekly', updatedAt: now - 7 * day, room: 'w20808' },
+    { uid: 'e', nickname: 'e님', origin: 'weekly', updatedAt: now - 14 * day, room: 'w20801' },
+  ])
+  assert.deepEqual(calls, [
+    ['arena', 'players', 'array-contains', uid],
+    ['arena', 'listedAt', '>=', now - 2 * day],
+    'arena/w20815', 'arena/w20801',
+  ])
+})
+
+test('History uses the existing lobby clock, tolerates empty weeks and discards a late response after sign-out', async () => {
+  const now = Date.UTC(2026, 11, 18)
+  const reads = []
+  let switchAccount = false
+  const { api, db, account } = fixture({
+    Date: class extends Date { static now() { return now - 15 * 86400000 } },
+    serverTimestamp: () => ({ toMillis: () => now }),
+    where: (field, op, value) => ({ field, value }),
+    query: (collection, condition) => condition,
+    onSnapshot({ field, value }, options, next) {
+      if (field === 'listedAt') assert.equal(value.getTime(), now - 2 * 86400000)
+      queueMicrotask(() => next({ docs: [], metadata: {} }))
+      return () => {}
+    },
+    getDocFromServer: async key => {
+      reads.push(key)
+      if (switchAccount) account.uid = 'other'
+      return { data: () => db.get(key) }
+    },
+  })
+  await api.list(uid, 20787)
+  reads.length = 0
+  assert.equal((await api.directoryHistory(uid, 20787)).length, 0)
+  assert.deepEqual(reads, ['arena/w20801'])
+  switchAccount = true
+  await assert.rejects(api.directoryHistory(uid, 20787), /identity/)
 })
 
 test('Cold launch reads unsettled cards including old weekly holds, and loads other history on demand', async () => {

@@ -202,8 +202,22 @@ service cloud.firestore {
         && !existsAfter(/databases/$(database)/documents/services/golfer-maker/takenNames/$(key));
     }
 
+    // Project administrators grant this role in the console. A golfer may
+    // check only their own grant, and cannot create or modify any grant.
+    match /services/golfer-maker/rosterReaders/{uid} {
+      allow get: if registered() && request.auth.uid == uid;
+    }
+
     match /services/golfer-maker/takenNames/{key} {
+      function rosterEnabled() {
+        let grant = get(/databases/$(database)/documents/services/golfer-maker/rosterReaders/$(request.auth.uid));
+        return grant != null && 'enabled' in grant.data
+          && grant.data.enabled is bool && grant.data.enabled == true;
+      }
       allow get: if signedIn();
+      // This index contains lowercase names and a taken flag only. Member
+      // records, account identifiers and private saves stay non-listable.
+      allow list: if registered() && rosterEnabled();
       allow create: if validMarker()
         && getAfter(/databases/$(database)/documents/services/golfer-maker/nicknames/$(key)).data.uid == request.auth.uid;
       allow delete: if signedIn()

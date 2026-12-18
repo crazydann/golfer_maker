@@ -63,6 +63,23 @@ export async function directory(uid) {
   return docs.map(d => golfer(d.id, d.data()))
 }
 
+// Only the project owner can provision a reader. On older rulesets the
+// marker is unreadable. Never use member, save, or name-to-UID collections.
+export async function operatorNames(uid) {
+  const db = database(uid)
+  const role = await read(doc(db, root, 'rosterReaders', uid)).catch(() => null)
+  database(uid)
+  if (role?.enabled !== true) return null
+  try {
+    const names = await serverRows(collection(db, root, 'takenNames'))
+    database(uid)
+    return names.map(d => d.id).sort((a, b) => a.localeCompare(b, 'ko'))
+  } catch (e) {
+    database(uid)
+    return e.code === 'permission-denied' ? null : []
+  }
+}
+
 export async function directoryPage(uid, after, size) {
   const db = database(uid)
   const constraints = [orderBy('updatedAt', 'desc'), limit(size)]
@@ -145,13 +162,76 @@ export async function touchDirectory(uid) {
   return listed
 }
 
+// The lobby already checks the server clock on sign-in. Browsing a directory
+// must not write a clock document or trigger any wallet settlement.
+let lobbyClock
 async function clock(db, uid) {
   const ref = doc(db, root, 'arenaClock', uid)
   await runTransaction(db, async tx => {
     database(uid)
     tx.set(ref, { now: serverTimestamp() })
   })
-  return Math.floor((await read(ref)).now.toMillis())
+  const now = Math.floor((await read(ref)).now.toMillis())
+  database(uid)
+  lobbyClock = { uid, offset: now - Date.now() }
+  return now
+}
+
+// The first regular 18-hole tournament was available the week of 2026-12-14
+// in Korea. Weekly headers are readable by exact ID, not as a collection.
+const firstTournament = Date.UTC(2026, 11, 14) / day
+export async function directoryHistory(uid, week) {
+  const db = database(uid)
+  const synced = lobbyClock?.uid === uid
+  const now = Date.now() + (synced ? lobbyClock.offset : 0)
+  const today = Math.floor((now + 9 * 3600000) / day)
+  if (!Number.isInteger(week) || week % 7 !== 4 || today < week || today >= week + 7)
+    week = today - (today + 3) % 7
+  const [seats, offers] = await Promise.all([
+    rows(db, 'players', 'array-contains', uid),
+    rows(db, 'listedAt', '>=', new Date(now - 2 * day)),
+  ])
+  database(uid)
+  const played = new Set(seats.map(d => d.id))
+  const people = new Map()
+  const priority = { open: 3, round: 2, weekly: 1 }
+  function include(id, header, origin) {
+    const updatedAt = Math.floor(header.createdAt.toMillis())
+    for (const player of header.players) {
+      if (player === uid || !Object.hasOwn(header.names, player)) continue
+      const old = people.get(player)
+      if (old && (priority[old.origin] > priority[origin] ||
+          (old.origin === origin && old.updatedAt >= updatedAt))) continue
+      people.set(player, { uid: player, nickname: header.names[player], origin, updatedAt, room: id })
+    }
+  }
+  for (const d of seats) {
+    const r = d.data()
+    // An invitation may contain the recipient's name before they ever join.
+    if (r.status !== 'playing' || !r.players.includes(uid)) continue
+    if (r.week) include(d.id, r, 'weekly')
+    else if (r.players.length === 2) include(d.id, r, 'round')
+  }
+  for (const d of offers) {
+    const r = d.data()
+    if (!played.has(d.id) && r.status === 'open' && !r.week && !r.to &&
+        r.players.length === 1 && r.players[0] === r.host && now < r.createdAt.toMillis() + 2 * day)
+      include(d.id, r, 'open')
+  }
+  // Do not read a header twice or fan out unbounded parallel requests. Guard
+  // against a wildly incorrect device year before the first lobby sync.
+  const earliest = synced ? firstTournament : Math.max(firstTournament, week - 52 * 7)
+  const missing = []
+  for (let w = week; w >= earliest; w -= 7) if (!played.has('w' + w)) missing.push(w)
+  for (let i = 0; i < missing.length; i += 8) {
+    const batch = missing.slice(i, i + 8)
+    const headers = await Promise.all(batch.map(w => read(room(db, 'w' + w))))
+    database(uid)
+    headers.forEach((r, j) => {
+      if (r?.week === batch[j] && r.status === 'playing') include('w' + r.week, r, 'weekly')
+    })
+  }
+  return [...people.values()].sort((a, b) => b.updatedAt - a.updatedAt)
 }
 
 function snapshot(id, r) {

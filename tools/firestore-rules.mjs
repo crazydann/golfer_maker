@@ -300,6 +300,47 @@ for (const root of ['', '/services/companion-demo']) {
 }
 console.log('PASS shared Google identity, isolated namespaces and UID-free availability checks')
 
+// Console grants are seeded solely in the local emulator. Exercise every
+// read, refusal and revocation with ordinary test identities.
+{
+  const consoleUser = { token: 'owner' }
+  const grant = user => gameRoot + '/rosterReaders/' + user.uid
+  const names = { structuredQuery: { from: [{ collectionId: 'takenNames' }] } }
+  await request(a, grant(a), 404)
+  await commit(a, 403, put(grant(a), { enabled: true }))
+  await request(a, queryPath, 403, names)
+  for (const enabled of [false, 1, 'true']) {
+    await commit(consoleUser, 200, put(grant(a), { enabled }))
+    await request(a, queryPath, 403, names)
+  }
+  await commit(consoleUser, 200, put(grant(a), { enabled: true }), put(grant(d), { enabled: true }))
+  assert.deepEqual((await request(a, grant(a), 200)).fields, { enabled: { booleanValue: true } })
+  // d has authenticated but hasn't registered for this game yet.
+  await request(d, grant(d), 403)
+  for (const viewer of [null, host, d, b]) {
+    await request(viewer, grant(a), 403)
+    await request(viewer, queryPath, 403, names)
+  }
+  await request(a, grant(d), 403)
+  await commit(a, 403, put(grant(b), { enabled: true }))
+  await commit(a, 403, patch(grant(a), { enabled: false }))
+  await commit(a, 403, remove(grant(a)))
+  const markers = (await request(a, queryPath, 200, names)).filter(row => row.document)
+  for (const player of [p, q, r]) {
+    const row = markers.find(entry => entry.document.name === base + takenName(player))
+    assert.deepEqual(row?.document.fields, { taken: { booleanValue: true } })
+  }
+  for (const collection of ['rosterReaders', 'members', 'saves', 'numbers', 'nicknames', 'takenNumbers'])
+    await request(a, gameRoot + '/' + collection, 403)
+  await request(a, save(verified), 403)
+  await commit(consoleUser, 200, patch(grant(a), { enabled: false }))
+  await request(a, queryPath, 403, names)
+  await commit(consoleUser, 200, remove(grant(a)), remove(grant(d)))
+  await request(a, queryPath, 403, names)
+  await request(a, takenName(q), 200)
+  console.log('PASS operator nickname roster, registration, grants, failed self-elevation and revocation')
+}
+
 await commit(b, 403, patch(member(a), { accepts: false }))
 await commit(a, 403, patch(member(a), { number: '99999999' }))
 const renamed = { ...profile('Fly' + run, p.number), changes: 1 }

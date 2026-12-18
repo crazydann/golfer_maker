@@ -1340,6 +1340,18 @@ def check_directory(host, guest, nickname):
     # to list a golfer. Only the guest opted in, for a nickname-only card.
     assert public_card(guest, a) is None
     check_basic(host, guest.evaluate("MemberView.profile()"))
+    # Even without a public card or a friendship, the other player in a
+    # finished round remains visible to that opponent. Browsing is read-only.
+    guest.tap(HOME)
+    tap(guest, "golfBrowse")
+    peer = guest.locator("#golf-directory [data-do=golfContact]").filter(
+        has_text=host.evaluate("MemberView.profile().nickname"))
+    peer.wait_for()
+    assert peer.get_attribute("data-field") == a and "함께 친 18홀" in peer.inner_text()
+    assert not guest.locator("#golf-partial").is_visible()
+    assert public_card(guest, a) is None
+    guest.tap(CLOSE)
+    print("PASS former 18-hole opponent visible without publishing a profile", flush=True)
     for accepts in (False, True):
         guest.evaluate("value => MemberView.api().setInvites(value)", accepts)
         assert public_card(host, b)["accepts"] is accepts

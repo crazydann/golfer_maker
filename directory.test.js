@@ -43,3 +43,28 @@ test('Nickname listings do not simulate a level or score, but can be searched, i
   assert.deepEqual(ids('ghost'), ['tour','closed'])
   assert.deepEqual(select([basic, closed], me, 'quick', 'skill', ''), [basic])
 })
+
+test('My contacts include only my own seats and preserve the latest game without merging names', () => {
+  const { contacts, combine } = require('./assets/directory.js')
+  const games = [
+    { uid:'mine', players:{mine:{name:'나'},guest:{name:'가을'},friend:{name:'새벽'}}, updated:4, token:'last' },
+    { uid:'mine', players:{mine:{name:'나'},guest:{name:'가을예전'}}, updated:2, token:'earlier' },
+    { uid:'else', players:{else:{name:'아이'},other:{name:'모름'}}, updated:5 },
+    { uid:'mine', players:{excluded:{name:'미참가'}}, updated:7 },
+  ]
+  const history = [
+    { uid:'friend', nickname:'옛날친구', origin:'round', updatedAt:55, room:'first' },
+    { uid:'tour', nickname:'가을', origin:'weekly', updatedAt:54 },
+    { uid:'another', nickname:'가을', origin:'weekly', updatedAt:22 },
+    { uid:'mine', nickname:'본인', origin:'weekly', updatedAt:30 },
+  ]
+  const people = contacts('mine', games, history, [{ uid:'friend', nickname:'내친구', origin:'friend' }])
+  const rows = combine([veteran], people)
+  assert.equal(rows.length, 4)
+  assert.deepEqual(rows[0], veteran)
+  assert.deepEqual(rows[1], {uid:'guest', nickname:'가을', origin:'short', updatedAt:4, room:'last', basic:true})
+  assert.equal(rows[2].nickname,'내친구')
+  assert.equal(rows[2].updatedAt,55)
+  assert.equal(rows[3].uid, 'another')
+  assert.deepEqual(select(rows, me, 'all', 'recent', '가을').map(p => p.uid), ['another','guest'])
+})

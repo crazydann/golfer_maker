@@ -174,3 +174,28 @@
 .gd-check { line-height: 1.45; }
 .gd-check:has(input:checked) { background: #e5c5760b; border-color: var(--gold); }
 .gd-no-players :is(.gd-search, .gd-switch, .gd-hint) { display: none; }
+
+/* A member always sees their own listing status, even on the first visit. */
+#golf-directory[data-mode=all].gd .gd-head:first-of-type {
+  align-items: center;
+  padding: 12px 15px;
+  border: 1px solid #e6cd914f;
+  border-radius: 16px;
+  background: linear-gradient(110deg, #22453c, #122d28);
+}
+#golf-directory .gd-head strong { font-size: 1.12rem; }
+#golf-directory .gd-head small { display: block; }
+#golf-directory .gd-head button { padding: 0; }
+#golf-directory [data-do=golfRefresh] { color: var(--muted); }
+#golf-directory .gd-head + .gd-head { margin-bottom: -8px; }
+#golf-directory #golf-partial[hidden] { display: none; }
+#golf-directory .gd-row[data-do=golfContact] .gd-side small { color: #c5e0d5; }
+#golf-operator { border-bottom: 1px solid var(--rule); }
+#golf-operator summary { cursor: pointer; color: var(--gold); padding: 12px 0; }
+#golf-operator ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  padding: 0;
+  list-style: none;
+}
+#golf-operator li { padding: .5rem 0; overflow-wrap: anywhere; }

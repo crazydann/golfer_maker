@@ -20,6 +20,14 @@ export async function directory() {
   if (fixture.offline) throw Error('unavailable')
   return structuredClone(fixture.profiles)
 }
+export async function directoryHistory(uid, week) {
+  if (fixture.historyError) throw Error('unavailable')
+  return structuredClone(fixture.history || [])
+}
+export async function operatorNames(uid) {
+  if (fixture.operatorError) throw Error('unavailable')
+  return structuredClone(await fixture.operatorNames || null)
+}
 export async function directoryPage(uid, after, size) {
   const cards = (await directory()).sort((a,b) => b.updatedAt - a.updatedAt)
   const start = after ?? 0
@@ -68,7 +76,12 @@ STAGE = """() => {
   ]
   const api = {
     member: () => me,
-    getProfile: async uid => fixture.profiles.find(p => p.uid === uid),
+    getProfile: async uid => {
+      const card = fixture.profiles.find(p => p.uid === uid)
+      if (card) return card
+      const nickname = uid === 'friend_qa' ? '아침친구' : fixture.history?.find(p => p.uid === uid)?.nickname
+      return nickname ? {uid, nickname, number:'87654321', accepts:true} : null
+    },
     watchSocial: callback => {
       fixture.social = relations => callback({relations, challenges:[]})
       fixture.social([])
@@ -216,8 +229,7 @@ def check_publication(page):
 
 
 def check_basic_directory(page):
-    # A completed match is not a publication. No other member should be
-    # listed when the only snapshots belong to me or a blocked player.
+    # No contacts were returned and the only cards belong to me or a blocked player.
     capture_events(page)
     page.evaluate("""async () => {
       const self = fixture.profiles.find(p => p.uid === 'account_qa')
@@ -232,8 +244,10 @@ def check_basic_directory(page):
     tap(page, "golfBrowse")
     wait_events(page, golfer_directory_loaded=1, golfer_directory_empty=1, golfer_directory_failed=0)
     assert not page.locator("#golfer-offer").count()
-    assert page.locator("#golf-count").inner_text().endswith("0명")
+    assert "0명" not in page.inner_text("#golf-count")
     assert page.locator("#golf-results .gd-empty").is_visible()
+    for action in ("golfRefresh", "golfFind"):
+        assert page.locator(f"#golf-directory [data-do={action}]").is_visible()
     assert not page.locator("#golf-directory [data-do=golfPlayer], #golf-directory [data-do=golfRetry]").count()
     tap(page, "golfPublish")
     assert not page.locator("#golf-share-stats").is_checked()
@@ -298,6 +312,157 @@ def check_basic_directory(page):
       !/_qa|솔바람|안개숲|새벽아침|12345678/.test(JSON.stringify(args)))""")
 
 
+def check_history_directory(page):
+    page.tap(CLOSE)
+    capture_events(page)
+    page.evaluate("""() => {
+      fixture.publicLater = fixture.profiles.find(p => p.uid === 'open_qa')
+      fixture.profiles = fixture.profiles.filter(p => ['account_qa', 'far_qa'].includes(p.uid))
+      fixture.historyError = true
+    }""")
+    page.tap(HOME)
+    tap(page, "golfBrowse")
+    wait_events(page, golfer_directory_loaded=1, golfer_history_failed=1, golfer_directory_empty=0,
+                golfer_history_listed=0, golfer_directory_failed=0)
+    assert page.locator("#golf-partial").is_visible()
+    assert not page.locator("#golf-results .gd-empty, #golf-results .gd-row").count()
+    # A refresh can recover the roster without another player publishing a card.
+    page.evaluate("""() => {
+      fixture.historyError = false
+      fixture.history = [
+        ['account_qa','새벽아침','weekly'], ['far_qa','여름골퍼','round'],
+        ['other_qa0','연습중0','open'], ['round_qa','재대결','round'],
+        ['week_qa','주간도전','weekly'], ['host_qa','모집중','open'],
+        ['open_qa','예전별명','round'],
+      ].map(([uid, nickname, origin], i) => ({
+        uid, nickname, origin, updatedAt:Date.now() - i * 60000, room:String(i).repeat(32),
+      }))
+    }""")
+    tap(page, "golfRefresh")
+    wait_events(page, golfer_directory_loaded=2, golfer_history_listed=1, golfer_directory_empty=0)
+    assert not page.locator("#golf-partial").is_visible()
+    contacts = page.locator("#golf-results [data-do=golfContact]")
+    assert contacts.evaluate_all("rows => rows.map(el => el.dataset.field).sort()") == [
+        "host_qa", "open_qa", "round_qa", "week_qa"]
+    assert contacts.evaluate_all("rows => rows.every(el => el.closest('[data-amp-block]'))")
+    assert not page.locator("#golf-results [data-do=golfPlayer]").count()
+    assert "공개 18홀" in contacts.filter(has_text="모집중").first.inner_text()
+    # A new public card supersedes an old match nickname without duplicating the person.
+    page.evaluate("""() => {
+      fixture.profiles.push(fixture.publicLater)
+      fixture.relations = status => fixture.social([
+        {pair:['account_qa','far_qa'], from:'far_qa', status:'blocked'},
+        {pair:['account_qa','other_qa0'], from:'account_qa', status:'blocked'},
+        {pair:['account_qa','friend_qa'], from:'account_qa', status},
+      ])
+      fixture.relations('accepted')
+    }""")
+    friend = contacts.filter(has_text="아침친구")
+    friend.wait_for()
+    tap(page, "golfRefresh")
+    wait_events(page, golfer_directory_loaded=3, golfer_history_listed=2)
+    assert "내 친구" in friend.inner_text()
+    assert "솔바람" in page.inner_text("#golf-results [data-do=golfPlayer][data-field=open_qa]")
+    assert "예전별명" not in page.inner_text("#golf-results")
+    assert contacts.count() == 4
+    page.evaluate("fixture.relations('blocked')")
+    friend.wait_for(state="detached")
+    assert contacts.count() == 3
+    page.fill("#golf-query", "주간")
+    wait_events(page, golfer_search_applied=1)
+    assert contacts.count() == 1 and "주간도전" in contacts.first.inner_text()
+    tap(page, "golfClear")
+    assert contacts.count() == 3
+    expect_events(page, golfer_history_listed=2, golfer_history_failed=1, golfer_directory_empty=0)
+    for uid, nickname in (("round_qa", "재대결"), ("week_qa", "주간도전")):
+        page.tap(f"#golf-results [data-do=golfContact][data-field={uid}]")
+        page.locator("#social [data-do=socialRequest]").wait_for()
+        assert nickname in page.inner_text("#social")
+        page.tap(CLOSE)
+        page.tap(HOME)
+        tap(page, "golfBrowse")
+    tap(page, "golfFind")
+    page.locator("#social-term").wait_for()
+    expect_events(page, golfer_history_listed=4, golfer_directory_empty=0, friend_request_sent=0,
+                  arena_reserved=0, golfer_profile_published=0)
+    assert page.evaluate("""() => signals.every(args =>
+      !/_qa|새벽아침|주간|재대결|아침친구|예전별명|87654321/.test(JSON.stringify(args)))""")
+
+
+def check_operator_directory(page):
+    page.tap(CLOSE)
+    capture_events(page)
+    page.evaluate("""() => {
+      fixture.profiles = [fixture.publicLater]
+      fixture.history = []
+    }""")
+    page.tap(HOME)
+    tap(page, "golfBrowse")
+    wait_events(page, golfer_directory_loaded=1)
+    assert not page.locator("#golf-operator").count()
+    count = page.inner_text("#golf-count")
+    assert "1명" in count and not own_card(page)
+
+    # This separate read-only list is never a source of playable opponents.
+    page.evaluate("fixture.operatorNames = ['새벽아침', '비공개ab', '등록활동']")
+    tap(page, "golfRefresh")
+    wait_events(page, golfer_directory_loaded=2)
+    panel = page.locator("details#golf-operator[data-amp-block]")
+    summary = panel.locator(":scope > summary")
+    summary.wait_for()
+    assert not panel.evaluate("el => el.open")
+    before = page.evaluate("signals.length")
+    summary.tap()
+    page.locator("#golf-operator[open]").wait_for()
+    names = panel.inner_text()
+    for name in ("새벽아침", "비공개ab", "등록활동"):
+        assert names.count(name) == 1 and name not in page.inner_text("#golf-results")
+    assert "_qa" not in panel.inner_html()
+    assert not panel.locator("a, button, [data-field], [role=button]").count()
+    assert page.inner_text("#golf-count") == count
+    assert page.locator("#golf-results .gd-row").count() == 1
+    assert panel.evaluate("el => el.scrollWidth <= el.clientWidth")
+    assert page.evaluate("signals.length") == before
+    expect_events(page, golfer_directory_loaded=2, golfer_history_listed=0, golfer_profile_published=0)
+
+    # Refresh after revocation or a failed permission check must discard the names.
+    page.evaluate("fixture.operatorNames = null")
+    tap(page, "golfRefresh")
+    wait_events(page, golfer_directory_loaded=3)
+    assert not page.locator("#golf-operator").count()
+    assert "비공개ab" not in page.locator("dialog").text_content()
+    page.evaluate("fixture.operatorError = true")
+    tap(page, "golfRefresh")
+    wait_events(page, golfer_directory_loaded=4, golfer_directory_failed=0, golfer_history_failed=0)
+    assert not page.locator("#golf-operator").count()
+    assert "솔바람" in page.inner_text("#golf-results")
+
+    # A verified role can still fail to load the operator list independently.
+    page.evaluate("() => { fixture.operatorError = false; fixture.operatorNames = [] }")
+    tap(page, "golfRefresh")
+    wait_events(page, golfer_directory_loaded=5, golfer_directory_failed=0, golfer_history_failed=0,
+                golfer_profile_published=0, golfer_history_listed=0)
+    summary.tap()
+    assert "불러오지 못했어요" in panel.inner_text() and not panel.locator("li").count()
+    assert page.inner_text("#golf-count") == count
+
+    # An older operator request must not delay the playable list or reinsert
+    # restricted names if it resolves after the next permission check.
+    page.evaluate("""() => {
+      fixture.operatorNames = new Promise(resolve => { fixture.finishOperator = resolve })
+    }""")
+    tap(page, "golfRefresh")
+    wait_events(page, golfer_directory_loaded=6)
+    assert "솔바람" in page.inner_text("#golf-results")
+    page.evaluate("fixture.operatorNames = null")
+    tap(page, "golfRefresh")
+    wait_events(page, golfer_directory_loaded=7, golfer_profile_published=0)
+    page.evaluate("fixture.finishOperator(['비공개ab'])")
+    assert not page.locator("#golf-operator").count() and not own_card(page)
+    assert page.evaluate("""() => signals.every(args =>
+      !/_qa|새벽아침|비공개ab|등록활동|12345678/.test(JSON.stringify(args)))""")
+
+
 def check(browser):
     errors = []
     page = phone(browser, errors, large=True, staged=True)
@@ -310,6 +475,7 @@ def check(browser):
     page.tap(HOME)
     tap(page, "golfBrowse")
     page.locator("#golf-directory [data-do=member]").wait_for()
+    assert not page.locator("#golf-operator").count()
     expect_events(page, golfer_directory_loaded=0, golfer_directory_failed=0)
     page.tap(CLOSE)
     page.evaluate(STAGE)
@@ -405,9 +571,11 @@ def check(browser):
       !/_qa|한강골퍼|여름골퍼|연습중|없는골퍼|12345678/.test(JSON.stringify(args)))""")
     page.tap(CLOSE)
     check_basic_directory(page)
+    check_history_directory(page)
+    check_operator_directory(page)
     assert not errors, errors
     page.close()
-    print("PASS private history, nickname-only and detailed listings, sort, search, ghost and 18-hole invitations")
+    print("PASS history, friends, operator access, public listings, search, ghost and 18-hole invitations")
 
 
 if __name__ == "__main__":

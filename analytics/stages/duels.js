@@ -88,7 +88,7 @@ async scenario => {
     const contacts = {
       member: () => ({}), verifiedMember: () => false,
       watchSocial(cb) {
-        const relations = scenario === 'social:empty' || scenario === 'arena:outsider' ? [] :
+        const relations = scenario.startsWith('directory:') || scenario === 'social:empty' || scenario === 'arena:outsider' ? [] :
           [{ status: 'accepted', pair: ['test', 'other'], from: 'test' }]
         cb({ relations, challenges: [] })
         return () => {}
@@ -116,6 +116,7 @@ async scenario => {
         ...opponent, uid: 'fixture' + i, nickname: '샘플' + i, updatedAt: opponent.updatedAt - i - 1, level: 10 + i,
       }))]
       window.arenaFixture.unavailable = scenario === 'directory:failed'
+      if (scenario === 'directory:operator') window.arenaFixture.operatorNames = ['이름확인']
       if (scenario === 'directory:accept' || scenario === 'directory:dismiss') {
         // Fresh synthetic members keep the saved decision independent across taps.
         const profile = { ...MemberView.profile(), uid: scenario.replace(':', '-') }
@@ -124,6 +125,12 @@ async scenario => {
         return actions.home()
       }
       if (scenario === 'directory:published') window.arenaFixture.directory.push({ ...opponent, uid: 'test' })
+      if (scenario === 'directory:contact' || scenario === 'directory:partial') {
+        window.arenaFixture.directory = []
+        window.arenaFixture.history = [{ uid:opponent.uid, nickname:opponent.nickname,
+          origin:'weekly', updatedAt:Date.now(), room:'test' }]
+        window.arenaFixture.historyError = scenario === 'directory:partial'
+      }
       if (scenario === 'directory:empty') window.arenaFixture.directory = [{ ...opponent, uid: 'test' }]
       if (scenario === 'directory:basic') {
         const { uid, nickname, accepts, updatedAt } = opponent

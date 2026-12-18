@@ -332,8 +332,8 @@
   "reviewed": {
     "setup.html": {
       "unkeyed:a": {
-        "count": 1,
-        "exclude": "운영자의 Firebase 규칙 관리 링크이며 게임 분석 SDK를 사용하지 않음"
+        "count": 3,
+        "exclude": "운영자의 Firebase 규칙과 명단 권한 관리 링크이며 게임 분석 SDK를 사용하지 않음"
       },
       "unkeyed:summary": {
         "count": 1,
@@ -464,6 +464,7 @@
       "do:socialResume": {"count": 1, "screen": "social", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "social", "before": ["do:socialPlayer"]}
     },
     "assets/directory.js": {
+      "unkeyed:summary": {"count": 1, "exclude": "운영자 전용 회원 명단의 열람과 내용은 수집하지 않음"},
       "do:golfListMe": {"count": 1, "screen": "home", "event": "golfer_profile_published", "stage": "analytics/stages/duels.js", "scenario": "directory:accept"},
       "do:golfNotNow": {"count": 1, "screen": "home", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "directory:dismiss"},
       "do:member": {"count": 1, "screen": "golf_directory", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "directory:guest", "index": -1},
@@ -471,6 +472,9 @@
       "do:golfRetry": {"count": 1, "screen": "golf_directory", "event": "golfer_directory_failed", "stage": "analytics/stages/duels.js", "scenario": "directory:failed"},
       "do:arenaHub": {"count": 2, "screen": "golf_directory", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "directory:failed"},
       "do:golfBrowse": {"count": 1, "screen": "golf_directory", "event": "golfer_directory_loaded", "stage": "analytics/stages/duels.js", "scenario": "directory:ghost"},
+      "do:golfRefresh": {"count": 1, "screen": "golf_directory", "event": "golfer_directory_loaded", "stage": "analytics/stages/duels.js", "scenario": "directory:empty"},
+      "do:golfFind": {"count": 1, "screen": "golf_directory", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "directory:empty"},
+      "do:golfContact": {"count": 1, "screen": "golf_directory", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "directory:contact"},
       "do:golfMore": {"count": 1, "screen": "golf_directory", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "directory:browse"},
       "do:golfSort": {"count": 1, "screen": "golf_directory", "event": "golfer_sort_changed", "stage": "analytics/stages/duels.js", "scenario": "directory:browse", "index": 0},
       "do:golfClear": {"count": 1, "screen": "golf_directory", "event": "control_activated", "stage": "analytics/stages/duels.js", "scenario": "directory:search"},

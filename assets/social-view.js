@@ -6,6 +6,8 @@ const SocialView = (() => {
   const me = () => MemberView.profile()
   const api = () => MemberView.api()
   const names = new Map()
+  const profileReads = new Map()
+  let directoryRead
   const relations = new Map()
   const hidden = new Set()
   const requests = new Map()
@@ -257,6 +259,72 @@ const SocialView = (() => {
       waiters.add(done)
     })
   }
+  // A roster page and the directory can need the same profile at once.
+  // Share only the in-flight read, leaving refresh and access checks to each view.
+  async function readProfile(uid) {
+    if (profileReads.has(uid)) return profileReads.get(uid)
+    const request = api().getProfile(uid)
+    profileReads.set(uid, request)
+    try { return await request }
+    finally { if (profileReads.get(uid) === request) profileReads.delete(uid) }
+  }
+  function directoryFriends() {
+    if (!owner || owner !== me()?.uid || !liveList) return []
+    const peers = []
+    for (const uid of relations.keys()) {
+      const relation = connection(uid)
+      const p = names.get(uid)
+      if (!relation || uid === owner || p?.uid !== uid || !p.nickname || p.number === '—') continue
+      peers.push({ uid, nickname: p.nickname, origin: relation === 'accepted' ? 'friend' : 'request', updatedAt: 0 })
+    }
+    return peers
+  }
+  function directoryOpen() {
+    return popup.open && $('golf-directory')?.dataset?.mode === 'all' && !!$('golf-results')
+  }
+  async function readConnections(version) {
+    const browsing = popup.open && !!$('golf-directory')
+    const current = () => version === listener && liveList && owner === me()?.uid &&
+      (!browsing || popup.open && ($('golf-directory') || $('golf-profile')))
+    const attempted = new Set()
+    const failed = new Set()
+    // Recheck the live relationships at each page. Newly received requests
+    // may arrive while the current batch is in flight.
+    while (current()) {
+      const batch = []
+      for (const uid of relations.keys()) {
+        if (uid === owner || !connection(uid) || names.get(uid) || attempted.has(uid)) continue
+        batch.push(uid)
+        attempted.add(uid)
+        if (batch.length === pageSize) break
+      }
+      if (!batch.length) break
+      const profiles = await Promise.allSettled(batch.map(readProfile))
+      if (!current()) return []
+      let changed = false
+      profiles.forEach(({ status, value }, i) => {
+        const uid = batch[i]
+        if (!connection(uid) || names.get(uid)) return
+        if (status === 'rejected') failed.add(uid)
+        else if (value?.uid === uid && value.nickname) {
+          names.set(uid, value)
+          changed = true
+        }
+      })
+      if (changed && directoryOpen()) GolferDirectory.relationsChanged()
+    }
+    if (!current()) return []
+    if ([...failed].some(uid => connection(uid) && !names.get(uid))) throw Error('unavailable')
+    return directoryFriends()
+  }
+  async function loadDirectoryFriends() {
+    const account = me()?.uid
+    if (!account || !await waitForList() || account !== owner || owner !== me()?.uid || !liveList) return []
+    if (directoryRead) return directoryRead
+    const request = directoryRead = readConnections(listener)
+    try { return await request }
+    finally { if (directoryRead === request) directoryRead = null }
+  }
   function clearPreviews() {
     for (const entry of previews.values()) entry.stop()
     previews.clear()
@@ -295,6 +363,8 @@ const SocialView = (() => {
     notifyList(false)
     clearPreviews()
     listener++
+    directoryRead = null
+    profileReads.clear()
     unsubscribe?.()
     unsubscribe = null
     for (const invite of invited.values()) {
@@ -329,6 +399,7 @@ const SocialView = (() => {
       ready = true
       warning = ''
       const previous = [...requests.keys()]
+      const previousPeers = directoryOpen() && new Set(liveList ? [...relations.keys()].filter(connection) : [])
       const sentRequests = [...relations.keys()].filter(uid => relations.get(uid).status === 'pending' && !incoming(uid))
       relations.clear()
       hidden.clear()
@@ -344,6 +415,10 @@ const SocialView = (() => {
       if (popup.open) {
         Arena.relationsChanged?.()
         if ($('golf-directory') || $('golf-profile')) GolferDirectory.relationsChanged()
+        if (previousPeers && [...relations.keys()].some(uid => connection(uid) && !previousPeers.has(uid))) {
+          // A failed background lookup can be retried on the next manual load.
+          loadDirectoryFriends().catch(() => {})
+        }
         if ($('lounge-rivals')) Lounge.relationsChanged()
       }
       if (pruneInvites() || (restoring && invited.size)) OnlineView.invitesChanged()
@@ -421,9 +496,10 @@ const SocialView = (() => {
     const account = me()?.uid
     if (!account || !await waitForList() || owner !== account || !isFriend(uid)) return
     if (friendName(uid)) return friendName(uid)
-    const p = await api().getProfile(uid)
+    const p = await readProfile(uid)
     if (owner !== account || !isFriend(uid) || p?.uid !== uid) return
     names.set(uid, p)
+    if (directoryOpen()) GolferDirectory.relationsChanged()
     return friendName(uid)
   }
   function visit(uid) {
@@ -620,7 +696,7 @@ const SocialView = (() => {
     if (!unknown.length) return
     const account = owner
     for (const uid of unknown) names.set(uid, null)
-    Promise.allSettled(unknown.map(uid => api().getProfile(uid))).then(results => {
+    Promise.allSettled(unknown.map(readProfile)).then(results => {
       if (account !== owner) return
       results.forEach(({ status, reason, value }, i) => {
         const uid = unknown[i]
@@ -628,6 +704,7 @@ const SocialView = (() => {
         else names.set(uid, value || { uid, nickname: '알 수 없는 회원', number: '—' })
       })
       if (popup.open && $('social-list')) drawList()
+      else if (directoryOpen()) GolferDirectory.relationsChanged()
     })
   }
 
@@ -699,6 +776,13 @@ const SocialView = (() => {
     roomId = OnlineBook.token(token)
     retryRematch = null
     home()
+  }
+  function findGolfer() {
+    if (!me()) return MemberView.open()
+    start()
+    roomId = retryRematch = selected = null
+    onlyPins = false
+    add()
   }
   function add() {
     panel('친구 찾기', `<label for="social-term">닉네임 또는 회원번호</label>
@@ -1015,7 +1099,7 @@ const SocialView = (() => {
   const byField = fn => (_, __, field) => fn(field)
   return {
     start, stop, open, inviteToRoom, friendInvite, link, pending, teaser, joined, outgoing, roomsChanged, friendName,
-    blocked, connection, visit, resolveFriend, waitForList,
+    blocked, connection, visit, resolveFriend, waitForList, directoryFriends, loadDirectoryFriends, findGolfer,
     relationsReady: () => !!owner && owner === me()?.uid && liveList,
     actions: {
       social: open, socialBack: () => home(), socialAdd: add, socialFind: find, socialShare: share,

@@ -69,8 +69,15 @@ def check(browser, *, live=False, missing=False, stale=None):
         return
     page.locator("#copy:enabled").wait_for()
     page.locator("#rules").filter(has_text="바로얼라인").wait_for()
-    assert "골퍼 메이커 v51" in page.locator("#rules").inner_text()
-    assert "20261217-pilot-v2" in page.locator("#rules").inner_text()
+    guidance = page.locator("#rules").inner_text()
+    assert "골퍼 메이커 v56" in guidance and "v51" in guidance and "20261217-pilot-v2" in guidance
+    roster = page.locator("#roster").inner_text()
+    for step in ("v56", "사용자 UID", "services/golfer-maker/rosterReaders/{UID}",
+                 "enabled", "boolean", "true", "false", "운영자 전용 · 전체 회원"):
+        assert step in roster
+    for target in ("authentication/users", "firestore/data"):
+        href = "https://console.firebase.google.com/project/golfer-maker-mvp/" + target
+        assert page.locator(f'#roster a[href="{href}"][rel="noreferrer"]').is_visible()
     page.locator("#email").filter(has_text="이메일/비밀번호").wait_for()
     button = page.get_by_role("button", name="로그인 도메인 확인")
     result = page.locator("#auth-result")
@@ -135,6 +142,9 @@ if __name__ == "__main__":
             for marker in ("match /services/baro-align/workouts/", "match /services/golfer-maker/arena/",
                            "match /services/golfer-maker/arenaStats/", "match /services/golfer-maker/arenaClock/",
                            "match /services/golfer-maker/golfers/", "match /services/golfer-maker/arenaInvites/",
+                           "match /services/golfer-maker/rosterReaders/{uid}",
+                           "grant.data.enabled is bool && grant.data.enabled == true",
+                           "allow list: if registered() && rosterEnabled();",
                            "function mirrorsMember(",
                            "match /services/golfer-maker/roomInvites/", "match /receipts/",
                            "function validDates(", "20261217-pilot-v2", "match /analyticsConsents/"):

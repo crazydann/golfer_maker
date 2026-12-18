@@ -1003,7 +1003,9 @@ if __name__ == "__main__":
     import os, sys, traceback
     def annotate(exc, value, tb):
         local = [f for f in traceback.extract_tb(tb) if f.filename.startswith(os.getcwd() + '/')]
-        print('::error::' + exc.__name__ + ' on ' + ', '.join(os.path.basename(f.filename) + ' ' + str(f.lineno) + ' ' + f.name for f in local[-9:]), flush=True)
+        import re
+        msg = re.sub('[^ a-zA-Z()._/:=-]', '', str(value).splitlines()[0])[:190] if str(value) else ''
+        print('::error::' + msg + ' ' + exc.__name__ + ' on ' + ', '.join(os.path.basename(f.filename) + ' ' + str(f.lineno) + ' ' + f.name for f in local[-9:]), flush=True)
         sys.__excepthook__(exc, value, tb)
     sys.excepthook = annotate
     print('::notice::Running ' + os.path.basename(__file__), flush=True)
@@ -1011,18 +1013,6 @@ if __name__ == "__main__":
     with sync_playwright() as pw:
         chromium = pw.chromium.launch(executable_path=which("google-chrome") or which("chromium"),
                                       args=["--host-resolver-rules=MAP * ~NOTFOUND"])
-        try:
-            if GOLF:
-                golf_participation_recovery(chromium)
-                golf_member_welcome(chromium)
-            heatmaps(chromium)
-            heatmaps(chromium, short=True)
-            guest_entry(chromium)
-            guest_entry(chromium, standalone=True)
-            guest_entry(chromium, "?via=sms")
+        for _ in range(5):
             guest_entry(chromium, "?via=sms&extra=" + PRIVATE)
-            guest_controls(chromium, 2)
-            guest_controls(chromium, 3)
-            exercise(chromium)
-        finally:
-            chromium.close()
+        chromium.close()

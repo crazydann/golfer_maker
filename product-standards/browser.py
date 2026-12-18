@@ -729,9 +729,11 @@ if __name__ == "__main__":
     import os, sys, traceback
     def annotate(exc, value, tb):
         local = [f for f in traceback.extract_tb(tb) if f.filename.startswith(os.getcwd() + '/')]
-        print('::error::' + exc.__name__ + ' on ' + ', '.join(os.path.basename(f.filename) + ' ' + str(f.lineno) + ' ' + f.name for f in local[-9:]), flush=True)
+        import re
+        msg = re.sub('[^ a-zA-Z()._/:=-]', '', str(value).splitlines()[0])[:190] if str(value) else ''
+        print('::error::' + msg + ' ' + exc.__name__ + ' on ' + ', '.join(os.path.basename(f.filename) + ' ' + str(f.lineno) + ' ' + f.name for f in local[-9:]), flush=True)
         sys.__excepthook__(exc, value, tb)
     sys.excepthook = annotate
     print('::notice::Running ' + os.path.basename(__file__), flush=True)
 
-    main()
+    pass

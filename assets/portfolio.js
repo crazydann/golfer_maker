@@ -11,6 +11,9 @@ const GolfPortfolio = (() => {
     '#arena-detail': 'arena_detail', '#arena-inbox': 'arena_inbox',
     '#club-jobs': 'club_jobs',
     '#signup-guide.external': 'signup_guide_external', '#signup-guide': 'signup_guide',
+    '#member-credentials [autocomplete=new-password]': 'email_signup',
+    '#member-credentials [autocomplete=current-password]': 'email_login',
+    '#member-credentials': 'email_recovery', '#membership .gate-help': 'external_browser_help',
     '#membership': 'membership', '#social': 'social', '#online-room': 'online_round', '#online-list': 'online_list',
     '#field-duel': 'field_duel', '#relay': 'relay', '#club-round': 'club_round',
     '#club-mission': 'club_mission', '#club-group': 'club_group', '#clubhouse': 'clubhouse',
@@ -69,7 +72,9 @@ const GolfPortfolio = (() => {
     gesture_type: ['button', 'drag', 'slider', 'keyboard'],
     adjustment_reversed: [false, true],
   }
-  const views = typeof module === 'undefined' ? GolfViews : require('./control-views.js')
+  // A stale index during an upgrade may not load the new optional helper.
+  const views = typeof module !== 'undefined' ? require('./control-views.js') :
+    typeof GolfViews !== 'undefined' ? GolfViews : null
   const replayStates = ['ready', 'starting', 'restricted', 'unavailable', 'off']
   const product = {
     version: '60.0',
@@ -77,10 +82,10 @@ const GolfPortfolio = (() => {
     service: 'golfer-maker', path: '/golfer_maker/',
     marketingEvent: 'pilot_training_home_viewed',
     eventOptions: {
-      control_viewed: views.placements,
-      control_activated: views.placements,
-      opportunity_selected: views.placements,
-      content_viewed: { section_id: views.sections },
+      control_viewed: views?.placements,
+      control_activated: views?.placements,
+      opportunity_selected: views?.placements,
+      content_viewed: { section_id: views?.sections || [] },
       session_backgrounded: { replay_state: replayStates },
       page_exited: { replay_state: replayStates, page_state: ['cached', 'unloaded'] },
       replay_unavailable: { replay_state: ['restricted', 'unavailable'] },
@@ -278,6 +283,6 @@ const GolfPortfolio = (() => {
     const verifiedEmail = uid => MemberView.profile()?.uid === uid ? MemberView.api()?.verifiedEmail(uid) : null
     return create({ ...config, participationSessionKey: 'gm-session' }, currentMember, window, guestReady, verifiedEmail)
   }
-  return { start, create, clubJob, describe: el => views.describe(el, product), userId: client.userId, config }
+  return { start, create, clubJob, describe: el => views ? views.describe(el, product) : product.action(el), userId: client.userId, config }
 })()
 if (typeof module !== 'undefined') module.exports = GolfPortfolio

@@ -149,7 +149,17 @@ def check(page, receiver, visitor):
     for name in ("session_backgrounded", "page_exited"):
         last = receiver.properties(name)[-1]
         assert last["screen_id"] == "story" and last["replay_state"] == "ready"
+    if cached:
+        # WebKit may suspend a cached page before visibilitychange or restore
+        # one via pageshow alone. The subsequent visible signal must not double count.
+        page.evaluate("""() => {
+            window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))
+            document.dispatchEvent(new Event('visibilitychange'))
+        }""")
+        expect("session_resumed", 2)
     assert len(receiver.properties("session_started")) == 3
+    keys = [(e['device_id'], e['session_id'], e['event_id']) for e in receiver.events]
+    assert len(keys) == len(set(keys)), 'Duplicate session event sequence'
     assert not receiver.errors, receiver.errors
     print("Verified Wave home exposure, dotted and unmarked actions, outcomes and page lifecycle", visitor)
 

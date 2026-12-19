@@ -776,7 +776,7 @@ const ProductUsage = (() => {
         // existing opaque identifier so no address enters their URLs or stores.
         uid, link, email: memberEmail(uid), scope: link ? 'linked:v3' : 'app:v3:' + service,
         device: link && uid === guest ? read(guest).device : (env.crypto || globalThis.crypto).randomUUID(),
-        id: now, entry: entryType(),
+        id: now, entry: entryType(), sequence: 0,
       }
       session.last = now
       return session
@@ -788,8 +788,8 @@ const ProductUsage = (() => {
     // replay data have been added. Fail closed on an unreviewed field or type.
     function approved(entry, s, native) {
       const { event_type: name, event_properties: props, user_id, device_id, session_id, time,
-        insert_id, app_version, ...unknown } = entry
-      if (Object.keys(unknown).length || !uuid(insert_id) || !uuid(device_id) || device_id !== s.device ||
+        insert_id, event_id, app_version, ...unknown } = entry
+      if (!count(event_id) || event_id < 1 || event_id !== s.sequence || Object.keys(unknown).length || !uuid(insert_id) || !uuid(device_id) || device_id !== s.device ||
           !count(session_id) || session_id !== s.id || !count(time) || time < session_id ||
           (s.uid === guest ? user_id !== undefined : !s.email || user_id !== s.email) ||
           (app_version !== undefined && (typeof app_version !== 'string' || !/^v?\d{1,6}(?:\.\d{1,6}){0,3}$/.test(app_version)))) return false
@@ -841,6 +841,7 @@ const ProductUsage = (() => {
         let ok = false
         for (let n = 0; n < 2; n++) {
           if (!current(s) || request.signal.aborted) return false
+          if (n && (env.document?.hidden || s.exited || Date.now() - s.last >= 1800000)) return false
           let response
           try { response = await env.fetch(endpoints[region], options) } catch { /* transient network error */ }
           ok = response?.ok === true
@@ -941,7 +942,9 @@ const ProductUsage = (() => {
         if (name === 'replay_started' && !link) return false
         const entry = {
           user_id: s.email, device_id: s.device, session_id: s.id,
-          event_type: name, time, insert_id: webCrypto.randomUUID(), event_properties: props,
+          // A tap and its result can share a millisecond and arrive in reverse
+          // network order. Assign their order before batching or retrying.
+          event_type: name, event_id: ++s.sequence, time, insert_id: webCrypto.randomUUID(), event_properties: props,
           app_version: product.version,
         }
         if (!approved(entry, s, native) || revision !== version || !current(s)) return false
@@ -1089,6 +1092,7 @@ const ProductUsage = (() => {
         if (e.type === 'pagehide') {
           if (s.exited) return
           s.exited = true
+          if (e.persisted) s.background = true
           status.page_state = e.persisted ? 'cached' : 'unloaded'
           void usage.record('page_exited', status)
         } else if (!s.background && !s.exited) {
@@ -1097,10 +1101,16 @@ const ProductUsage = (() => {
         }
       }
       env.addEventListener('pagehide', e => { finishView(e); stopEngagement() })
-      env.addEventListener('pageshow', () => {
-        if (session) session.exited = false
+      function resumeView() {
+        const prior = session
+        if (prior) prior.exited = false
         activate()
-      })
+        if (prior && prior === session && prior.background && !env.document.hidden) {
+          prior.background = false
+          void usage.record('session_resumed')
+        }
+      }
+      env.addEventListener('pageshow', resumeView)
       env.document.addEventListener('visibilitychange', e => {
         if (env.document.hidden) {
           finishView(e)
@@ -1108,12 +1118,7 @@ const ProductUsage = (() => {
           experience?.sdk?.visible(false)
           return
         }
-        const prior = session
-        activate()
-        if (prior && prior === session && prior.background) {
-          prior.background = false
-          void usage.record('session_resumed')
-        }
+        resumeView()
       })
     }
     return usage

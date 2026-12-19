@@ -124,6 +124,18 @@ def exercise_signup_guide(browser, key, event, external):
         assert len(props("signup_guide_viewed")) == len(props(event)) == 1
         assert not props("signup_guide_dismissed" if start else "signup_guide_started")
         assert not props("auth_started"), "Opening the membership screen is not authentication"
+        if start:
+            def viewed(route):
+                until(page, lambda: props("screen_viewed")[-1]["screen_id"] == route, "Missing " + route)
+            if external:
+                viewed("external_browser_help")
+            else:
+                for button, route in (("emailJoin", "email_signup"), ("memberEmail", "email_login"),
+                                      ("emailReset", "email_recovery")):
+                    page.tap(f"#membership [data-do={button}]")
+                    viewed(route)
+                assert not props("auth_started")
+                assert not [p for p in props("control_viewed") if p["screen_id"].startswith("email_")]
         assert [(p["screen_id"], p["action_id"]) for p in props("control_activated")] == [(screen, key)]
         assert not receiver.errors, receiver.errors
         print("Verified HTTP V2", screen, key, "→", event)

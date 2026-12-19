@@ -85,6 +85,10 @@
 
 v60에서 조작 ID 19개를 추가했다. 스윙 스튜디오(`screen_id=swing_studio`)의 재생·배속·구간 이동, 다시 치기(`screen_id=retake`)의 조절·샷, 외모 조절, 샷 분석, 다시 보기(`do:storyReplay`), 취소(`do:cancel`) 등이 포함된다. 조절한 값이나 화면 문구는 보내지 않는다. 이전 버전에서 일반 창(`dialog`)으로 묶였던 화면을 비교할 때는 이 분류 변경을 고려한다.
 
+보호된 가입·로그인 양식은 입력을 읽지 않고 열린 화면만 구별한다. `email_signup`, `email_login`, `email_recovery`, `external_browser_help`는 각 화면의 진입을 뜻한다. 인증 요청과 성공은 별도 단계다.
+
+HTTP V2 최상위 `event_id`는 현재 세션 안에서 1부터 증가한다. 같은 밀리초에 발생한 조작과 결과는 네트워크 수신 순서보다 이 번호를 우선한다. 재전송에도 `insert_id`와 `event_id`를 그대로 쓴다. 다른 세션과 연결할 식별자로 쓰지 않는다.
+
 **홈 첫 행동을 진단하는 순서**
 
 1. `screen_id=home`, `surface=home_primary`, `control_state=enabled`인 첫 `control_viewed`가 있는 세션을 분모로 둔다. `season_origin=restored`는 페이지를 열 때 저장된 시즌을 불러온 경우다. 새로 골퍼를 만든 세션(`new`)과 따로 집계한다. 이 값으로 개인의 방문 이력을 추정하지 않는다.

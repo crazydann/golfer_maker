@@ -99,7 +99,7 @@ for (const [region, host, visitor] of destinations.flatMap(target =>
       assert.match(insert_id, /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/)
       ids.add(insert_id)
       assert.deepEqual(body, { api_key: projectKey, events: [{
-        event_type: name, ...(!guest && { user_id: userId }), time, insert_id, session_id, device_id, app_version,
+        event_type: name, event_id: ids.size, ...(!guest && { user_id: userId }), time, insert_id, session_id, device_id, app_version,
         event_properties: { service, schema_version: 1, display_mode: display,
           entry_type: 'unmarked', visitor_type: visitor, identity_scope: visitor + '_app',
           ...(golf && name === 'setting_changed' && toggle),

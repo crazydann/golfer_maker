@@ -957,11 +957,14 @@ const ProductUsage = (() => {
       } catch { return false }
     }
     function observeView() {
-      if (frame || !session || env.document.hidden) return
+      if (frame || !session || session.exited || env.document.hidden) return
       frame = env.requestAnimationFrame(() => {
         frame = null
         const s = session
-        if (!s || !current(s) || env.document.hidden) return
+        // A pending animation frame can run after pagehide. The SDK has
+        // already closed the current view. Only pageshow or a visible
+        // return can reattach it and count new impressions.
+        if (!s || s.exited || !current(s) || env.document.hidden) return
         const id = screen(env.document)
         // History.replaceState removes invitation fragments without hashchange.
         // Never expose an invitation to Replay or wait for another tap after cleanup.

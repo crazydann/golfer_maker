@@ -1011,7 +1011,17 @@ def heatmaps(browser, *, short=False):
     page.wait_for_timeout(200)
     page.evaluate("window.dispatchEvent(new Event('blur'))")
     page.wait_for_timeout(450)
-    page.evaluate("window.dispatchEvent(new Event('pagehide'))")
+    # Exercise a pending render even when the browser would normally freeze
+    # the page immediately. It must not reopen the final heatmap or re-count
+    # all visible controls before an actual pageshow.
+    views = len(receiver.properties("control_viewed"))
+    page.evaluate("""() => {
+        document.body.append(document.createElement('span'))
+        window.dispatchEvent(new Event('pagehide'))
+        return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    }""")
+    until(page, lambda: receiver.properties("page_exited"), "Missing exit at the end of the heatmap")
+    assert len(receiver.properties("control_viewed")) == views, "Exit repeated impressions"
     if short:
         page.wait_for_timeout(500)
         assert not receiver.interactions and not receiver.frames and not receiver.errors, "Minimum duration bypassed"

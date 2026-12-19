@@ -31,7 +31,8 @@ function setup(localStorage = memory(), here = 'golf', api, projectKey = here) {
     matchMedia: () => ({ matches: false }),
     fetch: async (_, request) => { sent.push(JSON.parse(request.body).events[0]); return { ok: true } },
   }
-  const user = create({ service, path, events }, { projectKey, region: 'US' }, () => uid, env, undefined,
+  const eventOptions = { service_opened: { entry_context: ['pilot_start'] } }
+  const user = create({ service, path, events, eventOptions }, { projectKey, region: 'US' }, () => uid, env, undefined,
     id => id === member && uid === member ? email : null)
   if (!ledgers.has(localStorage)) ledgers.set(localStorage, ledger().api)
   user.bindConsentCloud(() => api === undefined ? ledgers.get(localStorage) : api)
@@ -332,7 +333,9 @@ for (const order of [['golf', 'baro'], ['baro', 'golf']]) {
     const { api, receipts } = ledger()
     await api.saveConsent(0, both)
     const app = order[1]
-    const { user, sent } = setup(memory(), app, api)
+    const local = memory()
+    const { user, sent, events } = setup(local, app, api)
+    events.add('service_opened')
     const choice = user.choice()
     await choice.prepare()
     assert.equal(user.consent(), false)
@@ -344,6 +347,16 @@ for (const order of [['golf', 'baro'], ['baro', 'golf']]) {
     assert.equal(await user.record('test_action'), false)
     assert.equal(sent.length, 0)
     assert.deepEqual(receipts.at(-1), { ...none, revision: 2 })
+
+    // This tab's superseded approval must not label a later activation
+    // caused by a different tab sharing the same account and storage.
+    const other = setup(local, app, api).user
+    assert.ok(other.choice().save({ ...none, [app]: 15 }, true))
+    await settle()
+    user.activate()
+    await settle()
+    assert.deepEqual(sent.map(e => e.event_type), ['service_opened'])
+    assert.ok(!Object.hasOwn(sent[0].event_properties, 'entry_context'))
   })
 }
 
@@ -411,6 +424,44 @@ test('a failed first cloud check preserves local participation, blocks delivery 
 })
 
 for (const app of ['baro', 'golf']) {
+  test(`only the initiating ${app} page marks its first verified member launch`, async () => {
+    const { api } = ledger(), local = memory()
+    const grant = { ...none, [app]: 15 }
+    const { user, events, sent } = setup(local, app, api)
+    events.add('service_opened')
+    const form = user.choice()
+    await form.prepare()
+    assert.ok(form.pending)
+    assert.equal(form.save(grant), false)
+    const save = api.saveConsent
+    let release
+    api.saveConsent = (...args) => new Promise(resolve => { release = () => resolve(save(...args)) })
+    assert.ok(form.save(grant, true))
+    user.activate()
+    await settle()
+    assert.deepEqual(sent, [])
+    assert.equal(user.deliveryReady(), false)
+    assert.ok(!local.getItem(key).includes('pilot_start'))
+    release()
+    await settle()
+    api.saveConsent = save
+    assert.equal(user.deliveryReady(), true)
+    assert.deepEqual(sent.map(e => e.event_type), ['service_opened'])
+    assert.equal(sent[0].event_properties.entry_context, 'pilot_start')
+    assert.equal(user.choice().pending, false)
+    assert.ok(user.choice().save(grant, true))
+    user.activate()
+    await settle()
+    assert.equal(sent.filter(e => e.event_properties.entry_context).length, 1)
+
+    const restored = setup(local, app, api)
+    restored.events.add('service_opened')
+    restored.user.activate()
+    await settle()
+    assert.deepEqual(restored.sent.map(e => e.event_type), ['service_opened'])
+    assert.ok(!Object.hasOwn(restored.sent[0].event_properties, 'entry_context'))
+  })
+
   test('failed revalidation stops an open ' + app + ' session, including a withdrawal from another install', async t => {
     const { api } = ledger(), local = memory()
     let now = 1700000000000

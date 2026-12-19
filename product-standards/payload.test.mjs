@@ -69,7 +69,9 @@ for (const [region, host, visitor] of destinations.flatMap(target =>
       const privateData = { ...toggle, decision: 'dismissed', outcome: 'cancelled', ...setup, adjustment_reversed: true, x: 49, y: 23, power: 4, ...audio, ...room, uid, email: 'private@example.test', ...location, ...match, ...result, ...tour,
         aim: 5, score: 3, specialty: 1, nickname: 'private-member', seed: 1024,
         opponent: uid, wins: 12, rank: 3, balance: 940, payout: 20, stamina: 80,
-        query: 'private-search', form: 'WDL', ghost: { scores: [4, 3, 4] }, order: 'private-order' }
+        query: 'private-search', form: 'WDL', ghost: { scores: [4, 3, 4] }, order: 'private-order',
+        // A caller cannot fabricate a fresh pilot start, even on service_opened.
+        entry_context: 'pilot_start' }
       if (restricted.has(name)) {
         assert.equal(await client.record(name, privateData), false)
         continue

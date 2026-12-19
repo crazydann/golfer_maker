@@ -53,6 +53,7 @@ function browser(t, data = new Map()) {
     const service = app === 'golf' ? 'golfer-maker' : 'baro-align'
     const path = app === 'golf' ? '/golfer_maker/' : '/baro-align/'
     const product = { service, path, safePage: () => false, actions: new Set(),
+      eventOptions: { service_opened: { entry_context: ['pilot_start'] } },
       events: new Set(['service_opened', 'session_started', 'test_action']) }
     const target = new EventTarget(), sent = []
     const localStorage = storage(data, change => {
@@ -163,7 +164,15 @@ for (const [first, second] of [['golf', 'baro'], ['baro', 'golf']]) {
     const shared = (await record(peer, 'guest_linked')).device_id
     assert.equal((await record(a, 'guest_linked')).device_id, shared)
     assert.notEqual(one.device_id, shared)
-    assert.equal((await record(b.open(second), 'guest_linked')).device_id, shared)
+    const restored = b.open(second)
+    assert.equal((await record(restored, 'guest_linked')).device_id, shared)
+    // Opening the second app can rotate the first app's ID. Only a start
+    // on the page that completed its own participation prompt qualifies.
+    const starts = tab => tab.sent.filter(e => e.event_properties.entry_context === 'pilot_start')
+      .map(e => [e.event_type, e.event_properties.identity_scope, e.device_id, e.user_id])
+    assert.deepEqual(starts(a), [['service_opened', 'guest_app', one.device_id, undefined]])
+    assert.deepEqual(starts(peer), [['service_opened', 'guest_linked', shared, undefined]])
+    assert.deepEqual(starts(restored), [])
 
     const stale = a.client.choice()
     const pending = peer.send()
@@ -174,6 +183,7 @@ for (const [first, second] of [['golf', 'baro'], ['baro', 'golf']]) {
     b.flush()
     assert.equal(await peer.send(), false)
     assert.notEqual((await record(a, 'guest_app')).device_id, shared)
+    assert.equal(starts(a).length, 1)
     assert.ok(peer.client.choice().pending && !peer.client.marketingEnabled())
     assert.ok(a.client.replayEnabled() && a.client.engagementEnabled() && a.client.marketingEnabled())
     assert.equal(a.client.choice().save(off), true)

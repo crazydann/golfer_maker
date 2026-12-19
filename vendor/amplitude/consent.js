@@ -42,9 +42,23 @@ window.ConsentCenter = (() => {
       if (el.open) el.querySelector('#cc-title').focus()
     }
 
+    // Only the service name goes into the draft. The mail app handles review and sending.
+    function deletionRequest() {
+      const subject = encodeURIComponent(name + ' 분석 기록 삭제 요청')
+      const body = encodeURIComponent(name + '의 기존 이용 통계와 세션 리플레이 삭제를 요청합니다. 본인 확인 방법과 처리 결과를 알려 주세요.')
+      return `<section class="cc-transfer">
+        <strong>내 정보 관리</strong>
+        <p>이미 보낸 기록은 자동으로 삭제되지 않아요.</p>
+        <a class="cc-delete" href="mailto:dannyhos@naver.com?subject=${subject}&amp;body=${body}">기존 분석 기록 삭제 요청</a>
+        <p>메일 앱에서 내용을 확인하고 직접 보내 주세요. 운영자가 본인과 대상 기록을 확인한 뒤 처리해요.</p>
+        <p>메일 앱이 열리지 않으면 dannyhos@naver.com으로 요청해 주세요.</p>
+        <p>${anchor('rights','정보 관리와 문의 방법')}</p>
+      </section>`
+    }
+
     // Stay inside the same modal throughout refusal and re-entry. A retry
     // reads a fresh snapshot, including any changes made in other tabs.
-    function pause(withdrawn, saved, guest) {
+    function pause(withdrawn, saved) {
       el.dataset.firstVisit = ''
       el.setAttribute('closedby', 'none')
       const title = !saved ? '시범 참여를 중단했어요' : withdrawn ? '시범 참여를 철회했어요' : '시범 서비스에 참여하지 않았어요'
@@ -52,14 +66,9 @@ window.ConsentCenter = (() => {
         <strong class="cc-service">${name}</strong>
         <h2 id="cc-title" tabindex="-1" autofocus>${title}</h2>
         <p id="cc-intro">이 앱의 테스트를 시작하려면 참여 안내를 다시 확인하고 모든 항목에 동의해 주세요.</p>
-        ${!guest && withdrawn && saved ? '<p>새 분석 정보 전송은 중단돼요. 이미 보낸 기록은 자동으로 삭제되지 않아요.</p>' : ''}
+        ${withdrawn && saved ? '<p>이 기기에서 이 앱의 새 분석 정보 전송을 중단했어요.</p>' : ''}
         ${saved ? '' : '<p class="cc-error" role="alert">결정을 저장하지 못했어요. 저장 공간과 계정을 확인하고 다시 시도해 주세요.</p>'}
-        <section class="cc-transfer">
-          <strong>내 정보 관리</strong>
-          <p>기존 기록 열람·삭제나 탈퇴는 운영자에게 요청할 수 있어요.</p>
-          <a href="mailto:dannyhos@naver.com">dannyhos@naver.com</a>
-          <p>${anchor('rights','정보 관리와 문의 방법')}</p>
-        </section>
+        ${deletionRequest()}
         ${links()}
       </div>
       <div class="cc-actions">${button('back','참여 안내 다시 보기')}</div>`
@@ -89,6 +98,7 @@ window.ConsentCenter = (() => {
         <p id="cc-intro">${fresh ? 'Amplitude 기능을 체험하는 가상 서비스입니다. 실제 이용 행동과 가상 광고에 대한 반응을 분석해요. 모든 항목에 동의해야 참여할 수 있어요.' : '아래 항목에 동의해 이 앱의 테스트에 참여 중이에요. 철회하면 이 앱의 이용과 새 정보 전송이 중단돼요.'}${guest ? '' : ' <b>인증된 로그인 이메일을 Amplitude 사용자 ID로 그대로 보내요.</b>'}</p>
         ${guest && here === 'golf' && fresh ? '<p class="cc-state">참여하면 가입 전에도 전체 골퍼에 익명 방문 1건이 표시돼요. 목록에는 방문일만 보이고 회원은 등록 시각도 조회할 수 있어요. 임시 계정과 방문 기록은 Firebase에 최대 1년 보관해요.</p>' : ''}
         ${receipt}
+        ${fresh ? '' : deletionRequest()}
         ${view.legacy || view.stoppedOnSync ? '<p class="cc-state">계속 참여하려면 새 안내를 확인하고 다시 동의해 주세요.</p>' : ''}
         ${view.delivered == null ? '' : `<p class="cc-state" data-consent="delivery">최근 이벤트 전송 · ${view.delivered ? '서버 응답 성공' : '응답 확인 실패'}</p>`}
         ${usage.experimentNeedsReload?.() ? '<p class="cc-state" data-consent="reload">웹 실험을 다시 적용하려면 새로고침해 주세요.</p>' : ''}
@@ -100,7 +110,7 @@ window.ConsentCenter = (() => {
             <label><input type="checkbox" data-consent="terms">이용약관 동의</label>
             ${anchor('terms','약관 보기')}
           </div>
-          ${check('stats','이용 통계 및 행동 분석', '', anchor('privacy','처리방침'))}
+          ${check('stats','이용 통계 및 행동 분석','동의 전 행동은 수집하지 않아요. 동의 후 이 안내를 거쳐 시작한 경우를 구분해요.', anchor('privacy','처리방침'))}
           ${check('replay','세션 리플레이','일반 안내 문구와 터치 흐름을 재현해요. 직접 입력한 글과 민감한 정보는 가려요.')}
           ${check('engage','실험·가이드·설문','화면 실험, 안내에 대한 반응과 설문 응답을 분석해요.')}
           ${check('marketing','가상 광고·팝업 반응 테스트','열기·닫기와 버튼 선택을 분석해요. 실제 구매나 마케팅 수신 신청은 없어요.', anchor('marketing','상세 보기'))}
@@ -111,7 +121,8 @@ window.ConsentCenter = (() => {
             <strong>미국 Amplitude, Inc.에 전송</strong>
             <p>${guest ? '동의 후 이용 중에 임시 ID, 화면 이동과 활동 결과를 암호화해 보내요.'
               : '동의 후 인증된 로그인 이메일(사용자 ID)과 활동 기록을 암호화해 보내요. 열람 권한이 있는 담당자는 사용자 프로필에서 이메일로 이용 내역과 리플레이를 볼 수 있어요.'}</p>
-            ${guest ? '' : '<p>광고 이메일은 보내지 않아요. 철회하면 새 전송은 멈추고 이미 보낸 기록은 자동으로 삭제되지 않아요.</p>'}
+            ${guest ? '' : '<p>광고 이메일은 보내지 않아요.</p>'}
+            ${fresh ? '<p>철회하면 새 전송은 멈춰요. 이미 보낸 기록은 자동으로 삭제되지 않아요.</p>' : ''}
             <p data-duration>이용 통계 최대 1년 · 리플레이 최대 30일</p>
             <details><summary>전송 항목과 철회 방법</summary>
               <p>앱, 회원 여부와 서비스 연결 여부, 실행 방식(문자 링크 구분 포함), 기기·세션 ID, 시각, 화면과 버튼, 훈련·운동의 진행과 결과를 보내요. 서버에 접속 IP와 브라우저 정보가 전달될 수 있어요.</p>
@@ -139,7 +150,7 @@ window.ConsentCenter = (() => {
       get('decline').onclick = () => {
         const saved = view.save({ golf:view.golf, baro:view.baro, [here]:0, link:false }, false)
         if (!saved && !pending(usage)) return error()
-        pause(!fresh, saved, guest)
+        pause(!fresh, saved)
       }
       if (!fresh) {
         for (const box of el.querySelectorAll('input')) box.checked = box.disabled = true

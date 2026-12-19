@@ -107,6 +107,7 @@ export function validate({events, properties, components, actual, baseline, chan
   const placement = golf ? ['surface', 'has_dot', 'control_state', 'season_origin', 'intro_state'] :
     ['surface', 'control_state']
   const views = {
+    service_opened: ['entry_context'],
     control_viewed: placement, control_activated: placement,
     content_viewed: ['section_id'], replay_unavailable: ['replay_state'],
     session_backgrounded: ['replay_state'], page_exited: ['replay_state', 'page_state'],
@@ -131,6 +132,7 @@ export function validate({events, properties, components, actual, baseline, chan
     tour_shot_played: ['half', 'hole_index', 'par', 'shot_route'], tour_putt_played: ['half', 'hole_index', 'putt_mode'], tour_comparison_viewed: ['result_band'],
   } : views
   const allowed = {
+    entry_context: ['pilot_start'],
     surface: ['home_primary', 'home_other', 'navigation', 'dialog', 'screen'],
     has_dot: [false, true], control_state: ['enabled', 'disabled'],
     season_origin: ['restored', 'new'], intro_state: ['complete', 'incomplete'],

@@ -95,6 +95,7 @@ const ProductUsage = (() => {
     let expiryTimer, noticeTimer, deferredNotice
     const sending = new Set(), blocked = new Set()
     let session, opened, loading, replay, observer, frame, views, retryTimer, revision = 0
+    let pilotStart
     let experience, engagementScript, webRetired = false
     let cloud, sync, lastSync, lastResponse, verified, refreshTimer, deadlineTimer
     const refreshAfter = 50000, maxAge = 60000
@@ -357,7 +358,7 @@ const ProductUsage = (() => {
       views = null
       env.clearTimeout?.(retryTimer)
       retryTimer = null
-      opened = session = null
+      pilotStart = opened = session = null
       observer?.disconnect()
       observer = null
       if (frame) env.cancelAnimationFrame(frame)
@@ -426,6 +427,10 @@ const ProductUsage = (() => {
         } catch {}
       }
       if (remember) {
+        // Only a newly persisted full grant from this page can mark a start.
+        // A member still needs server confirmation. Nothing about the dialog
+        // or its interactions is buffered, and a restored receipt cannot qualify.
+        pilotStart = previous !== pilot && level === pilot ? { uid, time: read(uid)?.time } : null
         lastSync = null
         announce()
         activate()
@@ -561,7 +566,7 @@ const ProductUsage = (() => {
         for (const app of ['golf', 'baro']) updated[app] &= remote[app]
         updated.link = !!(updated.link && remote.link && updated.golf && updated.baro)
         const changed = updated[here] !== local[here] || updated.link !== local.link
-        if (changed) reset()
+        if (changed && (session || !updated[here])) reset()
         if (JSON.stringify(local) !== JSON.stringify(updated) && !persist(uid, updated)) return
         const localEnd = (updated.since?.[here] ?? updated.time) + memberLifetime
         const peerEnd = updated.projects[other] && updated[other]
@@ -893,7 +898,13 @@ const ProductUsage = (() => {
           activate()
           if (!s.active || !current(s)) return false
         }
-        if (opening) opened = uid
+        if (opening) {
+          opened = uid
+          // Derive this classification here, never from caller-supplied detail.
+          detail = pilotStart?.uid === uid && pilotStart.time === read(uid)?.time
+            ? { entry_context: 'pilot_start' } : undefined
+          pilotStart = null
+        }
         const props = { service, schema_version: 1, display_mode: standalone() ? 'standalone' : 'browser' }
         if (!native && controls.has(name)) {
           const id = typeof detail === 'string' ? detail : detail?.action_id
@@ -1107,7 +1118,7 @@ const ProductUsage = (() => {
           void usage.record('session_backgrounded', status)
         }
       }
-      env.addEventListener('pagehide', e => { finishView(e); stopEngagement() })
+      env.addEventListener('pagehide', e => { pilotStart = null; finishView(e); stopEngagement() })
       function resumeView() {
         const prior = session
         if (prior) prior.exited = false

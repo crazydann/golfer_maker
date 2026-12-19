@@ -71,6 +71,7 @@ def check(page, receiver, visitor):
         assert len(matches(name, **filters)) == count, "Duplicate " + name + " " + str(filters)
 
     primary = dict(screen_id="home", surface="home_primary", control_state="enabled", visitor_type=visitor)
+    expect("service_opened", visitor_type=visitor, entry_context="pilot_start")
     expect("replay_started")
     expect("control_viewed", action_id="do:begin")
     page.tap("[data-do=begin]")
@@ -158,6 +159,7 @@ def check(page, receiver, visitor):
         }""")
         expect("session_resumed", 2)
     assert len(receiver.properties("session_started")) == 3
+    assert [p.get("entry_context") for p in receiver.properties("service_opened")] == ["pilot_start", None, None]
     keys = [(e['device_id'], e['session_id'], e['event_id']) for e in receiver.events]
     assert len(keys) == len(set(keys)), 'Duplicate session event sequence'
     assert not receiver.errors, receiver.errors

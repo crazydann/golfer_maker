@@ -738,7 +738,7 @@
       },
       "unkeyed:a": {
         "count": 2,
-        "exclude": "약관 열람과 개인정보 문의 경로는 전송하지 않음"
+        "exclude": "약관 열람과 개인정보 문의, 기존 분석 기록 삭제 요청 메일 열기는 전송하지 않음"
       },
       "unkeyed:summary": {
         "count": 1,

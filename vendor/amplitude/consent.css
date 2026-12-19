@@ -68,6 +68,7 @@ body:has(#consent-center[open]) { overflow:hidden }
 #consent-center summary::after { content:none }
 #consent-center details[open] p { margin-bottom:9px }
 #consent-center a { font-size:.9em; color:var(--cc-accent); text-decoration:underline; text-underline-offset:3px }
+#consent-center .cc-delete { display:flex; align-items:center; min-height:44px; font-weight:680 }
 #consent-center .cc-links { display:block; margin:10px 0; text-align:center }
 #consent-center .cc-state { color:var(--cc-accent); font-size:.84em }
 #consent-center .cc-actions {

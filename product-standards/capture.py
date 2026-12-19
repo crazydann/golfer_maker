@@ -257,6 +257,9 @@ class Receiver:
                     assert event["user_id"] == EMAIL
                 assert event["event_properties"]["service"] == SERVICE
                 assert event["event_properties"]["identity_scope"] == self.scope
+                if "entry_context" in event["event_properties"]:
+                    assert event["event_type"] == "service_opened"
+                    assert event["event_properties"]["entry_context"] == "pilot_start"
                 assert event["session_id"] > 0 and event["device_id"]
                 assert type(event["event_id"]) is int and event["event_id"] > 0
                 self.events.append(event)
@@ -375,6 +378,7 @@ class ConsentForm:
         assert self.step("age").is_visible() and self.step("overseas").is_visible()
         text = self.dialog.inner_text()
         assert all(item in text for item in ["시범 서비스", "미국", "Amplitude", "14세", "1년", "30일", "가상 광고", "팝업"])
+        assert "동의 전 행동은 수집하지 않아요" in text and "안내를 거쳐 시작" in text
         self.check_blocked()
 
     def check_blocked(self):
@@ -386,7 +390,25 @@ class ConsentForm:
         self.step("decline").tap()
         self.step("back").wait_for()
         assert not self.step("accept").is_visible() and not self.dialog.locator('[role="alert"]:visible').count()
+        self.check_deletion_request()
         self.check_blocked()
+
+    def check_deletion_request(self):
+        self.check_width()
+        link = self.dialog.locator('a.cc-delete')
+        assert link.is_visible() and "자동으로 삭제되지 않아요" in self.dialog.inner_text()
+        service = "골퍼 메이커" if GOLF else "바로얼라인"
+        url = urlsplit(link.get_attribute("href"))
+        assert url.scheme == "mailto" and url.path == "dannyhos@naver.com" and not url.netloc and not url.fragment
+        # The literal service name is the only variable. No participant, device or receipt data.
+        assert parse_qs(url.query, strict_parsing=True, keep_blank_values=True) == {
+            "subject": [service + " 분석 기록 삭제 요청"],
+            "body": [service + "의 기존 이용 통계와 세션 리플레이 삭제를 요청합니다. 본인 확인 방법과 처리 결과를 알려 주세요."],
+        }
+        # Exercise the tap without handing the draft off to a mail application.
+        link.evaluate("el => el.addEventListener('click', e => e.preventDefault(), {once: true})")
+        link.tap()
+        assert self.dialog.is_visible()
 
     def back(self):
         self.step("back").tap()
@@ -394,6 +416,7 @@ class ConsentForm:
 
     def check_settings(self):
         self.check_dialog()
+        self.check_deletion_request()
         for item in self.required + [self.step("age"), self.step("overseas")]:
             assert item.is_checked() and item.is_disabled()
         assert self.step("close").is_visible() and self.step("decline").is_enabled()
@@ -431,6 +454,7 @@ def exercise(browser):
                                   has_touch=True, is_mobile=True, reduced_motion="reduce")
     receiver = Receiver(heatmaps=True)
     context.route("**/*", receiver.intercept)
+    context.route_web_socket("**/*", lambda socket: socket.close())
     page = context.new_page()
     page.set_default_timeout(30000)
     page.on("pageerror", lambda error: receiver.errors.append(str(error)))
@@ -494,6 +518,7 @@ def exercise(browser):
     check_path(screen, panel)
     until(page, lambda: receiver.properties("control_activated"), "Missing tap event")
     assert len(receiver.properties("service_opened")) == 1
+    assert receiver.properties("service_opened")[0]["entry_context"] == "pilot_start"
     taps = receiver.properties("control_activated")
     assert len(taps) == 1 and taps[0]["action_id"] == action and taps[0]["screen_id"] == screen
     close_panel()
@@ -645,6 +670,8 @@ def golf_participation_recovery(browser):
         if fault != "network":
             until(page, lambda: receiver.properties("replay_started"), "Missing Replay after recovery")
             assert len(receiver.properties("service_opened")) == 1 and not receiver.properties("control_activated")
+            assert receiver.properties("service_opened")[0].get("entry_context") == (
+                None if fault == "returning" else "pilot_start")
         if fault == "returning":
             assert not page.locator("#popup[open] #signup-guide").count()
         else:
@@ -710,6 +737,7 @@ def golf_member_welcome(browser):
           "Missing verified welcome")
     page.reload()
     until(page, lambda: len(receiver.properties("service_opened")) >= 2, "Member did not resume")
+    assert [p.get("entry_context") for p in receiver.properties("service_opened")] == ["pilot_start", None]
     until(page, lambda: page.evaluate("!!MemberView.profile() && !MemberView.updating()"),
           "Member profile did not finish loading")
     assert not page.locator("#popup[open] .member-welcome").count()
@@ -788,6 +816,9 @@ def guest_entry(browser, query="", standalone=False):
     assert choice["version"] == "guest-20261216-v5" and choice[APP] == 15
     assert choice[PEER] == 0 and not choice["link"] and "device" not in choice
     assert PEER not in choice["projects"] and PEER not in choice["until"]
+    until(page, lambda: receiver.properties("service_opened"), "Missing guest launch")
+    assert receiver.properties("service_opened")[0]["entry_context"] == "pilot_start"
+    assert page.evaluate("!JSON.stringify([localStorage, sessionStorage]).includes('pilot_start')")
     if private:
         until(page, lambda: receiver.properties("screen_viewed"), "Missing sanitized event")
         page.wait_for_timeout(350)
@@ -863,6 +894,10 @@ def guest_entry(browser, query="", standalone=False):
         assert len(receiver.properties("session_resumed")) == 1
         assert len(receiver.properties("session_started")) == 1, "A short break started a new session"
         assert len({(e["device_id"], e["session_id"]) for e in receiver.events}) == 1
+    if not query and not standalone:
+        page.reload()
+        until(page, lambda: len(receiver.properties("service_opened")) >= 2, "Guest did not resume")
+        assert [p.get("entry_context") for p in receiver.properties("service_opened")] == ["pilot_start", None]
     assert not receiver.errors, receiver.errors
     context.close()
     print(SERVICE, "verified pilot guest entry, first action and return",
@@ -918,6 +953,7 @@ def guest_controls(browser, legacy):
 
     expires = choice()["until"][PEER]
     ui.decline()
+    assert not receiver.calls, "Traffic after refusing or opening a deletion draft"
     assert choice()[PEER] == 15 and not choice()["link"]
     ui.back()
     ui.save()
@@ -929,6 +965,7 @@ def guest_controls(browser, legacy):
     page.wait_for_timeout(450)
     assert not receiver.properties("replay_started") and not receiver.frames
     assert len(receiver.properties("service_opened")) == 1
+    assert receiver.properties("service_opened")[0]["entry_context"] == "pilot_start"
     assert {e["device_id"] for e in receiver.events} == {shared["device"]}
     assert len({(e["device_id"], e["session_id"]) for e in receiver.events}) == 1
     assert not receiver.properties("control_activated"), "Changes in consent controls were tracked"

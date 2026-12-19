@@ -77,11 +77,12 @@ const GolfPortfolio = (() => {
     typeof GolfViews !== 'undefined' ? GolfViews : null
   const replayStates = ['ready', 'starting', 'restricted', 'unavailable', 'off']
   const product = {
-    version: '61.0',
+    version: '62.0',
     views,
     service: 'golfer-maker', path: '/golfer_maker/',
     marketingEvent: 'pilot_training_home_viewed',
     eventOptions: {
+      service_opened: { entry_context: ['pilot_start'] },
       control_viewed: views?.placements,
       control_activated: views?.placements,
       opportunity_selected: views?.placements,

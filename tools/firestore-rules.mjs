@@ -1016,7 +1016,7 @@ console.log('PASS Baro workout schema, UTF-8 limit, revision ordering, deletion 
 const consent = user => '/analyticsConsents/' + user.uid
 const receipt = (user, revision) => consent(user) + '/receipts/' + revision
 const now = Date.now(), day = 86400000
-const choice = { version: '20261217-pilot-v2', revision: 1, golf: 15, baro: 15, link: true,
+const choice = { version: '20261219-pilot-v3', revision: 1, golf: 15, baro: 15, link: true,
   since: { golf: now, baro: now } }
 function consentWrites(user, edits = {}) {
   const data = { ...choice, ...edits }
@@ -1085,7 +1085,40 @@ for (const since of [null, { golf: 0, baro: now - day }]) {
   await commit(old, 200, ...consentWrites(old, { revision: 3, golf: 0, link: false }))
   await commit(old, 403, ...consentWrites(old, { ...stop, revision: 4 }))
 }
-console.log('PASS v1 can only withdraw an existing v1 grant, never replace a v2 decision')
+console.log('PASS v1 can only withdraw an existing v1 grant, never replace a later decision')
+
+// The third notice needs a new dated grant in each app. A still-open v2 tab
+// can decide until it updates, but cannot replace or lend its dates to v3.
+{
+  const both = await google()
+  await commit(both, 200, ...register(both, profile('삼판' + run, '11' + run + '6')))
+  await commit(both, 200, enroll(both))
+  const earlier = { golf: now - day, baro: now - 2 * day }
+  const second = { version: '20261217-pilot-v2', golf: 15, baro: 15, link: true, since: earlier }
+  await commit(both, 200, ...consentWrites(both, second))
+  const secondReceipt = (await request(both, receipt(both, 1), 200)).fields
+  for (const since of [earlier, { golf: now, baro: earlier.baro }, { golf: earlier.golf, baro: now }]) {
+    await commit(both, 403, ...consentWrites(both, { revision: 2, since }))
+  }
+  await commit(both, 403, ...consentWrites(both, { revision: 2, baro: 0, link: false, since: { golf: earlier.golf, baro: 0 } }))
+  await commit(both, 200, ...consentWrites(both, { revision: 2, baro: 0, link: false }))
+  const third = (await request(both, consent(both), 200)).fields
+  assert.equal(third.version.stringValue, choice.version)
+  assert.equal(third.since.mapValue.fields.golf.integerValue, String(now))
+  for (const stale of [
+    { ...second, revision: 3, golf: 0, baro: 0, link: false, since: { golf: 0, baro: 0 } },
+    { ...second, revision: 3, baro: 0, link: false, since: { golf: now, baro: 0 } },
+    { ...second, revision: 3, link: false, since: { golf: now, baro: now } },
+    { ...priorPilot, revision: 3, golf: 0, baro: 0, since: { golf: 0, baro: 0 } },
+  ]) await commit(both, 403, ...consentWrites(both, stale))
+  await commit(both, 200, ...consentWrites(both, { revision: 3, since: { golf: now, baro: now } }))
+  const joined = (await request(both, consent(both), 200)).fields
+  assert.equal(joined.link.booleanValue, true)
+  assert.deepEqual((await request(both, receipt(both, 1), 200)).fields, secondReceipt)
+  assert.deepEqual((await request(both, receipt(both, 2), 200)).fields, third)
+  await commit(both, 200, ...consentWrites(both, { revision: 4, golf: 0, baro: 0, link: false }))
+}
+console.log('PASS third notice needs new dates in each app, v2 decides only until replaced by v3')
 
 const [head, proof] = consentWrites(verified)
 await commit(verified, 403, head)

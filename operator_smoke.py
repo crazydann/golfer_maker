@@ -70,7 +70,8 @@ def check(browser, *, live=False, missing=False, stale=None):
     page.locator("#copy:enabled").wait_for()
     page.locator("#rules").filter(has_text="바로얼라인").wait_for()
     guidance = page.locator("#rules").inner_text()
-    assert "골퍼 메이커 v58" in guidance and "v51" in guidance and "20261217-pilot-v2" in guidance
+    assert "골퍼 메이커 v66" in guidance and "v58" in guidance and "v51" in guidance
+    assert "20261219-pilot-v3" in guidance and "20261217-pilot-v2" in guidance
     duels = page.locator("#duels")
     for step in ("v58 통합 규칙", "친구 추가가 필요 없습니다", "고정 대결명", "재접속하지 않은 회원",
                  "서버에 저장본이나 경기 참가 기록", "대결함", "게스트 방문 기록"):
@@ -176,7 +177,8 @@ if __name__ == "__main__":
                            "allow list: if registered() && rosterEnabled();",
                            "function mirrorsMember(",
                            "match /services/golfer-maker/roomInvites/", "match /receipts/",
-                           "function validDates(", "20261217-pilot-v2", "match /analyticsConsents/"):
+                           "function validDates(", "20261217-pilot-v2", "match /analyticsConsents/",
+                           "20261219-pilot-v3", "function currentNotice("):
                 check(browser, stale=marker)
             check(browser, missing=True)
             check(browser)

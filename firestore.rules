@@ -64,8 +64,17 @@ service cloud.firestore {
           && (!p.link || (p.since.golf > now - 31536000000 && p.since.baro > now - 31536000000));
       }
 
+      // The third notice also covers the notice screen, device details,
+      // approximate location and visible labels. A still-open v2 tab may
+      // record a decision until it updates, but never replace a v3 decision.
+      function currentNotice(p) {
+        return p.version == '20261219-pilot-v3'
+          || (p.version == '20261217-pilot-v2'
+              && (resource == null || resource.data.version != '20261219-pilot-v3'));
+      }
+
       // During rollout an open v1 tab may still revoke an existing v1
-      // grant. It cannot add a grant, renew a date or touch a v2 decision.
+      // grant. It cannot add a grant, renew a date or touch a later decision.
       function priorWithdrawal(p) {
         return resource != null && p.version == '20261216-pilot-v1'
           && resource.data.version == p.version && !p.link
@@ -84,7 +93,7 @@ service cloud.firestore {
           && validChoice(p.golf) && (p.golf == 0 || golfMember())
           && validChoice(p.baro) && (p.baro == 0 || baroMember())
           && p.link is bool && (!p.link || (p.golf == 15 && p.baro == 15))
-          && (p.version == '20261217-pilot-v2' ? validDates(p) : priorWithdrawal(p))
+          && (currentNotice(p) ? validDates(p) : priorWithdrawal(p))
           && !exists(receipt) && getAfter(receipt).data == p;
       }
 

@@ -77,8 +77,8 @@
   </section>
   <section id="rules">
     <h2>2. 두 앱의 통합 보안 규칙 게시</h2>
-    <p><b>골퍼 메이커 v58 · 바로얼라인 v8.22</b><br>친구가 아닌 회원도 대결명으로 초대하려면 v57을 게시한 경우에도 아래 통합본으로 갱신하세요. v51부터 제공한 공개 카드와 초대, v56 운영자 명단 권한은 유지됩니다.</p>
-    <p>두 앱이 함께 쓰는 프로젝트는 <code>golfer-maker-mvp</code>입니다. 회원 동의 버전은 <code>20261217-pilot-v2</code> 그대로입니다.</p>
+    <p><b>골퍼 메이커 v66 · 바로얼라인 v8.28</b><br>회원의 시범 서비스 참여 안내 3판을 받으려면 두 앱을 업데이트하기 전에 아래 통합본으로 갱신하세요. v58의 전체 골퍼와 대결명, v51부터 제공한 공개 카드와 초대, v56 운영자 명단 권한은 유지됩니다.</p>
+    <p>두 앱이 함께 쓰는 프로젝트는 <code>golfer-maker-mvp</code>입니다. 회원 동의 버전은 <code>20261219-pilot-v3</code>입니다. 업데이트 전에 열려 있던 앱은 <code>20261217-pilot-v2</code> 결정을 저장할 수 있지만 3판 결정을 바꾸지 못합니다.</p>
     <ol>
       <li><a href="https://console.firebase.google.com/project/golfer-maker-mvp/firestore/rules" target="_blank" rel="noreferrer">Firestore 규칙 탭</a>에서 <b>(default)</b>를 확인하고 기존 규칙 전체를 별도 파일에 저장하세요.</li>
       <li>아래 <b>보안 규칙 복사</b>를 누르고 백업과 비교하세요. 운영 중인 별도 규칙이 빠졌다면 <a href="https://github.com/crazydann/golfer_maker/blob/main/FIREBASE.md" target="_blank" rel="noreferrer">계정 공유 안내</a>에 따라 먼저 합치고 검사하세요.</li>
@@ -90,6 +90,7 @@
     <a class="step" target="_blank" rel="noreferrer" href="https://console.firebase.google.com/project/golfer-maker-mvp/firestore/rules">Firestore 규칙 열기 ↗</a>
     <p>게시 후 <a href="#duels">이전 골퍼의 대결명 등록</a>으로 이동하세요. 기존 계정과 저장 데이터는 지우지 마세요.</p>
     <details><summary>이번 규칙에 포함된 변경</summary>
+      <p>v66은 회원 동의 3판을 받습니다. 3판은 앱마다 새로 동의한 시각이 필요하며 2판의 동의 시각을 이어받지 않습니다.</p>
       <p>v58은 전체 골퍼의 대결명 등록과 18홀 초대, 차단 및 반복 초대 제한을 지원합니다. 게스트 방문 기록과 과거 집계 조회도 유지됩니다. 회원 동의와 철회 이력, 온라인 18홀과 주간 대회, 친구 기록 공유 권한도 포함합니다. 두 앱의 개인 기록은 분리됩니다.</p>
       <p>온라인 3홀 초대는 7일 뒤 또는 방장이 마감하면 종료됩니다. 이전 경기의 점수와 참가 자격은 유지됩니다. 이전 링크로는 추가 참가할 수 없습니다.</p>
     </details>
@@ -224,6 +225,7 @@
           !rules.includes('grant.data.enabled is bool && grant.data.enabled == true') ||
           !rules.includes('allow list: if registered() && rosterEnabled();') ||
           !rules.includes('match /services/golfer-maker/saves/') ||
+          !rules.includes('20261219-pilot-v3') || !rules.includes('function currentNotice(') ||
           !rules.includes('20261217-pilot-v2') || !rules.includes('function validDates(') ||
           !rules.includes('match /services/golfer-maker/roomInvites/') ||
           !rules.includes('match /services/golfer-maker/arena/') ||

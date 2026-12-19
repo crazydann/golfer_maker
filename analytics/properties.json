@@ -212,11 +212,70 @@
     "visible_ms"
   ],
   "protocol": {
-    "app_version": "64.0",
+    "app_version": "65.0",
     "event_id": "positive_sequence_in_session",
     "user_id": "verified_member_email_after_consent_omitted_for_guest",
     "session_id": "epoch_ms",
     "device_id": "session_uuid_or_linked_guest_uuid_max_24h",
     "[Amplitude] Session Replay ID": "sdk_verified_device_session_pair"
+  },
+  "automatic": {
+    "notice": {
+      "visitor_type": [
+        "anonymous"
+      ],
+      "identity_scope": [
+        "anonymous"
+      ],
+      "screen_id": [
+        "pilot_notice"
+      ],
+      "choice_id": [
+        "all",
+        "terms",
+        "stats",
+        "replay",
+        "engage",
+        "marketing",
+        "link",
+        "age",
+        "overseas"
+      ],
+      "checked": [
+        false,
+        true
+      ],
+      "missing_count": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "decision": [
+        "accepted",
+        "declined"
+      ],
+      "page_state": [
+        "hidden",
+        "cached",
+        "unloaded"
+      ],
+      "device_id": "page_memory_uuid_new_on_reload_never_stored",
+      "session_id": "first_notice_open_epoch_ms",
+      "user_id": "never_sent"
+    },
+    "standard": {
+      "[Amplitude] Page URL": "https://crazydann.github.io/<app>/<screen_id> (home은 앱 루트)",
+      "[Amplitude] Page View ID": "screen_visit_uuid_in_memory",
+      "[Amplitude] Element Path": "tag(#공개 ID)(.공개 클래스)(:nth-of-type(n)) 단계만",
+      "[Amplitude] Element Hierarchy": "tag·index·indexOfType·prevSib·공개 ID·공개 클래스·검토된 속성(data-do, data-g, role, type, aria 상태)",
+      "[Amplitude] URL": "같은 앱 경로는 origin+path, 다른 호스트는 origin만",
+      "[Amplitude] Filename": "같은 앱 경로는 origin+path, 다른 호스트는 origin만",
+      "library": "amplitude-ts/x.y.z (SDK가 만든 이벤트만)"
+    }
   }
 }

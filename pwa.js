@@ -63,7 +63,7 @@
   if (navigator.onLine) setOfflineStatus('새 버전과 오프라인 파일 확인 중…')
   else checkOffline()
   window.AppUpdates.watch({
-    version: 64, probe: 'golfer-maker:check-assets', reply: 'golfer-maker:assets',
+    version: 65, probe: 'golfer-maker:check-assets', reply: 'golfer-maker:assets',
     register: () => navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' })
       .catch(error => {
         setOfflineStatus('오프라인 파일을 받지 못했어요. 온라인에서 다시 열어 주세요.')

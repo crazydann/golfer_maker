@@ -144,6 +144,9 @@ class EngagementReceiver(Receiver):
             return route.fulfill(json=GS_DATA[resource], headers=headers)
         if req.method == "GET" and url.hostname == "flag.lab.amplitude.com" and url.path == "/sdk/v2/flags":
             return route.fulfill(json=[], headers=headers)
+        if url.hostname == "api.lab.amplitude.com":
+            # The v65 flag client evaluates remotely. The capture receiver checks its contract.
+            return super().intercept(route)
         self.errors.append("Unexpected network request")
         route.abort()
 

@@ -18,7 +18,7 @@ test('production CSP restricts scripts, frames and requests without exposing the
   assert.ok(rules.includes("script-src 'self' https://apis.google.com https://cdn.amplitude.com/engagement-browser/prod/ https://cdn.amplitude.com/script/"))
   assert.ok(rules.includes("frame-src 'self' https://golfer-maker-mvp.firebaseapp.com"))
   assert.ok(rules.includes("img-src 'self' data: blob: https://engagement-static.amplitude.com"))
-  assert.ok(rules.includes("connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://api2.amplitude.com https://api.eu.amplitude.com https://sr-client-cfg.amplitude.com https://api-sr.amplitude.com https://flag.lab.amplitude.com https://gs.amplitude.com"))
+  assert.ok(rules.includes("connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://api2.amplitude.com https://api.eu.amplitude.com https://sr-client-cfg.amplitude.com https://api-sr.amplitude.com https://flag.lab.amplitude.com https://api.lab.amplitude.com https://gs.amplitude.com"))
   assert.doesNotMatch(csp[1], /localhost|127\.0\.0\.1|unsafe-eval|script-src-(?:attr|elem)/)
   assert.doesNotMatch(html, /<script(?![^>]*\ssrc=)[^>]*>|\son[a-z]+\s*=/i)
 })

@@ -85,7 +85,7 @@ const needsPayload = new Set(Object.values(payloads).flatMap(calls => Object.key
 export function inventory(files) {
   const controls = {}, calls = new Map(), problems = []
   for (const [file, source] of Object.entries(files)) {
-    if (!isProduct(file) || file === 'vendor/amplitude/replay.js' || /(?:^|\/)firebase-sdk\.js$|^vendor\/mediapipe\/|\.(css|webmanifest|rules)$/.test(file)) continue
+    if (!isProduct(file) || /^vendor\/amplitude\/(?:replay|analytics|flags)\.js$/.test(file) || /(?:^|\/)firebase-sdk\.js$|^vendor\/mediapipe\/|\.(css|webmanifest|rules)$/.test(file)) continue
     const counts = {}
     for (const id of scanControls(source)) counts[id] = (counts[id] || 0) + 1
     if (Object.keys(counts).length) controls[file] = counts

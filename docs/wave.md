@@ -5,6 +5,8 @@
 ## 판단에 앞서 확인할 항목
 
 - 골퍼 메이커 64.0과 바로얼라인 8.26부터 전경 전송 방식과 노출 단위가 달라졌다. 두 버전을 전후로 섞지 않는다. 전체 건수와 한 번이라도 본 세션 수를 함께 제시한다. 노출 없이 클릭만 있는 화면부터 점검한다.
+- 골퍼 메이커 65.0과 바로얼라인 8.27부터 공식 SDK의 `[Amplitude]` 표준 이벤트가 함께 들어온다. 같은 탭이 `[Amplitude] Element Clicked`와 `control_activated`에 동시에 기록될 수 있으므로 합산하지 않는다. 등록된 조작이 없는 클릭, 반복·무반응·오류 클릭, 실패한 요청과 화면 지연을 찾는 데 쓰고 결과는 기존 완료 이벤트로 확인한다.
+- 참여 결정 전 안내는 `visitor_type=anonymous`인 `pilot_notice_*`로 본다. 처음 방문한 게스트만 측정하고 페이지마다 새 임시 번호를 쓴다. 회원과 거절·철회한 브라우저가 빠지므로 전체 방문자의 동의율이 아니다. 참여 후 세션과 연결하지 않는다.
 - 분석용 JSON의 `events[].options`로 이벤트별 허용 값을 확인한다. 계정 안내에서 인증 시도까지는 게스트 세션으로 본다. 실패·취소와 기존 참여 회원의 직접 로그인 성공, 신규 참여 활성화를 각각 분리한다. 서로 다른 신원을 잇거나 시도에서 실패를 빼서 가입 수를 추정하지 않는다.
 - 두 앱에서 임시 기기가 공통으로 보이는지 판단할 때에는 연계 범위 안의 세션 시작과 실제 노출 또는 조작이 모두 필요하다. 회원은 두 앱 모두에서 `member_linked`인 자료로 따로 분석한다.
 - 로컬 주간 집계는 세션 시작 후 30분을 동일하게 관찰하기 위해 한국 시간 일요일의 마지막 30분에 시작한 세션을 해당 주의 비교에서 제외한다. 제한 세션, 리플레이 연결 불일치, 순서가 불명확한 자료를 별도 점검한다. 한 주의 분모가 50세션 이상이고 공백이 80% 이상이면 복사용 과제 유무와 관계없이 로컬 경고를 확인한다. 자동으로 운영 캠페인이나 소스를 바꾸지 않는다.
@@ -27,13 +29,15 @@ Korea-demo 조직 373414의 두 프로젝트는 각자 데이터를 수집한다
 
 |항목|확인할 자료|잘못된 해석을 피하는 기준|
 |---|---|---|
+|참여 결정 전|pilot_notice_viewed → pilot_notice_choice_changed·pilot_notice_blocked_tap → pilot_notice_decided, pilot_notice_exited|측정된 안내 열림 중 결정·이탈 비율로만 본다. 같은 사람의 재방문을 구분할 수 없다. `accepted` 뒤의 참여 세션과 잇지 않는다.|
 |첫 실행|service_opened, session_started, performance_measured|entry_context가 pilot_start인 진입과 재실행을 나눈다. 참여 전 방문이나 문자 발송 건수를 추산하지 않는다.|
 |가시 노출|screen_viewed, content_viewed, control_viewed, scroll_depth_reached|section_id, screen_id, action_id, surface, control_state를 구분한다. 비활성 버튼은 별도로 센다.|
 |조작과 결과|control_activated와 기능별 성공·취소·실패|같은 세션·화면·위치에서 노출 뒤 조작이 있었는지 본다. 누른 횟수를 완료 수로 쓰지 않는다.|
+|자동 수집|[Amplitude] Page Viewed, Element Clicked, Element Changed, Viewport Content Updated, Rage Click, Dead Click, Error Click, Thrashed Cursor, Web Vitals, Network Request, Main Thread Block|`control_activated`·`screen_viewed`와 합산하지 않는다. Page URL은 화면별 가상 주소다. 마찰 신호는 리플레이와 완료 이벤트로 원인을 확인한다. 기능 플래그 `pilot-autocapture-stop`이 켜진 세션에는 없다.|
 |리플레이|session_started → replay_started → replay_snapshot_sent|같은 프로젝트의 같은 세션에서 한 번씩 센다. 마지막 신호는 전체 화면이 포함된 전송이 2xx 응답을 받은 경우다. 실제 재생을 표본으로 확인한다.|
 |녹화 공백|replay_unavailable, session_backgrounded, session_resumed, page_exited|제한 상태, 지연 뒤 복구, 시작 중 이탈, 캐시 복귀, 오프라인을 구분한다. 강제 종료에는 이탈 이벤트가 없을 수 있다.|
 |히트맵|[화면별 URL](../tools/replay-sdk/README.md)과 클릭·스크롤|실제 화면에 대응하는 URL을 정확히 선택하고 기기 크기를 나눈다. 분포를 탭 이벤트·가시 노출·리플레이와 대조한다.|
-|웹 실험|$impression, $exposure, 실험 키와 배정 버전|배정과 노출, 기능 완료를 구분한다. 같은 사용자가 같은 조건에서 노출됐는지 확인한다.|
+|웹 실험·플래그|$impression, $exposure, 실험·플래그 키와 배정 버전|배정과 노출, 기능 완료를 구분한다. 같은 사용자가 같은 조건에서 노출됐는지 확인한다.|
 |가이드·설문|[Guides-Surveys] Guide Viewed, Survey Viewed, Survey Submitted, Survey Completed|앱의 pilot 이벤트는 가이드 표시 기회에 해당한다. 실제 표시와 완료는 SDK 이벤트로 확인한다.|
 |포트폴리오|mk-demo-portfolio(GM&BA)에서 두 원본의 기간과 필터 대조|양쪽에서 member_linked인 회원과 guest_linked인 임시 기기를 각각 분석한다. 임시 기기 수를 사람 수로 환산하지 않는다.|
 

@@ -20,7 +20,9 @@ function fixture(t, member = false) {
   const env = Object.assign(new EventTarget(), {
     document: Object.assign(new EventTarget(), {
       querySelector: () => null, getElementById: () => null,
-      createElement: () => ({}), head: { append: script => scripts.push(script) },
+      // Only the Replay bundle is under test. Analytics and flag bundles
+      // stay pending here and have their own tests.
+      createElement: () => ({}), head: { append: script => { if (/\/replay\.js$/.test(script.src)) scripts.push(script) } },
     }),
     location: { origin: 'https://crazydann.github.io', pathname: golf ? '/golfer_maker/' : '/baro-align/' },
     navigator: { onLine: true },

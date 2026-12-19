@@ -1,4 +1,5 @@
 """Tap both PWAs with a synthetic member. Never forward a request to a real service."""
+import base64
 import gzip
 import json
 import re
@@ -27,6 +28,17 @@ EMAIL = "verified+profile@example.test"
 REPLAY_ID = "[Amplitude] Session Replay ID"
 DEFINED = {e["name"] for e in json.loads((ROOT / "analytics/events.json").read_text())["events"]
            if e["status"] == "defined"}
+# v65: official SDK standard events and the anonymous first-visit notice.
+AUTOMATIC = json.loads((ROOT / "analytics/events.json").read_text())["automatic"]
+STANDARD = {e["name"]: set(e["fields"]) for e in AUTOMATIC["standard"]}
+NOTICE = {e["name"]: set(e["properties"]) for e in AUTOMATIC["notice"]}
+NOTICE_VALUES = json.loads((ROOT / "analytics/properties.json").read_text())["automatic"]["notice"]
+COMMON = {"service", "schema_version", "display_mode", "screen_id", "entry_type", "visitor_type", "identity_scope",
+          "[Amplitude] Session Replay ID"}
+LIBRARY = re.compile(r"amplitude-ts/\d{1,4}\.\d{1,4}\.\d{1,4}")
+BATCHED = {"control_viewed", "content_viewed", "club_job_control_viewed", "[Amplitude] Viewport Content Updated"}
+FLAG_HOSTS = {"api.lab.amplitude.com", "flag.lab.amplitude.com"}
+NOTICE_SEEN = {"pilot_notice_viewed", "[Amplitude] Page Viewed"}
 # A home screen launch, as installed apps and iOS report it.
 STANDALONE = """
     Object.defineProperty(navigator, 'standalone', {get: () => true})
@@ -146,6 +158,11 @@ def add_probe(page, *, extra=False):
     return page.evaluate_handle(INSERT, [GOLF, PUBLIC_LABEL, PRIVATE, CARD, WORKOUT_TIME, extra])
 
 
+def b64json(value):
+    value = value.replace("-", "+").replace("_", "/")
+    return json.loads(base64.b64decode(value + "=" * (-len(value) % 4)))
+
+
 def check_key(value):
     assert sha256(value.encode()).hexdigest() == KEY_DIGEST, "Wrong Amplitude project"
 
@@ -168,6 +185,11 @@ class Receiver:
         self.changes = set()
         self.calls = []
         self.errors = []
+        # Anonymous notice requests and flag evaluations are kept apart from
+        # participation traffic, so "no calls" still means no participation data.
+        self.notice_calls = []
+        self.notices = []
+        self.flag_users = []
 
     @staticmethod
     def inspect_node(node, seen):
@@ -205,16 +227,18 @@ class Receiver:
         if request.method == "OPTIONS":
             route.fulfill(status=204, headers=headers)
             return
-        self.calls.append(url.hostname)
         data = request.post_data_buffer or b""
         if request.headers.get("content-encoding") == "gzip":
             data = gzip.decompress(data)
         payload = json.loads(data) if data else None
+        anonymous = request.url == ENDPOINT and all(
+            e["event_properties"].get("identity_scope") == "anonymous" for e in payload["events"])
+        (self.notice_calls if anonymous else self.calls).append(url.hostname)
         wire = unquote(request.url) + json.dumps(request.headers) + json.dumps(payload)
         assert not any(value in wire for value in (PRIVATE, MEMBER, CARD, WORKOUT_TIME, "SyntheticGolfer391")), \
             "Sensitive fixture data or source UID in request"
         # The only reviewed occurrence is the top-level member HTTP V2 user_id.
-        expected = len(payload["events"]) if request.url == ENDPOINT and not self.guest else 0
+        expected = len(payload["events"]) if request.url == ENDPOINT and not self.guest and not anonymous else 0
         assert unquote(wire).count(EMAIL) == expected, "Unexpected member email outside Analytics user_id"
         result = {}
         if url.hostname == "cdn.amplitude.com":
@@ -246,11 +270,25 @@ class Receiver:
             assert "referer" not in request.headers
             assert set(payload) == {"api_key", "events"} and 1 <= len(payload["events"]) <= 16
             if len(payload["events"]) > 1:
-                assert all(e["event_type"] in ("control_viewed", "content_viewed", "club_job_control_viewed") for e in payload["events"])
+                assert all(e["event_type"] in BATCHED for e in payload["events"])
                 assert len({(e["session_id"], e["device_id"]) for e in payload["events"]}) == 1
             fields = {"device_id", "session_id", "time", "insert_id", "event_id", "app_version", "event_type", "event_properties"}
             for event in payload["events"]:
-                assert set(event) == (fields if self.guest else fields | {"user_id"})
+                if anonymous:
+                    self.check_notice(event, fields)
+                    continue
+                name = event["event_type"]
+                sdk = {"library"} if name in STANDARD and "library" in event else set()
+                assert set(event) == (fields if self.guest else fields | {"user_id"}) | sdk
+                if sdk:
+                    assert LIBRARY.fullmatch(event["library"]) and name != "[Amplitude] Page Viewed"
+                if name in STANDARD:
+                    extra = set(event["event_properties"]) - COMMON
+                    assert extra <= STANDARD[name], (name, extra - STANDARD[name])
+                elif name not in DEFINED:
+                    # Native experiment and guide signals. engagement.py checks their fields.
+                    assert name in {"$exposure", "$impression"} or name.startswith("[Guides-Surveys] "), name
+                assert event["device_id"] not in {n["device_id"] for n in self.notices}, "Notice linked to participation"
                 assert event["app_version"] == APP_VERSION and "app_version" not in event["event_properties"]
                 if self.guest:
                     assert "user_id" not in event, "Guest linked to an account"
@@ -312,11 +350,52 @@ class Receiver:
                     self.changes.update(text["value"] for text in frame["data"]["texts"])
                 elif frame["type"] == 3 and frame["data"]["source"] == 5:
                     self.changes.add(("input", frame["data"]["text"]))
+        elif url.hostname in FLAG_HOSTS:
+            # Flags evaluate in memory for an assignment ID. No cookie, page URL or email.
+            assert request.method == "GET" and "cookie" not in request.headers and "referer" not in request.headers
+            check_key(request.headers["authorization"].removeprefix("Api-Key "))
+            if url.hostname == "flag.lab.amplitude.com":
+                assert url.path == "/sdk/v2/flags"
+                return route.fulfill(json=[], headers=headers)
+            assert url.path == "/sdk/v2/vardata" and request.headers["x-amp-exp-track"] == "no-track"
+            assert "pilot-autocapture-stop" in b64json(request.headers["x-amp-exp-flag-keys"])
+            user = b64json(request.headers["x-amp-exp-user"])
+            assert set(user) <= {"device_id", "user_id", "library", "user_properties"} and user["device_id"], user
+            assert user.get("user_properties", {}) == {} and user["library"].startswith("experiment-js-client/")
+            if self.guest:
+                assert "user_id" not in user
+            else:
+                assert re.fullmatch(r"[a-f0-9]{64}", user["user_id"]), "Flags need the assignment ID"
+            self.flag_users.append(user)
+            return route.fulfill(json={}, headers=headers)
         else:
             self.errors.append("unexpected host or path " + str(url.hostname))
             route.abort()
             return
         route.fulfill(json=result, headers=headers)
+
+    def check_notice(self, event, fields):
+        """A first-visit notice step: random page ID, no user ID, no link to participation."""
+        assert self.guest, "Notice counted for a member"
+        assert set(event) == fields and event["app_version"] == APP_VERSION
+        assert event["session_id"] > 0 and type(event["event_id"]) is int and event["event_id"] > 0
+        name, props = event["event_type"], event["event_properties"]
+        assert name in NOTICE, name
+        base = {"service": SERVICE, "schema_version": 1, "screen_id": "pilot_notice",
+                "visitor_type": "anonymous", "identity_scope": "anonymous"}
+        assert all(props.get(key) == value for key, value in base.items()), props
+        assert props["display_mode"] in ("browser", "standalone") and props["entry_type"] in ("sms_link", "unmarked")
+        rest = {k: v for k, v in props.items() if k not in base and k not in ("display_mode", "entry_type")}
+        assert set(rest) == NOTICE[name], (name, rest)
+        if name == "[Amplitude] Page Viewed":
+            assert rest["[Amplitude] Page URL"] == ORIGIN + SCOPE + "pilot_notice"
+        else:
+            assert all(value in NOTICE_VALUES[key] for key, value in rest.items()), rest
+        assert event["device_id"] not in {e["device_id"] for e in self.events}, "Notice linked to participation"
+        self.notices.append(event)
+
+    def notice_types(self):
+        return {e["event_type"] for e in self.notices}
 
     def properties(self, event_type):
         return [e["event_properties"] for e in self.events if e["event_type"] == event_type]
@@ -382,7 +461,10 @@ class ConsentForm:
         assert self.step("age").is_visible() and self.step("overseas").is_visible()
         text = self.dialog.inner_text()
         assert all(item in text for item in ["시범 서비스", "미국", "Amplitude", "14세", "1년", "30일", "가상 광고", "팝업"])
-        assert "동의 전 행동은 수집하지 않아요" in text and "안내를 거쳐 시작" in text
+        assert "안내를 거쳐 시작" in text and "입력한 글과 화면 글자는 보내지 않아요" in text
+        anonymous = self.step("anonymous")
+        if anonymous.count():
+            assert "임시 번호로 익명 집계" in anonymous.inner_text() and "연결하지 않아요" in anonymous.inner_text()
         self.check_blocked()
 
     def check_blocked(self):
@@ -562,7 +644,7 @@ def exercise(browser):
     open_panel()
     until(page, lambda: len(receiver.calls) > count, "Expected a sanitized event at a private URL")
     page.wait_for_timeout(350)
-    assert set(receiver.calls[count:]) == {"api2.amplitude.com"}, "Replay started on a private URL"
+    assert set(receiver.calls[count:]) - FLAG_HOSTS == {"api2.amplitude.com"}, "Replay started on a private URL"
     assert REPLAY_ID not in receiver.events[-1]["event_properties"]
     assert receiver.events[-1]["device_id"] != receiver.events[0]["device_id"], "Consent reused an old session"
     page.evaluate("window.__member = null; __client.reset()")
@@ -667,6 +749,10 @@ def golf_participation_recovery(browser):
         if fault != "returning":
             ui.check_unselected()
             assert not receiver.calls
+            if fault == "network":
+                assert not receiver.notices
+            else:
+                until(page, lambda: receiver.notice_types() >= NOTICE_SEEN, "Missing anonymous notice")
             ui.save()
         if fault == "controls":
             page.locator("#popup[open] #signup-guide").wait_for()
@@ -787,6 +873,13 @@ def guest_entry(browser, query="", standalone=False):
     ui = ConsentForm(page)
     ui.check_unselected()
     assert not receiver.calls and page.url == base + query
+    if private:
+        # This browser refused before. Its notice is never counted.
+        assert not receiver.notices and not receiver.notice_calls, "Notice counted after a refusal"
+    else:
+        until(page, lambda: receiver.notice_types() >= NOTICE_SEEN, "Missing anonymous notice")
+        assert {e["event_properties"]["entry_type"] for e in receiver.notices} == {"sms_link" if sms else "unmarked"}
+        assert len({(e["device_id"], e["session_id"]) for e in receiver.notices}) == 1
     assert ui.all.evaluate("""input => {
         const target = input.closest('label') || input
         const b = target.getBoundingClientRect()
@@ -810,7 +903,15 @@ def guest_entry(browser, query="", standalone=False):
         assert not page.evaluate("window.guestRegistrations || localStorage.getItem('gm.guest-entry.v1')")
         assert "익명 방문" in ui.dialog.inner_text()
     assert not receiver.calls, "Traffic while only drafting consent"
+    if not private:
+        until(page, lambda: {"all", "age", "overseas"} <= {e["event_properties"]["choice_id"] for e in receiver.notices
+                                                           if e["event_type"] == "pilot_notice_choice_changed"},
+              "Missing anonymous notice choices")
     ui.finish("accept")
+    if not private:
+        until(page, lambda: "pilot_notice_decided" in receiver.notice_types(), "Missing anonymous decision")
+        decided = [e for e in receiver.notices if e["event_type"] == "pilot_notice_decided"]
+        assert [e["event_properties"]["decision"] for e in decided] == ["accepted"]
     choice = page.evaluate("JSON.parse(localStorage.getItem('portfolio.guest.v4'))")
     if GOLF:
         # Playwright's wait_for_function may evaluate a string inside the page,
@@ -828,7 +929,8 @@ def guest_entry(browser, query="", standalone=False):
         until(page, lambda: receiver.properties("screen_viewed"), "Missing sanitized event")
         page.wait_for_timeout(350)
         assert page.url == base + query
-        assert set(receiver.calls) == {"api2.amplitude.com"} and not receiver.errors
+        # Flag evaluation sends no address, so the stop switch also covers this page.
+        assert set(receiver.calls) - FLAG_HOSTS == {"api2.amplitude.com"} and not receiver.errors
         assert all(event["event_properties"]["entry_type"] == "unmarked" for event in receiver.events)
         context.close()
         return
@@ -1056,12 +1158,135 @@ def transport_burst(browser, guest):
         size = sum(len(route.request.post_data_buffer) for route in held)
         for route in held:
             receiver.intercept(route)
-        until(page, lambda: attempted <= {e["insert_id"] for e in receiver.events}, "Missing burst events")
+        until(page, lambda: attempted <= {e["insert_id"] for e in receiver.events + receiver.notices},
+              "Missing burst events")
         assert size > 65536, "Pressure test no longer crosses the browser limit"
         delivered = [e["insert_id"] for e in receiver.events]
         assert len(set(delivered)) == len(delivered) and not receiver.errors
         assert len(receiver.properties("control_activated")) >= 8
         print("PASS burst", "guest" if guest else "member", len(attempted), "unique events,", size, "bytes")
+
+
+def sdk_autocapture(browser, guest):
+    """Official SDK plugins run in memory and reach HTTP V2 only through the reviewed sender."""
+    with browser.new_context(service_workers="block", viewport={"width": 390, "height": 844},
+                             has_touch=True, is_mobile=True, reduced_motion="reduce") as context:
+        receiver = Receiver(guest=guest, capture_guest=True)
+        context.route("**/*", receiver.intercept)
+        context.route_web_socket("**/*", lambda socket: socket.close())
+        page = context.new_page()
+        page.set_default_timeout(30000)
+        page.on("pageerror", lambda error: receiver.errors.append(str(error)))
+        page.goto(ORIGIN + SCOPE)
+        if not guest:
+            page.evaluate("""([uid,golf])=>{
+                window.__member = uid
+                if (golf) localStorage.setItem('gm-session', uid)
+                __client.activate()
+            }""", [MEMBER, GOLF])
+        ui = ConsentForm(page)
+        ui.check_unselected()
+        if guest:
+            until(page, lambda: receiver.notice_types() >= NOTICE_SEEN, "Missing anonymous notice")
+        else:
+            page.wait_for_timeout(400)
+            assert not receiver.notices and not receiver.notice_calls, "Notice counted for a member"
+        ui.save()
+
+        def standard(name):
+            return [e for e in receiver.events if e["event_type"] == "[Amplitude] " + name]
+
+        until(page, lambda: standard("Page Viewed"), "Missing SDK page view")
+        until(page, lambda: receiver.flag_users, "Flags were not evaluated")
+        if GOLF:
+            if guest:
+                dismiss_signup_guide(page)
+            page.tap("[data-do=begin]")
+            page.tap("[data-do=schedule]")
+        else:
+            page.tap("#tabs [data-r=exercises]")
+        until(page, lambda: standard("Element Clicked") and receiver.properties("control_activated"),
+              "Missing SDK click next to the app tap")
+        # Rapid taps on one public spot.
+        spot = page.evaluate("""() => {
+            const el = [...document.querySelectorAll('h1,h2,h3')].find(h => {
+                const b = h.getBoundingClientRect()
+                return b.width && b.height && b.top >= 0 && b.bottom <= innerHeight &&
+                    !h.closest('[data-private],.amp-private,form,dialog') &&
+                    document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2) === h
+            })
+            if (!el) return null
+            const b = el.getBoundingClientRect()
+            return [b.x + b.width / 2, b.y + b.height / 2]
+        }""")
+        assert spot, "No public heading to tap"
+        for _ in range(6):
+            page.mouse.click(*spot)
+            page.wait_for_timeout(40)
+        # A failed same-app request keeps only its path.
+        page.evaluate("u => fetch(u).catch(() => 0)", ORIGIN + SCOPE + "missing.json?token=" + PRIVATE + "#t=" + PRIVATE)
+        # Block the main thread from a page task, well past the 100 ms threshold.
+        page.evaluate("""() => setTimeout(() => {
+            const end = performance.now() + 600
+            while (performance.now() < end) {}
+        })""")
+        until(page, lambda: standard("Rage Click"), "Missing rage click")
+        until(page, lambda: standard("Network Request"), "Missing failed request")
+        until(page, lambda: standard("Main Thread Block"), "Missing main thread block")
+        page.evaluate(RETURN)
+        until(page, lambda: standard("Web Vitals"), "Missing web vitals on hide")
+
+        # Zoning never reports a private area. Keep the participation settings
+        # in view past the exposure time, close them, then end the zoning page
+        # with a same-document address change.
+        if GOLF and page.locator('#popup[open] .dialog-head [data-do="close"]').count():
+            page.locator('#popup[open] .dialog-head [data-do="close"]').tap()
+        ui.open_settings()
+        page.wait_for_timeout(700)
+        ui.finish("close")
+        ui.leave_settings()
+        page.wait_for_timeout(400)
+        zones = len(standard("Viewport Content Updated"))
+        page.evaluate("""() => {
+            const here = location.href
+            history.replaceState(history.state, '', '#zoning-check')
+            history.replaceState(history.state, '', here)
+        }""")
+        until(page, lambda: len(standard("Viewport Content Updated")) > zones, "No zoning flush after the settings")
+        exposed = [p for e in standard("Viewport Content Updated") for p in e["event_properties"].get("[Amplitude] Element Exposed", [])]
+        assert exposed and not [p for p in exposed if re.search(r"consent-center|accountPanel|membership|member-intro|golf-operator|participation-recovery|baro[A-Z]", p)], exposed
+
+        for event in standard("Page Viewed"):
+            props = event["event_properties"]
+            assert props["[Amplitude] Page URL"] == ORIGIN + SCOPE + ("" if props["screen_id"] == "home" else props["screen_id"])
+        # A tap that opens the next screen keeps the screen and time of the tap.
+        taps = [(e["event_properties"]["screen_id"], e["time"]) for e in receiver.events if e["event_type"] == "control_activated"]
+        for click in standard("Element Clicked"):
+            props = click["event_properties"]
+            assert any(screen == props["screen_id"] and abs(time - click["time"]) <= 50 for screen, time in taps), \
+                ("SDK click moved to another screen", props["screen_id"], taps)
+            assert props["[Amplitude] Page URL"] == ORIGIN + SCOPE + ("" if props["screen_id"] == "home" else props["screen_id"])
+        failed = standard("Network Request")[0]["event_properties"]
+        assert failed["[Amplitude] URL"] == ORIGIN + SCOPE + "missing.json" and failed["[Amplitude] Status Code"] == 0
+        for event in receiver.events:
+            if event["event_type"] in STANDARD and event["event_type"] != "[Amplitude] Page Viewed":
+                assert LIBRARY.fullmatch(event.get("library", "")), event["event_type"]
+            assert "user_id" not in event if guest else event["user_id"] == EMAIL
+        # Nothing of the analytics or flag SDK survives in this browser. The
+        # existing Replay build keeps only its start time and remote settings.
+        left = page.evaluate("""async () => ({
+            storage: [...Object.keys(localStorage), ...Object.keys(sessionStorage)]
+                .filter(k => /^(AMP|EXP|amp-exp|amp_)|amplitude/i.test(k) && !/^AMP_(SR_START|remote_config)_/.test(k)),
+            cookie: document.cookie.split(';').map(c => c.trim()).filter(c => /^(AMP|amp_)/i.test(c)),
+            // Firebase keeps its own sign-in state once the account panel opens.
+            databases: ((await indexedDB.databases?.()) || []).map(d => d.name)
+                .filter(n => !['firebaseLocalStorageDb', 'firebase-heartbeat-database'].includes(n)),
+        })""")
+        assert left == {"storage": [], "cookie": [], "databases": []}, left
+        assert not [e for e in receiver.events if e["event_type"] == "$exposure"], "Exposure without an assignment"
+        assert len({e["insert_id"] for e in receiver.events}) == len(receiver.events) and not receiver.errors, receiver.errors
+        print(SERVICE, "verified official SDK autocapture", "guest" if guest else "member",
+              sorted({e["event_type"] for e in receiver.events if e["event_type"] in STANDARD}))
 
 
 def heatmap_layouts(browser):
@@ -1282,6 +1507,8 @@ if __name__ == "__main__":
             if GOLF:
                 golf_participation_recovery(chromium)
                 golf_member_welcome(chromium)
+            sdk_autocapture(chromium, True)
+            sdk_autocapture(chromium, False)
             heatmaps(chromium)
             heatmaps(chromium, short=True)
             heatmap_layouts(chromium)

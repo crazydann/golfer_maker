@@ -277,5 +277,268 @@
     {"name": "ad_video_control", "status": "planned", "group": "광고", "trigger": "동영상 재생 제어에 의한 상태 변화", "proposedProperties": ["placement_id", "impression_ref", "control_id", "source"], "guard": "일시 정지·다시 재생·음소거·전체 화면·건너뛰기. 자동 재생과 사용자 제어를 구분"},
     {"name": "ad_conversion_confirmed", "status": "planned", "group": "광고", "trigger": "측정 가능한 목표가 실제 확인됨", "proposedProperties": ["placement_id", "campaign_id", "conversion_kind", "attribution_model", "click_ref"], "guard": "앱 내부 전환 또는 승인된 연동이 있는 경우만 집계. 귀속 기간과 모델을 사전 정의"},
     {"name": "ad_reward_granted", "status": "planned", "group": "광고", "trigger": "보상형 광고 완료 확인 후 보상이 실제 반영됨", "proposedProperties": ["placement_id", "impression_ref", "reward_type"], "guard": "도입 시 적용. 동영상 완료만으로 보상 지급으로 간주하지 않는다."}
-  ]
+  ],
+  "automatic": {
+    "delivery": "앱 이벤트 목록(events)과 별개다. 공식 Browser SDK 자동 수집 플러그인이 만든 표준 이벤트와 참여 결정 전 익명 안내 이벤트는 vendor/amplitude/client.js의 standardFields·noticeOptions 허용 필드 검사를 통과한 경우에만 같은 HTTP V2 경로로 나간다. 앱 이벤트 수와 합산하지 않는다.",
+    "notice": [
+      {
+        "name": "pilot_notice_viewed",
+        "trigger": "첫 방문 비회원에게 참여 안내가 실제로 보였을 때 안내가 열릴 때마다 한 번",
+        "properties": [],
+        "guard": "회원, 이 브라우저에서 유효하게 참여 중, 이 앱에서 거절·철회한 브라우저, 숨겨진 탭, 오프라인, 참여 설정 점검 실패 시 제외"
+      },
+      {
+        "name": "[Amplitude] Page Viewed",
+        "trigger": "익명 안내가 보일 때 가상 주소 pilot_notice로 한 번",
+        "properties": [
+          "[Amplitude] Page URL",
+          "[Amplitude] Page View ID",
+          "[Amplitude] Page Domain",
+          "[Amplitude] Page Location",
+          "[Amplitude] Page Path",
+          "[Amplitude] Page Title"
+        ],
+        "guard": "screen_id=pilot_notice, visitor_type=anonymous로 참여 세션의 화면 보기와 구분"
+      },
+      {
+        "name": "pilot_notice_choice_changed",
+        "trigger": "안내의 확인란을 직접 바꿨을 때",
+        "properties": [
+          "choice_id",
+          "checked"
+        ],
+        "guard": "항목 이름과 선택 여부만. 일괄 선택으로 함께 바뀐 다른 항목은 따로 세지 않음"
+      },
+      {
+        "name": "pilot_notice_blocked_tap",
+        "trigger": "필수 항목이 남아 비활성인 참여 버튼을 눌렀을 때",
+        "properties": [
+          "missing_count"
+        ],
+        "guard": "미선택 항목 수(1~8)만. 어떤 항목인지와 좌표는 보내지 않음. 비활성 버튼에 포인터 신호를 주지 않는 브라우저에서는 빠질 수 있음"
+      },
+      {
+        "name": "pilot_notice_decided",
+        "trigger": "참여하기 또는 참여하지 않기를 눌러 결정을 저장하기 직전",
+        "properties": [
+          "decision"
+        ],
+        "guard": "결정 후에는 이 익명 ID로 더 보내지 않음. 참여 후 세션은 새 기기·세션 ID로 시작하며 연결하지 않음"
+      },
+      {
+        "name": "pilot_notice_exited",
+        "trigger": "안내를 연 채 탭을 숨기거나 페이지를 떠날 때",
+        "properties": [
+          "page_state"
+        ],
+        "guard": "hidden은 숨김마다 한 번, cached·unloaded는 페이지 이탈마다 한 번. 강제 종료는 빠질 수 있음"
+      }
+    ],
+    "standard": [
+      {
+        "name": "[Amplitude] Page Viewed",
+        "trigger": "참여 세션에서 검토된 screen_id가 바뀔 때 화면별 가상 주소로 한 번",
+        "fields": [
+          "[Amplitude] Page URL",
+          "[Amplitude] Page View ID",
+          "[Amplitude] Page Domain",
+          "[Amplitude] Page Location",
+          "[Amplitude] Page Path",
+          "[Amplitude] Page Title"
+        ]
+      },
+      {
+        "name": "[Amplitude] Element Clicked",
+        "trigger": "공개 영역의 버튼·링크·입력 요소를 눌렀을 때. 누른 시각과 그때의 화면으로 기록",
+        "fields": [
+          "[Amplitude] Page URL",
+          "[Amplitude] Page View ID",
+          "[Amplitude] Element Tag",
+          "[Amplitude] Element Hierarchy",
+          "[Amplitude] Element Path",
+          "[Amplitude] Element ID",
+          "[Amplitude] Element Class",
+          "[Amplitude] Element Position Left",
+          "[Amplitude] Element Position Top",
+          "[Amplitude] Viewport Height",
+          "[Amplitude] Viewport Width",
+          "[Amplitude] Element Click Cell",
+          "[Amplitude] Element Click Cell Min Size",
+          "[Amplitude] Element Click Cell Max Per Axis"
+        ]
+      },
+      {
+        "name": "[Amplitude] Element Changed",
+        "trigger": "공개 영역의 선택 상자·확인란 값을 바꿨을 때. 바꾼 시각과 그때의 화면으로 기록",
+        "fields": [
+          "[Amplitude] Page URL",
+          "[Amplitude] Page View ID",
+          "[Amplitude] Element Tag",
+          "[Amplitude] Element Hierarchy",
+          "[Amplitude] Element Path",
+          "[Amplitude] Element ID",
+          "[Amplitude] Element Class",
+          "[Amplitude] Element Position Left",
+          "[Amplitude] Element Position Top",
+          "[Amplitude] Viewport Height",
+          "[Amplitude] Viewport Width",
+          "[Amplitude] Element Click Cell",
+          "[Amplitude] Element Click Cell Min Size",
+          "[Amplitude] Element Click Cell Max Per Axis"
+        ]
+      },
+      {
+        "name": "[Amplitude] Rage Click",
+        "trigger": "같은 위치를 1초 안에 4번 이상 눌렀을 때",
+        "fields": [
+          "[Amplitude] Page URL",
+          "[Amplitude] Page View ID",
+          "[Amplitude] Element Tag",
+          "[Amplitude] Element Hierarchy",
+          "[Amplitude] Element Path",
+          "[Amplitude] Element ID",
+          "[Amplitude] Element Class",
+          "[Amplitude] Element Position Left",
+          "[Amplitude] Element Position Top",
+          "[Amplitude] Viewport Height",
+          "[Amplitude] Viewport Width",
+          "[Amplitude] Element Click Cell",
+          "[Amplitude] Element Click Cell Min Size",
+          "[Amplitude] Element Click Cell Max Per Axis",
+          "[Amplitude] Begin Time",
+          "[Amplitude] End Time",
+          "[Amplitude] Duration",
+          "[Amplitude] Click Count",
+          "[Amplitude] Clicks"
+        ]
+      },
+      {
+        "name": "[Amplitude] Dead Click",
+        "trigger": "누른 뒤 3초 안에 화면 변화나 이동이 없을 때",
+        "fields": [
+          "[Amplitude] Page URL",
+          "[Amplitude] Page View ID",
+          "[Amplitude] Element Tag",
+          "[Amplitude] Element Hierarchy",
+          "[Amplitude] Element Path",
+          "[Amplitude] Element ID",
+          "[Amplitude] Element Class",
+          "[Amplitude] Element Position Left",
+          "[Amplitude] Element Position Top",
+          "[Amplitude] Viewport Height",
+          "[Amplitude] Viewport Width",
+          "[Amplitude] Element Click Cell",
+          "[Amplitude] Element Click Cell Min Size",
+          "[Amplitude] Element Click Cell Max Per Axis",
+          "[Amplitude] X",
+          "[Amplitude] Y"
+        ]
+      },
+      {
+        "name": "[Amplitude] Error Click",
+        "trigger": "누른 직후 스크립트 오류가 났을 때",
+        "fields": [
+          "[Amplitude] Page URL",
+          "[Amplitude] Page View ID",
+          "[Amplitude] Element Tag",
+          "[Amplitude] Element Hierarchy",
+          "[Amplitude] Element Path",
+          "[Amplitude] Element ID",
+          "[Amplitude] Element Class",
+          "[Amplitude] Element Position Left",
+          "[Amplitude] Element Position Top",
+          "[Amplitude] Viewport Height",
+          "[Amplitude] Viewport Width",
+          "[Amplitude] Element Click Cell",
+          "[Amplitude] Element Click Cell Min Size",
+          "[Amplitude] Element Click Cell Max Per Axis",
+          "[Amplitude] Kind",
+          "[Amplitude] Line Number",
+          "[Amplitude] Column Number",
+          "[Amplitude] Filename"
+        ]
+      },
+      {
+        "name": "[Amplitude] Thrashed Cursor",
+        "trigger": "포인터가 짧은 시간에 여러 번 방향을 바꿨을 때",
+        "fields": [
+          "[Amplitude] Page URL",
+          "[Amplitude] Page View ID"
+        ]
+      },
+      {
+        "name": "[Amplitude] Viewport Content Updated",
+        "trigger": "첫 노출 묶음, 모은 경로 18,000자, 페이지 이탈, 실제 주소 이동 때 묶어서. 가린 영역 제외. 주소가 같은 여러 화면의 노출이 쌓이고 보내는 순간의 화면으로 기록",
+        "fields": [
+          "[Amplitude] Page URL",
+          "[Amplitude] Page View ID",
+          "[Amplitude] Max Page X",
+          "[Amplitude] Max Page Y",
+          "[Amplitude] Min Page Y",
+          "[Amplitude] Viewport Height",
+          "[Amplitude] Viewport Width",
+          "[Amplitude] Element Exposed"
+        ]
+      },
+      {
+        "name": "[Amplitude] Web Vitals",
+        "trigger": "페이지가 처음 숨겨질 때 한 번",
+        "fields": [
+          "[Amplitude] Page URL",
+          "[Amplitude] Page View ID",
+          "[Amplitude] Page Domain",
+          "[Amplitude] Page Location",
+          "[Amplitude] Page Path",
+          "[Amplitude] Page Title",
+          "[Amplitude] LCP",
+          "[Amplitude] FCP",
+          "[Amplitude] INP",
+          "[Amplitude] CLS",
+          "[Amplitude] TTFB"
+        ]
+      },
+      {
+        "name": "[Amplitude] Network Request",
+        "trigger": "요청이 실패하거나 HTTP 400~599로 끝났을 때(Amplitude 요청 제외)",
+        "fields": [
+          "[Amplitude] Page URL",
+          "[Amplitude] Page View ID",
+          "[Amplitude] URL",
+          "[Amplitude] Request Method",
+          "[Amplitude] Request Type",
+          "[Amplitude] Status Code",
+          "[Amplitude] Duration",
+          "[Amplitude] Start Time",
+          "[Amplitude] Completion Time",
+          "[Amplitude] Request Body Size",
+          "[Amplitude] Response Body Size"
+        ]
+      },
+      {
+        "name": "[Amplitude] Main Thread Block",
+        "trigger": "긴 작업이나 긴 애니메이션 프레임이 감지됐을 때",
+        "fields": [
+          "[Amplitude] Page URL",
+          "[Amplitude] Page View ID",
+          "[Amplitude] Main Thread Block Source",
+          "[Amplitude] Main Thread Block Duration",
+          "[Amplitude] Main Thread Block Blocking Duration",
+          "[Amplitude] Main Thread Block Start Time",
+          "[Amplitude] Main Thread Block Render Start",
+          "[Amplitude] Main Thread Block Style And Layout Start",
+          "[Amplitude] Main Thread Block Script Count",
+          "[Amplitude] Main Thread Block Invoker Types"
+        ]
+      }
+    ],
+    "excluded_fields": "Element Text, Element Attributes, Aria Label, Parent Label, Href, 공개 스타일에 없는 ID·클래스, 쿼리·해시, 오류 메시지·스택, 요청·응답 헤더와 본문, 스크립트 주소·함수, 실제 페이지 주소와 제목은 보내지 않는다. 동의 화면, 인증·계정·개인 기록 영역은 수집 대상에서 제외한다.",
+    "flags": [
+      {
+        "key": "pilot-autocapture-stop",
+        "variant": "on",
+        "effect": "해당 세션의 자동 수집 플러그인을 멈춘다. 앱 이벤트와 Replay는 유지한다.",
+        "exposure": "기본값이 아닌 배정을 처음 읽을 때 세션당 $exposure 한 번"
+      }
+    ]
+  }
 }

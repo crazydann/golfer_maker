@@ -1,0 +1,19 @@
+{
+  "name": "consent-gated-analytics",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@amplitude/analytics-browser": "2.55.1",
+    "@amplitude/analytics-core": "2.68.0",
+    "@amplitude/experiment-js-client": "1.25.1",
+    "@amplitude/plugin-autocapture-browser": "1.34.1",
+    "@amplitude/plugin-network-capture-browser": "1.11.9",
+    "@amplitude/plugin-web-vitals-browser": "1.2.17"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

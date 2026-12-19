@@ -61,6 +61,172 @@ const ProductUsage = (() => {
     return copy
   }
 
+  // The official Browser SDK and its autocapture plugins only produce these
+  // events. Each one is rebuilt here from reviewed scalar fields. Text, labels,
+  // links, attribute values, queries, headers, bodies, stacks and script
+  // sources never leave. Unknown shapes fail closed.
+  const A = '[Amplitude] '
+  const pageViewed = A + 'Page Viewed', webVitals = A + 'Web Vitals'
+  const elementEvents = new Set([A + 'Element Clicked', A + 'Element Changed', A + 'Rage Click', A + 'Dead Click', A + 'Error Click'])
+  const standardEvents = new Set([...elementEvents, pageViewed, webVitals, A + 'Thrashed Cursor',
+    A + 'Viewport Content Updated', A + 'Network Request', A + 'Main Thread Block'])
+  const finite = v => typeof v === 'number' && Number.isFinite(v)
+  const whole = v => Number.isSafeInteger(v) && v >= 0
+  const word = v => typeof v === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(v)
+  const tagName = v => typeof v === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(v)
+  const isoTime = v => typeof v === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?Z$/.test(v)
+  const pathStep = /^([a-z][a-z0-9-]{0,31})((?:[#.][A-Za-z_][\w-]{0,63})*)((?::nth-(?:of-type|child)\(\d{1,4}\))?)$/
+  // Keep a structural selector only. Drop an ID or class that is not a token
+  // of the app's own public stylesheets or a reviewed id: action.
+  function publicPath(value, tokens) {
+    if (typeof value !== 'string' || !value || value.length > 2048) return
+    const steps = value.split(' > ')
+    if (steps.length > 64) return
+    const out = []
+    for (const step of steps) {
+      const m = pathStep.exec(step)
+      if (!m) return
+      out.push(m[1] + (m[2].match(/[#.][A-Za-z_][\w-]*/g) || []).filter(t => tokens.has(t)).join('') + m[3])
+    }
+    return out.join(' > ')
+  }
+  function publicAttributes(attrs, actions) {
+    if (!attrs || typeof attrs !== 'object' || Array.isArray(attrs)) return
+    const out = {}
+    for (const [k, v] of Object.entries(attrs)) {
+      if (typeof v !== 'string') continue
+      if (k === 'data-do' ? word(v) && actions.has('do:' + v)
+        : ['data-g', 'role', 'type'].includes(k) ? word(v)
+          : /^aria-(?:pressed|expanded|checked|selected|disabled)$/.test(k) ? ['true', 'false', 'mixed'].includes(v)
+            : ['disabled', 'hidden', 'open', 'checked', 'selected'].includes(k) && v === '') out[k] = v
+    }
+    return Object.keys(out).length ? out : undefined
+  }
+  function publicHierarchy(list, tokens, actions) {
+    if (!Array.isArray(list) || list.length > 64) return
+    const out = []
+    for (const node of list) {
+      if (!node || typeof node !== 'object' || !tagName(node.tag)) return
+      const item = { tag: node.tag }
+      for (const k of ['index', 'indexOfType']) if (whole(node[k])) item[k] = node[k]
+      if (tagName(node.prevSib)) item.prevSib = node.prevSib
+      if (typeof node.id === 'string' && tokens.has('#' + node.id)) item.id = node.id
+      const classes = Array.isArray(node.classes) ? node.classes.filter(c => typeof c === 'string' && tokens.has('.' + c)) : []
+      if (classes.length) item.classes = classes
+      const attrs = publicAttributes(node.attrs, actions)
+      if (attrs) item.attrs = attrs
+      out.push(item)
+    }
+    return out
+  }
+  function vital(metric) {
+    if (!metric || typeof metric !== 'object' || !finite(metric.value)) return
+    const out = { value: metric.value }
+    if (['good', 'needs-improvement', 'poor'].includes(metric.rating)) out.rating = metric.rating
+    if (finite(metric.delta)) out.delta = metric.delta
+    if (['navigate', 'reload', 'back-forward', 'back-forward-cache', 'prerender', 'restore'].includes(metric.navigationType)) {
+      out.navigationType = metric.navigationType
+    }
+    return out
+  }
+  // Same-origin app paths keep only their path. Other hosts keep only their origin.
+  function publicUrl(value, ctx) {
+    if (typeof value !== 'string' || value.length > 4096) return
+    try {
+      const url = new URL(value, ctx.origin + ctx.path)
+      if (!['https:', 'http:', 'wss:'].includes(url.protocol)) return
+      if (url.origin === ctx.origin) return url.pathname.startsWith(ctx.path) && /^[\w./-]{1,256}$/.test(url.pathname) ? url.origin + url.pathname : url.origin
+      return url.origin
+    } catch {}
+  }
+  // ctx: { tokens, actions, page, pageView, title, origin, path }. Returns the
+  // complete reviewed property object, or undefined to drop the event.
+  function standardFields(name, props, ctx) {
+    if (!standardEvents.has(name) || !props || typeof props !== 'object' || Array.isArray(props) ||
+        !uuid(ctx.pageView) || typeof ctx.page !== 'string') return
+    const out = { [A + 'Page URL']: ctx.page, [A + 'Page View ID']: ctx.pageView }
+    const copy = (key, test) => { if (test(props[A + key])) out[A + key] = props[A + key] }
+    if (name === pageViewed || name === webVitals) {
+      out[A + 'Page Domain'] = ctx.origin.slice(8)
+      out[A + 'Page Location'] = ctx.page
+      out[A + 'Page Path'] = ctx.page.slice(ctx.origin.length)
+      out[A + 'Page Title'] = ctx.title
+    }
+    if (elementEvents.has(name)) {
+      if (!tagName(props[A + 'Element Tag'])) return
+      out[A + 'Element Tag'] = props[A + 'Element Tag']
+      const hierarchy = publicHierarchy(props[A + 'Element Hierarchy'], ctx.tokens, ctx.actions)
+      if (hierarchy) out[A + 'Element Hierarchy'] = hierarchy
+      const path = publicPath(props[A + 'Element Path'], ctx.tokens)
+      if (path) out[A + 'Element Path'] = path
+      const id = props[A + 'Element ID']
+      if (typeof id === 'string' && id && ctx.tokens.has('#' + id)) out[A + 'Element ID'] = id
+      const classes = typeof props[A + 'Element Class'] === 'string'
+        ? props[A + 'Element Class'].split(/\s+/).filter(c => c && ctx.tokens.has('.' + c)) : []
+      if (classes.length) out[A + 'Element Class'] = classes.join(' ')
+      for (const key of ['Element Position Left', 'Element Position Top', 'Viewport Height', 'Viewport Width']) copy(key, finite)
+      copy('Element Click Cell', v => typeof v === 'string' && /^\d{1,3}x\d{1,3}:\d{1,3},\d{1,3}$/.test(v))
+      copy('Element Click Cell Min Size', whole)
+      copy('Element Click Cell Max Per Axis', whole)
+    }
+    if (name === A + 'Rage Click') {
+      copy('Begin Time', isoTime)
+      copy('End Time', isoTime)
+      copy('Duration', finite)
+      copy('Click Count', whole)
+      const clicks = props[A + 'Clicks']
+      if (Array.isArray(clicks) && clicks.length <= 64) {
+        const list = clicks.filter(c => c && finite(c.X) && finite(c.Y) && finite(c.Time)).map(c => ({ X: c.X, Y: c.Y, Time: c.Time }))
+        if (list.length === clicks.length) out[A + 'Clicks'] = list
+      }
+    } else if (name === A + 'Dead Click') {
+      copy('X', finite)
+      copy('Y', finite)
+    } else if (name === A + 'Error Click') {
+      copy('Kind', v => ['error', 'unhandledrejection', 'console'].includes(v))
+      copy('Line Number', whole)
+      copy('Column Number', whole)
+      const file = publicUrl(props[A + 'Filename'], ctx)
+      if (file) out[A + 'Filename'] = file
+    } else if (name === A + 'Viewport Content Updated') {
+      for (const key of ['Max Page X', 'Max Page Y', 'Min Page Y', 'Viewport Height', 'Viewport Width']) copy(key, finite)
+      const exposed = props[A + 'Element Exposed']
+      // The SDK sends a batch once its paths reach 18,000 characters, so an
+      // app that keeps one address can hold hundreds. Bound the work; never
+      // drop a whole batch for its length.
+      if (Array.isArray(exposed)) {
+        const paths = [...new Set(exposed.slice(0, 2048).filter(p => !ctx.hidden?.(p)).map(p => publicPath(p, ctx.tokens)).filter(Boolean))]
+        if (paths.length) out[A + 'Element Exposed'] = paths
+      }
+    } else if (name === webVitals) {
+      let any = false
+      for (const metric of ['LCP', 'FCP', 'INP', 'CLS', 'TTFB']) {
+        const value = vital(props[A + metric])
+        if (value) { out[A + metric] = value; any = true }
+      }
+      if (!any) return
+    } else if (name === A + 'Network Request') {
+      const url = publicUrl(props[A + 'URL'], ctx)
+      if (!url) return
+      out[A + 'URL'] = url
+      copy('Request Method', v => ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].includes(v))
+      copy('Request Type', v => ['fetch', 'xmlhttprequest'].includes(v))
+      copy('Status Code', whole)
+      for (const key of ['Duration', 'Start Time', 'Completion Time']) copy(key, finite)
+      copy('Request Body Size', whole)
+      copy('Response Body Size', whole)
+    } else if (name === A + 'Main Thread Block') {
+      const block = 'Main Thread Block '
+      copy(block + 'Source', v => ['long-task', 'long-animation-frame'].includes(v))
+      for (const key of ['Duration', 'Blocking Duration', 'Start Time', 'Render Start', 'Style And Layout Start']) copy(block + key, finite)
+      copy(block + 'Script Count', whole)
+      const invokers = props[A + block + 'Invoker Types']
+      if (Array.isArray(invokers) && invokers.length <= 32 && invokers.every(v => ['user-callback', 'event-listener',
+        'resolve-promise', 'reject-promise', 'classic-script', 'module-script'].includes(v))) out[A + block + 'Invoker Types'] = [...invokers]
+    }
+    return out
+  }
+
   const validUid = uid => typeof uid === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(uid)
   async function userId(uid, webCrypto = globalThis.crypto, scope = 'portfolio:v1:golfer-maker-mvp') {
     if (!validUid(uid)) throw Error('identity')
@@ -97,9 +263,16 @@ const ProductUsage = (() => {
     let priorityBytes = 0, consentWrites = new Map()
     let session, opened, loading, replay, observer, frame, views, replayRetryTimer, revision = 0
     let pageExited = false
+    // From beforeunload until the page is shown or used again.
+    let unloading = false
     let refreshViews = false, scrollTimer
     let pilotStart
     let experience, engagementScript, webRetired = false
+    let autocapture, analyticsScript, publicTokens, flagRun, flagsScript, notice, wrappedFetch
+    // The SDK network plugin wraps the page's fetch to observe requests.
+    // Reviewed deliveries and flag checks call the fetch underneath it, so
+    // they are never observed and a cancelled request cannot surface there.
+    const plainFetch = (url, init) => (wrappedFetch && env.fetch === wrappedFetch.by ? wrappedFetch.under : env.fetch).call(env, url, init)
     let cloud, sync, lastSync, lastResponse, verified, refreshTimer, deadlineTimer, verificationRetry, checkpoint
     const refreshAfter = 50000, maxAge = 60000
     const retryDelays = [2000, 8000, 30000]
@@ -393,6 +566,8 @@ const ProductUsage = (() => {
       frame = null
       stopReplay()
       stopEngagement()
+      stopAutocapture()
+      stopFlags()
       for (const request of sending) request.abort()
       sending.clear()
     }
@@ -936,22 +1111,29 @@ const ProductUsage = (() => {
       batch.rows.push(entry)
       return batch.result
     }
-    async function post(s, rows, parent, retrySDK = false) {
-      if (!current(s) || parent?.aborted) return false
+    async function post(s, rows, parent, retrySDK = false, live = current) {
+      if (!live(s) || parent?.aborted) return false
       const request = new AbortController()
       const cancel = () => request.abort()
-      sending.add(request)
+      // Withdrawal and identity resets abort session traffic. The anonymous
+      // notice is never part of a session, so its decision cannot cancel it.
+      if (live === current) sending.add(request)
       parent?.addEventListener('abort', cancel, { once: true })
       let reserved = 0
       try {
         // Serialize once. A transient transport retry keeps every insert_id.
         const body = JSON.stringify({ api_key: projectKey, events: rows })
         const type = rows.length === 1 && rows[0].event_type
-        const leaving = type === 'session_backgrounded' || type === 'page_exited'
+        const leaving = type === 'session_backgrounded' || type === 'page_exited' || type === 'pilot_notice_exited'
         // Unfinished keepalive bodies share 64 KiB with Replay (up to 60 KiB).
         // Leave room for both exit rows. Protect the first visit and taps even
         // on short visits, without making bulk delivery depend on that quota.
-        if (['service_opened', 'session_started', 'control_activated', 'club_job_action'].includes(type)) {
+        // A delivery that starts while the page is hidden or unloading, such
+        // as Web Vitals or the SDK's page-end exposure batch, is cancelled
+        // with the page unless it is keepalive. It uses the same pool when it
+        // fits, else tries normally.
+        if (!leaving && (unloading || env.document?.hidden ||
+            ['service_opened', 'session_started', 'control_activated', 'club_job_action'].includes(type))) {
           const size = new TextEncoder().encode(body).byteLength
           if (priorityBytes + size <= 2048) {
             priorityBytes += size
@@ -965,17 +1147,17 @@ const ProductUsage = (() => {
         }
         let ok = false
         for (let n = 0; n < 2; n++) {
-          if (!current(s) || request.signal.aborted) return false
+          if (!live(s) || request.signal.aborted) return false
           if (n && (env.document?.hidden || s.exited || Date.now() - s.last >= 1800000)) return false
           if (n && parent && (!retrySDK || !eligible(s) ||
               screen(env.document) !== rows[0].event_properties.screen_id)) return false
           let response
-          try { response = await env.fetch(endpoints[region], options) } catch { /* transient network error */ }
+          try { response = await plainFetch(endpoints[region], options) } catch { /* transient network error */ }
           ok = response?.ok === true
-          if (ok || n || request.signal.aborted || !env.setTimeout || !current(s) ||
+          if (ok || n || request.signal.aborted || !env.setTimeout || !live(s) ||
               (response && response.status !== 429 && !(response.status >= 500))) break
           // Never replay a promotion trigger or start a retry during teardown.
-          if ((parent && !retrySDK) || env.document?.hidden || s.exited || leaving) break
+          if ((parent && !retrySDK) || env.document?.hidden || s.exited || leaving || unloading) break
           const delay = response?.status === 429 ? 30000 : 1000
           await new Promise(resolve => {
             const timer = env.setTimeout(finish, delay)
@@ -987,8 +1169,9 @@ const ProductUsage = (() => {
             request.signal.addEventListener('abort', finish, { once: true })
           })
         }
-        if (!current(s) || request.signal.aborted) return false
-        lastResponse = { uid: s.uid, ok }
+        if (!live(s) || request.signal.aborted) return false
+        // An anonymous notice run is never a participation verification.
+        if (live === current) lastResponse = { uid: s.uid, ok }
         return ok
       } catch { return false }
       finally {
@@ -997,6 +1180,372 @@ const ProductUsage = (() => {
         sending.delete(request)
       }
     }
+    // ---- Official Browser SDK autocapture ----------------------------------
+    // One SDK instance per analytics session, entirely in memory, with its own
+    // destination removed. Its plugins only generate events. Each one passes
+    // the same consent, identity, session and field checks as an app event and
+    // leaves through post(). Read it next to app events; never add them up.
+    const root = 'https://crazydann.github.io' + path
+    const pageFor = id => id === 'home' ? root : root + id
+    const interactive = 'a,button,input,select,textarea,label,summary,[role=button],[data-do],[data-g],[data-amp-default-track],.amp-default-track'
+    const privateArea = 'form,[contenteditable],input[type=password],input[type=hidden],.amp-private,[data-private],' +
+      '#membership,#member-intro,#golf-operator,#accountPanel,#participation-recovery,#consent-center' +
+      (product.privateSelector ? ',' + product.privateSelector : '')
+    const publicElement = el => typeof el?.closest === 'function' && !el.closest(privateArea)
+    // Exposure tracking has no per-element hook: the SDK watches every element
+    // that matches the allowlist. Leave private areas and their contents out.
+    const exposable = interactive.split(',').map(sel => sel + ':not(' + privateArea + '):not(:is(' + privateArea + ') *)')
+    // An exposed path that still resolves on the page to a private element is
+    // dropped as well, for an area that became private after it was watched.
+    const privatePath = p => {
+      try {
+        const el = env.document.querySelector(p)
+        return !!el && !publicElement(el)
+      } catch { return true }
+    }
+    const trackable = (type, el) => (type === 'click' || (type === 'change' && !!el?.matches?.('input,select'))) &&
+      publicElement(el) && !!el.matches?.(interactive)
+    // IDs and classes of the app's own stylesheets are layout names, not content.
+    function tokens() {
+      if (publicTokens) return publicTokens
+      const found = new Set()
+      for (const a of actions) if (a.startsWith('id:')) found.add('#' + a.slice(3))
+      const visit = rules => {
+        for (const rule of rules || []) {
+          for (const t of rule.selectorText?.match(/[.#][a-zA-Z_][\w-]*/g) || []) found.add(t)
+          if (rule.cssRules) visit(rule.cssRules)
+        }
+      }
+      for (const sheet of env.document.styleSheets || []) {
+        try { if (sheet.href?.startsWith(env.location.origin + path)) visit(sheet.cssRules) } catch {}
+      }
+      if (env.document.readyState === 'complete') publicTokens = found
+      return found
+    }
+    const standardContext = (s, view = s) => ({ tokens: tokens(), actions, page: pageFor(view.screen), pageView: view.pageView,
+      title: service + ' · ' + view.screen, origin: env.location.origin, path, hidden: privatePath })
+    // The screen that was in front when an SDK event happened. A tap that
+    // opens another screen is processed after the change, and belongs to the
+    // screen it was made on.
+    function viewAt(s, time) {
+      const views = s.views || []
+      for (let i = views.length - 1; i >= 0; i--) if (views[i].at <= time) return views[i]
+    }
+    // The SDK reports a tap some time after it happened. Note the screen at
+    // the tap itself. A screen change is only detected in a later frame.
+    function noteInput() {
+      // A page that is used again did not unload after all.
+      unloading = false
+      const s = session
+      if (!s?.views?.length || autocapture?.session !== s) return
+      const inputs = s.inputs ||= []
+      inputs.push({ at: Date.now(), view: s.views[s.views.length - 1] })
+      if (inputs.length > 32) inputs.shift()
+    }
+    function lastInput(s, time) {
+      const inputs = s.inputs || []
+      for (let i = inputs.length - 1; i >= 0; i--) if (inputs[i].at <= time) return inputs[i]
+    }
+    // Returns [screen view, event time]. A click or change keeps the time of
+    // the tap itself, so it stays before the screen that it opened.
+    function eventView(s, name, props, time) {
+      if (name === A + 'Rage Click') {
+        const begin = Date.parse(props?.[A + 'Begin Time'])
+        if (Number.isFinite(begin) && begin >= s.id && begin <= time) return [viewAt(s, begin), time]
+      }
+      const input = elementEvents.has(name) && lastInput(s, time)
+      if (!input) return [viewAt(s, time), time]
+      return [input.view, name === A + 'Element Clicked' || name === A + 'Element Changed' ? Math.max(input.at, s.id) : time]
+    }
+    // Same envelope as approved(). The property set must equal the one
+    // rebuilt by standardFields or the exposure check, field for field.
+    function approvedExtra(entry, s, expected) {
+      const { event_type: name, event_properties: props, user_id, device_id, session_id, time,
+        insert_id, event_id, app_version, library, ...unknown } = entry
+      if (!count(event_id) || event_id < 1 || event_id !== s.sequence || Object.keys(unknown).length || !uuid(insert_id) ||
+          !uuid(device_id) || device_id !== s.device || !count(session_id) || session_id !== s.id || !count(time) ||
+          time < session_id || (s.uid === guest ? user_id !== undefined : !s.email || user_id !== s.email) ||
+          app_version !== product.version || (library !== undefined && !/^amplitude-ts\/\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(library)) ||
+          !(standardEvents.has(name) || (name === '$exposure' && validSDK(name, expected)))) return false
+      const { service: productName, schema_version, display_mode, visitor_type, identity_scope, entry_type,
+        screen_id, [replayID]: link, ...fields } = props
+      if (productName !== service || schema_version !== 1 || !['browser', 'standalone'].includes(display_mode) ||
+          !['sms_link', 'unmarked'].includes(entry_type) || visitor_type !== (s.uid === guest ? 'guest' : 'member') ||
+          identity_scope !== visitor_type + (s.link ? '_linked' : '_app') || !screens.has(screen_id) ||
+          (link !== undefined && link !== s.device + '/' + s.id)) return false
+      return JSON.stringify(fields) === JSON.stringify(expected)
+    }
+    async function deliverExtra(s, name, fields, time, insertId, library, view = s) {
+      const version = revision
+      // Same ordering point as deliver(): a synchronous reset or withdrawal wins.
+      await Promise.resolve()
+      if (revision !== version || pageExited || !current(s) || !s.active || !s.screen) return false
+      const props = { service, schema_version: 1, display_mode: standalone() ? 'standalone' : 'browser',
+        screen_id: view.screen, ...fields, entry_type: s.entry, visitor_type: s.uid === guest ? 'guest' : 'member' }
+      props.identity_scope = props.visitor_type + (s.link ? '_linked' : '_app')
+      const link = replayProperty(s)
+      if (link) props[replayID] = link
+      const entry = { user_id: s.email, device_id: s.device, session_id: s.id, event_type: name, event_id: ++s.sequence,
+        time: Math.max(Math.round(time), s.id), insert_id: uuid(insertId) ? insertId : (env.crypto || globalThis.crypto).randomUUID(),
+        event_properties: props, app_version: product.version }
+      if (library) entry.library = library
+      if (!approvedExtra(entry, s, fields)) return false
+      return name === A + 'Viewport Content Updated' ? impression(s, entry) : post(s, [entry])
+    }
+    // One virtual page per reviewed screen, sent once the SDK run of this
+    // session is ready. A screen shown while it loaded keeps its own time.
+    function sendPageView(s) {
+      if (!s?.pageView || s.pageSent === s.pageView || autocapture?.session !== s || !autocapture.ready || !s.screen) return
+      s.pageSent = s.pageView
+      const fields = standardFields(pageViewed, {}, standardContext(s))
+      if (fields) void deliverExtra(s, pageViewed, fields, s.screenAt || Date.now())
+    }
+    function forward(run, event) {
+      const s = run.session
+      try {
+        const name = event?.event_type
+        if (autocapture !== run || run.stopped || pageExited || !s.active || !current(s) || !s.screen ||
+            !standardEvents.has(name) || name === pageViewed) return
+        const now = Date.now()
+        if (now - s.last >= 1800000 || now < s.last) {
+          // A tap after idle starts a new session through the reviewed path.
+          // This event belongs to neither session.
+          if (elementEvents.has(name) && !env.document.hidden) activate()
+          return
+        }
+        if (env.document.hidden && name !== webVitals) return
+        const reported = Number.isSafeInteger(event.time) && event.time >= s.id && event.time <= now ? event.time : now
+        const [view, time] = eventView(s, name, event.event_properties, reported)
+        if (!view) return
+        const fields = standardFields(name, event.event_properties, standardContext(s, view))
+        if (!fields) return
+        if (name === A + 'Element Clicked' || name === A + 'Element Changed') s.last = now
+        void deliverExtra(s, name, fields, time, event.insert_id,
+          typeof event.library === 'string' ? event.library : undefined, view)
+      } catch {}
+    }
+    function teardown(run) {
+      if (!run || run.stopped) return
+      run.stopped = true
+      run.ready = false
+      const sdk = run.sdk
+      if (!sdk) return
+      try { sdk.setOptOut(true) } catch {}
+      for (const name of run.plugins.splice(0)) {
+        try { sdk.remove(name)?.promise?.catch(() => {}) } catch {}
+      }
+    }
+    function stopAutocapture() {
+      const run = autocapture
+      autocapture = null
+      teardown(run)
+    }
+    async function syncAutocapture(s) {
+      if (!product.autocapture || s.autocaptureOff || autocapture?.session === s || pageExited || !current(s) ||
+          env.document?.hidden || (!env.ProductAnalytics && typeof env.document?.createElement !== 'function')) return
+      stopAutocapture()
+      const run = { session: s, plugins: [] }
+      autocapture = run
+      const live = () => autocapture === run && !run.stopped && !pageExited && current(s) && !s.autocaptureOff
+      try {
+        const lib = await (analyticsScript ??= loadModule('analytics.js', 'ProductAnalytics'))
+        if (!live()) return teardown(run)
+        const sdk = lib.createInstance()
+        run.sdk = sdk
+        await sdk.init(projectKey, undefined, {
+          instanceName: service + '-autocapture-' + s.id, serverZone: region,
+          deviceId: s.device, sessionId: s.id, sessionTimeout: 1800000, appVersion: product.version,
+          identityStorage: 'none', storageProvider: new lib.MemoryStorage(), cookieOptions: { upgrade: false },
+          offline: lib.OfflineDisabled, autocapture: false, fetchRemoteConfig: false, logLevel: 0,
+          trackingOptions: { ipAddress: false, language: false, platform: false },
+          transportProvider: { send: async () => null },
+        }).promise
+        if (!live()) return teardown(run)
+        // Replace the SDK transport with the reviewed sender before any plugin starts.
+        await sdk.remove('amplitude').promise
+        await sdk.add({ name: 'product-delivery', type: 'destination', setup: async () => undefined,
+          execute: async event => { forward(run, event); return { event, code: 200, message: 'forwarded' } } }).promise
+        const plugins = [
+          lib.autocapturePlugin({ cssSelectorAllowlist: exposable, shouldTrackEventResolver: trackable,
+            visualTaggingOptions: { enabled: false }, viewportContentUpdated: { enabled: true } }),
+          lib.frustrationPlugin({ shouldTrackEventResolver: (type, el) => publicElement(el),
+            rageClicks: true, deadClicks: true, errorClicks: true, thrashedCursor: true }),
+          lib.webVitalsPlugin(),
+          lib.networkCapturePlugin({ captureRules: [{ hosts: ['*'], statusCodeRange: '0,400-599' }] }),
+          lib.performancePlugin({ mainThreadBlock: true }),
+        ]
+        for (const plugin of plugins) {
+          if (!live()) return teardown(run)
+          const before = env.fetch
+          await sdk.add(plugin).promise
+          run.plugins.push(plugin.name)
+          if (env.fetch !== before && typeof before === 'function') wrappedFetch = { by: env.fetch, under: before }
+        }
+        if (!live()) return teardown(run)
+        run.ready = true
+        sendPageView(s)
+      } catch {
+        teardown(run)
+        if (autocapture === run) autocapture = null
+        if (!env.ProductAnalytics) analyticsScript = null
+      }
+    }
+    // ---- Feature flags ------------------------------------------------------
+    // The official Experiment client with in-memory caches. It evaluates only
+    // reviewed flag keys with the existing assignment ID, never the email, and
+    // never tracks by itself. $exposure leaves through the reviewed sender.
+    function stopFlags() {
+      const run = flagRun
+      flagRun = null
+      if (!run) return
+      run.controller.abort()
+      try { run.client?.stop() } catch {}
+    }
+    async function syncFlags(s) {
+      if (!product.flags?.size || flagRun?.session === s) return
+      stopFlags()
+      if (pageExited || !current(s) || !(permission(s.uid) & ENGAGE) || region !== 'US' ||
+          (!env.ProductFlags && typeof env.document?.createElement !== 'function')) return
+      const run = { session: s, controller: new AbortController(), exposed: new Set() }
+      flagRun = run
+      const live = () => flagRun === run && !run.controller.signal.aborted && current(s) && !!(permission(s.uid) & ENGAGE)
+      try {
+        const [lib, id] = await Promise.all([
+          flagsScript ??= loadModule('flags.js', 'ProductFlags'),
+          s.uid === guest ? undefined : s.pseudonym ??= userId(s.uid, env.crypto || globalThis.crypto, s.scope),
+        ])
+        if (!live()) return
+        run.client = lib.start(projectKey, { serverZone: region, live, fetch: plainFetch,
+          user: { device_id: s.device, ...(id && { user_id: id }) }, flagKeys: [...product.flags] })
+        await run.client.ready
+        if (!live()) return
+        run.ready = true
+        if (flagValue('pilot-autocapture-stop') === 'on') {
+          s.autocaptureOff = true
+          stopAutocapture()
+        }
+      } catch {
+        if (flagRun === run) stopFlags()
+        if (!env.ProductFlags) flagsScript = null
+      }
+    }
+    function flagValue(key) {
+      const run = flagRun, s = session
+      if (!run?.ready || run.session !== s || !product.flags?.has(key) || !current(s) || !(permission(s.uid) & ENGAGE)) return
+      const variant = run.client.variant(key)
+      if (!variant || !experimentKey(variant.value)) return
+      if (!variant.fallback && !run.exposed.has(key) && s.screen) {
+        run.exposed.add(key)
+        const fields = { flag_key: key, variant: variant.value }
+        if (experimentKey(variant.experiment)) fields.experiment_key = variant.experiment
+        void deliverExtra(s, '$exposure', fields, Date.now())
+      }
+      return variant.value
+    }
+    // ---- Anonymous first-visit notice ---------------------------------------
+    // Before a guest decides, the notice steps are counted under a random ID
+    // created in memory for this page only. No user ID, device detail, stored
+    // ID or later participation is linked to it. A browser that declined or
+    // withdrew, and every member, is never measured here.
+    const noticeChoices = ['all', 'terms', 'stats', 'replay', 'engage', 'marketing', 'link', 'age', 'overseas']
+    const noticeOptions = {
+      pilot_notice_viewed: {},
+      pilot_notice_choice_changed: { choice_id: noticeChoices, checked: [true, false] },
+      pilot_notice_blocked_tap: { missing_count: [1, 2, 3, 4, 5, 6, 7, 8] },
+      pilot_notice_decided: { decision: ['accepted', 'declined'] },
+      pilot_notice_exited: { page_state: ['hidden', 'cached', 'unloaded'] },
+    }
+    function declinedHere() {
+      try { return !!env.localStorage.getItem(declined(here)) } catch { return true }
+    }
+    function noticeLive(n, final) {
+      return !!n && n === notice && !n.closed && configured && !participationIssue() && online() &&
+        account() === guest && !declinedHere() && (final || (permission(guest) !== pilot &&
+          !!n.dialog.open && n.dialog.isConnected !== false && !env.document.hidden))
+    }
+    const noticePage = n => standardFields(pageViewed, {}, { tokens: new Set(), actions, page: root + 'pilot_notice',
+      pageView: n.pageView, title: service + ' · pilot_notice', origin: 'https://crazydann.github.io', path })
+    function approvedNotice(entry, n) {
+      const { event_type: name, event_properties: props, device_id, session_id, time, insert_id, event_id,
+        app_version, ...unknown } = entry
+      if (Object.keys(unknown).length || !uuid(device_id) || device_id !== n.device || !count(session_id) ||
+          session_id !== n.id || !count(event_id) || event_id !== n.sequence || !count(time) || time < session_id ||
+          !uuid(insert_id) || app_version !== product.version) return false
+      const { service: productName, schema_version, display_mode, screen_id, entry_type, visitor_type,
+        identity_scope, ...fields } = props
+      if (productName !== service || schema_version !== 1 || !['browser', 'standalone'].includes(display_mode) ||
+          screen_id !== 'pilot_notice' || !['sms_link', 'unmarked'].includes(entry_type) ||
+          visitor_type !== 'anonymous' || identity_scope !== 'anonymous') return false
+      if (name === pageViewed) return JSON.stringify(fields) === JSON.stringify(noticePage(n))
+      const options = noticeOptions[name]
+      return !!options && Object.keys(fields).length === Object.keys(options).length &&
+        Object.entries(fields).every(([k, v]) => Object.hasOwn(options, k) && options[k].includes(v))
+    }
+    function noticeSend(name, options = {}, final = false) {
+      const n = notice
+      if (!noticeLive(n, final)) return false
+      const props = { service, schema_version: 1, display_mode: standalone() ? 'standalone' : 'browser',
+        screen_id: 'pilot_notice', entry_type: n.entry, visitor_type: 'anonymous', identity_scope: 'anonymous', ...options }
+      const entry = { device_id: n.device, session_id: n.id, event_type: name, event_id: ++n.sequence,
+        time: Math.max(Date.now(), n.id), insert_id: (env.crypto || globalThis.crypto).randomUUID(),
+        event_properties: props, app_version: product.version }
+      n.last = entry.time
+      if (!approvedNotice(entry, n)) return false
+      // Never aborted by the participation that the decision itself starts.
+      return post(n, [entry], undefined, false, m => m === notice && noticeLive(m, final))
+    }
+    function noticeShown() {
+      const n = notice
+      if (!n || n.seen || !noticeLive(n)) return
+      n.seen = true
+      noticeSend('pilot_notice_viewed')
+      noticeSend(pageViewed, noticePage(n))
+    }
+    function noticeExit(e) {
+      const n = notice
+      if (!n || n.closed || !n.seen) return
+      if (e.type === 'pagehide') {
+        if (n.gone) return
+        n.gone = true
+        noticeSend('pilot_notice_exited', { page_state: e.persisted ? 'cached' : 'unloaded' }, true)
+      } else if (!n.hidden) {
+        n.hidden = true
+        noticeSend('pilot_notice_exited', { page_state: 'hidden' }, true)
+      }
+    }
+    function noticeReturn() {
+      if (!notice) return
+      notice.hidden = notice.gone = false
+      noticeShown()
+    }
+    const noticeApi = Object.freeze({
+      start(dialog) {
+        if (!dialog || !configured || participationIssue() || account() !== guest || declinedHere() ||
+            permission(guest) === pilot) return
+        const webCrypto = env.crypto || globalThis.crypto
+        if (!notice || notice.decided) {
+          const loc = env.location
+          notice = { device: webCrypto.randomUUID(), id: Date.now(), sequence: 0, pageView: webCrypto.randomUUID(),
+            // Read the public launch route without consuming it.
+            entry: loc.search === '?via=sms' && !loc.hash && [path, path + 'index.html'].includes(loc.pathname) ? 'sms_link' : 'unmarked' }
+        } else if (notice.dialog === dialog && !notice.closed) return
+        Object.assign(notice, { dialog, closed: false, seen: false, hidden: false, gone: false })
+        noticeShown()
+      },
+      choice(id, checked) {
+        if (noticeChoices.includes(id) && typeof checked === 'boolean') noticeSend('pilot_notice_choice_changed', { choice_id: id, checked })
+      },
+      blocked(missing) {
+        if (Number.isSafeInteger(missing) && missing >= 1 && missing <= 8) noticeSend('pilot_notice_blocked_tap', { missing_count: missing })
+      },
+      decide(decision) {
+        const n = notice
+        if (!n || n.closed || !['accepted', 'declined'].includes(decision)) return
+        noticeSend('pilot_notice_decided', { decision }, true)
+        n.closed = n.decided = true
+      },
+      stop() { if (notice) notice.closed = true },
+    })
     let pilotView, surveySource
     const record = (name, detail) => deliver(name, detail)
     async function deliver(name, detail, native) {
@@ -1158,8 +1707,14 @@ const ProductUsage = (() => {
           const first = !s.screen
           s.screen = id
           s.depth = 0
+          s.pageView = (env.crypto || globalThis.crypto).randomUUID()
+          s.screenAt = Date.now()
+          const views = s.views ||= []
+          views.push({ screen: id, pageView: s.pageView, at: s.screenAt })
+          if (views.length > 16) views.shift()
           void usage.record('screen_viewed')
           if (first) void usage.record('performance_measured', { metric_id: 'first_screen', duration_band: duration(s) })
+          sendPageView(s)
         }
         resetPanelDepth(s)
         if (screens.has(id)) views?.sync(id, refreshViews)
@@ -1225,7 +1780,7 @@ const ProductUsage = (() => {
           s.background = false
           void usage.record('session_resumed')
         }
-        if (env.document) { observeView(); void syncReplay(s) }
+        if (env.document) { observeView(); void syncReplay(s); void syncAutocapture(s); void syncFlags(s) }
       } catch { reset() }
     }
     function interaction(e, target) {
@@ -1260,10 +1815,13 @@ const ProductUsage = (() => {
       marketingEnabled: () => !!(permission(account()) & MARKETING),
       experimentNeedsReload: () => webRetired && !!(permission(account()) & ENGAGE),
       choice, bindConsentCloud, setConsent, setReplay, activate, clearGuest, record, keyboardActivation, pointerActivation, onMemberGuideView, memberGuideSession,
+      notice: noticeApi, flag: flagValue,
       reset() { forgetVerification(); lastSync = null; reset() } }
     if (configured && env.document) {
       env.document.addEventListener('click', interaction, true)
       env.document.addEventListener('change', interaction, true)
+      env.document.addEventListener('click', noteInput, true)
+      env.document.addEventListener('change', noteInput, true)
       env.document.addEventListener('scroll', scrollView, { capture: true, passive: true })
       env.addEventListener('resize', refreshVisibility)
       env.visualViewport?.addEventListener?.('resize', refreshVisibility)
@@ -1339,9 +1897,13 @@ const ProductUsage = (() => {
           void usage.record('session_backgrounded', status)
         }
       }
+      // The SDK sends its page-end exposure batch from its own beforeunload
+      // listener, added after this one. Mark the page first.
+      env.addEventListener('beforeunload', () => { unloading = true }, true)
       env.addEventListener('pagehide', e => {
         pageExited = true
         pilotStart = null
+        noticeExit(e)
         finishView(e)
         // A live SDK still needs its own pagehide listener to flush. Invalidate
         // pending loads and configuration requests before they can start a
@@ -1351,6 +1913,8 @@ const ProductUsage = (() => {
       })
       function resumeView() {
         pageExited = false
+        unloading = false
+        noticeReturn()
         if (lastSync?.failed && !env.document.hidden) lastSync = null
         if (session) session.exited = false
         activate()
@@ -1358,6 +1922,7 @@ const ProductUsage = (() => {
       env.addEventListener('pageshow', resumeView)
       env.document.addEventListener('visibilitychange', e => {
         if (env.document.hidden) {
+          noticeExit(e)
           finishView(e)
           cancelGuideView()
           experience?.sdk?.visible(false)
@@ -1368,7 +1933,7 @@ const ProductUsage = (() => {
     }
     return usage
   }
-  return { create, userId }
+  return { create, userId, standardFields }
 })()
 if (typeof window !== 'undefined') window.ProductUsage = ProductUsage
 if (typeof module !== 'undefined') module.exports = ProductUsage

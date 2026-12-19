@@ -33,6 +33,24 @@ test('Wave source follows live definitions, public heatmap keys and funnel event
   assert.doesNotMatch(JSON.stringify(source), /[a-f0-9]{32}|@[^ ]+\.[a-z]+|AIza[A-Za-z0-9_-]+/)
 })
 
+test('Wave lists automatic SDK signals, the anonymous notice and flags apart from app events', () => {
+  const source = waveSource()
+  const { automatic } = require('../analytics/events.json')
+  const names = source.events.map(e => e.name)
+  assert.deepEqual(source.sdk_signals.autocapture.map(e => e.name), automatic.standard.map(e => e.name))
+  for (const { name, fields } of source.sdk_signals.autocapture) {
+    assert.match(name, /^\[Amplitude\] /)
+    assert.ok(!names.includes(name), name)
+    assert.ok(fields.length && fields.every(f => f.startsWith('[Amplitude] ')), name)
+  }
+  const notice = source.anonymous_notice.events.map(e => e.name)
+  assert.deepEqual(notice, automatic.notice.map(e => e.name))
+  for (const name of source.anonymous_notice.funnel) assert.ok(notice.includes(name), name)
+  assert.ok(!Object.values(source.funnels).flat().some(name => notice.includes(name)))
+  assert.ok(source.sdk_signals.flags.includes('pilot-autocapture-stop'))
+  assert.ok(source.interpretation.some(line => line.includes('anonymous') && line.includes('동의율')))
+})
+
 test('Wave limits property values to the per-event adapter contract', () => {
   const source = waveSource()
   const options = name => source.events.find(e => e.name === name).options

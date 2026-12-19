@@ -655,12 +655,12 @@
     },
     "vendor/amplitude/client.js": {
       "listener:click": {
-        "count": 1,
-        "exclude": "공통 위임 리스너 자체는 조작이 아님. 허용한 control_activated는 capture.py로 확인"
+        "count": 2,
+        "exclude": "공통 위임 리스너와 SDK 클릭의 화면·시각을 맞추는 입력 기록 리스너. 리스너 자체는 조작이 아님. control_activated와 [Amplitude] Element Clicked는 capture.py로 확인"
       },
       "listener:change": {
-        "count": 1,
-        "exclude": "공통 위임 리스너 자체는 조작이 아님. 허용한 control_activated는 capture.py로 확인"
+        "count": 2,
+        "exclude": "공통 위임 리스너와 SDK 변경의 화면·시각을 맞추는 입력 기록 리스너. 리스너 자체는 조작이 아님. control_activated와 [Amplitude] Element Changed는 capture.py로 확인"
       }
     },
     "assets/member-view.js": {
@@ -722,19 +722,19 @@
     "vendor/amplitude/consent.js": {
       "data:choice": {
         "count": 2,
-        "exclude": "참여 목적별 체크와 일괄 선택은 참여 화면 안에서만 처리"
+        "exclude": "참여 목적별 체크와 일괄 선택은 첫 방문 비회원에 한해 앱 이벤트가 아닌 익명 안내 측정 pilot_notice_choice_changed로 항목과 선택 여부만 남김"
       },
       "data:consent": {
         "count": 5,
-        "exclude": "약관·연령·국외 이전 확인과 참여 설정 조작은 분석에서 제외"
+        "exclude": "약관·연령·국외 이전 확인은 첫 방문 비회원에 한해 익명 안내 측정으로 항목과 선택 여부만 남기고 참여 설정의 다른 조작은 제외"
       },
       "handler:change": {
         "count": 1,
-        "exclude": "선택 변경과 확인란 입력은 동의 절차 안에서만 처리"
+        "exclude": "확인란 변경은 첫 방문 비회원의 익명 안내 측정으로만 남기며 입력값과 회원 선택은 보내지 않음"
       },
       "handler:click": {
         "count": 4,
-        "exclude": "참여, 거절, 철회, 다시 보기와 닫기는 전송하지 않음"
+        "exclude": "참여·거절은 첫 방문 비회원의 익명 안내 측정 pilot_notice_decided로만 남기고 철회, 다시 보기와 닫기는 전송하지 않음"
       },
       "unkeyed:a": {
         "count": 2,
@@ -751,9 +751,17 @@
       "handler:keydown": {
         "count": 1,
         "exclude": "키보드로 참여 화면의 닫기 동작을 제어하며 입력은 전송하지 않음"
+      },
+      "listener:pointerdown": {
+        "count": 1,
+        "exclude": "비활성 참여 버튼을 누르면 미선택 항목 수만 익명 안내 측정 pilot_notice_blocked_tap에 남기고 위치와 항목은 제외"
       }
     },
     "vendor/amplitude/privacy.html": {
+      "route:notice-count": {
+        "count": 1,
+        "exclude": "참여 안내 익명 집계 설명 열람은 제외"
+      },
       "route:options": {
         "count": 1,
         "exclude": "분석 항목 설명 열람은 제외"

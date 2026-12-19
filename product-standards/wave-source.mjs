@@ -77,6 +77,17 @@ export function waveSource() {
       guide_prefix: '[Guides-Surveys] ',
       guide_trigger: product.marketingEvent,
       survey_delivery: 'survey_response_delivery',
+      // Official Browser SDK autocapture, rebuilt field by field before HTTP V2.
+      autocapture: registry.automatic.standard.map(({ name, trigger, fields }) => ({ name, trigger, fields })),
+      autocapture_excluded: registry.automatic.excluded_fields,
+      flags: [...(product.flags || [])].sort(),
+    },
+    // Steps through the first-visit notice before any decision. A random page
+    // ID only. Never joined to the participation that follows.
+    anonymous_notice: {
+      events: registry.automatic.notice.map(({ name, trigger, properties, guard }) => ({ name, trigger, properties, guard })),
+      funnel: ['pilot_notice_viewed', 'pilot_notice_choice_changed', 'pilot_notice_decided'],
+      scope: '같은 페이지의 임시 번호 안에서 안내가 열린 뒤 결정까지 간 비율이다. 회원과 거절·철회한 브라우저는 빠지고 참여 후 세션과 잇지 않는다.',
     },
     funnels: Object.fromEntries(Object.entries(paths).map(([key,[events]]) => [key, events])),
     funnel_scope: Object.fromEntries(Object.entries(paths).map(([key,[,scope]]) => [key, scope])),
@@ -100,6 +111,8 @@ export function waveSource() {
       'G&S의 guide_trigger는 표시 기회다. [Guides-Surveys] Guide Viewed와 Survey Viewed를 실제 표시 기준으로 삼고 Survey Submitted와 Survey Completed, 닫기를 구분한다. 게시 여부와 권한을 먼저 확인한다.',
       'survey_response_delivery는 허용된 응답 요청의 HTTP 성공·실패다. 설문별 키가 없으므로 특정 캠페인의 응답 저장률이나 개별 제출의 처리 결과로 해석하지 않는다.',
       '주간 리플레이 점검은 한국 시간 월요일 시작으로 세션 시작 후 첫 30분을 비교한다. 매주 마지막 30분 안의 시작, 주소 제한, 연결 오류와 순서 미확인, 알려진 회원 리허설을 제외한다. 로컬 점검과 전체 기간 표의 분모는 다르다.',
+      'screen_id=pilot_notice와 visitor_type=anonymous는 참여 결정 전 익명 안내다. device_id는 페이지마다 새로 만든 임시 값이라 사람·기기 수가 아니다. 거절·철회한 브라우저와 회원은 측정하지 않으므로 전체 방문자의 동의율이 아니라 측정된 안내 열림 중 결정 비율로만 해석한다. 참여 후 세션과 연결하지 않는다.',
+      '[Amplitude]로 시작하는 표준 이벤트는 공식 SDK 자동 수집이다. Element Clicked는 control_activated와 같은 탭을 함께 기록할 수 있으므로 합산하지 않는다. Page URL은 화면별 가상 주소다. Rage·Dead·Error Click과 Network Request, Main Thread Block, Web Vitals로 마찰과 품질을 보고 control_activated·완료 이벤트로 결과를 확인한다.',
       '관측된 공백과 실제 장애를 구분한다. 근거가 부족하면 추가 점검을 제안한다. 근거가 충분하면 가설, 변경안, 성공 및 부작용 지표와 중단 조건을 제시한다. 개인정보와 원문은 출력하지 않는다.'
     ],
   }

@@ -13,14 +13,25 @@ const member = 'demoSharedMember01'
 const email = 'verified+member@example.test'
 const retryKey = service + '.analytics.retry.v1'
 
-function browser() {
+function browser(beforeDigest) {
   const map = new Map()
   const local = { getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, v), removeItem: k => map.delete(k) }
-  const bodies = []
+  const bodies = [], checks = []
+  const webCrypto = {
+    randomUUID: () => crypto.randomUUID(),
+    subtle: {
+      digest(...args) {
+        const pending = Promise.resolve(beforeDigest?.()).then(() => crypto.subtle.digest(...args))
+        checks.push(pending)
+        return pending
+      },
+    },
+  }
   let status = 503
   // One page of the app on this browser's storage. Every page shares the network.
-  function page(uid) {
+  function page(uid, address = email) {
     const env = {
+      crypto: webCrypto,
       localStorage: local, sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
       location: { origin: 'https://crazydann.github.io', pathname: golf ? '/golfer_maker/' : '/baro-align/' },
       navigator: { onLine: true },
@@ -32,11 +43,15 @@ function browser() {
       },
     }
     if (golf && uid) local.setItem('gm-session', uid)
-    const client = portfolio.create(project, () => uid, env, () => !uid, id => id === member ? email : null)
-    return { client, send: name => client.record(name || 'client_error_observed') }
+    const client = portfolio.create(project, () => uid, env, () => !uid, id => id === member ? address : null)
+    return { client, env, send: name => client.record(name || 'client_error_observed') }
   }
   return {
-    map, bodies, page,
+    map, bodies, page, webCrypto,
+    async drain() {
+      await Promise.all(checks)
+      await new Promise(resolve => setImmediate(resolve))
+    },
     set status(value) { status = value },
     stored: () => JSON.parse(map.get(retryKey) || 'null'),
     delivered: () => bodies.filter(b => b.status === 200).flatMap(b => b.events),
@@ -78,16 +93,100 @@ test('a member row is kept without the email and carries it again only for the s
   first.client.activate()
   b.status = 0
   assert.equal(await first.send(), false)
+  await b.drain() // Finish all of this page's concurrent writes before closing it.
   assert.ok(b.stored().rows.length >= 1)
   assert.ok(!b.map.get(retryKey).includes(email))
+  assert.ok(!b.map.get(retryKey).includes(member))
   b.status = 200
   now += 60000
   const next = b.page(member)
   next.client.activate()
-  await new Promise(resolve => setImmediate(resolve))
+  await b.drain()
   const resent = b.delivered().filter(e => e.event_type === 'client_error_observed')
   assert.equal(resent.length, 1)
   assert.equal(resent[0].user_id, email)
+})
+
+test('a changed verified address, receipt revision or legacy queue cannot attach old events to a new session', async t => {
+  let now = 1700000000000
+  t.mock.method(Date, 'now', () => now)
+  for (const change of ['address', 'revision', 'legacy']) {
+    const b = browser(), first = b.page(member)
+    assert.ok(first.client.setConsent(true))
+    first.client.activate()
+    assert.equal(await first.send(), false)
+    await b.drain()
+    const ids = b.stored().rows.map(row => row.insert_id)
+    assert.ok(ids.length)
+    const receipt = 'portfolio.choice.v3.' + member
+    const grant = JSON.parse(b.map.get(receipt))
+    if (change === 'revision') b.map.set(receipt, JSON.stringify({ ...grant, revision: grant.revision + 1 }))
+    if (change === 'legacy') b.map.set(retryKey, JSON.stringify({ ...b.stored(), owner: 'member:' + member + ':' + now }))
+    b.status = 200
+    now += 60000
+    const address = change === 'address' ? 'changed@example.test' : email
+    const next = b.page(member, address)
+    next.client.activate()
+    await b.drain()
+    assert.ok(b.delivered().some(row => row.user_id === address))
+    assert.ok(!b.delivered().some(row => ids.includes(row.insert_id)), change)
+    assert.equal(b.stored(), null)
+  }
+})
+
+for (const change of ['offline', 'replacement']) {
+  test('queue ownership check interrupted by ' + change + ' preserves the waiting batch', async t => {
+    t.mock.method(Date, 'now', () => 1700000000000)
+    let pause, release, started
+    const waiting = new Promise(resolve => { release = resolve })
+    const checking = new Promise(resolve => { started = resolve })
+    const b = browser(() => { if (pause) { started(); return waiting } })
+    const first = b.page(member)
+    assert.ok(first.client.setConsent(true))
+    first.client.activate()
+    assert.equal(await first.send(), false)
+    await b.drain()
+    const saved = b.stored()
+    assert.ok(saved.rows.length)
+    b.status = 200
+    pause = true
+    const next = b.page(member)
+    next.client.activate()
+    await checking
+    if (change === 'offline') next.env.navigator.onLine = false
+    else {
+      saved.rows = saved.rows.slice(-1)
+      saved.rows[0].insert_id = crypto.randomUUID()
+      b.map.set(retryKey, JSON.stringify(saved))
+    }
+    release()
+    await b.drain()
+    assert.deepEqual(b.stored(), saved)
+    b.page(member).client.activate()
+    await b.drain()
+    const ids = saved.rows.map(row => row.insert_id)
+    assert.deepEqual(b.delivered().filter(row => ids.includes(row.insert_id)).map(row => row.insert_id), ids)
+    assert.equal(b.stored(), null)
+  })
+}
+
+test('withdrawing during a pending queue check cannot resurrect failed rows', async t => {
+  t.mock.method(Date, 'now', () => 1700000000000)
+  let release, started
+  const waiting = new Promise(resolve => { release = resolve })
+  const checking = new Promise(resolve => { started = resolve })
+  const b = browser(() => { started(); return waiting })
+  const first = b.page(member)
+  assert.ok(first.client.setConsent(true))
+  first.client.activate()
+  const send = first.send()
+  await checking
+  assert.ok(first.client.setConsent(false))
+  assert.ok(first.client.setConsent(true)) // Same UID and local millisecond.
+  release()
+  await send
+  await b.drain()
+  assert.equal(b.stored(), null)
 })
 
 test('refusal, a new participation, a non-transient answer and age drop the waiting rows', async t => {
@@ -139,7 +238,7 @@ function flaky(b, uid, drop) {
     localStorage: { getItem: k => b.map.get(k) ?? null, setItem: (k, v) => b.map.set(k, v), removeItem: k => b.map.delete(k) },
     sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     location: { origin: 'https://crazydann.github.io', pathname: golf ? '/golfer_maker/' : '/baro-align/' },
-    navigator: nav, Event,
+    navigator: nav, Event, crypto: b.webCrypto,
     addEventListener: target.addEventListener.bind(target), dispatchEvent: target.dispatchEvent.bind(target),
     setTimeout: (fn, ms) => ms <= 30000 ? setTimeout(fn, 5) : 0, clearTimeout: id => clearTimeout(id),
     fetch: async (_, request) => {
@@ -161,15 +260,18 @@ test('a row in flight when the connection drops is kept for the same participati
   t.mock.method(Date, 'now', () => now)
   for (const [uid, when] of [[undefined, 'before'], [undefined, 'waiting'], [member, 'before'], [member, 'waiting']]) {
     const b = browser()
-    let page
-    // The browser reports offline as the request fails, or during the retry wait.
+    let page, dropped
+    const offline = new Promise(resolve => { dropped = () => { page.offline(); resolve() } })
+    // Wait for the actual disconnect, then all asynchronous ownership checks.
     page = flaky(b, uid, async () => {
-      if (when === 'before') page.offline()
-      else setTimeout(page.offline, 1)
+      if (when === 'before') dropped()
+      else setTimeout(dropped, 1)
     })
     assert.ok(page.client.setConsent(true))
     page.client.activate()
-    await settle()
+    await offline
+    await settle() // Allow the 5ms retry wait to finish before checking the writes.
+    await b.drain()
     const inFlight = b.bodies.flatMap(body => body.events.map(e => e.insert_id))
     assert.ok(inFlight.length >= 1, when)
     // Nothing is recorded while offline.
@@ -182,7 +284,7 @@ test('a row in flight when the connection drops is kept for the same participati
     now += 60000
     const next = b.page(uid)
     next.client.activate()
-    await settle()
+    await b.drain()
     for (const id of inFlight) assert.equal(b.delivered().filter(e => e.insert_id === id).length, 1, when)
     if (uid) assert.ok(b.delivered().every(e => e.user_id === email))
     assert.equal(b.stored(), null)

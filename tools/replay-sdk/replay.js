@@ -17,6 +17,7 @@ function stop(match) {
   if (!run || (match && (run.deviceId !== match.deviceId || run.sessionId !== match.sessionId))) return
   current = null
   run.controller.abort()
+  run.pendingInteractions = null
   try { run.sdk.shutdown() } catch { /* Pending init might not have a recorder yet. */ }
   try {
     localStorage.removeItem(run.startKey)
@@ -28,7 +29,36 @@ function properties() {
   const run = current
   if (!run) return {}
   if (!run.live()) { stop(); return {} }
-  return run.id ? { [property]: run.id } : {}
+  // The notice recorder already has an SDK ID while the server may still
+  // deny recording. Do not attach that provisional ID to HTTP events.
+  return run.id && !run.held ? { [property]: run.id } : {}
+}
+
+// Called only after this recorder's replay_started has been emitted. Taps
+// during adoption were sanitized on their original page. A rejected policy,
+// page change to an unsafe route or replaced recorder discards the queue.
+function releaseInteractions(id) {
+  const run = current
+  if (!run?.pendingInteractions || run.held || run.id !== id || !run.live()) return
+  const pending = run.pendingInteractions
+  run.pendingInteractions = null
+  for (const { url, headers, clean } of pending) {
+    void run.upload(url, headers, clean, false).catch(() => {})
+  }
+}
+
+// The SDK saw a successful in-memory write, so it cannot retry the network
+// leg of this batch. Match the live sender's two-attempt limit here.
+async function uploadHeld(run, item) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt) await new Promise(resolve => setTimeout(resolve, 350))
+    if (current !== run || !run.live()) return false
+    let response
+    try { response = await run.upload(item.url, item.headers, item.clean, false) } catch { continue }
+    if (response.ok) return true
+    if (response.status < 500 && response.status !== 429) return false
+  }
+  return false
 }
 
 // Participation continues a first-visit notice's session. Its recording,
@@ -37,11 +67,13 @@ function properties() {
 // recording under the policy just read, or reads it again if there is none.
 async function adopt(run, scope) {
   Object.assign(run.scope, scope)
+  run.pendingInteractions = []
   const ready = await run.ready
   if (!ready || current !== run || !run.live()) {
     if (current === run) stop()
     return false
   }
+  run.sdk.syncPage?.()
   let policy
   try { policy = await run.policy() } catch { /* Unreadable policy: record anew. */ }
   if (current !== run || !run.live()) {
@@ -52,18 +84,23 @@ async function adopt(run, scope) {
     stop()
     return { policy }
   }
-  const queue = run.held || []
-  run.held = null
-  for (const item of queue) {
+  // Keep new frame batches behind the first snapshot while it retries.
+  // No mutation-only recording or success signal if that snapshot is lost.
+  for (const item of run.held) {
+    const accepted = await uploadHeld(run, item)
     if (current !== run || !run.live()) return false
-    let response
-    try { response = await run.upload(item.url, item.headers, item.clean, false) } catch { /* Lost packet. */ }
-    if (response?.ok && item.snapshot && !run.sent && current === run && run.live()) {
+    if (item.snapshot && !run.sent) {
+      if (!accepted) {
+        stop()
+        return false
+      }
+      run.held = null
       run.sent = true
       try { run.scope.snapshotSent?.() } catch { /* Observability must not trigger a second upload. */ }
     }
   }
   if (current !== run || !run.live()) return false
+  run.held = null
   // The SDK still buffers the notice's latest changes until a later change
   // or the page hides. Send them with the joining, as it does on blur.
   try { run.sdk.sendEvents?.(run.sessionId) } catch { /* The next change sends them. */ }
@@ -95,7 +132,7 @@ async function start({ projectKey, deviceId, sessionId, allowed, screen, snapsho
   }
   if (!live()) return false
   const run = current = { controller, live, sdk, startKey, configKey, deviceId, sessionId, scope,
-    held: hold ? [] : null, heldBytes: 0 }
+    held: hold ? [] : null, heldBytes: 0, pendingInteractions: hold ? null : [] }
   let layout
 
   const expected = 'https://sr-client-cfg.amplitude.com/config/' + encodeURIComponent(projectKey) + '?config_group=browser'
@@ -161,13 +198,13 @@ async function start({ projectKey, deviceId, sessionId, allowed, screen, snapsho
     if (interaction && (!layout.heatmaps || !run.id || !sdk.recordCancelCallback ||
         sdk.getSendDecision(sessionId) !== 'send')) return new Response(null, { status: 204 })
     // A held notice recording has no heatmap: its taps belong to no screen.
-    if (run.held && (interaction || scroll)) return new Response(null, { status: 204 })
+    if (interaction && run.held && !run.pendingInteractions) return new Response(null, { status: 204 })
     const packet = {}
     const clean = interaction ? cleanInteraction(body, layout, scroll) : cleanPacket(body, layout, packet)
     if (!clean) return new Response(null, { status: 204 })
     const safeHeaders = new Headers(headers)
     safeHeaders.delete('X-Client-Url')
-    if (run.held) {
+    if (!interaction && run.held) {
       // Before participation nothing leaves the page. Keep the cleaned packet
       // in memory, within a bound, and report it as accepted to the SDK.
       run.heldBytes += clean.length
@@ -182,6 +219,12 @@ async function start({ projectKey, deviceId, sessionId, allowed, screen, snapsho
       const pages = interaction ? new Set(JSON.parse(clean).events.map(e => e.pageUrl)) : new Set([pageFor(scope.screen?.())])
       const [page] = pages
       if (pages.size === 1 && page !== 'about:blank') safeHeaders.set('X-Client-Url', page)
+    }
+    if (interaction && run.pendingInteractions) {
+      // Only consented public views can reach here. Use a bounded in-memory
+      // queue while the same policy and recording are being confirmed.
+      if (run.pendingInteractions.length < 64) run.pendingInteractions.push({ url, headers: safeHeaders, clean })
+      return new Response(null, { status: 204 })
     }
     // Restoring the public stylesheet can take a previously small snapshot
     // over the browser's keepalive limit. Check the final payload size.
@@ -274,4 +317,4 @@ function syncPage() {
 // Text a replay of this page would hide, under the project's last-read settings.
 const hidden = el => textHidden(el, projectPrivacy)
 
-window.ProductReplay = Object.freeze({ start, stop, properties, syncPage, hidden })
+window.ProductReplay = Object.freeze({ start, stop, properties, syncPage, hidden, releaseInteractions })

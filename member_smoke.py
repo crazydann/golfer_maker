@@ -33,11 +33,14 @@ export {validName, errorText} from './members-api.js?validators'
 export const ready = async () => null, login = async () => 'demo', getProfile = async () => null
 export const sameAccount = uid => uid === 'demo'
 export const watchSocial = () => () => {}
+let profile
+export const setInvites = async accepts => ({...profile, accepts})
 export const nicknameAvailable = () => new Promise(() => {})
 export async function register(nickname) {
     if (nickname === '중복이름') throw Error('taken')
     await new Promise(resolve => {window.confirmMember = resolve})
-    return {created:true, profile:{uid:'demo', nickname, number:'12345678', changes:0, accepts:true}}
+    profile = {uid:'demo', nickname, number:'12345678', changes:0, accepts:true}
+    return {created:true, profile}
 }
 export async function writeSave(data, rev) {
     if (rev !== 0 || !JSON.parse(data).game) throw Error('invalid')
@@ -868,7 +871,10 @@ def check_member_activation(browser):
     # synthetic opt-ins entirely local, including on the public QA route.
     if urlsplit(SITE).hostname not in ("localhost", "127.0.0.1"):
         return
-    for returning, leave in ((False, False), (False, True), (True, False), (True, True)):
+    for returning, leave, refresh in (
+        (False, False, None), (False, True, None), (True, False, None), (True, True, None),
+        (False, False, "memberBackup"), (False, False, "memberToggle"),
+    ):
         errors = []
         page = phone(browser, errors, large=True, staged=True)
         if returning:
@@ -923,6 +929,15 @@ def check_member_activation(browser):
         page.locator("#consent-center").wait_for(state="detached")
         page.wait_for_function("() => !!window.confirmReceipt")
         page.locator("#member-card").wait_for()
+        if refresh:
+            # While the receipt is still pending, redraw the same card. A
+            # preference update replaces the profile object as well.
+            if refresh == "memberBackup":
+                page.evaluate("failBackup()")
+                page.locator("#sync-state").filter(has_text="다시 시도").wait_for()
+            tap(page, refresh)
+            page.locator(".member-welcome").wait_for(state="detached")
+            page.locator("#member-card").scroll_into_view_if_needed()
         page.evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r())))")
         assert not page.evaluate("signals.length"), "No member events before server verification"
         if leave:

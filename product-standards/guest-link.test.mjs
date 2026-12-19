@@ -38,7 +38,7 @@ function storage(data, change = () => {}) {
 
 // The browser updates storage synchronously but dispatches events later, to
 // other tabs only. Each tab has its own session storage and mocked transport.
-function browser(t, data = new Map()) {
+function browser(t, data = new Map(), unavailable = () => false) {
   const tabs = [], events = [], timers = new Set()
   let random = 0, cloud = 0
   const receipts = []
@@ -93,6 +93,7 @@ function browser(t, data = new Map()) {
       fetch: async (url, request) => {
         const body = JSON.parse(request.body)
         sent.push(...body.events)
+        if (unavailable()) return { ok: false, status: 503 }
         return { ok: url === 'https://api2.amplitude.com/2/httpapi' && body.api_key === keys[app] }
       },
     }
@@ -135,6 +136,39 @@ async function record(tab, scope) {
 }
 
 for (const [first, second] of [['golf', 'baro'], ['baro', 'golf']]) {
+  test(first + ' drops retries from a former shared device when the peer withdraws', async t => {
+    let now = 1700000000000, fail = false
+    t.mock.method(Date, 'now', () => now)
+    const data = new Map(), b = browser(t, data, () => fail)
+    const a = b.open(first), peer = b.open(second)
+    const own = { ...off, [first]: 15 }
+    assert.ok(a.client.choice().save(own, true))
+    b.flush()
+    await record(a, 'guest_app')
+    now += 500
+    assert.ok(peer.client.choice().save(linked, true))
+    b.flush()
+    const shared = await record(a, 'guest_linked')
+    fail = true
+    const action = a.send()
+    await settle()
+    now += 1200
+    b.tick()
+    assert.equal(await action, false)
+    const key = (first === 'golf' ? 'golfer-maker' : 'baro-align') + '.analytics.retry.v1'
+    const saved = JSON.parse(data.get(key)).rows
+    assert.ok(saved.some(row => row.device_id === shared.device_id && row.event_type === 'test_action'))
+    fail = false
+    const before = a.sent.length
+    now += 1500
+    assert.ok(peer.client.choice().save(own, false))
+    b.flush()
+    const current = await record(a, 'guest_app')
+    assert.notEqual(current.device_id, shared.device_id)
+    assert.ok(a.sent.slice(before).every(row => row.device_id === current.device_id))
+    assert.equal(data.has(key), false)
+  })
+
   test(first + ' hidden during peer linkage waits for foreground before starting a new scope', async t => {
     const b = browser(t), a = b.open(first), peer = b.open(second)
     assert.ok(a.client.choice().save({ ...off, [first]: 15 }, true))

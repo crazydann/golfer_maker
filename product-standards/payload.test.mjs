@@ -88,7 +88,7 @@ for (const [region, host, visitor] of destinations.flatMap(target =>
         name === 'session_backgrounded' || name === 'replay_unavailable' ? { replay_state: 'restricted' } :
         name === 'content_viewed' ? { section_id: 'today' } : {}
       if (control) assert.equal(await client.record(name, privateData), false)
-      assert.equal(await client.record(name, { ...privateData, ...detail }), true, name)
+      assert.equal(await client.record(name, { ...privateData, ...detail, autocapture_state: 'ready' }), true, name)
       assert.equal(calls.length, ids.size + 1, name)
       const { url, request } = calls.at(-1)
       assert.equal(url, 'https://' + host + '/2/httpapi')
@@ -131,7 +131,8 @@ for (const [region, host, visitor] of destinations.flatMap(target =>
           ...(golf && name === 'tour_shot_played' && { par: tour.par, shot_route: tour.shot_route }),
           ...(golf && name === 'tour_putt_played' && { putt_mode: tour.putt_mode }),
           ...(golf && ['tour_comparison_viewed', 'arena_settled', 'ghost_settled'].includes(name) && { result_band: result.result_band }),
-          screen_id, ...detail },
+          screen_id, ...detail,
+          ...(name === 'control_activated' && { autocapture_state: 'off' }) },
       }] })
     }
     for (const { name, status } of events) {

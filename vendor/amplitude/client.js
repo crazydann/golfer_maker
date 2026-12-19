@@ -154,6 +154,8 @@ const ProductUsage = (() => {
   // ctx: { tokens, actions, page, pageView, title, origin, path }. Returns the
   // complete reviewed property object, or undefined to drop the event.
   function standardFields(name, props, ctx) {
+    // The official frustration plugin supplies only a timestamp for this event.
+    if (name === A + 'Thrashed Cursor' && props === undefined) props = {}
     if (!standardEvents.has(name) || !props || typeof props !== 'object' || Array.isArray(props) ||
         !uuid(ctx.pageView) || typeof ctx.page !== 'string') return
     const out = { [A + 'Page URL']: ctx.page, [A + 'Page View ID']: ctx.pageView }
@@ -470,13 +472,13 @@ const ProductUsage = (() => {
       // continuity data, never a usable authorization or missed actions.
       if (session) {
         const { email, link, scope, device, id, entry, last, sequence, background,
-          screen, depth, snapshotSent, snapshotReported } = session
+          screen, depth, pageView, pageSent, screenAt, startedAt, flagExposures, autocaptureOff, snapshotSent, snapshotReported } = session
         const local = read(uid)
         const retain = session.active && uid === session.uid && uid === verified?.uid &&
           email && email === memberEmail(uid) && permission(uid) === pilot &&
           !local?.dirty && local?.revision === verified.revision && local.time === verified.time
         const prior = retain && { uid, email, link, scope, device, id, entry, last, sequence, background,
-          screen, depth, snapshotSent, snapshotReported }
+          screen, depth, pageView, pageSent, screenAt, startedAt, flagExposures, autocaptureOff, snapshotSent, snapshotReported }
         reset()
         if (prior) {
           checkpoint = { prior, revision: verified.revision, time: verified.time }
@@ -554,7 +556,7 @@ const ProductUsage = (() => {
         } catch { /* Offline choices still use the conservative merge. */ }
       }
       const prepare = () => preparing ??= inspect()
-      const save = (value, confirmed = false) => {
+      const trySave = (value, confirmed) => {
         if (account() !== uid || !valid(value) || !paired && (value[other] || value.link)) return false
         if (cloud && (value[other] !== view[other] || value.link !== !!(value[here] && value[other]))) return false
         const extra = (value.golf & ~view.golf) || (value.baro & ~view.baro) || (value.link && !view.link)
@@ -568,6 +570,11 @@ const ProductUsage = (() => {
         // Only an explicit grant can use the version seen before confirmation.
         // A later remote withdrawal still wins in reconcile().
         return storePermission(uid, value, paired, true, extra && confirmed ? baseline : 0)
+      }
+      const save = (value, confirmed = false) => {
+        const saved = trySave(value, confirmed)
+        if (!saved) reopenNotice(uid)
+        return saved
       }
       return { ...view, prepare, save }
     }
@@ -860,6 +867,7 @@ const ProductUsage = (() => {
         if (!confirmed && lastSync === attempt && uid === account()) {
           // Do not throttle confirmation of a changed account or receipt.
           attempt.failed = unchanged()
+          if (attempt.failed) attempt.failedAt = Date.now()
           pauseMember(uid)
           const pendingChoice = local.dirty && local.pendingApps?.includes(here)
           if (transient && retry < retryDelays.length && unchanged() && (permission(uid) === pilot || pendingChoice) && env.setTimeout) {
@@ -1032,10 +1040,15 @@ const ProductUsage = (() => {
         // A first-visit guest's notice recording continues in this session.
         const ready = await sdk.start({ projectKey, deviceId: s.device, sessionId: s.id, allowed, screen: readScreen, snapshotSent })
         if (s.notice && noticeReplay?.n === s.notice) noticeReplay = null
-        if (ready && allowed() && replayProperty(s)) {
-          token.ready = true
+        token.ready = !!ready && allowed()
+        if (token.ready && replayProperty(s)) {
           s.replayIssue = null
           void usage.record('replay_started')
+          // Let the start signal enter delivery before releasing eligible
+          // taps. Do not block the heatmap on an analytics HTTP response.
+          queueMicrotask(() => {
+            if (allowed()) sdk.releaseInteractions?.(s.device + '/' + s.id)
+          })
           if (token.sent) snapshotSent()
           return
         }
@@ -1059,7 +1072,7 @@ const ProductUsage = (() => {
       }
     }
     function replayProperty(s) {
-      if (replay?.session !== s || !(permission(s.uid) & REPLAY) || !safePage()) return
+      if (replay?.session !== s || !replay.ready || !(permission(s.uid) & REPLAY) || !safePage()) return
       try {
         const value = env.ProductReplay?.properties()?.[replayID]
         if (value === s.device + '/' + s.id) return value
@@ -1089,6 +1102,11 @@ const ProductUsage = (() => {
           // Use a distinct object so old promises can never become current.
           // A silent recheck alone does not restart the inactivity clock.
           session = prior
+          // Preserve the current virtual page only. No previous inputs,
+          // buffered requests or SDK instances survive re-verification.
+          if (prior.screen && prior.pageView) {
+            session.views = [{ screen: prior.screen, pageView: prior.pageView, at: prior.screenAt }]
+          }
           session.restored = true
           return session
         }
@@ -1120,7 +1138,8 @@ const ProductUsage = (() => {
           // Only HTTP V2 uses email. Keep assignment and guide SDKs on their
           // existing opaque identifier so no address enters their URLs or stores.
           uid, link, email: memberEmail(uid), scope: link ? 'linked:v3' : 'app:v3:' + service, device,
-          id: resume ? resume.id : now, entry: entryType(), sequence: resume ? resume.sequence : 0,
+          // Keep the notice's ID for ordering, not for performance timing.
+          startedAt: now, id: resume ? resume.id : now, entry: entryType(), sequence: resume ? resume.sequence : 0,
           notice: resume || null, held: resume?.mode === 'deferred' ? resume.held.splice(0) : null,
         }
       }
@@ -1132,7 +1151,7 @@ const ProductUsage = (() => {
     const passive = new Set([...impressions, 'session_backgrounded', 'page_exited', 'replay_unavailable',
       'replay_started', 'replay_snapshot_sent', 'performance_measured', 'scroll_depth_reached'])
     function duration(s) {
-      const ms = Date.now() - s.id
+      const ms = Date.now() - s.startedAt
       return ms < 1000 ? 'under_1s' : ms < 3000 ? '1_to_3s' : ms < 10000 ? '3_to_10s' : '10s_plus'
     }
     // Check the complete HTTP V2 event after all SDK, screen, release and
@@ -1244,7 +1263,7 @@ const ProductUsage = (() => {
         // Keep a session's transient failure for a later visit, also when the
         // connection dropped meanwhile and cancelled the request. A refusal,
         // a login or another account ends the participation: nothing is kept.
-        if (transient && owner && account() === s.uid && retryOwner(s) === owner) keepFailed(s, rows)
+        if (transient && owner && retryOwner(s) === owner) await keepFailed(s, rows, owner)
         if (!live(s) || request.signal.aborted) return false
         // An anonymous notice run is never a participation verification.
         if (live === current) lastResponse = { uid: s.uid, ok }
@@ -1264,17 +1283,32 @@ const ProductUsage = (() => {
     // or another participant drops them.
     const retryKey = service + '.analytics.retry.v1'
     const retryLimit = 200, retryAge = 7 * day, batchLimit = 16
+    let retryEpoch = 0
     function retryOwner(s) {
+      // A cleared queue stays cleared even if a fetch or local digest finishes
+      // after the same account has signed back in.
+      s.retryEpoch ??= retryEpoch
+      if (s.retryEpoch !== retryEpoch || account() !== s.uid) return
       const r = read(s.uid)
-      if (!r?.[here]) return
-      if (s.uid === guest) return Number.isSafeInteger(r.until?.[here]) ? 'guest:' + r.until[here] : undefined
+      if (!level(r, here, s.uid)) return
+      if (s.uid === guest) {
+        if (!sameIdentity(s)) return
+        return 'guest:v2:' + r.until[here] + ':' + s.scope + ':' + s.device
+      }
+      if (!s.email || memberEmail(s.uid) !== s.email) return
       const since = r.since?.[here] ?? r.time
-      return validUid(s.uid) && Number.isSafeInteger(since) ? 'member:' + s.uid + ':' + since : undefined
+      return [service, version, s.scope, since, r.revision].join(':')
+    }
+    function memberQueueKey(s, owner) {
+      // Domain-separated, per-grant proof for this queue only. Neither the
+      // address nor the UID is written to the queue or sent as a property.
+      return userId(s.uid, env.crypto || globalThis.crypto, 'retry:v2:' + owner + ':' + s.email)
     }
     function forgetFailed() {
+      retryEpoch++
       try { env.localStorage.removeItem(retryKey) } catch {}
     }
-    function storedRow(row, now) {
+    function storedRow(row, now, s) {
       if (!row || typeof row !== 'object' || Array.isArray(row)) return false
       const { event_type: name, event_properties: props, device_id, session_id, time, insert_id, event_id,
         app_version, library, platform, ip, user_agent, language, ...unknown } = row
@@ -1285,33 +1319,44 @@ const ProductUsage = (() => {
         (app_version === undefined || (typeof app_version === 'string' && app_version.length <= 32)) &&
         (library === undefined || /^amplitude-ts\/\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(library)) &&
         validDevice(platform, ip, user_agent, language) && !!props && typeof props === 'object' &&
-        !Array.isArray(props) && props.service === service
+        !Array.isArray(props) && props.service === service &&
+        props.visitor_type === (s.uid === guest ? 'guest' : 'member') &&
+        props.identity_scope === props.visitor_type + (s.link ? '_linked' : '_app') &&
+        (s.uid !== guest || device_id === s.device)
     }
-    function keepFailed(s, rows) {
+    async function keepFailed(s, rows, scope) {
       try {
-        const owner = retryOwner(s), now = Date.now()
-        if (!owner) return
+        const owner = s.uid === guest ? scope : await memberQueueKey(s, scope)
+        if (retryOwner(s) !== scope) return
+        const now = Date.now()
         const saved = JSON.parse(env.localStorage.getItem(retryKey) || 'null')
-        const kept = saved?.owner === owner && Array.isArray(saved.rows) ? saved.rows.filter(row => storedRow(row, now)) : []
+        const kept = saved?.owner === owner && Array.isArray(saved.rows) ? saved.rows.filter(row => storedRow(row, now, s)) : []
         for (const row of rows) {
           const { user_id, ...rest } = row
-          if (storedRow(rest, now)) kept.push(rest)
+          if (storedRow(rest, now, s)) kept.push(rest)
         }
         let list = kept.slice(-retryLimit), text
         while ((text = JSON.stringify({ owner, rows: list })).length > 262144 && list.length) list = list.slice(1)
         env.localStorage.setItem(retryKey, text)
       } catch { /* A full store must never block the app. */ }
     }
-    function resendFailed(s) {
+    async function resendFailed(s) {
       let saved
       try {
-        saved = JSON.parse(env.localStorage.getItem(retryKey) || 'null')
-        if (!saved) return
+        const raw = env.localStorage.getItem(retryKey)
+        if (!raw) return
+        saved = JSON.parse(raw)
+        const scope = retryOwner(s)
+        if (!scope) return
+        const owner = s.uid === guest ? scope : await memberQueueKey(s, scope)
+        // A transient disconnect can interrupt verification. Leave the batch
+        // intact unless this session can still claim this exact copy.
+        if (!current(s) || retryOwner(s) !== scope || env.localStorage.getItem(retryKey) !== raw) return
         env.localStorage.removeItem(retryKey)
+        if (saved?.owner !== owner || !Array.isArray(saved.rows)) return
       } catch { return }
-      const owner = retryOwner(s), now = Date.now()
-      if (!owner || saved.owner !== owner || !Array.isArray(saved.rows) || !current(s)) return
-      const rows = saved.rows.slice(-retryLimit).filter(row => storedRow(row, now))
+      const now = Date.now()
+      const rows = saved.rows.slice(-retryLimit).filter(row => storedRow(row, now, s))
         .map(row => s.uid === guest ? row : { ...row, user_id: s.email })
       for (let i = 0; i < rows.length; i += batchLimit) void post(s, rows.slice(i, i + batchLimit))
     }
@@ -1473,13 +1518,50 @@ const ProductUsage = (() => {
       if (!approvedExtra(entry, s, fields)) return false
       return name === A + 'Viewport Content Updated' ? impression(s, entry) : post(s, [entry])
     }
-    // One virtual page per reviewed screen, sent once the SDK run of this
-    // session is ready. A screen shown while it loaded keeps its own time.
+    function autocaptureState(s) {
+      const run = autocapture
+      if (!s?.active || !run || run.session !== s || run.stopped || s.autocaptureOff) return 'off'
+      return !run.ready || (flagRun?.session === s && !flagRun.settled) ? 'loading' : 'ready'
+    }
+    // The SDK and Experiment client load in parallel. While either is pending
+    // keep only reviewed properties, not DOM events, elements or SDK objects.
+    // A stop decision or session reset discards the entire in-memory batch.
+    function sendStandard(run, name, fields, time, insertId, library, view) {
+      const s = run.session, state = autocaptureState(s)
+      if (autocapture !== run || state === 'off' || pageExited || !s.active || !current(s)) return
+      if (state === 'loading') {
+        const size = JSON.stringify(fields).length
+        if (size > 128 * 1024) return
+        while (run.pending.length >= 128 || run.pendingSize + size > 256 * 1024) {
+          run.pendingSize -= run.pending.shift().size
+        }
+        run.pending.push({ size, name, fields, time, insertId, library, view })
+        run.pendingSize += size
+        return
+      }
+      if (name === pageViewed) s.pageSent = view.pageView
+      void deliverExtra(s, name, fields, time, insertId, library, view)
+    }
+    function releaseStandard(s) {
+      if (pageExited || autocaptureState(s) !== 'ready') return
+      const run = autocapture
+      for (const { name, fields, time, insertId, library, view } of run.pending.splice(0)) {
+        sendStandard(run, name, fields, time, insertId, library, view)
+      }
+      run.pendingSize = 0
+      sendPageView(s)
+    }
+    // Each visible virtual page keeps its own screen, timestamp and page ID
+    // even if the player navigates again before the loaders resolve.
     function sendPageView(s) {
-      if (!s?.pageView || s.pageSent === s.pageView || autocapture?.session !== s || !autocapture.ready || !s.screen) return
-      s.pageSent = s.pageView
+      if (!s?.pageView || !s.screen) return
+      if (flagRun?.session === s) sendFlagExposures(flagRun)
+      const run = autocapture
+      if (run?.session !== s || s.pageSent === s.pageView || run.queuedView === s.pageView) return
+      run.queuedView = s.pageView
       const fields = standardFields(pageViewed, {}, standardContext(s))
-      if (fields) void deliverExtra(s, pageViewed, fields, s.screenAt || Date.now())
+      if (fields) sendStandard(run, pageViewed, fields, s.screenAt || Date.now(), undefined, undefined,
+        { screen: s.screen, pageView: s.pageView })
     }
     function forward(run, event) {
       const s = run.session
@@ -1503,7 +1585,7 @@ const ProductUsage = (() => {
         const fields = standardFields(name, event.event_properties, ctx)
         if (!fields) return
         if (name === A + 'Element Clicked' || name === A + 'Element Changed') s.last = now
-        void deliverExtra(s, name, fields, time, event.insert_id,
+        sendStandard(run, name, fields, time, event.insert_id,
           typeof event.library === 'string' ? event.library : undefined, view)
       } catch {}
     }
@@ -1511,6 +1593,7 @@ const ProductUsage = (() => {
       if (!run || run.stopped) return
       run.stopped = true
       run.ready = false
+      run.pending.length = 0
       const sdk = run.sdk
       if (!sdk) return
       try { sdk.setOptOut(true) } catch {}
@@ -1527,7 +1610,7 @@ const ProductUsage = (() => {
       if (!product.autocapture || s.autocaptureOff || autocapture?.session === s || pageExited || !current(s) ||
           env.document?.hidden || (!env.ProductAnalytics && typeof env.document?.createElement !== 'function')) return
       stopAutocapture()
-      const run = { session: s, plugins: [] }
+      const run = { session: s, plugins: [], pending: [], pendingSize: 0 }
       autocapture = run
       const live = () => autocapture === run && !run.stopped && !pageExited && current(s) && !s.autocaptureOff
       try {
@@ -1566,7 +1649,7 @@ const ProductUsage = (() => {
         }
         if (!live()) return teardown(run)
         run.ready = true
-        sendPageView(s)
+        releaseStandard(s)
       } catch {
         teardown(run)
         if (autocapture === run) autocapture = null
@@ -1581,16 +1664,31 @@ const ProductUsage = (() => {
       const run = flagRun
       flagRun = null
       if (!run) return
+      env.clearTimeout?.(run.timer)
       run.controller.abort()
       try { run.client?.stop() } catch {}
+    }
+    function finishFlags(run) {
+      if (flagRun !== run || run.settled) return
+      run.settled = true
+      env.clearTimeout?.(run.timer)
+      if (!run.ready) {
+        // An unavailable evaluation uses the documented default for this
+        // session. Retire the request so a stale result cannot change it.
+        run.controller.abort()
+        try { run.client?.stop() } catch {}
+      }
+      releaseStandard(run.session)
     }
     async function syncFlags(s) {
       if (!product.flags?.size || flagRun?.session === s) return
       stopFlags()
       if (pageExited || !current(s) || !(permission(s.uid) & ENGAGE) || region !== 'US' ||
           (!env.ProductFlags && typeof env.document?.createElement !== 'function')) return
-      const run = { session: s, controller: new AbortController(), exposed: new Set() }
+      const run = { session: s, controller: new AbortController(), pending: new Map() }
       flagRun = run
+      // Bound the script load as well as the client's own network timeouts.
+      run.timer = env.setTimeout?.(() => finishFlags(run), 15000)
       const live = () => flagRun === run && !run.controller.signal.aborted && current(s) && !!(permission(s.uid) & ENGAGE)
       try {
         const [lib, id] = await Promise.all([
@@ -1608,8 +1706,20 @@ const ProductUsage = (() => {
           stopAutocapture()
         }
       } catch {
-        if (flagRun === run) stopFlags()
+        run.ready = false
         if (!env.ProductFlags) flagsScript = null
+      } finally {
+        finishFlags(run)
+      }
+    }
+    function sendFlagExposures(run) {
+      const s = run.session
+      if (!run.ready || !s.screen || !current(s) || !s.active || pageExited || !(permission(s.uid) & ENGAGE)) return
+      for (const [key, fields] of run.pending) {
+        run.pending.delete(key)
+        s.flagExposures ??= new Set()
+        s.flagExposures.add(key)
+        void deliverExtra(s, '$exposure', fields, Date.now())
       }
     }
     function flagValue(key) {
@@ -1617,11 +1727,11 @@ const ProductUsage = (() => {
       if (!run?.ready || run.session !== s || !product.flags?.has(key) || !current(s) || !(permission(s.uid) & ENGAGE)) return
       const variant = run.client.variant(key)
       if (!variant || !experimentKey(variant.value)) return
-      if (!variant.fallback && !run.exposed.has(key) && s.screen) {
-        run.exposed.add(key)
+      if (!variant.fallback && !s.flagExposures?.has(key)) {
         const fields = { flag_key: key, variant: variant.value }
         if (experimentKey(variant.experiment)) fields.experiment_key = variant.experiment
-        void deliverExtra(s, '$exposure', fields, Date.now())
+        run.pending.set(key, fields)
+        sendFlagExposures(run)
       }
       return variant.value
     }
@@ -1641,13 +1751,20 @@ const ProductUsage = (() => {
       pilot_notice_exited: { page_state: ['hidden', 'cached', 'unloaded'] },
     }
     const heldLimit = 64
+    function expiredNotice(n) {
+      const elapsed = Date.now() - n.last
+      return elapsed < 0 || elapsed >= 1800000
+    }
     function declinedHere() {
       try { return !!env.localStorage.getItem(declined(here)) } catch { return true }
     }
     // The accepted notice that the participant's next session may continue.
     function carried(uid) {
       const n = notice
-      return n?.accepted && !n.adopted && !n.discarded && n.uid === uid ? n : null
+      if (!n?.accepted || n.adopted || n.discarded || n.uid !== uid) return null
+      if (!expiredNotice(n)) return n
+      discardNotice(n)
+      return null
     }
     function discardNotice(n) {
       n.discarded = true
@@ -1655,7 +1772,7 @@ const ProductUsage = (() => {
       stopNoticeReplay(n)
     }
     function noticeLive(n, final) {
-      return !!n && n === notice && !n.closed && !n.discarded && configured && !participationIssue() && online() &&
+      return !!n && n === notice && !n.closed && !n.discarded && !expiredNotice(n) && configured && !participationIssue() && online() &&
         account() === n.uid && (n.mode !== 'anonymous' || !declinedHere()) && (final || (permission(n.uid) !== pilot &&
           !!n.dialog.open && n.dialog.isConnected !== false && !env.document?.hidden))
     }
@@ -1719,12 +1836,14 @@ const ProductUsage = (() => {
     function noticeSend(name, options = {}, final = false) {
       const n = notice
       if (!noticeLive(n, final)) return false
-      const time = Math.max(Date.now(), n.id)
+      const time = Date.now()
+      n.last = time
       if (n.mode === 'deferred') {
-        if (n.held.length >= heldLimit) return false
+        // Keep the final slot for the decision even on a long form. Actual
+        // interaction still counts as activity when a step no longer fits.
+        if (n.held.length >= heldLimit - 1 && name !== 'pilot_notice_decided') return false
         n.held.push({ name, options: { ...options }, time, event_id: ++n.sequence,
           insert_id: (env.crypto || globalThis.crypto).randomUUID() })
-        n.last = time
         return true
       }
       const props = { service, schema_version: 1, display_mode: standalone() ? 'standalone' : 'browser',
@@ -1732,7 +1851,6 @@ const ProductUsage = (() => {
       const entry = { device_id: n.device, session_id: n.id, event_type: name, event_id: ++n.sequence,
         time, insert_id: (env.crypto || globalThis.crypto).randomUUID(),
         event_properties: props, app_version: product.version }
-      n.last = time
       if (!approvedNotice(entry, n)) return false
       // Never aborted by the participation that the decision itself starts.
       return post(n, [entry], undefined, false, m => m === notice && noticeLive(m, final))
@@ -1759,6 +1877,7 @@ const ProductUsage = (() => {
     function noticeReturn() {
       if (!notice) return
       notice.hidden = notice.gone = false
+      renewNotice()
       noticeShown()
     }
     // A first-visit guest's notice is recorded in memory only. The recorder
@@ -1776,7 +1895,7 @@ const ProductUsage = (() => {
         if (!safePage()) token.unsafe = true
         return !token.unsafe && noticeReplay === token && notice === n && !n.discarded && online() && (n.adopted
           ? session?.notice === n && current(session) && !!(permission(guest) & REPLAY)
-          : account() === guest && !declinedHere())
+          : !expiredNotice(n) && account() === guest && !declinedHere())
       }
       try {
         const sdk = await (loading ??= loadModule('replay.js', 'ProductReplay').catch(e => { loading = null; throw e }))
@@ -1798,12 +1917,32 @@ const ProductUsage = (() => {
       token.unsafe = true
       stopNoticeReplay(token.n)
     }
+    // Do this before the next step updates last. A visible dialog can outlive
+    // its session, but neither the old steps nor its recording may follow it.
+    function renewNotice() {
+      const n = notice
+      if (n && !n.closed && !n.discarded && expiredNotice(n) && n.uid === account() &&
+          n.dialog.open && n.dialog.isConnected !== false && !env.document?.hidden && online())
+        noticeApi.start(n.dialog)
+    }
+    // A decision describes a button press. Failed storage leaves the same
+    // dialog on screen, so another press can change that decision.
+    function reopenNotice(uid) {
+      const n = notice
+      if (!n?.accepted || n.adopted || n.discarded || n.uid !== uid || account() !== uid ||
+          !n.dialog.open || n.dialog.isConnected === false || permission(uid) === pilot) return
+      n.closed = n.decided = n.accepted = false
+      if (n.held.length === heldLimit) {
+        n.held.pop()
+        n.sequence--
+      }
+    }
     const noticeApi = Object.freeze({
       start(dialog) {
         const uid = account()
         if (!dialog || !configured || participationIssue() || !uid || permission(uid) === pilot) return
         const webCrypto = env.crypto || globalThis.crypto
-        if (!notice || notice.decided || notice.discarded || notice.uid !== uid) {
+        if (!notice || notice.decided || notice.discarded || notice.uid !== uid || expiredNotice(notice)) {
           if (notice && !notice.adopted && !notice.discarded) discardNotice(notice)
           const loc = env.location, id = Date.now()
           notice = { uid, mode: uid === guest && !declinedHere() ? 'anonymous' : 'deferred', held: [],
@@ -1816,14 +1955,20 @@ const ProductUsage = (() => {
         void syncNoticeReplay(notice)
       },
       choice(id, checked) {
-        if (noticeChoices.includes(id) && typeof checked === 'boolean') noticeSend('pilot_notice_choice_changed', { choice_id: id, checked })
+        if (!noticeChoices.includes(id) || typeof checked !== 'boolean') return
+        renewNotice()
+        noticeSend('pilot_notice_choice_changed', { choice_id: id, checked })
       },
       blocked(missing) {
-        if (Number.isSafeInteger(missing) && missing >= 1 && missing <= 8) noticeSend('pilot_notice_blocked_tap', { missing_count: missing })
+        if (!Number.isSafeInteger(missing) || missing < 1 || missing > 8) return
+        renewNotice()
+        noticeSend('pilot_notice_blocked_tap', { missing_count: missing })
       },
       decide(decision) {
+        if (!['accepted', 'declined'].includes(decision)) return
+        renewNotice()
         const n = notice
-        if (!n || n.closed || !['accepted', 'declined'].includes(decision)) return
+        if (!n || n.closed || n.discarded) return
         noticeSend('pilot_notice_decided', { decision }, true)
         n.closed = n.decided = true
         if (decision === 'accepted') n.accepted = true
@@ -1851,7 +1996,17 @@ const ProductUsage = (() => {
         if (survey && (!source || source !== experience || !eligible(source.session))) return false
         const promotion = name === product.marketingEvent
         if (promotion && (!pilotView || session !== pilotView || !(permission(uid) & MARKETING))) return false
-        if (!authorized(uid) || !online() || (opening && opened === uid)) return false
+        if (!online() || (opening && opened === uid)) return false
+        if (!authorized(uid)) {
+          // An embedded game can be the first interaction after a foreground
+          // idle timeout. Restart cloud verification for subsequent actions.
+          // Never replay this unverified action, even if the read succeeds.
+          if (!native && !opening && !passive.has(name) && !env.document?.hidden &&
+              uid && uid !== guest && cloud && !sync && permission(uid) === pilot &&
+              (!lastSync?.failed || Date.now() - lastSync.failedAt >= refreshAfter) &&
+              checkpoint?.prior.uid === uid && Date.now() - checkpoint.prior.last >= 1800000) activate()
+          return false
+        }
         if (pageExited && name !== 'page_exited') return false
         if (name === 'replay_snapshot_sent' && (!session?.snapshotSent || session.snapshotReported)) return false
         if (name === 'replay_snapshot_sent') session.snapshotReported = true
@@ -1892,6 +2047,7 @@ const ProductUsage = (() => {
             if (allowed.includes(value)) options[key] = value
           }
         }
+        if (name === 'control_activated') options.autocapture_state = autocaptureState(s)
         if (native) {
           if (experience !== native.active || !eligible(s)) return false
           props.screen_id = screen(env.document)
@@ -2073,6 +2229,10 @@ const ProductUsage = (() => {
         if (s.background) {
           s.background = false
           void usage.record('session_resumed')
+          // An evaluation can finish while a cached page is being frozen.
+          // Release its pending view and exposure only on a valid return.
+          if (flagRun?.session === s) sendFlagExposures(flagRun)
+          releaseStandard(s)
         }
         if (env.document) { observeView(); void syncReplay(s); void syncAutocapture(s); void syncFlags(s) }
       } catch { reset() }

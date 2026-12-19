@@ -48,7 +48,7 @@ function fixture(t, member = false) {
   function loaded() {
     env.ProductReplay = {
       start: ({ deviceId, sessionId, allowed, snapshotSent }) => new Promise(resolve => {
-        starts.push({ allowed, snapshotSent, finish(ok = true) {
+        starts.push({ allowed, snapshotSent, provisional() { link = deviceId + '/' + sessionId }, finish(ok = true) {
           if (ok && allowed()) link = deviceId + '/' + sessionId
           resolve(ok)
         } })
@@ -186,3 +186,16 @@ for (const when of ['before', 'after', 'exit', 'withdraw']) {
     }
   })
 }
+
+test('an SDK ID is provisional until remote eligibility is confirmed', async t => {
+  const { client, starts, loaded, events } = fixture(t)
+  await loaded()
+  const run = starts[0]
+  run.provisional()
+  assert.ok(await client.record('client_error_observed'))
+  assert.ok(!(replayID in events('client_error_observed')[0].event_properties))
+  run.finish(false)
+  await settle()
+  assert.equal(events('replay_started').length, 0)
+  assert.equal(events('replay_unavailable').length, 1)
+})

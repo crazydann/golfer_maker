@@ -240,6 +240,93 @@ for (const member of [false, true]) {
   })
 }
 
+test(`${service} · the official cursor signal may omit properties, element events still need them`, async t => {
+  const { client, paint, analytics, events } = fixture(t)
+  assert.ok(client.setConsent(true, true))
+  client.activate()
+  await paint()
+  for (const name of ['Thrashed Cursor', 'Error Click', 'Element Clicked']) {
+    await analytics.emit({ event_type: A + name, time: Date.now() })
+  }
+  await settle()
+  assert.equal(events(A + 'Thrashed Cursor').length, 1)
+  const cursor = events(A + 'Thrashed Cursor')[0].event_properties
+  assert.equal(cursor[A + 'Page URL'], root)
+  assert.equal(cursor[A + 'Page View ID'], events(A + 'Page Viewed')[0].event_properties[A + 'Page View ID'])
+  assert.equal(events(A + 'Error Click').length, 0)
+  assert.equal(events(A + 'Element Clicked').length, 0)
+})
+
+test(`${service} · switching screens while the SDK loads preserves ordered page views`, async t => {
+  const { env, client, paint, analytics, events, advance } = fixture(t)
+  let ready
+  const pending = new Promise(resolve => { ready = resolve })
+  const create = analytics.lib.createInstance
+  analytics.lib.createInstance = () => ({ ...create(), init: () => ({ promise: pending }) })
+  assert.ok(client.setConsent(true, true))
+  client.activate()
+  await paint()
+  advance(120)
+  if (golf) env.document.querySelector = selector => selector === '#creator:not([hidden])' ? {} : null
+  else env.document.getElementById = id => id === 'view' ? { dataset: { r: 'exercises' } } : null
+  client.activate()
+  await paint()
+  assert.equal(events(A + 'Page Viewed').length, 0)
+  assert.equal(events('screen_viewed').length, 2)
+  const action_id = golf ? 'do:induction' : 'id:settingsLink'
+  const click = () => client.record('control_activated', { action_id, autocapture_state: 'off' })
+  await click()
+  ready()
+  await paint()
+  client.activate()
+  await paint()
+  await click()
+  assert.deepEqual(events('control_activated').map(e => e.event_properties.autocapture_state), ['loading', 'ready'])
+  assert.equal(events(A + 'Element Clicked').length, 0, 'No synthetic SDK clicks')
+  const views = type => events(type).map(e => [e.time, e.event_properties.screen_id])
+  assert.deepEqual(views(A + 'Page Viewed'), views('screen_viewed'))
+  assert.equal(new Set(events(A + 'Page Viewed').map(e => e.event_properties[A + 'Page View ID'])).size, 2)
+})
+
+for (const timing of ['early stop', 'late stop', 'off', 'cached', 'failure', 'withdrawal']) {
+  test(`${service} · flag gate preserves only eligible SDK signals · ${timing}`, async t => {
+    let ready, fail
+    const wait = new Promise((resolve, reject) => { ready = resolve; fail = reject })
+    const flags = { start: () => ({ ready: wait, stop() {},
+      variant: () => ({ value: timing.includes('stop') ? 'on' : 'off', fallback: false }) }) }
+    const { env, client, paint, analytics, events, sent } = fixture(t, { flags })
+    assert.ok(client.setConsent(true, true))
+    assert.ok(client.setEngagement(true))
+    client.activate()
+    if (timing === 'early stop') { ready(); await settle() }
+    await paint()
+    assert.equal(events('screen_viewed').length, 1)
+    await analytics.emit({ event_type: A + 'Element Clicked', time: Date.now(), event_properties: {
+      [A + 'Element Tag']: 'button', [A + 'Element Text']: 'raw-secret', [A + 'Element Attributes']: { id: 'raw-secret' },
+    } })
+    await settle()
+    assert.equal(sent.filter(e => e.event_type.startsWith(A)).length, 0)
+    if (timing === 'cached') env.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: true }))
+    if (timing === 'withdrawal') assert.ok(client.setConsent(false))
+    if (timing === 'failure') fail(Error('unavailable'))
+    else ready()
+    await paint()
+    client.activate()
+    await paint()
+    if (timing === 'cached') {
+      assert.equal(events(A + 'Page Viewed').length, 0)
+      assert.equal(events('$exposure').length, 0)
+      env.dispatchEvent(new Event('pageshow'))
+      await paint()
+    }
+    const allowed = ['off', 'cached', 'failure'].includes(timing) ? 1 : 0
+    assert.equal(events(A + 'Page Viewed').length, allowed)
+    assert.equal(events(A + 'Element Clicked').length, allowed)
+    assert.equal(events('$exposure').length, ['failure', 'withdrawal'].includes(timing) ? 0 : 1)
+    assert.ok(!JSON.stringify(sent).includes('raw-secret'))
+  })
+}
+
 test(`${service} · reviewed deliveries bypass the SDK network wrapper`, async t => {
   const { env, client, paint, analytics, events } = fixture(t)
   // Like the real network plugin, the double wraps the page's fetch when it is added.
@@ -345,6 +432,66 @@ test(`${service} · a first-visit notice continues as the participant's session 
   env.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: false }))
   await settle()
   assert.equal(events('pilot_notice_exited').length, 0)
+})
+
+for (const member of [false, true]) {
+  test(`${service} · a ${member ? 'member' : 'guest'} decision after 30 minutes cannot revive idle steps`, async t => {
+    const { client, events, advance, sent } = fixture(t, { member })
+    client.notice.start({ open: true, isConnected: true })
+    client.notice.choice('age', true)
+    advance(1800000)
+    client.notice.decide('accepted')
+    const resumedAt = Date.now()
+    assert.ok(client.choice().save({ golf: golf ? 15 : 0, baro: golf ? 0 : 15, link: false }, true))
+    await until(() => events('service_opened').length > 0)
+    const [opened] = events('service_opened')
+    assert.equal(opened.session_id, resumedAt)
+    const fresh = sent.filter(e => e.event_properties.screen_id === 'pilot_notice' && e.session_id === resumedAt)
+    assert.deepEqual(fresh.map(e => e.event_type), ['pilot_notice_viewed', A + 'Page Viewed', 'pilot_notice_decided'])
+    assert.deepEqual(fresh.map(e => e.event_id), [1, 2, 3])
+    assert.ok(fresh.every(e => e.device_id === opened.device_id))
+    if (member) assert.equal(events('pilot_notice_choice_changed').length, 0)
+    else assert.notEqual(events('pilot_notice_choice_changed')[0].device_id, opened.device_id)
+  })
+}
+
+test(`${service} · failed storage leaves the first notice able to record a later decline`, async t => {
+  const { client, events, env } = fixture(t)
+  const view = client.choice()
+  client.notice.start({ open: true, isConnected: true })
+  env.localStorage.setItem = () => { throw Error('full') }
+  client.notice.decide('accepted')
+  assert.equal(view.save({ golf: golf ? 15 : 0, baro: golf ? 0 : 15, link: false }, true), false)
+  client.notice.decide('declined')
+  client.notice.stop()
+  await settle()
+  assert.deepEqual(events('pilot_notice_decided').map(e => e.event_properties.decision), ['accepted','declined'])
+  assert.equal(events('pilot_notice_viewed').length, 1)
+  assert.equal(events('service_opened').length, 0)
+})
+
+test(`${service} · a full deferred queue still ends with a decision after a failed save`, async t => {
+  const { client, events, env, sent, advance } = fixture(t, { member: true })
+  const view = client.choice()
+  client.notice.start({ open: true, isConnected: true })
+  for (let i = 0; i < 65; i++) client.notice.blocked(2)
+  const value = { golf: golf ? 15 : 0, baro: golf ? 0 : 15, link: false }
+  const write = env.localStorage.setItem
+  env.localStorage.setItem = () => { throw Error('full') }
+  client.notice.decide('accepted')
+  assert.equal(view.save(value, true), false)
+  env.localStorage.setItem = write
+  advance(1000)
+  client.notice.decide('accepted')
+  assert.equal(sent.length, 0)
+  assert.ok(view.save(value, true))
+  await until(() => events('service_opened').length > 0)
+  const held = sent.filter(e => e.event_properties.screen_id === 'pilot_notice')
+  assert.equal(held.length, 64)
+  assert.deepEqual(held.map(e => e.event_id), Array.from({ length: 64 }, (_, i) => i + 1))
+  assert.equal(held.at(-1).event_type, 'pilot_notice_decided')
+  assert.equal(held.at(-1).time, Date.now())
+  assert.ok(events('service_opened')[0].event_id > 64)
 })
 
 test(`${service} · a held notice recording ends for good when the page leaves its clean route`, async t => {
@@ -473,4 +620,79 @@ test(`${service} · flags use the assignment ID, track their own exposure and ca
   assert.ok(analytics.optOut.includes(true))
   assert.ok(client.setConsent(false))
   assert.equal(stops.length, 1)
+})
+
+for (const stopped of [false, true]) {
+  test(service + (stopped ? ' · verified same-screen return honors a prior stop if flag lookup fails'
+    : ' · verified same-screen return restores the SDK view without another visit'), async t => {
+    let lookups = 0
+    const flags = stopped ? { start() {
+      return { ready: ++lookups === 1 ? Promise.resolve() : Promise.reject(new Error('offline')),
+        variant: () => ({ value: 'on', fallback: false }), stop() {} }
+    } } : undefined
+    const { env, client, events, paint, analytics, advance } = fixture(t, { member: true, flags })
+    let head
+    client.bindConsentCloud(() => ({
+      readConsent: async () => head,
+      saveConsent: async (revision, value, since) => (head = { ...value, since, revision: revision + 1, time: Date.now() }),
+    }))
+    const grant = { golf: 0, baro: 0, link: false, [golf ? 'golf' : 'baro']: 15 }
+    assert.ok(client.choice().save(grant, true))
+    await settle()
+    await paint()
+    const [page] = events(A + 'Page Viewed')
+    if (stopped) {
+      assert.equal(page, undefined)
+      assert.equal(events('$exposure').length, 1)
+    } else assert.ok(page)
+    env.document.hidden = true
+    env.document.dispatchEvent(new Event('visibilitychange'))
+    advance(61000)
+    env.document.hidden = false
+    env.document.dispatchEvent(new Event('visibilitychange'))
+    await settle()
+    await paint()
+    if (stopped) {
+      assert.equal(lookups, 2)
+      assert.equal(events('$exposure').length, 1)
+      assert.equal(events('session_resumed').length, 1)
+      assert.equal(events('session_started').length, 1)
+      assert.equal(events(A + 'Page Viewed').length, 0)
+      assert.equal(analytics.inits.length, 1)
+      return
+    }
+    assert.equal(analytics.inits.length, 2)
+    for (let i = 0; i < 3; i++) {
+      await analytics.emit({ event_type: A + 'Element Clicked', time: Date.now(), event_properties: { [A + 'Element Tag']: 'button' } })
+    }
+    await settle()
+    const clicks = events(A + 'Element Clicked')
+    assert.equal(clicks.length, 3)
+    assert.ok(clicks.every(e => e.event_properties[A + 'Page View ID'] === page.event_properties[A + 'Page View ID']))
+    for (const name of ['screen_viewed', A + 'Page Viewed', 'session_started', 'session_resumed']) assert.equal(events(name).length, 1, name)
+  })
+}
+
+for (const member of [true,false]) test(service + ' · timing starts at participation, independently of the notice · ' + member, async t => {
+  let replayLink
+  const replay = {
+    start: async ({ deviceId, sessionId, hold, snapshotSent }) => {
+      if (!hold) { replayLink = deviceId + '/' + sessionId; snapshotSent() }
+      return true
+    },
+    properties: () => ({ [A + 'Session Replay ID']: replayLink }),
+    stop: () => {},
+  }
+  const { client, events, paint, advance } = fixture(t, { member, replay })
+  client.notice.start({ open: true, isConnected: true })
+  advance(11000)
+  client.notice.decide('accepted')
+  assert.ok(client.setConsent(true, true))
+  client.activate()
+  await paint()
+  for (const name of ['performance_measured', 'replay_snapshot_sent']) {
+    assert.equal(events(name).length, 1, name)
+    assert.equal(events(name)[0].event_properties.duration_band, 'under_1s')
+    assert.equal(events(name)[0].session_id, events('pilot_notice_viewed')[0].session_id)
+  }
 })

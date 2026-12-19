@@ -79,7 +79,7 @@ const GolfPortfolio = (() => {
     typeof GolfViews !== 'undefined' ? GolfViews : null
   const replayStates = ['ready', 'starting', 'restricted', 'unavailable', 'off']
   const product = {
-    version: '66.0',
+    version: '67.0',
     views,
     service: 'golfer-maker', path: '/golfer_maker/',
     // Official Browser SDK autocapture and reviewed feature flag keys.
@@ -92,7 +92,7 @@ const GolfPortfolio = (() => {
       replay_snapshot_sent: { duration_band: ['under_1s', '1_to_3s', '3_to_10s', '10s_plus'] },
       service_opened: { entry_context: ['pilot_start'] },
       control_viewed: views?.placements,
-      control_activated: views?.placements,
+      control_activated: { ...views?.placements, autocapture_state: ['loading', 'ready', 'off'] },
       opportunity_selected: views?.placements,
       content_viewed: { section_id: views?.sections || [] },
       session_backgrounded: { replay_state: replayStates },

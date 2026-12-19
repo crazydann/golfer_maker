@@ -10,6 +10,9 @@ test('Wave source follows live definitions, public heatmap keys and funnel event
   const create = client.create
   const source = waveSource()
   assert.equal(client.create, create)
+  const taps = source.events.find(e => e.name === 'control_activated')
+  assert.deepEqual(taps.options.autocapture_state, ['loading', 'ready', 'off'])
+  assert.ok(source.interpretation.some(line => line.includes('autocapture_state')))
   const names = source.events.map(e => e.name)
   assert.deepEqual(names, events.filter(e => e.status === 'defined').map(e => e.name))
   for (const name of [...Object.values(source.funnels).flat(), source.sdk_signals.guide_trigger, source.sdk_signals.survey_delivery]) {
@@ -45,6 +48,10 @@ test('Wave lists automatic SDK signals, the anonymous notice and flags apart fro
   }
   const notice = source.anonymous_notice.events.map(e => e.name)
   assert.deepEqual(notice, automatic.notice.map(e => e.name))
+  assert.deepEqual(source.anonymous_notice.funnel, ['pilot_notice_viewed','pilot_notice_decided'])
+  assert.match(source.anonymous_notice.scope, /visitor_type=anonymous/)
+  assert.ok(source.interpretation.some(line => line.includes('service_opened(entry_context=pilot_start)') &&
+    line.includes('device_id·session_id')))
   for (const name of source.anonymous_notice.funnel) assert.ok(notice.includes(name), name)
   assert.ok(!Object.values(source.funnels).flat().some(name => notice.includes(name)))
   assert.ok(source.sdk_signals.flags.includes('pilot-autocapture-stop'))

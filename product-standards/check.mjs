@@ -123,7 +123,7 @@ export function validate({events, properties, components, actual, baseline, chan
     survey_response_delivery: ['outcome'], replay_snapshot_sent: ['duration_band'],
     setting_changed: ['setting_id', 'option_id'],
     auth_started: ['intent'], auth_finished: ['outcome'], password_reset_requested: ['outcome'],
-    control_viewed: placement, control_activated: placement,
+    control_viewed: placement, control_activated: [...placement, 'autocapture_state'],
     content_viewed: ['section_id'], replay_unavailable: ['replay_state'],
     session_backgrounded: ['replay_state'], page_exited: ['replay_state', 'page_state'],
   }
@@ -150,6 +150,7 @@ export function validate({events, properties, components, actual, baseline, chan
   const allowed = {
     entry_context: ['pilot_start'],
     surface: ['home_primary', 'home_other', 'navigation', 'dialog', 'screen'],
+    autocapture_state: ['loading', 'ready', 'off'],
     has_dot: [false, true], control_state: ['enabled', 'disabled'],
     season_origin: ['restored', 'new'], intro_state: ['complete', 'incomplete'],
     section_id: golf ? [

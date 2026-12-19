@@ -280,3 +280,42 @@ test('30 minutes inactive starts another session but does not reopen the page', 
   assert.equal(all('session_resumed').length, 0)
   assert.notEqual(all('session_started')[0].device_id, all('session_started')[1].device_id)
 })
+
+test('after foreground idle a failed check allows a later embedded action to verify again', async t => {
+  const { advance, client, cloud, all } = await open(t)
+  for (let i = 0; i < 36; i++) await advance(50000)
+  await advance(11000)
+  const marker = golf ? 'club_job_action' : 'baro_tour_map_aimed'
+  const reads = cloud.reads
+  cloud.fail = true
+  assert.equal(await client.record(marker), false)
+  await settle()
+  cloud.fail = false
+  await advance(49999)
+  assert.equal(await client.record(marker), false)
+  await settle()
+  assert.equal(cloud.reads, reads + 1)
+  await advance(1)
+  assert.equal(await client.record(marker), false)
+  await settle()
+  assert.equal(cloud.reads, reads + 2)
+  assert.equal(all(marker).length, 0)
+  assert.ok(await client.record(marker))
+  assert.equal(all(marker).length, 1)
+  assert.equal(all('session_started').length, 2)
+})
+
+test('an embedded action after a long foreground idle restarts verification without backfill', async t => {
+  const { advance, client, cloud, all } = await open(t)
+  for (let i = 0; i < 36; i++) await advance(50000)
+  await advance(11000)
+  const marker = golf ? 'club_job_action' : 'baro_tour_map_aimed'
+  const reads = cloud.reads
+  assert.equal(await client.record(marker), false)
+  await settle()
+  assert.equal(cloud.reads, reads + 1)
+  assert.equal(all(marker).length, 0)
+  assert.ok(await client.record(marker))
+  assert.equal(all(marker).length, 1)
+  assert.equal(all('session_started').length, 2)
+})

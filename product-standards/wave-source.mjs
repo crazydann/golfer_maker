@@ -82,12 +82,12 @@ export function waveSource() {
       autocapture_excluded: registry.automatic.excluded_fields,
       flags: [...(product.flags || [])].sort(),
     },
-    // Steps through the first-visit notice before any decision. A random page
-    // ID only. Never joined to the participation that follows.
+    // A decline can be the very first press. Only immediate anonymous steps
+    // include both outcomes. Deferred steps are available only after joining.
     anonymous_notice: {
       events: registry.automatic.notice.map(({ name, trigger, properties, guard }) => ({ name, trigger, properties, guard })),
-      funnel: ['pilot_notice_viewed', 'pilot_notice_choice_changed', 'pilot_notice_decided'],
-      scope: '같은 페이지의 임시 번호 안에서 안내가 열린 뒤 결정까지 간 비율이다. 회원과 거절·철회한 브라우저는 빠지고 참여 후 세션과 잇지 않는다.',
+      funnel: ['pilot_notice_viewed', 'pilot_notice_decided'],
+      scope: 'screen_id=pilot_notice와 visitor_type=anonymous인 안내 노출 중 같은 device_id·session_id에서 결정을 누른 비율이다. pilot_notice_choice_changed와 pilot_notice_blocked_tap은 선택 단계다. 항목 변경 없는 즉시 거절도 포함한다. 저장 실패로 여러 결정을 누른 경우 event_id 순서상 마지막 결정으로 집계한다.',
     },
     funnels: Object.fromEntries(Object.entries(paths).map(([key,[events]]) => [key, events])),
     funnel_scope: Object.fromEntries(Object.entries(paths).map(([key,[,scope]]) => [key, scope])),
@@ -97,10 +97,12 @@ export function waveSource() {
       {event:'membership_activated', visitor_type:'member', meaning:'앱별 신규 회원 활성화 조건 도달'},
     ],
     interpretation: [
+      '골퍼 메이커 67.0과 바로얼라인 8.29부터 control_activated의 autocapture_state를 구분한다. loading은 SDK나 플래그 확인 중, ready는 준비 완료, off는 중지 또는 사용 불가다. 전체 조작은 자체 이벤트에서 보고 공식 클릭과의 비교는 ready 구간에서만 한다. 두 신호를 합산하지 않는다.',
+      '이 버전부터 첫 화면과 첫 전체 화면 수신 시간은 참여 시작 이후만 측정한다. 안내를 읽는 시간이 포함된 이전 버전과 섞지 않는다. Replay ID와 replay_started는 실제 재생 성공의 근거로 쓰지 않는다.',
       '각 이벤트의 options가 개별 속성의 허용값이다. 공통 목록 전체를 모든 이벤트에 적용하지 않는다. action_id와 screen_id는 actions와 screens를 확인한다.',
       '프로젝트·앱 버전·회원 유형·표시 방식별로 실제 수신된 분모와 제외 건수를 적는다. pilot_start는 첫 단계 service_opened에만 걸며 참여 전 접속이나 동의율을 추정하지 않는다.',
       'service_opened는 참여가 확인된 실행이다. 장기 미사용 후 같은 페이지에서 session_started만 다시 발생할 수 있다. 첫 화면 시간은 참여 세션 시작부터 측정한다.',
-      'v66부터 처음 방문한 비회원의 안내 단계(screen_id=pilot_notice)와 참여 후 첫 세션은 같은 device_id·session_id와 이어지는 event_id를 쓴다. 회원과 거절 기록이 있는 브라우저의 안내 단계는 참여할 때 원래 시각으로 함께 보낸다. 참여하지 않은 안내는 anonymous로만 남으며 참여 세션과 연결하지 않는다.',
+      '골퍼 메이커 66.0·바로얼라인 8.28부터 처음 방문한 비회원은 같은 device_id·session_id에서 안내 뒤에 service_opened(entry_context=pilot_start)가 확인될 때만 실제 참여 시작으로 연결한다. pilot_notice_decided의 accepted는 버튼을 누른 사실이다. 30분 이상 아무 동작이 없으면 앞선 안내와 새 세션을 연결하지 않는다.',
       '세션 단위 순서는 발생 시각과 event_id로 확인한다. 중복 재시도와 주 경계, 지연 도착을 확인하고 순서를 알 수 없으면 별도 표시한다.',
       '리플레이 시작 전의 행동 연결 공백은 따로 본다. session_backgrounded·page_exited·replay_unavailable의 제한 상태와 시작 실패 후 복구를 구분한다. 응답 대기 중 종료하면 확인이 빠질 수 있다. 전송 수락과 실제 재생을 따로 검증한다.',
       '화면 재렌더를 추가 노출로 세지 않는다. 조작으로 확인한 노출도 있어 조작률만으로 주목도를 판단하지 않는다. 스크롤할 필요가 없는 화면을 이탈로 세지 않는다.',
@@ -112,7 +114,7 @@ export function waveSource() {
       'G&S의 guide_trigger는 표시 기회다. [Guides-Surveys] Guide Viewed와 Survey Viewed를 실제 표시 기준으로 삼고 Survey Submitted와 Survey Completed, 닫기를 구분한다. 게시 여부와 권한을 먼저 확인한다.',
       'survey_response_delivery는 허용된 응답 요청의 HTTP 성공·실패다. 설문별 키가 없으므로 특정 캠페인의 응답 저장률이나 개별 제출의 처리 결과로 해석하지 않는다.',
       '주간 리플레이 점검은 한국 시간 월요일 시작으로 세션 시작 후 첫 30분을 비교한다. 매주 마지막 30분 안의 시작, 주소 제한, 연결 오류와 순서 미확인, 알려진 회원 리허설을 제외한다. 로컬 점검과 전체 기간 표의 분모는 다르다.',
-      'screen_id=pilot_notice와 visitor_type=anonymous는 참여 결정 전 익명 안내다. device_id는 페이지마다 새로 만든 임시 값이라 사람·기기 수가 아니다. 거절·철회한 브라우저와 회원은 측정하지 않으므로 전체 방문자의 동의율이 아니라 측정된 안내 열림 중 결정 비율로만 해석한다. 참여 후 세션과 연결하지 않는다.',
+      'screen_id=pilot_notice에서 visitor_type=anonymous인 안내의 device_id를 실제 인원으로 환산하지 않는다. 회원과 이전 거절·철회 기록이 있는 브라우저의 안내 단계는 참여할 때만 원래 시각으로 전송된다. 이 보류분은 안내 결정 비율의 분자와 분모에서 모두 제외한다. 전체 방문자의 동의율은 이 자료로 알 수 없다.',
       '[Amplitude]로 시작하는 표준 이벤트는 공식 SDK 자동 수집이다. Element Clicked는 control_activated와 같은 탭을 함께 기록할 수 있으므로 합산하지 않는다. Page URL은 화면별 가상 주소다. Rage·Dead·Error Click과 Network Request, Main Thread Block, Web Vitals로 마찰과 품질을 보고 control_activated·완료 이벤트로 결과를 확인한다.',
       '관측된 공백과 실제 장애를 구분한다. 근거가 부족하면 추가 점검을 제안한다. 근거가 충분하면 가설, 변경안, 성공 및 부작용 지표와 중단 조건을 제시한다. 개인정보와 원문은 출력하지 않는다.'
     ],

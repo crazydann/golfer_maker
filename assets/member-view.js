@@ -633,11 +633,14 @@ const MemberView = (() => {
     </aside>`
   }
 
-  let checkVisibleCard
+  // Saving and updating invitations replace the DOM (and sometimes the
+  // profile object) without leaving the same membership card.
+  const cardVisits = new WeakMap()
   function card(created = false) {
     const p = member
     if (!p) return
-    const firstView = !popup.open || !$('member-card')
+    const previous = popup.open && cardVisits.get($('member-card'))
+    const visit = previous?.uid === p.uid ? previous : { uid: p.uid, created }
     const friends = InviteGate.pendingFriend() ? '받은 친구 초대 보기' : '내 친구 · 초대하기'
     const player = state.player || (creating && draft)
     panel(`<div id="member-card">
@@ -656,30 +659,16 @@ const MemberView = (() => {
       <button class="member-line" data-do="memberToggle" aria-pressed="${p.accepts}">친구 신청과 대결 초대 <b>${p.accepts ? '받기' : '받지 않기'}</b></button>
       ${usageLink('member-line')}
       ${logoutButton()}`)
-    if (!firstView) return
-
-    // Firestore can confirm consent after the dialog closes. Observe a fresh
-    // impression then, only if this same card is still open and visible.
+    // The shared observer rechecks covered cards on consent and visibility
+    // changes. Keeping its key across redraws also prevents double counting.
     const element = $('member-card')
-    const current = () => element.isConnected && popup.open && member === p &&
-      !document.hidden && !$('consent-center')?.open && usage.consent() && !usage.isGuest()
-    const watch = () => {
-      checkVisibleCard = null
-      if (!element.isConnected || !popup.open || member !== p) return
-      if (!current() || !navigator.onLine || !usage.deliveryReady()) {
-        checkVisibleCard = watch
-        return
-      }
-      observeMilestone(element, element, () => {
-        if (!current() || !usage.deliveryReady()) return
-        usage.record('member_card_viewed')
-        if (created) usage.record('membership_activated')
-      })
-    }
-    if ($('consent-center')?.open || window.ConsentCenter?.pending(usage)) {
-      if (!$('consent-center')?.open) usageInfo()
-      $('consent-center')?.addEventListener('close', watch, { once: true })
-    } else watch()
+    cardVisits.set(element, visit)
+    if (!$('consent-center')?.open && window.ConsentCenter?.pending(usage)) usageInfo()
+    observeMilestone(element, visit, () => {
+      usage.record('member_card_viewed')
+      if (visit.created) usage.record('membership_activated')
+    }, () => !locked && popup.open && member === p && !$('consent-center')?.open &&
+      navigator.onLine && usage.consent() && !usage.isGuest() && usage.deliveryReady())
   }
 
   function usageInfo() {
@@ -741,7 +730,6 @@ const MemberView = (() => {
     event.stopImmediatePropagation()
   }
   function paintUsage() {
-    checkVisibleCard?.()
     for (const status of document.querySelectorAll('[data-do="usageInfo"] b')) {
       status.textContent = usage.consent() ? '켜짐' : '꺼짐'
     }
@@ -1111,7 +1099,6 @@ const MemberView = (() => {
     if (prefers()) initialize()
     else usage.activate()
     popup.addEventListener('close', () => {
-      if (!popup.open) checkVisibleCard = null
       if (!popup.open && $('auth-password')) $('auth-password').value = ''
       if (!popup.open) requireParticipation()
     })

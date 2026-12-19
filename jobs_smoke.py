@@ -12,6 +12,15 @@ from tools.guest_fixture import isolate_analytics
 
 SITE = getenv("GOLFER_URL", "http://127.0.0.1:8000/")
 HOME = ".club-list [data-do=clubJobs]"
+# For the CI annotation only: page error names and the game's own files that
+# failed to load. One missing script stops the app before it opens the creator.
+seen = {"errors": [], "missing": []}
+
+
+def note_missing(request, status=0):
+    if request.method == "GET" and request.url.startswith(SITE):
+        path = urlsplit(request.url).path.removeprefix(urlsplit(SITE).path) or "/"
+        seen["missing"].append(f"{path} {status}" if status else path)
 
 
 def check(browser):
@@ -29,8 +38,10 @@ def check(browser):
         route.continue_() if route.request.method == "GET" and route.request.url.startswith(SITE)
         else route.abort()
     ))
-    errors = []
+    errors = seen["errors"]
     page.on("pageerror", lambda error: errors.append(error.name))
+    page.on("requestfailed", note_missing)
+    page.on("response", lambda response: response.status >= 400 and note_missing(response.request, response.status))
     page.set_default_timeout(30000)
     page.set_default_navigation_timeout(30000)
     # Keep both loads on the same Korean day, even during a midnight QA run.
@@ -239,7 +250,8 @@ if __name__ == "__main__":
         except Exception as error:
             if getenv("GITHUB_ACTIONS"):
                 # GitHub retains annotations even when runner logs are unavailable.
-                # Only emit static test line numbers, never game or browser data.
+                # Only emit static test line numbers, error names and the published
+                # game's own file paths, never game or browser data.
                 steps = [f for f in extract_tb(error.__traceback__) if f.filename == __file__]
                 line = steps[-1].lineno if steps else 1
                 trace = " → ".join(f"{f.name} {f.lineno}" for f in steps)
@@ -254,6 +266,8 @@ if __name__ == "__main__":
                         ].join('')""")
                     except Exception:
                         pass
+                trace += " · errors " + (",".join(dict.fromkeys(seen["errors"])) or "none")
+                trace += " · missing " + (" ".join(list(dict.fromkeys(seen["missing"]))[:3]) or "none")
                 print(f"::error file=jobs_smoke.py,line={line}::Club QA {type(error).__name__} · {trace}")
             raise
         finally:

@@ -22,10 +22,29 @@ const GolfPortfolio = (() => {
     '#today-tasks': 'tasks', '.record-menu': 'records', '.growth-heading': 'growth',
     '.bio': 'player', '.preferences': 'settings', '.pin-grid': 'markers',
     '.game-guide': 'guide', '#shot-hit': 'shot', '#putt-hit': 'putt',
-    '#near-hit': 'near', '#swing-play': 'swing', '[data-do=buy]': 'shop',
+    '#near-hit': 'near', '#swing-play': 'swing', '.studio': 'swing_studio', '.retake': 'retake',
+    '[data-do=buy]': 'shop',
     '[data-do=roll]': 'tournament', '[data-do=choice]': 'choice',
     '[data-do=pickLife]': 'activity', '[data-do=storyPage]': 'story',
   }
+  // Older game controls have local handlers instead of data-do. Label the
+  // control only, never the displayed age, swing position, text or shot value.
+  const localControls = [
+    ['.look-scale > button', 'ui:lookPreset'],
+    ['.moments > button', 'ui:swingMoment'],
+    ['button.studio-play', 'ui:studioPlay'],
+    ['button.studio-rate', 'ui:studioRate'],
+    ['button.studio-layer', 'ui:studioLayer'],
+    ['button.studio-back', 'ui:studioBack'],
+    ['.studio-stops > button', 'ui:studioMoment'],
+    ['.studio-player > input[type=range]', 'ui:studioSeek'],
+    ['button.retake-back', 'ui:retakeBack'],
+    ['button.retake-swap', 'ui:retakeSwap'],
+    ['.retake-control > button', 'ui:retakeAdjust'],
+    ['button.retake-shot', 'ui:retakeShot'],
+    ['button.near-putt', 'ui:nearPutt'],
+    ['button.field-skip', 'ui:fieldSkip'],
+  ]
   const progress = { half: ['front', 'back'], hole_index: Array.from({ length: 18 }, (_, i) => i + 1) }
   const tourType = { tour_type: ['career', 'daily', 'friendly', 'duel', 'weekly', 'ghost'] }
   const jobs = { job_kind: ['picker', 'wedge', 'cafe', 'drive', 'putt', 'hole'] }
@@ -50,11 +69,21 @@ const GolfPortfolio = (() => {
     gesture_type: ['button', 'drag', 'slider', 'keyboard'],
     adjustment_reversed: [false, true],
   }
+  const views = typeof module === 'undefined' ? GolfViews : require('./control-views.js')
+  const replayStates = ['ready', 'starting', 'restricted', 'unavailable', 'off']
   const product = {
-    version: '59.0',
+    version: '60.0',
+    views,
     service: 'golfer-maker', path: '/golfer_maker/',
     marketingEvent: 'pilot_training_home_viewed',
     eventOptions: {
+      control_viewed: views.placements,
+      control_activated: views.placements,
+      opportunity_selected: views.placements,
+      content_viewed: { section_id: views.sections },
+      session_backgrounded: { replay_state: replayStates },
+      page_exited: { replay_state: replayStates, page_state: ['cached', 'unloaded'] },
+      replay_unavailable: { replay_state: ['restricted', 'unavailable'] },
       setting_changed: { setting_id: ['large_text', 'auto_swing'], option_id: ['on', 'off'] },
       install_prompt_resolved: { decision: ['accepted', 'dismissed', 'failed'] },
       auth_finished: { outcome: ['cancelled', 'failed'] },
@@ -100,6 +129,7 @@ const GolfPortfolio = (() => {
       },
     },
     events: new Set(`service_opened replay_started session_started
+      control_viewed content_viewed session_backgrounded page_exited replay_unavailable
       player_stats_viewed activity_previewed
       friend_pin_changed friend_pin_save_failed friend_filter_selected friend_comparison_viewed
       golfer_directory_loaded golfer_directory_empty golfer_directory_failed duel_roster_listed duel_roster_failed golfer_history_listed golfer_history_failed visitor_page_loaded visitor_page_failed golfer_search_applied golfer_sort_changed
@@ -155,7 +185,7 @@ const GolfPortfolio = (() => {
       do:member do:arenaHub do:arenaFriend do:arenaShareStats do:arenaPublic do:arenaWeekly do:arenaJoin do:arenaDetail
       do:arenaConfirm do:arenaCancel do:arenaDecline do:arenaPlay do:arenaSubmit do:arenaReview do:arenaRanks
       do:clubJobs do:clubStore
-      do:begin do:bestShot do:buy do:checkInfo do:choice do:choosePreset do:clear do:close do:coach do:conclude
+      do:begin do:bestShot do:buy do:cancel do:checkInfo do:choice do:choosePreset do:clear do:close do:coach do:conclude
       do:confirm do:dayReport do:dayTab do:dreams do:edit do:editFavorite do:equip do:filmYear do:friendCopy
       do:friendDelete do:friendFocus do:friendJoin do:friendMerge do:friendPaste do:friendPlay do:friendRead
       do:friendRemove do:friendRoom do:friendSend do:friendShare do:friendStart do:friends do:gateCopy
@@ -180,13 +210,14 @@ const GolfPortfolio = (() => {
       do:socialAdd do:socialBack do:socialBlock do:socialConfirm do:socialCopy do:socialDecline do:socialDelete
       do:socialFind do:socialJoin do:socialMore do:socialNative do:socialPass do:socialPlayer do:socialRefresh
       do:socialRequest do:socialRoom do:socialSend do:socialShare do:socialShareRoom do:sound do:step do:storyPage
-      do:storyPlay do:studio do:talk do:task do:textSize do:todayTab do:todayTasks do:toggleFavorite do:tour
+      do:storyPlay do:storyReplay do:studio do:talk do:task do:textSize do:todayTab do:todayTasks do:toggleFavorite do:tour
       do:trainClaim do:trainNext do:trainStart do:trainStyles do:trainStylePick do:training do:travel do:tripShot do:update do:volume do:weekTab
       do:yearOffer do:younger id:golfer-age id:near-aim id:near-hit id:near-less id:near-mode id:near-more
       id:near-skip id:putt-aim id:putt-back id:putt-hit id:putt-next id:putt-power id:putt-record id:putt-reset id:putt-restart
       id:putt-retry id:putt-tip id:recorded-putt id:retake-range id:shot-again id:shot-aim id:shot-bag id:shot-equip
       id:shot-hit id:shot-notes id:shot-putt id:shot-ready id:shot-register id:shot-reset id:shot-retry id:swing-compare
-      id:swing-play id:swing-slow id:swing-time summary`.split(/\s+/)),
+      id:swing-play id:swing-slow id:swing-time id:golfer-look id:saved-look id:shot-analysis summary`
+      .split(/\s+/).concat(localControls.map(([, id]) => id))),
     screens: new Set([...Object.values(menus), 'dialog', 'home', 'creator', 'daily', 'weekly']),
     safePage: location => !location.hash,
     screen(doc) {
@@ -205,6 +236,7 @@ const GolfPortfolio = (() => {
       if (el.id && product.actions.has('id:' + el.id)) return 'id:' + el.id
       if (el.matches('summary')) return 'summary'
       if (el.hasAttribute('data-quick-club')) return 'data:quick-club'
+      for (const [selector, id] of localControls) if (el.matches(selector)) return id
       return Object.keys(el.dataset).map(k => 'data:' + k).find(k => product.actions.has(k))
     },
   }
@@ -246,6 +278,6 @@ const GolfPortfolio = (() => {
     const verifiedEmail = uid => MemberView.profile()?.uid === uid ? MemberView.api()?.verifiedEmail(uid) : null
     return create({ ...config, participationSessionKey: 'gm-session' }, currentMember, window, guestReady, verifiedEmail)
   }
-  return { start, create, clubJob, userId: client.userId, config }
+  return { start, create, clubJob, describe: el => views.describe(el, product), userId: client.userId, config }
 })()
 if (typeof module !== 'undefined') module.exports = GolfPortfolio

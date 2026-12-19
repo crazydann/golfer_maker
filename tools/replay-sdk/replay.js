@@ -41,7 +41,7 @@ async function start({ projectKey, deviceId, sessionId, allowed, screen }) {
   }
   if (!live()) return false
   const run = current = { controller, live, sdk, startKey, configKey }
-  const layout = layouts()
+  let layout
 
   async function handleFetchConfig({ url, headers, signal: timeout }) {
     const expected = 'https://sr-client-cfg.amplitude.com/config/' + encodeURIComponent(projectKey) + '?config_group=browser'
@@ -51,7 +51,12 @@ async function start({ projectKey, deviceId, sessionId, allowed, screen }) {
     signal.addEventListener('abort', abort)
     timeout?.addEventListener('abort', abort)
     try {
-      const response = await fetch(url, { ...network, signal: request.signal, headers })
+      // Walk the public CSS while the mandatory remote preference lookup
+      // is in flight. A failed lookup still leaves recording disabled.
+      const [response] = await Promise.all([
+        fetch(url, { ...network, signal: request.signal, headers }),
+        Promise.resolve().then(() => { layout ??= layouts() }),
+      ])
       if (!response.ok) return response
       const safe = configResponse(await response.json())
       if (!safe || !live()) return new Response(null, { status: 403 })
@@ -104,8 +109,10 @@ async function start({ projectKey, deviceId, sessionId, allowed, screen }) {
     localStorage.removeItem(configKey)
     await sdk.init(projectKey, {
       deviceId, sessionId, serverZone: 'US', sampleRate: 1, storeType: 'memory',
-      // This SDK counts the first send toward this limit.
-      logLevel: 0, flushMaxRetries: 1, privacyConfig, handleFetchConfig, handleSendEvents,
+      // The first send counts. Let the SDK retry a transient failure once
+      // while this exact run remains authorized, without persisting a queue.
+      logLevel: 0, flushMaxRetries: 2, privacyConfig, handleFetchConfig, handleSendEvents,
+      flushIntervalConfig: { minIntervalMs: 1000, maxIntervalMs: 4000 },
       useWebWorker: false, enableTransportCompression: false, eagerFullSnapshotSend: true,
       shouldInlineStylesheet: false, inlineImages: false, captureAdoptedStyleSheets: false,
       captureDocumentTitle: false, crossOriginIframes: { enabled: false },

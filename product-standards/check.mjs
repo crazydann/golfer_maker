@@ -17,7 +17,10 @@ const narrative = x => typeof x === 'string' && x.trim().length >= 4
 // Review the exact source expressions as well as the HTTP event contract.
 // A second argument at any other delivery site must fail the check.
 const payloads = {
-  'vendor/amplitude/client.js': { control_activated: 'control' },
+  'vendor/amplitude/client.js': {
+    control_viewed: 'control', control_activated: 'control', content_viewed: 'section',
+    session_backgrounded: 'status', page_exited: 'status', replay_unavailable: '{ replay_state: reason }',
+  },
   'assets/portfolio.js': {
     club_job_viewed: '{ job_area: area }',
     club_job_action: '{ job_control: action }',
@@ -30,6 +33,7 @@ const payloads = {
   },
   'pwa.js': { install_prompt_resolved: '{ decision }' },
   'app.js': {
+    opportunity_selected: 'control',
     setting_changed: '{ setting_id: setting, option_id: option }',
     shot_setup_changed: 'setup', tour_setup_changed: 'setup',
     shot_setup_cancelled: 'shotControl(control, method, tour)',
@@ -98,7 +102,12 @@ export function validate({events, properties, components, actual, baseline, chan
   const {service, project} = events
   check(['golfer-maker','baro-align'].includes(service) && project === 'mk-demo-' + service, 'Wrong destination')
   const defined = properties.defined
+  // screen_id and action_id have separate common allowlists.
+  const placement = ['surface', 'has_dot', 'control_state', 'season_origin', 'intro_state']
   const contracts = service === 'golfer-maker' ? {
+    control_viewed: placement, control_activated: placement, opportunity_selected: placement,
+    content_viewed: ['section_id'], replay_unavailable: ['replay_state'],
+    session_backgrounded: ['replay_state'], page_exited: ['replay_state', 'page_state'],
     setting_changed: ['setting_id', 'option_id'], install_prompt_resolved: ['decision'],
     auth_finished: ['outcome'],
     club_job_viewed: ['job_area'], club_job_action: ['job_control'], club_job_feedback: ['job_kind'],
@@ -117,6 +126,11 @@ export function validate({events, properties, components, actual, baseline, chan
     tour_shot_played: ['half', 'hole_index', 'par', 'shot_route'], tour_putt_played: ['half', 'hole_index', 'putt_mode'], tour_comparison_viewed: ['result_band'],
   } : {}
   const allowed = {
+    surface: ['home_primary', 'home_other', 'navigation', 'dialog', 'screen'],
+    has_dot: [false, true], control_state: ['enabled', 'disabled'],
+    season_origin: ['restored', 'new'], intro_state: ['complete', 'incomplete'],
+    section_id: ['today', 'golfer', 'activities', 'play_together', 'practice', 'more'],
+    replay_state: ['ready', 'starting', 'restricted', 'unavailable', 'off'], page_state: ['cached', 'unloaded'],
     setting_id: ['large_text', 'auto_swing'], option_id: ['on', 'off'],
     decision: ['accepted', 'dismissed', 'failed'],
     outcome: ['cancelled', 'failed'],

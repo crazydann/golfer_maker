@@ -11,6 +11,7 @@ function portrait(player) {
 }
 let graduates = []
 let hasSeason = false
+let restoredSeason = false
 let creating = null
 const guestSeason = 'golfer-maker-season-1'
 let saveKey = guestSeason
@@ -63,6 +64,7 @@ function readSeason() {
       if (state.player) state.player = g.normalizePlayer(state.player)
       sound = saved.sound !== false
       hasSeason = true
+      restoredSeason = true
     }
     restoreSound(localStorage.getItem(soundKey))
     mix()
@@ -1598,7 +1600,10 @@ document.addEventListener(
   'click',
   (e) => {
     const b = e.target.closest?.('button[data-do], button[data-task]')
-    if (e.isTrusted && b && !b.disabled && b.querySelector('i.bang')) usage.record('opportunity_selected')
+    if (e.isTrusted && b && !b.disabled && b.querySelector('i.bang')) {
+      const control = GolfPortfolio.describe(b)
+      if (control) usage.record('opportunity_selected', control)
+    }
   },
   true,
 )
@@ -1959,6 +1964,7 @@ function startSeason() {
     if (lesson) state.lesson = lesson
   }
   creating = null
+  if (newGolfer) restoredSeason = false
   hasSeason = true
   line = 0
   const saved = save()

@@ -1,7 +1,7 @@
 // Only handle this game's files. Other projects on the same Pages origin are independent.
 const root = self.registration.scope
 const prefix = 'golfer-maker:' + root + ':'
-const version = 59
+const version = 60
 const cacheName = prefix + version
 const shell = [
   './',
@@ -13,6 +13,7 @@ const shell = [
   'vendor/amplitude/privacy.html',
   'vendor/amplitude/replay.js',
   'vendor/amplitude/engage.js',
+  'assets/control-views.js',
   'assets/portfolio.js',
   'engine.js',
   'app.js',

@@ -213,7 +213,7 @@ class Receiver:
         assert not any(value in wire for value in (PRIVATE, MEMBER, CARD, WORKOUT_TIME, "SyntheticGolfer391")), \
             "Sensitive fixture data or source UID in request"
         # The only reviewed occurrence is the top-level member HTTP V2 user_id.
-        expected = 1 if request.url == ENDPOINT and not self.guest else 0
+        expected = len(payload["events"]) if request.url == ENDPOINT and not self.guest else 0
         assert unquote(wire).count(EMAIL) == expected, "Unexpected member email outside Analytics user_id"
         result = {}
         if url.hostname == "cdn.amplitude.com":
@@ -243,7 +243,10 @@ class Receiver:
             assert request.method == "POST"
             check_key(payload["api_key"])
             assert "referer" not in request.headers
-            assert set(payload) == {"api_key", "events"} and len(payload["events"]) == 1
+            assert set(payload) == {"api_key", "events"} and 1 <= len(payload["events"]) <= 16
+            if len(payload["events"]) > 1:
+                assert all(e["event_type"] in ("control_viewed", "content_viewed") for e in payload["events"])
+                assert len({(e["session_id"], e["device_id"]) for e in payload["events"]}) == 1
             fields = {"device_id", "session_id", "time", "insert_id", "app_version", "event_type", "event_properties"}
             for event in payload["events"]:
                 assert set(event) == (fields if self.guest else fields | {"user_id"})

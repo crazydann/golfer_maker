@@ -161,6 +161,7 @@ class Receiver:
         self.min_ms = min_ms
         self.interactions = []
         self.pages = []
+        self.page_markers = []
         self.frames = []
         self.snapshot = set()
         self.additions = set()
@@ -302,6 +303,7 @@ class Receiver:
                         assert data["title"] == "" and data["type"] == "url-change-event"
                     assert data["href"] == "about:blank" or (self.heatmaps and data["href"] in public)
                     self.pages.append(data["href"])
+                    self.page_markers.append((frame["timestamp"], data["href"]))
                 if frame["type"] == 2:
                     self.inspect_node(frame["data"]["node"], self.snapshot)
                 elif frame["type"] == 3 and frame["data"]["source"] == 0:
@@ -1140,20 +1142,37 @@ def heatmap_layouts(browser):
             }""")
             assert sheet.evaluate("el => el.scrollTop") > 0
             check_tap("#sheetBody .stick [data-start]", "routine")
+            settled()
+            assert not page.locator("#pRate").is_visible()
             for _ in range(30):
                 if page.locator("#pRate").is_visible():
                     break
+                last_step = page.evaluate("Date.now()")
                 page.tap("#next")
             assert page.locator("#pRate").is_visible()
+            # Without the real pause button the rating auto-advances after 8 s.
+            # A slow flush would then legitimately report the next workout.
+            page.tap("#rateHold")
+            page.locator("#rateHold").wait_for(state="detached")
             settled()
+            # A final flush may repeat or arrive before an earlier batch.
+            # Check the recorded transition, not the last two HTTP arrivals.
+            def entered_rating():
+                markers = receiver.page_markers
+                return (any(t <= last_step and url == base + "workout_controls" for t, url in markers)
+                        and any(t >= last_step and url == "about:blank" for t, url in markers))
+
             page.tap("#voiceBtn")
+            assert page.locator("#pRate").is_visible()
         page.evaluate("window.dispatchEvent(new Event('pagehide'))")
         until(page, lambda: receiver.properties("page_exited"), "No exit after heatmap test")
         if GOLF:
             assert len(clicks("lesson")) == 1, "Review included in quiz map"
         else:
-            until(page, lambda: receiver.pages[-2:] == [base + "workout_controls", "about:blank"],
-                  "Rating behind workout URL")
+            until(page, entered_rating, "Missing workout to rating transition")
+            rating = min(t for t, url in receiver.page_markers if t >= last_step and url == "about:blank")
+            assert all(url == "about:blank" for t, url in receiver.page_markers if t >= rating), \
+                "Rating behind workout URL"
             assert len(clicks("tour")) == 1, "Result or avatar tap included in tour map"
             assert len(clicks("workout_controls")) == len(
                 [e for e in receiver.properties("control_activated") if e["action_id"] == "id:next"]

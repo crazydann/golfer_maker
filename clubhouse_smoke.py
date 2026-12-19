@@ -5,6 +5,7 @@ from shutil import which
 
 from playwright.sync_api import sync_playwright
 
+from tools.guest_fixture import capture_events
 from online_smoke import EMULATOR, HOME, HOST, SITE, phone, progress, season, shot, tap
 
 
@@ -52,10 +53,7 @@ def check(browser):
             page.reload()
             assert page.evaluate("document.documentElement.classList.contains('large')")
         page.evaluate(clock)
-        page.evaluate("""() => {
-            window.signals = []
-            usage.record = (...args) => signals.push(args)
-        }""")
+        capture_events(page)
         page.tap(HOME)
         tap(page, "clubhouse")
         assert "4인 · 1경기" in page.inner_text("#clubhouse")

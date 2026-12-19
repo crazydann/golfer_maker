@@ -6,6 +6,7 @@ from shutil import which
 from playwright.sync_api import sync_playwright
 
 from member_smoke import create, phone, tap
+from tools.guest_fixture import capture_events
 
 
 STAGE = """
@@ -31,8 +32,6 @@ STAGE = """
       return {uid, accepts:true, ...(profiles[uid] || {nickname:'새닉네임',number:'56667777'})}
     },
   }
-  window.logs = []
-  Object.assign(usage, {consent:()=>true,record:(name,...args)=>logs.push([name,...args])})
   Object.assign(MemberView, {profile:()=>member,api:()=>api})
   window.switchAccount = uid => {
     SocialView.stop()
@@ -61,6 +60,7 @@ def verify(browser, large):
     errors = []
     page = phone(browser, errors, large=large)
     create(page, '주말골퍼')
+    capture_events(page)
     page.evaluate(STAGE)
     rows = page.locator('.social-row[data-do=socialPlayer]')
     pinned = page.locator('button[data-field=pinned]')
@@ -83,7 +83,7 @@ def verify(browser, large):
         '82', '78', '67%', '72%', '1.87', '1.96',
     ]
     assert '정확도' in page.locator('.rival-tip[data-private]').inner_text()
-    page.wait_for_function("() => logs.some(([name]) => name === 'friend_comparison_viewed')")
+    page.wait_for_function("() => signals.some(([name]) => name === 'friend_comparison_viewed')")
     tap(page, 'socialPin')
     assert page.locator('[data-do=socialPin]').get_attribute('aria-pressed') == 'true'
     tap(page, 'arenaFriend')
@@ -108,7 +108,7 @@ def verify(browser, large):
     page.evaluate('finishRead(true); roster(false); roster(true)')
     assert rows.first.get_attribute('data-field') == 'current'
     assert not stats.count(), 'late response replaced roster'
-    assert page.evaluate("logs.filter(([name])=>name.startsWith('friend_') && name !== 'friend_request_seen')") == [
+    assert page.evaluate("signals.filter(([name])=>name.startsWith('friend_') && name !== 'friend_request_seen')") == [
         ['friend_comparison_viewed'], ['friend_pin_changed'], ['friend_filter_selected'],
     ]
     assert not errors, errors

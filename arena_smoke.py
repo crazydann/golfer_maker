@@ -26,6 +26,7 @@ export const submit = (uid,id,card) => exchange('submit',uid,id,card)
 STAGE = """uid => {
     window.signals = []
     usage.record = (event, props) => signals.push([event, props])
+    usage.consent = usage.deliveryReady = () => true
     const api = {
       member:()=>({uid}),
       watchSocial(cb) {

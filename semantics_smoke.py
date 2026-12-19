@@ -6,7 +6,7 @@ from shutil import which
 
 from playwright.sync_api import sync_playwright
 
-from tools.guest_fixture import guest_page
+from tools.guest_fixture import capture_events, guest_page
 
 
 def check(browser):
@@ -30,11 +30,7 @@ def check(browser):
     page.goto(getenv("GOLFER_URL", "http://127.0.0.1:8000/"), timeout=30000)
     # No real consent or credentials. The shared transport tests exercise
     # consent and HTTP separately. Never send synthetic games to Amplitude.
-    page.evaluate("""() => {
-        window.signals = []
-        usage.record = async (...args) => { signals.push(args); return false }
-        usage.consent = () => true
-    }""")
+    capture_events(page)
 
     def expect(**expected):
         signals = page.evaluate("window.signals")

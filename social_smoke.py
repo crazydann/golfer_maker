@@ -6,6 +6,7 @@ from shutil import which
 from playwright.sync_api import sync_playwright
 
 from member_smoke import create, phone, tap
+from tools.guest_fixture import capture_events
 
 
 # Stand in only for membership and network calls. Include a four-player
@@ -56,8 +57,6 @@ pair => {
     },
   }
   window.calls = []
-  window.signals = []
-  Object.assign(usage, {consent:()=>true,record:(name,...data)=>signals.push([name,...data])})
   Object.assign(MemberView, {profile:()=>member,api:()=>api})
   Object.assign(OnlineSync, {
     rooms:()=>rooms,
@@ -86,6 +85,7 @@ def verify(browser, large):
     errors = []
     page = phone(browser, errors, large=large)
     create(page, "주말오전")
+    capture_events(page)
     page.evaluate(STAGE)
     tap(page, "socialPlayer")
     assert "0승 0무 2패" in page.locator(".social-cover").inner_text()
@@ -159,6 +159,7 @@ def verify_turn(browser, next_day):
     page = phone(browser, errors, large=True)
     create(page, "주말오전")
     page.evaluate("Date.now = () => Date.parse('2026-12-31T23:59:00+09:00')")
+    capture_events(page)
     page.evaluate(STAGE, True)
     tap(page, "socialPlayer")
     summary = page.locator(".friend-turn[data-private] .turn-verdict")
@@ -184,6 +185,7 @@ def verify_invite(browser):
     errors = []
     page = phone(browser, errors, large=True)
     create(page, "주말오전")
+    capture_events(page)
     page.evaluate(STAGE, "invite")
     tap(page, "socialPlayer")
     tap(page, "socialSend")
@@ -204,6 +206,7 @@ def verify_privacy_and_inbox(browser):
     errors = []
     page = phone(browser, errors, large=True)
     create(page, "주말오전")
+    capture_events(page)
     page.evaluate(STAGE)
     page.evaluate("""() => {
       SocialView.stop()

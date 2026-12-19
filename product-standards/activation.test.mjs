@@ -259,16 +259,15 @@ test('HTTP V2 retries only transient failures with stable event order and dedupl
 })
 
 test('simultaneous impressions are bounded, ordered, scoped and never delivered after withdrawal', async () => {
-  if (!golf) return
   const { client, env } = fixture()
   const batches = []
-  env.document = { querySelector: () => null }
+  env.document = { querySelector: () => null, getElementById: () => null }
   env.fetch = async (_, req) => {
     batches.push(JSON.parse(req.body).events)
     return { ok: true }
   }
   assert.ok(client.setConsent(true))
-  const report = () => client.record('control_viewed', { action_id: 'do:step', surface: 'home_primary',
+  const report = () => client.record('control_viewed', { action_id: golf ? 'do:step' : 'data:start', surface: 'home_primary',
     has_dot: true, control_state: 'enabled', season_origin: 'restored', intro_state: 'incomplete' })
   assert.equal(await client.record('control_viewed', { action_id: 'unreviewed:contact' }), false)
   const results = await Promise.all(Array.from({ length: 35 }, report))

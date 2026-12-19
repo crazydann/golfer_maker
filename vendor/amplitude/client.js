@@ -930,7 +930,11 @@ const ProductUsage = (() => {
           Object.assign(props, sdk)
         } else if (destination && destination === experience && eligible(s)) {
           // Never echo an SDK event, a private screen or a Replay identifier.
-          destination.sdk.forward({ event_type: name, event_properties: { ...props } })
+          // Keep the original guide criteria. Expanded screen context is
+          // for HTTP V2 analysis only, not a change to campaign targeting.
+          const trigger = { ...props }
+          if (!['screen_viewed', 'screen_exited', 'control_activated'].includes(name)) delete trigger.screen_id
+          destination.sdk.forward({ event_type: name, event_properties: trigger })
         }
         // Keep the classification local to the HTTP V2 event, out of targeting.
         Object.assign(props, options)

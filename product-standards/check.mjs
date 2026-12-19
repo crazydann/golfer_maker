@@ -103,11 +103,16 @@ export function validate({events, properties, components, actual, baseline, chan
   check(['golfer-maker','baro-align'].includes(service) && project === 'mk-demo-' + service, 'Wrong destination')
   const defined = properties.defined
   // screen_id and action_id have separate common allowlists.
-  const placement = ['surface', 'has_dot', 'control_state', 'season_origin', 'intro_state']
-  const contracts = service === 'golfer-maker' ? {
-    control_viewed: placement, control_activated: placement, opportunity_selected: placement,
+  const golf = service === 'golfer-maker'
+  const placement = golf ? ['surface', 'has_dot', 'control_state', 'season_origin', 'intro_state'] :
+    ['surface', 'control_state']
+  const views = {
+    control_viewed: placement, control_activated: placement,
     content_viewed: ['section_id'], replay_unavailable: ['replay_state'],
     session_backgrounded: ['replay_state'], page_exited: ['replay_state', 'page_state'],
+  }
+  const contracts = golf ? {
+    ...views, opportunity_selected: placement,
     setting_changed: ['setting_id', 'option_id'], install_prompt_resolved: ['decision'],
     auth_finished: ['outcome'],
     club_job_viewed: ['job_area'], club_job_action: ['job_control'], club_job_feedback: ['job_kind'],
@@ -124,12 +129,13 @@ export function validate({events, properties, components, actual, baseline, chan
     tour_setup_viewed: ['tour_type'], tour_round_started: ['tour_type'], tour_round_completed: ['tour_type'],
     tour_round_resumed: ['half', 'hole_index'], tour_round_exited: ['half', 'hole_index'], tour_hole_completed: ['half', 'hole_index'],
     tour_shot_played: ['half', 'hole_index', 'par', 'shot_route'], tour_putt_played: ['half', 'hole_index', 'putt_mode'], tour_comparison_viewed: ['result_band'],
-  } : {}
+  } : views
   const allowed = {
     surface: ['home_primary', 'home_other', 'navigation', 'dialog', 'screen'],
     has_dot: [false, true], control_state: ['enabled', 'disabled'],
     season_origin: ['restored', 'new'], intro_state: ['complete', 'incomplete'],
-    section_id: ['today', 'golfer', 'activities', 'play_together', 'practice', 'more'],
+    section_id: golf ? ['today', 'golfer', 'activities', 'play_together', 'practice', 'more'] :
+      ['today', 'routine_preview', 'workout_options', 'weekly_overview', 'exercise_library', 'library_filters'],
     replay_state: ['ready', 'starting', 'restricted', 'unavailable', 'off'], page_state: ['cached', 'unloaded'],
     setting_id: ['large_text', 'auto_swing'], option_id: ['on', 'off'],
     decision: ['accepted', 'dismissed', 'failed'],

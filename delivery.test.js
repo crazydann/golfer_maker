@@ -167,7 +167,7 @@ test('reject malformed release and transport IDs without invoking the network', 
   assert.deepEqual(requests, [])
 })
 
-test('failed HTTP responses are neither retried nor attached to a later session', async () => {
+test('without a retry timer HTTP failures are not queued for another session', async () => {
   const { client, start, env, forwarded } = setup()
   await start()
   const ids = []

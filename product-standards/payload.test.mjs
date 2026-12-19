@@ -75,8 +75,8 @@ for (const [region, host, visitor] of destinations.flatMap(target =>
         continue
       }
       const control = ['control_activated', 'control_viewed', 'opportunity_selected'].includes(name)
-      const placement = { surface: 'home_primary', has_dot: true, control_state: 'enabled',
-        season_origin: 'restored', intro_state: 'incomplete' }
+      const placement = golf ? { surface: 'home_primary', has_dot: true, control_state: 'enabled',
+        season_origin: 'restored', intro_state: 'incomplete' } : { surface: 'home_primary', control_state: 'enabled' }
       const detail = control ? { action_id, ...placement } :
         name === 'page_exited' ? { page_state: 'cached', replay_state: 'restricted' } :
         name === 'session_backgrounded' || name === 'replay_unavailable' ? { replay_state: 'restricted' } :

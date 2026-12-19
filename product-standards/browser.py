@@ -134,8 +134,13 @@ def exercise_signup_guide(browser, key, event, external):
                                       ("emailReset", "email_recovery")):
                     page.tap(f"#membership [data-do={button}]")
                     viewed(route)
+                    # The dialog header lives outside the protected form. Wait
+                    # for its impression before checking which controls were seen.
+                    until(page, lambda: any(p["screen_id"] == route and p["action_id"] == "do:close"
+                                            for p in props("control_viewed")), "Missing dialog header on " + route)
                 assert not props("auth_started")
-                assert not [p for p in props("control_viewed") if p["screen_id"].startswith("email_")]
+                assert {p["action_id"] for p in props("control_viewed")
+                        if p["screen_id"].startswith("email_")} == {"do:close"}
         assert [(p["screen_id"], p["action_id"]) for p in props("control_activated")] == [(screen, key)]
         assert not receiver.errors, receiver.errors
         print("Verified HTTP V2", screen, key, "→", event)

@@ -27,7 +27,7 @@ function properties() {
   return run.id ? { [property]: run.id } : {}
 }
 
-async function start({ projectKey, deviceId, sessionId, allowed, screen }) {
+async function start({ projectKey, deviceId, sessionId, allowed, screen, snapshotSent }) {
   stop()
   const controller = new AbortController()
   const { signal } = controller
@@ -43,11 +43,22 @@ async function start({ projectKey, deviceId, sessionId, allowed, screen }) {
   const run = current = { controller, live, sdk, startKey, configKey }
   let layout
 
+  const expected = 'https://sr-client-cfg.amplitude.com/config/' + encodeURIComponent(projectKey) + '?config_group=browser'
+
+  // The SDK races its initial config request against a 1.5 s cache fallback.
+  // Resolve a fresh policy for this run before starting that clock. Recording
+  // still requires the SDK's own sampling, targeting and masking decisions.
+  let initial
   async function handleFetchConfig({ url, headers, signal: timeout }) {
-    const expected = 'https://sr-client-cfg.amplitude.com/config/' + encodeURIComponent(projectKey) + '?config_group=browser'
     if (!live() || url !== expected) return new Response(null, { status: 403 })
+    if (initial) {
+      const response = initial
+      initial = null
+      return response
+    }
     const request = new AbortController()
     const abort = () => request.abort()
+    const deadline = setTimeout(abort, 6000)
     signal.addEventListener('abort', abort)
     timeout?.addEventListener('abort', abort)
     try {
@@ -63,6 +74,7 @@ async function start({ projectKey, deviceId, sessionId, allowed, screen }) {
       layout.heatmaps = safe.configs.sessionReplay.sr_interaction_config?.enabled === true
       return new Response(JSON.stringify(safe), { headers: { 'Content-Type': 'application/json' } })
     } finally {
+      clearTimeout(deadline)
       signal.removeEventListener('abort', abort)
       timeout?.removeEventListener('abort', abort)
     }
@@ -82,7 +94,8 @@ async function start({ projectKey, deviceId, sessionId, allowed, screen }) {
     // The default document-wide scroll beacon must never mix multiple views.
     if (interaction && (!layout.heatmaps || !run.id || !sdk.recordCancelCallback ||
         sdk.getSendDecision(sessionId) !== 'send')) return new Response(null, { status: 204 })
-    const clean = interaction ? cleanInteraction(body, layout, scroll) : cleanPacket(body, layout)
+    const packet = {}
+    const clean = interaction ? cleanInteraction(body, layout, scroll) : cleanPacket(body, layout, packet)
     if (!clean) return new Response(null, { status: 204 })
     const safeHeaders = new Headers(headers)
     safeHeaders.delete('X-Client-Url')
@@ -101,11 +114,30 @@ async function start({ projectKey, deviceId, sessionId, allowed, screen }) {
       safeHeaders.set('Content-Encoding', 'gzip')
     }
     if (!live()) return new Response(null, { status: 403 })
-    return fetch(url, { ...network, signal, method: 'POST', headers: safeHeaders, body: payload, keepalive })
+    const response = await fetch(url, { ...network, signal, method: 'POST', headers: safeHeaders, body: payload, keepalive })
+    // The receiver accepted a full snapshot, not just a scroll or a mutation.
+    // A late response may never attach to a subsequent visitor or recorder.
+    if (response.ok && packet.snapshot && !run.sent && run === current && live()) {
+      run.sent = true
+      try { snapshotSent?.() } catch { /* Observability must not trigger a second upload. */ }
+    }
+    return response
   }
 
   try {
     // Do not fall back to a cached, less restrictive configuration.
+    for (let attempt = 0; attempt < 2 && live(); attempt++) {
+      try {
+        initial = await handleFetchConfig({ url: expected, headers: { Accept: '*/*' } })
+        // A denied, invalid or rate-limited policy must not be retried here.
+        if (initial.status < 500) break
+        initial = null
+      } catch (error) {
+        if (error instanceof SyntaxError || attempt || !live()) throw error
+      }
+      if (!attempt && live()) await new Promise(resolve => setTimeout(resolve, 300))
+    }
+    if (!initial?.ok || !live()) throw Error('Replay policy unavailable')
     localStorage.removeItem(configKey)
     await sdk.init(projectKey, {
       deviceId, sessionId, serverZone: 'US', sampleRate: 1, storeType: 'memory',

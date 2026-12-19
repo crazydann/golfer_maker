@@ -167,11 +167,13 @@ test('club games share the consent gate and send only reviewed actions and settl
   const { client, sent, env } = fixture()
   const signal = action => portfolio.clubJob(client, action)
   assert.equal(await signal('work_view'), false)
+  assert.equal(await portfolio.clubControlViewed(client, 'tap_item'), false)
   assert.equal(client.setConsent(true), true)
   for (const invalid of [null, 42, ['tap_fit'], { toString: () => 'gear_bought' },
     'job_0_complete', 'job_6_paid', 'job_1_paid:100', 'tap_abc@example.test', 'private_view',
     'putt_42', 'club_3_upgrade', 'caddie_used#token', 'tap_reset', 'constructor']) {
     assert.equal(await signal(invalid), false)
+    assert.equal(await portfolio.clubControlViewed(client, invalid), false)
   }
   assert.equal(sent.length, 0)
   const { defined } = require('./analytics/properties.json')
@@ -187,6 +189,12 @@ test('club games share the consent gate and send only reviewed actions and settl
   }
   for (const job_area of defined.job_area) await check(job_area + '_view', 'club_job_viewed', { job_area })
   for (const job_control of defined.job_control) await check(job_control, 'club_job_action', { job_control })
+  for (const job_control of defined.job_control) {
+    assert.equal(await portfolio.clubControlViewed(client, job_control), true)
+    const [entry] = sent.at(-1).body.events
+    assert.equal(entry.event_type, 'club_job_control_viewed')
+    assert.deepEqual(entry.event_properties, { ...shared, job_control })
+  }
   for (const [i, job_kind] of defined.job_kind.entries()) {
     const prefix = 'job_' + i + '_'
     await check(prefix + 'start', 'club_job_started', { job_kind })

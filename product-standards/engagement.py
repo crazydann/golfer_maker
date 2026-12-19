@@ -15,7 +15,7 @@ from urllib.parse import unquote, urlsplit
 from playwright.sync_api import sync_playwright
 
 sys.dont_write_bytecode = True
-from capture import CONFIG, ENDPOINT, GOLF, ORIGIN, PRIVATE, SCOPE, SERVICE, ConsentForm, Receiver, check_key, until
+from capture import CONFIG, ENDPOINT, GOLF, MEMBER, ORIGIN, PRIVATE, SCOPE, SERVICE, ConsentForm, Receiver, check_key, until
 
 SDK_DIR = os.environ.get("AMPLITUDE_SDK_DIR")
 WEB = re.compile(r"https://cdn\.amplitude\.com/script/([a-f0-9]{32})\.experiment\.js")
@@ -56,6 +56,7 @@ GS_DOUBLE = """
   gs._analytics = {hasBooted:false}
   gs.boot = async options => {
     qa.boots++
+    if (qa.waitForBoot) await qa.waitForBoot
     qa.gsUser = typeof options.user === 'function' ? options.user() : options.user
     qa.guide = () => options.integrations[0].track({
       event_type:'[Guides-Surveys] Guide Viewed',
@@ -69,7 +70,11 @@ GS_DOUBLE = """
   gs.disable = () => { qa.disabled = true }
   gs.enable = () => { qa.disabled = false }
   gs.shutdown = () => { qa.stops++; gs._analytics.hasBooted = false }
-  gs.forwardEvent = event => { qa.forwarded.push(event.event_type); qa.views.push(event.event_properties.screen_id) }
+  gs.forwardEvent = event => {
+    qa.forwarded.push(event.event_type)
+    qa.views.push(event.event_properties.screen_id)
+    qa.guideEvents?.push(event)
+  }
   window.engagement = gs
 })()
 """
@@ -83,8 +88,8 @@ GS_DATA = {
 
 
 class EngagementReceiver(Receiver):
-    def __init__(self):
-        super().__init__(guest=True)
+    def __init__(self, *, guest=True):
+        super().__init__(guest=guest)
         self.scripts = []
         self.resources = []
         self.documents = 0
@@ -277,6 +282,54 @@ def exercise(browser, receiver):
     context.close()
 
 
+def training_return(browser, receiver):
+    # Exercise the shipped ProductEngagement bridge with a delayed CDN double.
+    # A trigger is not a guide impression.
+    receiver.phase = "member training return before Guides & Surveys boot"
+    with browser.new_context(service_workers="block", viewport={"width": 390, "height": 844},
+                             has_touch=True, is_mobile=True, reduced_motion="reduce") as context:
+        context.route("**/*", receiver.intercept)
+        context.route_web_socket("**/*", lambda socket: socket.close())
+        page = context.new_page()
+        page.on("pageerror", lambda _: receiver.errors.append("Browser script error"))
+        page.add_init_script("""
+            Date.now = () => Date.parse('2026-12-15T11:00:00+09:00')
+            window.ProductReplay = {start: async () => false, stop() {}}
+            window.engagementTest = {starts:0, reverts:0, boots:0, stops:0, forwarded:[], views:[], guideEvents:[]}
+            engagementTest.waitForBoot = new Promise(resolve => { engagementTest.finishBoot = resolve })
+        """)
+        page.goto(ORIGIN + SCOPE)
+        page.evaluate("""uid => {
+            window.__member = uid
+            localStorage.setItem('gm-session', uid)
+            __client.activate()
+        }""", MEMBER)
+        ConsentForm(page).save()
+        page.tap("[data-do=begin]")
+        page.wait_for_function("() => engagementTest.boots === 1 && engagementTest.starts === 1")
+        trigger = "pilot_training_home_viewed"
+        assert page.evaluate("Training.start(state, 0, Date.now() - 60000)")
+        page.evaluate("actions.training(0)")
+        page.tap("#training [data-do=trainClaim]:enabled")
+        page.locator("#training .training-earned").wait_for()
+        page.tap("#popup [data-do=close]")
+        until(page, lambda: receiver.properties("training_claimed"), "No saved training claim")
+        page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))")
+        assert not receiver.properties(trigger)
+        receiver.phase = "late Guides & Surveys boot after training"
+        page.evaluate("engagementTest.finishBoot()")
+        until(page, lambda: receiver.properties(trigger), "Missing training trigger")
+        page.evaluate("window.dispatchEvent(new Event('pageshow'))")
+        page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))")
+        assert len(receiver.properties(trigger)) == 1
+        # Each integration receives the trigger once, Analytics receives it once.
+        assert page.evaluate("name => engagementTest.forwarded.filter(x => x === name).length", trigger) == 2
+        assert page.evaluate("name => engagementTest.guideEvents.filter(e => e.event_type === name)", trigger) == [
+            {"event_type": trigger,
+             "event_properties": {"service": SERVICE, "schema_version": 1, "display_mode": "browser"}}]
+        assert not receiver.properties(VIEW) and not receiver.errors
+
+
 if __name__ == "__main__":
     receiver = EngagementReceiver()
     mode = "CDN artifacts" if SDK_DIR else "isolated contracts"
@@ -286,6 +339,9 @@ if __name__ == "__main__":
                                           args=["--host-resolver-rules=MAP * ~NOTFOUND"])
             try:
                 exercise(chromium, receiver)
+                if GOLF and not SDK_DIR:
+                    receiver = EngagementReceiver(guest=False)
+                    training_return(chromium, receiver)
             finally:
                 chromium.close()
     except Exception:

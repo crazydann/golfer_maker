@@ -1,5 +1,5 @@
 import { SessionReplay } from '@amplitude/session-replay-browser/lib/esm/session-replay'
-import { ClickHandler } from '@amplitude/session-replay-browser/lib/esm/hooks/click'
+import { ClickHandler, clickNonBatcher } from '@amplitude/session-replay-browser/lib/esm/hooks/click'
 import { ScrollWatcher } from '@amplitude/session-replay-browser/lib/esm/hooks/scroll'
 import { BeaconTransport } from '@amplitude/session-replay-browser/lib/esm/beacon-transport'
 import { pageFor, scrollRoot, urlPlugin } from './heatmaps.js'
@@ -15,8 +15,19 @@ export class ScreenReplay extends SessionReplay {
     const mirror = this.recordFunction.mirror
     const currentUrl = () => pageFor(screen())
     const transport = new BeaconTransport({ sessionId, type: 'interaction' }, { ...config, handleSendEvents: sendScroll })
+    // The SDK's page-exit fallback drains only rrweb frames. Scope clicks to
+    // this view and flush via its interaction transport before a quick reload.
+    const clicks = new BeaconTransport({ sessionId, type: 'interaction' }, config)
+    const pending = []
+    let timer
+    const flushClicks = () => {
+      clearTimeout(timer)
+      timer = null
+      const events = pending.splice(0)
+      if (events.length && live()) clicks.send(deviceId, clickNonBatcher({ version: 1, events }))
+    }
     const excluded = ['form', 'input', 'select', 'textarea', 'label', '[contenteditable]',
-      '.amp-mask', '[data-amp-mask]', ...config.privacyConfig.blockSelector, ...config.privacyConfig.maskSelector].join(',')
+      '.amp-block', '[data-amp-block]', '.amp-mask', '[data-amp-mask]', ...config.privacyConfig.blockSelector, ...config.privacyConfig.maskSelector].join(',')
     let page = currentUrl()
     let watcher, onClick, announced
     // ScrollWatcher.send samples window again on exit. Only accept the
@@ -45,12 +56,21 @@ export class ScreenReplay extends SessionReplay {
           addEvent: ({ event }) => {
             const data = JSON.parse(event.data)
             data.pageUrl = pageUrl
-            this.eventsManager.addEvent({ deviceId, sessionId, event: { type: 'interaction', data: JSON.stringify(data) } })
+            const raw = JSON.stringify(data)
+            if (this.getSendDecision(sessionId) !== 'send') {
+              // Preserve the SDK buffer while the minimum duration is pending.
+              this.eventsManager.addEvent({ deviceId, sessionId, event: { type: 'interaction', data: raw } })
+              return
+            }
+            pending.push(raw)
+            if (pending.length >= 10) flushClicks()
+            else timer ??= setTimeout(flushClicks, 750)
           },
         },
       })
     }
     const leave = () => {
+      flushClicks()
       if (watcher && live()) {
         watcher.update()
         watcher.send(() => deviceId)()
@@ -77,7 +97,7 @@ export class ScreenReplay extends SessionReplay {
         const target = mirror.getNode(e.id)
         if (!target?.closest || target.closest(excluded)) return
         watcher.update()
-        if (target.closest('#tabs') || !scrollRoot().contains(target)) {
+        if (target.closest('#tabs, .dialog-head') || !scrollRoot().contains(target)) {
           // The fixed navigation stays at viewport coordinates.
           e = { ...e, x: e.x - watcher.currentScrollX, y: e.y - watcher.currentScrollY }
         }

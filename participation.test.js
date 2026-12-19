@@ -71,7 +71,7 @@ for (const step of ['member-name', 'email-verification']) {
   })
 }
 
-test('only provider cancellations and failures count as auth outcomes, without error text', async () => {
+test('guest outcomes cover provider cancellation or failure without error text or later profile failures', async () => {
   const { view, usage, backend } = fixture()
   const events = []
   usage.record = (...args) => events.push(args)
@@ -85,11 +85,35 @@ test('only provider cancellations and failures count as auth outcomes, without e
     await view.open()
     await view.actions.memberLogin()
   }
-  assert.equal(events.filter(([name]) => name === 'auth_started').length, 3)
+  assert.deepEqual(events.filter(([name]) => name === 'auth_started').map(([, data]) => data.intent),
+    ['google', 'google', 'google'])
   assert.deepEqual(JSON.parse(JSON.stringify(events.filter(([name]) => name === 'auth_finished'))), [
     ['auth_finished', { outcome: 'cancelled' }],
     ['auth_finished', { outcome: 'failed' }],
   ])
+})
+
+test('guest authentication outcomes do not cross withdrawal or a replaced grant', async () => {
+  const { view, usage, backend, store } = fixture()
+  const events = []
+  usage.record = (...args) => events.push(args)
+  backend.errorText = () => '다시 시도'
+  let fail
+  backend.login = () => new Promise((_, reject) => { fail = reject })
+  await view.open()
+  const auth = view.actions.memberLogin()
+  const previous = JSON.parse(store.get('portfolio.guest.v4'))
+  store.set('portfolio.guest.v4', JSON.stringify({ ...previous, time: previous.time - 1,
+    until: { golf: previous.until.golf - 1 } }))
+  assert.ok(usage.consent())
+  fail(Error('offline'))
+  await auth
+  const retry = view.actions.memberLogin()
+  usage.clearGuest()
+  fail(Error('offline'))
+  await retry
+  assert.equal(events.filter(([name]) => name === 'auth_started').length, 2)
+  assert.equal(events.filter(([name]) => name === 'auth_finished').length, 0)
 })
 
 test('closing login keeps the original grant only until authentication succeeds', async () => {

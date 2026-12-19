@@ -52,6 +52,7 @@ def check(page, receiver, visitor):
     form.check_unselected()
     page.evaluate(RETURN)
     page.evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide'))")
+    page.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow'))")
     assert not receiver.calls
     form.save()
     if receiver.guest:
@@ -73,6 +74,8 @@ def check(page, receiver, visitor):
     primary = dict(screen_id="home", surface="home_primary", control_state="enabled", visitor_type=visitor)
     expect("service_opened", visitor_type=visitor, entry_context="pilot_start")
     expect("replay_started")
+    expect("replay_snapshot_sent")
+    expect("performance_measured", metric_id="first_screen")
     expect("control_viewed", action_id="do:begin")
     page.tap("[data-do=begin]")
     expect("control_viewed", **primary, action_id="do:near", season_origin="new", intro_state="incomplete")
@@ -84,6 +87,9 @@ def check(page, receiver, visitor):
     expect("content_viewed", screen_id="home", section_id="more")
     expect("control_viewed", action_id="do:tour", screen_id="home", surface="home_other")
     assert len(matches("control_viewed", action_id="do:home", surface="navigation")) == 1
+    page.evaluate("document.getElementById('game-scroll').scrollTop = 100000")
+    for depth in (25, 50, 75, 100):
+        expect("scroll_depth_reached", screen_id="home", depth_pct=depth)
     main = page.locator(".club-main")
     close = page.locator("#popup .dialog-head [data-do=close]")
     main.tap()
@@ -162,6 +168,12 @@ def check(page, receiver, visitor):
     assert [p.get("entry_context") for p in receiver.properties("service_opened")] == ["pilot_start", None, None]
     keys = [(e['device_id'], e['session_id'], e['event_id']) for e in receiver.events]
     assert len(keys) == len(set(keys)), 'Duplicate session event sequence'
+    if receiver.heatmaps:
+        for view in ("near", "home"):
+            url = ORIGIN + SCOPE + ("" if view == "home" else view)
+            for kind in ("click", "scroll"):
+                until(page, lambda: any(item["type"] == kind and item["pageUrl"] == url
+                                        for item in receiver.interactions), "Missing " + view + " " + kind)
     assert not receiver.errors, receiver.errors
     print("Verified Wave home exposure, dotted and unmarked actions, outcomes and page lifecycle", visitor)
 
@@ -174,7 +186,7 @@ if __name__ == "__main__":
             for visitor in ("guest", "member"):
                 with browser.new_context(service_workers="block", viewport={"width": 390, "height": 844},
                                          has_touch=True, is_mobile=True, reduced_motion="reduce") as context:
-                    receiver = Receiver(guest=visitor == "guest", capture_guest=True)
+                    receiver = Receiver(guest=visitor == "guest", capture_guest=True, heatmaps=True)
                     context.route("**/*", receiver.intercept)
                     context.route_web_socket("**/*", lambda socket: socket.close())
                     page = context.new_page()

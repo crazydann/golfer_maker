@@ -14,7 +14,8 @@ python3 tools/replay-sdk/reliability.py
 ```
 
 - 별도 동의 후에만 앱에서 모듈을 불러온다. 세션마다 독립된 SDK 인스턴스를 만들고 중지하면 전송을 취소한다. 직접 열린 앱에서만 실행해 다른 창에서의 캡처 설정을 막는다.
-- 미국 리전과 표본 비율 1을 사용한다. 프로젝트의 녹화 중지, 표본 비율, 타기팅, 최소 길이와 추가 차단은 원격 설정을 따른다. 동의, 원격 설정 응답과 실제 캡처 시작이 확인되어야 연결 ID를 반환한다. ID는 서버의 수신·재생 확인과 구분한다.
+- 미국 리전과 표본 비율 1을 사용한다. 프로젝트의 녹화 중지, 표본 비율, 타기팅, 최소 길이와 추가 차단은 원격 설정을 따른다. 동의, 원격 설정 응답과 실제 캡처 시작이 확인되어야 연결 ID를 반환한다. `replay_started`는 SDK 연결을 확인한 시점이다.
+- 같은 녹화에서 연결 ID와 전체 화면 요청의 첫 HTTP 2xx 응답이 모두 확인되면 `replay_snapshot_sent`를 세션당 한 번 기록한다. `duration_band`는 참여가 확인된 세션 시작부터 두 조건을 충족하기까지의 시간 구간이다. 전송 실패 후 재시도에 성공한 경우도 한 번만 센다. 실제 리플레이의 보관과 재생 여부는 프로젝트에서 따로 확인한다.
 - 골퍼 메이커는 시작 시 원격 설정 조회와 공개 스타일시트 준비를 겹쳐 처리한다. 전체 화면은 준비되는 즉시 전송하고 연속 동작 중의 묶음 전송 간격은 SDK 기준 1~4초로 설정한다. 숨김과 페이지 종료 때 SDK의 전송 처리를 그대로 쓴다. 운영체제가 브라우저를 즉시 종료하면 마지막 내용은 누락될 수 있다.
 - 일시적인 전송 실패는 같은 녹화 세션에서 한 번 재시도한다. 전송 중인 내용은 메모리에만 두며 참여 철회, 로그인 전환이나 세션 종료 후에 재전송하지 않는다. `reliability.py`는 격리한 브라우저에서 첫 전체 화면 전송이 503으로 실패한 뒤의 재시도, 탭 숨김과 게스트 권한 종료를 검사한다.
 - 두 앱 모두 로컬 `privacyConfig.defaultMaskLevel`과 원격 가림 단계 누락 시 기본값은 `light`다. 명시적인 원격 `medium`, `conservative`와 추가 가림·차단은 유지한다. 원격 가림 해제와 네트워크 본문 수집은 허용하지 않는다. 원격 정책 조회가 실패해도 녹화 중지 규칙을 우회하지 않는다.
@@ -30,14 +31,40 @@ python3 tools/replay-sdk/reliability.py
 프로젝트에서 Session Replay 녹화를 켜고 원격 설정의 `sr_interaction_config.enabled`가 불리언 `true`인지 확인한다. 값이 없거나 문자열이면 히트맵을 보내지 않는다. 동의와 표본·타기팅·최소 길이 조건을 충족한 리플레이만 대상이다.
 
 - [heatmaps.js](heatmaps.js)는 아래 고정 주소로 화면을 구분한다. 보고서에서만 쓰는 값으로, 접속 주소·쿼리·해시·문서 제목을 읽어 만들지 않는다. 다른 화면은 `about:blank`로 처리하고 히트맵에서 제외한다.
-- [recorder.js](recorder.js)는 입력란과 보호 영역 밖에서 발생한 클릭 위치를 기록하고 화면을 가장 깊게 스크롤한 위치를 화면마다 따로 계산한다. 클릭한 요소의 선택자는 허용된 태그·공개 스타일시트의 ID와 클래스·자식 순서만 남긴다. 안전한 선택자가 없으면 좌표만 사용한다. 모바일은 `#game-scroll`을 기준으로 하단 메뉴와 본문의 위치를 구분한다.
+- [recorder.js](recorder.js)는 입력란과 보호 영역 밖에서 발생한 클릭 위치를 기록하고 화면을 가장 깊게 스크롤한 위치를 화면마다 따로 계산한다. 클릭한 요소의 선택자는 허용된 태그·공개 스타일시트의 ID와 클래스·자식 순서만 남긴다. 안전한 선택자가 없으면 좌표만 사용한다. 창이 열리면 `#popup`, 일반 모바일 본문은 `#game-scroll`을 기준으로 삼는다. 하단 메뉴와 고정 창 제목은 화면 좌표를 유지한다.
 
 | 화면 | 히트맵에서 선택할 URL |
 |---|---|
 | 홈 (`home`) | `https://crazydann.github.io/golfer_maker/` |
 | 하루 일정 (`daily`) | `https://crazydann.github.io/golfer_maker/daily` |
 | 주간 훈련 (`weekly`) | `https://crazydann.github.io/golfer_maker/weekly` |
+| 오늘 할 일 (`tasks`) | `https://crazydann.github.io/golfer_maker/tasks` |
+| 개인 훈련 (`training`) | `https://crazydann.github.io/golfer_maker/training` |
+| 투어 (`tour_hub`) | `https://crazydann.github.io/golfer_maker/tour_hub` |
+| 투어 준비 (`tour_setup`) | `https://crazydann.github.io/golfer_maker/tour_setup` |
+| 투어 경기 (`tour_play`) | `https://crazydann.github.io/golfer_maker/tour_play` |
+| 온라인 대결 목록 (`online_list`) | `https://crazydann.github.io/golfer_maker/online_list` |
+| 온라인 18홀 (`arena_hub`) | `https://crazydann.github.io/golfer_maker/arena_hub` |
+| 18홀 준비 (`arena_setup`) | `https://crazydann.github.io/golfer_maker/arena_setup` |
+| 전체 골퍼 (`golf_directory`) | `https://crazydann.github.io/golfer_maker/golf_directory` |
+| 친구 (`friends`) | `https://crazydann.github.io/golfer_maker/friends` |
+| 골프 모임 (`clubhouse`) | `https://crazydann.github.io/golfer_maker/clubhouse` |
+| 샷 연습 (`shot`) | `https://crazydann.github.io/golfer_maker/shot` |
+| 퍼팅 연습 (`putt`) | `https://crazydann.github.io/golfer_maker/putt` |
+| 니어핀 (`near`) | `https://crazydann.github.io/golfer_maker/near` |
+| 플레이 스타일 (`play_styles`) | `https://crazydann.github.io/golfer_maker/play_styles` |
+| 스윙 스튜디오 (`swing_studio`) | `https://crazydann.github.io/golfer_maker/swing_studio` |
+| 상점 (`shop`) | `https://crazydann.github.io/golfer_maker/shop` |
+| 게임 안내 (`guide`) | `https://crazydann.github.io/golfer_maker/guide` |
+| 활동 (`activity`) | `https://crazydann.github.io/golfer_maker/activity` |
+| 이야기 (`story`) | `https://crazydann.github.io/golfer_maker/story` |
 
 [Amplitude에서 새 세션 확인하기](../../docs/tracking-plan.md#히트맵-확인)
 
 SDK 1.55.6에서 화면 전환을 처리하려고 내부 메서드 `buildRRWebRecordOptions`와 `getSendDecision`을 사용한다. SDK를 갱신할 때는 클릭과 스크롤 전송 형식, 종료 시 전송, 원격 차단과 최소 길이 검사를 다시 확인한다. 시간 단위로 클릭을 합치면 같은 좌표의 서로 다른 화면이 섞이므로 개별 클릭의 시각을 유지한다.
+
+### 초기 전송과 짧은 방문
+
+녹화 자격이 있는 실행에서 현재 원격 정책을 먼저 조회한다. 조회별로 최대 6초 기다리며 일시적 통신 오류와 서버 5xx에 한 번 재시도한다. SDK의 첫 조회에는 이 실행에서 받은 최신 설정만 사용한다. 설정 누락이나 거부 시 녹화를 시작하지 않는다. 실제 녹화와 전송은 계속 SDK의 표본·최소 시간·대상·가림 설정을 따른다.
+
+SDK의 종료 전송에는 기본적으로 클릭 묶음이 빠진다. 전송할 수 있는 클릭은 해당 화면을 떠나거나 750ms가 지나거나 10건이 모일 때 SDK의 상호작용 전송 경로로 한 번 보낸다. 최소 녹화 시간이 남은 클릭은 SDK 대기열을 사용한다. 전체 화면 수락은 [Wave 검증](../../docs/wave.md)의 `replay_snapshot_sent`로 구분한다.

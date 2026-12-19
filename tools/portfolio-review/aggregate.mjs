@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { coverage, sessionSignals } from './coverage.mjs'
 
 // Only the small set of signals below contributes to the report. Never forward
 // an event, an arbitrary property/name, or a member key to the HTML renderer.
@@ -13,12 +14,16 @@ export const apps = [
 
 export const memberId = id => typeof id === 'string' && /^[a-f0-9]{64}$/.test(id)
 
+function validAddress(id) {
+  return typeof id === 'string' && id.length >= 5 && id.length <= 254 &&
+    !/[\s\x00-\x1f\x7f]/.test(id) && /^[^@]+@[^@.]+(?:\.[^@.]+)+$/.test(id)
+}
+
 // Retain historical keys. For pilot v2 use the exact HTTP V2 identity, but
 // keep addresses out of membership sets, cohort files and rendered output.
 export function memberKey(id) {
   if (memberId(id)) return id
-  if (typeof id !== 'string' || id.length < 5 || id.length > 254 ||
-      /[\s\x00-\x1f\x7f]/.test(id) || !/^[^@]+@[^@.]+(?:\.[^@.]+)+$/.test(id)) return
+  if (!validAddress(id)) return
   return createHash('sha256').update('portfolio-review:email:v2:').update(id).digest('hex')
 }
 
@@ -39,15 +44,15 @@ export function period(end, weeks = 4, now = Date.now()) {
 
 // Amplitude exports use UTC by default and may have microseconds. The raw
 // HTTP V2 request instead has an integer epoch time in milliseconds.
-function eventDay({event_time, time}) {
-  if (event_time == null) return Number.isSafeInteger(time) ? dayOf(time) : NaN
+function eventTime({event_time, time}) {
+  if (event_time == null) return Number.isSafeInteger(time) ? time : NaN
   if (typeof event_time !== 'string') return NaN
   const parts = /^(\d{4}-\d\d-\d\d)[ T]([01]\d|2[0-3]):([0-5]\d:[0-5]\d)(\.\d{1,6})?(Z|[+-]\d\d:\d\d)?$/.exec(event_time)
   if (!parts) return NaN
   const [,date,hour,rest,fraction='',zone='Z'] = parts
   const midnight = Date.parse(date+'T00:00:00Z')
   if (!Number.isFinite(midnight) || iso(midnight / DAY) !== date) return NaN
-  return dayOf(Date.parse(date+'T'+hour+':'+rest+fraction.slice(0, 4)+zone))
+  return Date.parse(date+'T'+hour+':'+rest+fraction.slice(0, 4)+zone)
 }
 
 function appBucket() {
@@ -59,6 +64,7 @@ function chartWeek() {
 }
 
 export function aggregate({start, weeks}, rehearsals, solo) {
+  const signals = coverage(weeks, rehearsals)
   const groups = { testers: Array.from({length:weeks}, chartWeek), rehearsals: Array.from({length:weeks}, chartWeek) }
   const quality = apps.map(() => ({ duplicate: 0, invalid: 0, outside: 0, unlinked: 0, included: 0 }))
   // App-only members and guests contribute to an independent day count.
@@ -70,14 +76,23 @@ export function aggregate({start, weeks}, rehearsals, solo) {
     const p = event?.event_properties
     const name = event?.event_type
     const failure = app.failures.includes(name)
-    if (name !== 'service_opened' && name !== app.core && !failure) return
+    const primary = name === 'service_opened' || name === app.core || failure
+    if (!primary && !sessionSignals.has(name)) return
     if (p?.service !== app.service || [event.app, event.app_id].some(v => v != null && v !== app.project && v !== String(app.project))) {
-      q.invalid++
+      if (primary) q.invalid++
       return
     }
-    const day = eventDay(event), w = Math.floor((day - start) / 7)
-    if (!Number.isInteger(w)) return void q.invalid++
-    if (w < 0 || w >= weeks) return void q.outside++
+    const time = eventTime(event), day = dayOf(time), w = Math.floor((day - start) / 7)
+    if (!Number.isInteger(w) || w < 0 || w >= weeks) {
+      if (primary) q[Number.isInteger(w) ? 'outside' : 'invalid']++
+      return
+    }
+    if (sessionSignals.has(name)) {
+      const valid = memberId(event.user_id) || validAddress(event.user_id)
+      const owner = name === 'session_started' && p.visitor_type === 'member' ? memberKey(event.user_id) : null
+      signals.add(index, event, w, time, valid, owner)
+    }
+    if (!primary) return
     if (p.identity_scope !== 'member_linked') {
       q.unlinked++
       if (name === app.core) {
@@ -121,6 +136,7 @@ export function aggregate({start, weeks}, rehearsals, solo) {
   }
   return { add, result: () => ({
     testers: rows(groups.testers), rehearsals: rows(groups.rehearsals), quality,
+    ...signals.result(),
     local: local.map(a => ({member:a.member.size, guest:a.guest.size})),
     soloGroup: !solo ? null : rehearsals.has(solo) ? 'rehearsals' : 'testers'
   }) }

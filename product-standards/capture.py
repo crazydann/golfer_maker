@@ -245,7 +245,7 @@ class Receiver:
             assert "referer" not in request.headers
             assert set(payload) == {"api_key", "events"} and 1 <= len(payload["events"]) <= 16
             if len(payload["events"]) > 1:
-                assert all(e["event_type"] in ("control_viewed", "content_viewed") for e in payload["events"])
+                assert all(e["event_type"] in ("control_viewed", "content_viewed", "club_job_control_viewed") for e in payload["events"])
                 assert len({(e["session_id"], e["device_id"]) for e in payload["events"]}) == 1
             fields = {"device_id", "session_id", "time", "insert_id", "event_id", "app_version", "event_type", "event_properties"}
             for event in payload["events"]:
@@ -268,7 +268,9 @@ class Receiver:
             assert self.capture, "Replay uploaded despite a remote kill switch"
             assert "referer" not in request.headers
             root = ORIGIN + SCOPE
-            public = {root, root + "daily", root + "weekly"} if GOLF else {root, root + "exercises"}
+            paths = ("daily weekly tasks training tour_hub tour_setup tour_play online_list arena_hub arena_setup golf_directory friends clubhouse shot putt near play_styles swing_studio shop guide activity story" if GOLF else
+                     "exercises tour closet round routine exercise_demo workout_controls")
+            public = {root, *(root + view for view in paths.split())}
             header = request.headers.get("x-client-url")
             assert header is None or (self.heatmaps and header in public)
             assert request.method == "POST"
@@ -552,6 +554,7 @@ def exercise(browser):
     assert len(receiver.calls) == count, "Traffic after withdrawal"
     assert page.evaluate("typeof ProductReplay === 'object' && !Object.keys(ProductReplay.properties()).length")
 
+    page.evaluate("window.dispatchEvent(new Event('pageshow'))")
     page.evaluate("marker => history.replaceState(null, '', '?invite=' + marker + '#match=' + marker)", PRIVATE)
     ui.save()
     open_panel()
@@ -1019,7 +1022,7 @@ def heatmaps(browser, *, short=False):
     page.evaluate("""marker => {
         document.title = marker
         const box = document.createElement('div')
-        box.innerHTML = '<button data-private>skip</button><button class="remote-mask">remote</button><button>public</button>'
+        box.innerHTML = '<button data-private>skip</button><button class="remote-mask">remote</button><button data-amp-block>blocked</button><button>public</button>'
         box.lastChild.id = marker
         box.style = 'position:fixed;top:90px;left:40px;z-index:9999'
         box.id = 'heatmap-fixture'
@@ -1027,6 +1030,7 @@ def heatmaps(browser, *, short=False):
     }""", PRIVATE)
     page.tap("#heatmap-fixture [data-private]")
     page.tap("#heatmap-fixture .remote-mask")
+    page.tap("#heatmap-fixture [data-amp-block]")
     page.tap("#heatmap-fixture button:last-child")
     page.evaluate("document.querySelector('#heatmap-fixture').remove()")
     page.evaluate("""golf => {

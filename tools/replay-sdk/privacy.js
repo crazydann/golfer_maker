@@ -101,7 +101,7 @@ function node(n, layout) {
 
 // Format pinned to the rrweb event types in the lockfile. Keep only numeric
 // slider values and on/off state across batches. Never retain raw input.
-export function cleanPacket(body, layout) {
+export function cleanPacket(body, layout, packet) {
   const { version, events } = JSON.parse(body)
   if (![1, 2].includes(version)) throw Error('replay protocol')
   const cleaned = []
@@ -122,6 +122,7 @@ export function cleanPacket(body, layout) {
     } else if (type === 2) {
       controls.clear()
       node(data.node, layout)
+      if (packet) packet.snapshot = true
     } else if (type === 3 && data.source === 0) {
       for (const remove of data.removes || []) controls.delete(remove.id)
       for (const add of data.adds) node(add.node, layout)

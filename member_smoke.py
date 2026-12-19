@@ -939,9 +939,123 @@ def check_member_activation(browser):
         assert page.evaluate("signals.filter(e=>e.event_type.startsWith('membership_')).map(e=>e.event_type)") == (
             [] if leave or returning else ["membership_activated"])
         assert page.evaluate("signals.every(e=>e.user_id==='demo@example.test')")
+        assert not page.evaluate("signals.some(e=>e.event_type==='auth_finished')"), 'No backfill after new consent'
         assert not errors, errors
         page.close()
     print("PASS initial member activation only on the same visible, permitted card", flush=True)
+
+
+def check_member_outcomes(browser):
+    """Exercise real HTTP payload validation without contacting an external service."""
+    if urlsplit(SITE).hostname not in ("localhost", "127.0.0.1"):
+        return
+    errors = []
+    page = phone(browser, errors, large=True, staged=True)
+    page.route("**/assets/members-api.js", lambda r: r.fulfill(content_type="text/javascript", body="""
+        const profile = {uid:'demo', nickname:'골프테스트', number:'12345678', changes:0, accepts:true}
+        export const guest = () => null
+        export async function ready() {
+            if (!window.reconnected) { window.reconnected = true; throw Error('private-connect') }
+            return null
+        }
+        export const sameAccount = uid => uid === 'demo', getProfile = async () => profile
+        export const watchSocial = () => () => {}, readSave = async () => null, writeSave = async () => 1
+        export const validName = () => true, errorText = () => '실패'
+        export const nicknameAvailable = async value => value !== '이미사용'
+        export async function rename(nickname) {
+            if (!window.renamed) { window.renamed = true; throw Error('private-rename') }
+            return {...profile, nickname, changes:1}
+        }
+        export async function setInvites(accepts) {
+            if (!window.changed) { window.changed = true; throw Error('private-setting') }
+            return {...profile, accepts}
+        }
+        export async function resetPassword() {
+            if (!window.retried) { window.retried = true; throw Error('private-reset') }
+        }
+        export async function emailLogin(email, password, create) {
+            if (create) throw Error('private-auth')
+            return profile.uid
+        }
+    """))
+    create(page, "한마루")
+    page.evaluate("""() => {
+        window.signals = []
+        const env = {
+            localStorage, sessionStorage, navigator, Event,
+            location: {origin:'https://crazydann.github.io', pathname:'/golfer_maker/'},
+            dispatchEvent: event => window.dispatchEvent(event),
+            fetch: async (_, request) => { signals.push(...JSON.parse(request.body).events); return {ok:true} },
+        }
+        const client = GolfPortfolio.create(GolfPortfolio.config, () => MemberView.profile()?.uid, env,
+            () => MemberView.isGuest(), uid => uid === 'demo' ? 'verified@example.test' : null)
+        const time = Date.now()
+        const receipt = {golf:15, baro:0, link:false, revision:1, time, since:{golf:time, baro:0}}
+        localStorage.setItem('portfolio.choice.v3.demo', JSON.stringify({...receipt,
+            projects:{golf:'US:' + GolfPortfolio.config.projectKey}, version:'20261217-pilot-v2', age:true, overseas:true}))
+        client.bindConsentCloud(() => ({
+            readConsent: () => new Promise(resolve => {window.confirmReceipt = () => resolve(receipt)}),
+        }))
+        Object.assign(usage, client)
+        if (!client.choice().save({golf:15, baro:0, link:false}, true)) throw Error('guest setup failed')
+    }""")
+    settings(page)
+    tap(page, "memberRetry")
+    tap(page, "memberEmail")
+    tap(page, "emailReset")
+    page.fill("#auth-email", "input@example.test")
+    tap(page, "emailSubmit")
+    page.locator("#auth-notice").filter(has_text="실패").wait_for()
+    tap(page, "emailSubmit")
+    page.locator("#reset-sent").wait_for()
+    tap(page, "memberEmail")
+    tap(page, "emailJoin")
+    page.fill("#auth-email", "input@example.test")
+    page.fill("#auth-password", "private-password")
+    tap(page, "emailSubmit")
+    page.locator("#auth-notice").filter(has_text="실패").wait_for()
+    tap(page, "memberEmail")
+    page.fill("#auth-password", "private-password")
+    page.check("#member-season")
+    tap(page, "emailSubmit")
+    page.locator("#member-card").wait_for()
+    assert not page.evaluate("signals.some(e=>e.user_id)")
+    page.evaluate("confirmReceipt()")
+    page.wait_for_function("() => usage.deliveryReady()")
+    page.evaluate("dispatchEvent(new Event('consentchange'))")
+    tap(page, "memberToggle")
+    tap(page, "memberRetry")
+    tap(page, "memberToggle")
+    tap(page, "memberRename")
+    page.fill("#member-name", "이미사용")
+    page.locator("#member-error").wait_for()
+    page.fill("#member-name", "변경가능")
+    page.locator("#member-check").filter(has_text="사용할 수").wait_for()
+    tap(page, "memberRegister")
+    tap(page, "memberRetry")
+    tap(page, "memberRename")
+    page.fill("#member-name", "변경가능")
+    page.locator("#member-check").filter(has_text="사용할 수").wait_for()
+    tap(page, "memberRegister")
+    page.locator("#member-card").filter(has_text="변경가능").wait_for()
+    tap(page, "memberLogout")
+    events = page.evaluate("signals")
+    assert not any(secret in json.dumps(events, ensure_ascii=False) for secret in
+                   ["input@example.test", "private-", "이미사용", "변경가능", "12345678"])
+    def fields(name, key):
+        return [event["event_properties"].get(key) for event in events if event["event_type"] == name]
+    assert fields("password_reset_requested", "outcome") == ["failed", "succeeded"]
+    assert fields("auth_started", "intent") == ["email_signup", "email_login"]
+    assert fields("auth_finished", "outcome") == ["failed", "succeeded"]
+    assert fields("auth_finished", "visitor_type") == ["guest", "member"]
+    assert fields("operation_failed", "visitor_type") == ["guest"]
+    assert fields("nickname_checked", "outcome") == ["failed", "succeeded", "succeeded"]
+    for event in ("nickname_changed", "nickname_change_failed", "invitation_preference_saved",
+                  "invitation_preference_failed", "logout_requested"):
+        assert fields(event, "visitor_type") == ["member"], event
+    assert not errors, errors
+    page.close()
+    print("PASS guest reset, sign-in, verified membership, rename and logout request payloads", flush=True)
 
 
 def companion_login(page):
@@ -1717,6 +1831,7 @@ if __name__ == "__main__":
                 check_site_login(browser)
                 check_registration_steps(browser)
                 check_member_activation(browser)
+                check_member_outcomes(browser)
             check_shared_device(browser)
             check_account_transfer(browser)
             check_cloud_recovery(browser)

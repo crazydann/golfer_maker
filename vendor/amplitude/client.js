@@ -94,7 +94,9 @@ const ProductUsage = (() => {
     const declined = app => (app === 'golf' ? 'golfer-maker' : 'baro-align') + '.analytics.v3.declined'
     let expiryTimer, noticeTimer, deferredNotice
     const sending = new Set(), blocked = new Set()
-    let session, opened, loading, replay, observer, frame, views, retryTimer, revision = 0
+    let session, opened, loading, replay, observer, frame, views, replayRetryTimer, revision = 0
+    let pageExited = false
+    let refreshViews = false, scrollTimer
     let pilotStart
     let experience, engagementScript, webRetired = false
     let cloud, sync, lastSync, lastResponse, verified, refreshTimer, deadlineTimer
@@ -356,8 +358,10 @@ const ProductUsage = (() => {
       lastResponse = null
       views?.stop()
       views = null
-      env.clearTimeout?.(retryTimer)
-      retryTimer = null
+      refreshViews = false
+      env.clearTimeout?.(scrollTimer)
+      env.clearTimeout?.(replayRetryTimer)
+      replayRetryTimer = null
       pilotStart = opened = session = null
       observer?.disconnect()
       observer = null
@@ -701,7 +705,7 @@ const ProductUsage = (() => {
     }
     function replayState(s) {
       if (!(permission(s.uid) & REPLAY)) return 'off'
-      if (!safePage() || region !== 'US') return 'restricted'
+      if (env.opener || !safePage() || region !== 'US') return 'restricted'
       if (replayProperty(s)) return 'ready'
       return replay?.session === s ? 'starting' : 'unavailable'
     }
@@ -711,42 +715,63 @@ const ProductUsage = (() => {
       void usage.record('replay_unavailable', { replay_state: reason })
     }
     async function syncReplay(s) {
+      if (pageExited || !current(s)) return
       s.safeRoute = safePage()
-      const eligible = () => current(s) && region === 'US' && !!(permission(s.uid) & REPLAY) &&
+      const eligible = () => current(s) && !env.opener && region === 'US' && !!(permission(s.uid) & REPLAY) &&
         safePage() && Date.now() - s.last < 1800000
-      if (!current(s)) return
       if (!eligible()) {
         stopReplay()
         if (replayState(s) === 'restricted') missingReplay(s, 'restricted')
         return
       }
-      if (replay?.session === s || s.retryAfter > Date.now()) return
+      if (replay?.session === s) {
+        // A cached page may have lost its recorder while it was suspended.
+        if (!replay.ready || replayProperty(s)) return
+        stopReplay()
+      }
+      if (s.retryAfter > Date.now()) return
+      env.clearTimeout?.(replayRetryTimer)
       const token = { session: s }
       replay = token
       const allowed = () => token === replay && eligible()
+      // The first upload can finish before SDK.start resolves. Both checks
+      // must concern this exact run. Never publish an ID from a retired run.
+      function snapshotSent() {
+        token.sent = true
+        if (!token.ready || pageExited || s.snapshotSent || !allowed() || !replayProperty(s)) return
+        s.snapshotSent = true
+        void usage.record('replay_snapshot_sent', { duration_band: duration(s) })
+      }
+      let sdk
       try {
-        const sdk = await (loading ??= loadModule('replay.js', 'ProductReplay').catch(e => { loading = null; throw e }))
+        sdk = await (loading ??= loadModule('replay.js', 'ProductReplay').catch(e => { loading = null; throw e }))
         if (!allowed()) { if (replay === token) stopReplay(); return }
-        const readScreen = () => env.document.querySelector('#consent-center[open]') ? null : screen(env.document)
-        const ready = await sdk.start({ projectKey, deviceId: s.device, sessionId: s.id, allowed, screen: readScreen })
+        const readScreen = () => env.document.querySelector('#consent-center[open]') ? null :
+          (product.heatmapScreen || screen)(env.document)
+        const ready = await sdk.start({ projectKey, deviceId: s.device, sessionId: s.id, allowed, screen: readScreen, snapshotSent })
         if (ready && allowed() && replayProperty(s)) {
+          token.ready = true
           s.replayIssue = null
           void usage.record('replay_started')
+          if (token.sent) snapshotSent()
           return
         }
       } catch { /* Optional SDK or configuration unavailable. */ }
       if (token === replay) {
-        s.retryAfter = Date.now() + 60000
         stopReplay()
         if (!eligible()) return
+        // A local bundle fetch can fail before the SDK even attempts remote
+        // eligibility. Retry it promptly once, keeping the remote cooldown.
+        const reload = !sdk && !s.retriedLoad
+        const delay = reload ? 1000 : 60000
+        s.retryAfter = Date.now() + delay
         missingReplay(s, 'unavailable')
-        // A missed SDK load need not cost the rest of a long, open session.
-        // Retry once without a new tap and re-read remote eligibility.
-        if (!s.retried && env.setTimeout) {
-          s.retried = true
-          retryTimer = env.setTimeout(() => {
+        if ((reload || !s.retried) && env.setTimeout) {
+          if (reload) s.retriedLoad = true
+          else s.retried = true
+          replayRetryTimer = env.setTimeout(() => {
             if (eligible() && !env.document.hidden) void syncReplay(s)
-          }, 60010)
+          }, delay + 10)
         }
       }
     }
@@ -787,8 +812,13 @@ const ProductUsage = (() => {
       return session
     }
     const controls = new Set(['control_activated', 'control_viewed', 'opportunity_selected'])
-    const impressions = new Set(['control_viewed', 'content_viewed'])
-    const passive = new Set([...impressions, 'session_backgrounded', 'page_exited', 'replay_unavailable', 'replay_started'])
+    const impressions = new Set(['control_viewed', 'content_viewed', 'club_job_control_viewed'])
+    const passive = new Set([...impressions, 'session_backgrounded', 'page_exited', 'replay_unavailable',
+      'replay_started', 'replay_snapshot_sent', 'performance_measured', 'scroll_depth_reached'])
+    function duration(s) {
+      const ms = Date.now() - s.id
+      return ms < 1000 ? 'under_1s' : ms < 3000 ? '1_to_3s' : ms < 10000 ? '3_to_10s' : '10s_plus'
+    }
     // Check the complete HTTP V2 event after all SDK, screen, release and
     // replay data have been added. Fail closed on an unreviewed field or type.
     function approved(entry, s, native) {
@@ -885,6 +915,9 @@ const ProductUsage = (() => {
         const promotion = name === product.marketingEvent
         if (promotion && (!pilotView || session !== pilotView || !(permission(uid) & MARKETING))) return false
         if (!authorized(uid) || !online() || (opening && opened === uid)) return false
+        if (pageExited && name !== 'page_exited') return false
+        if (name === 'replay_snapshot_sent' && (!session?.snapshotSent || session.snapshotReported)) return false
+        if (name === 'replay_snapshot_sent') session.snapshotReported = true
         const wasActive = session?.active && session.uid === uid
         const time = Date.now()
         const background = !native && passive.has(name)
@@ -954,7 +987,7 @@ const ProductUsage = (() => {
         props.identity_scope = props.visitor_type + (s.link ? '_linked' : '_app')
         const link = replayProperty(s)
         if (link) props[replayID] = link
-        if (name === 'replay_started' && !link) return false
+        if ((name === 'replay_started' || name === 'replay_snapshot_sent') && (!link || pageExited)) return false
         const entry = {
           user_id: s.email, device_id: s.device, session_id: s.id,
           // A tap and its result can share a millisecond and arrive in reverse
@@ -966,6 +999,35 @@ const ProductUsage = (() => {
         if (!native && impressions.has(name)) return impression(s, entry)
         return post(s, [entry], (native?.active || (promotion && destination))?.controller?.signal)
       } catch { return false }
+    }
+    function refreshVisibility() {
+      if (!session || pageExited || env.document.hidden) return
+      refreshViews = true
+      observeView()
+    }
+    function scrollView(e) {
+      const s = session, doc = env.document
+      if (!s?.active || pageExited || doc.hidden || !e.isTrusted || !s.screen) return
+      // Recheck controls uncovered by a sticky bar even in browsers with
+      // no scrollend event. Do not rescan the document on every scroll tick.
+      if (env.setTimeout) {
+        env.clearTimeout?.(scrollTimer)
+        scrollTimer = env.setTimeout(refreshVisibility, 120)
+      }
+      const el = e.target === doc ? doc.scrollingElement : e.target
+      if (!el || el.closest?.('form,input,textarea,select,[contenteditable],.amp-private,[data-private],#membership,#accountPanel,#consent-center,#participation-recovery,#golf-operator')) return
+      const max = el.scrollHeight - el.clientHeight
+      if (!(max > 1 && el.clientHeight > 0 && el.scrollTop > 0)) return
+      const depth = Math.floor((el.scrollTop + 1) * 100 / max)
+      if (depth < 25 || (s.depth || 0) >= Math.min(100, depth)) return
+      const overlay = doc.querySelector('dialog[open],#sheet:not([hidden]),#play:not([hidden]),#golf:not([hidden])')
+      if ((overlay && !overlay.contains(el)) || !current(s) || screen(doc) !== s.screen ||
+          Date.now() - s.last >= 1800000) return
+      for (const step of [25, 50, 75, 100]) {
+        if (step <= (s.depth || 0) || step > depth) continue
+        s.depth = step
+        void usage.record('scroll_depth_reached', { depth_pct: step })
+      }
     }
     function observeView() {
       if (frame || !session || session.exited || env.document.hidden) return
@@ -983,10 +1045,14 @@ const ProductUsage = (() => {
         env.ProductReplay?.syncPage?.()
         if (screens.has(id) && id !== s.screen) {
           if (s.screen) void usage.record('screen_exited')
+          const first = !s.screen
           s.screen = id
+          s.depth = 0
           void usage.record('screen_viewed')
+          if (first) void usage.record('performance_measured', { metric_id: 'first_screen', duration_band: duration(s) })
         }
-        if (screens.has(id)) views?.sync(id)
+        if (screens.has(id)) views?.sync(id, refreshViews)
+        refreshViews = false
         void syncEngagement(s)
         const view = s.guideView
         if (view) {
@@ -1001,6 +1067,7 @@ const ProductUsage = (() => {
       })
     }
     function activate() {
+      if (pageExited) return
       try {
         const uid = account()
         recognized(uid)
@@ -1018,17 +1085,21 @@ const ProductUsage = (() => {
             views = product.views?.observe(env, product, () => current(s) && Date.now() - s.last < 1800000,
               control => void usage.record('control_viewed', control),
               section => void usage.record('content_viewed', section))
-            observer = new env.MutationObserver(observeView)
+            observer = new env.MutationObserver(changes => {
+              if (changes?.some(m => (m.type === 'attributes' && ['hidden', 'open', 'inert', 'aria-hidden'].includes(m.attributeName)) ||
+                (m.removedNodes?.length && [...m.removedNodes].some(node => node.nodeType === 1)))) refreshViews = true
+              observeView()
+            })
             observer.observe(env.document.body, { childList: true, subtree: true,
-              attributes: true, attributeFilter: ['open', 'hidden', 'data-r', 'aria-pressed', 'disabled', 'aria-disabled', 'data-do'] })
+              attributes: true, attributeFilter: ['open', 'hidden', 'inert', 'aria-hidden', 'data-r', 'aria-pressed', 'disabled', 'aria-disabled', 'data-do', 'data-g'] })
           }
         }
         if (env.document) { observeView(); void syncReplay(s) }
       } catch { reset() }
     }
-    function interaction(e) {
+    function interaction(e, target) {
       if (!e.isTrusted || !permission(account()) || !online()) return
-      const el = e.target.closest?.('button,a,summary,input,select,[role=button]')
+      const el = (target || e.target).closest?.('button,a,summary,input,select,[role=button],.gstage[data-g],#gIntro[data-g]')
       if (!el || el.disabled || el.closest('.amp-private,form,[data-private]')) return
       if ((e.type === 'change') !== el.matches('input,select')) return
       const control = product.views ? product.views.describe(el, product) : action(el)
@@ -1036,6 +1107,11 @@ const ProductUsage = (() => {
       activate()
       views?.tap(el, control, screen(env.document))
       void usage.record('control_activated', control)
+    }
+    function keyboardActivation(e, el) {
+      if (e?.type !== 'keydown' || !e.isTrusted || !el?.isConnected || el.ownerDocument !== env.document ||
+          e.target?.closest?.('form,input,textarea,select,[contenteditable],.amp-private,[data-private]')) return
+      interaction(e, el)
     }
     const consent = () => !!permission(account())
     const usage = { configured, participationIssue, available: () => !!account(), isGuest: () => account() === guest,
@@ -1047,11 +1123,18 @@ const ProductUsage = (() => {
       engagementEnabled: () => !!(permission(account()) & ENGAGE), setEngagement,
       marketingEnabled: () => !!(permission(account()) & MARKETING),
       experimentNeedsReload: () => webRetired && !!(permission(account()) & ENGAGE),
-      choice, bindConsentCloud, setConsent, setReplay, activate, clearGuest, record, onMemberGuideView, memberGuideSession,
+      choice, bindConsentCloud, setConsent, setReplay, activate, clearGuest, record, keyboardActivation, onMemberGuideView, memberGuideSession,
       reset() { forgetVerification(); lastSync = null; reset() } }
     if (configured && env.document) {
       env.document.addEventListener('click', interaction, true)
       env.document.addEventListener('change', interaction, true)
+      env.document.addEventListener('scroll', scrollView, { capture: true, passive: true })
+      env.addEventListener('resize', refreshVisibility)
+      env.visualViewport?.addEventListener?.('resize', refreshVisibility)
+      env.document.addEventListener('animationend', refreshVisibility, true)
+      env.document.addEventListener('transitionend', e => {
+        if (['opacity', 'visibility', 'transform'].includes(e.propertyName)) refreshVisibility()
+      }, true)
       env.addEventListener('storage', e => {
         // A second open app can receive a decision while it is still asking.
         // Dismiss its first-visit prompt, never save a stale draft over that choice.
@@ -1118,8 +1201,18 @@ const ProductUsage = (() => {
           void usage.record('session_backgrounded', status)
         }
       }
-      env.addEventListener('pagehide', e => { pilotStart = null; finishView(e); stopEngagement() })
+      env.addEventListener('pagehide', e => {
+        pageExited = true
+        pilotStart = null
+        finishView(e)
+        // A live SDK still needs its own pagehide listener to flush. Invalidate
+        // pending loads and configuration requests before they can start a
+        // recording or publish a late outcome for the page we just left.
+        if (replay && !replay.ready) stopReplay()
+        stopEngagement()
+      })
       function resumeView() {
+        pageExited = false
         const prior = session
         if (prior) prior.exited = false
         activate()

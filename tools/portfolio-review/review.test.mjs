@@ -151,6 +151,10 @@ test('Demo stays synthetic, outputs both modes, and refuses paths inside Git che
   assert.equal(invoke('--demo', '--out', output).status, 0)
   const html = readFileSync(output, 'utf8')
   assert.match(html,/가상 자료/)
+  assert.match(html,/비회원 · 두 앱에 참여한 임시 기기/)
+  assert.match(html,/리플레이 시작과 행동 연결/)
+  assert.match(html,/바로얼라인 · 비회원<\/th><td>3<\/td><td>1<\/td><td>33.3%<\/td><td>1/)
+  assert.doesNotMatch(html,/00000000-0000-4000-8000/)
   assert.match(html,/9명 중<\/small> 2명/)
   assert.match(html,/11명 중<\/small> 5명/)
   const notes = Array.from(html.matchAll(/<textarea readonly[^>]*>([\s\S]*?)<\/textarea>/g), match => match[1])
@@ -196,4 +200,78 @@ test('AI and Wave drafts use selected metrics, coarse disjoint groups and no ind
     assert.equal(withheld.include, false)
     assert.doesNotMatch(withheld.ai + withheld.wave, /[0-9]|관측 규모/)
   }
+})
+
+const device = '11111111-2222-4333-8444-555555555555'
+const sid = Date.parse('2025-01-01T12:00:00Z')
+const marker = '[Amplitude] Session Replay ID'
+function signal(index, name, session=sid, delay=0, scope='guest_linked', properties={}) {
+  const role = scope.split('_')[0]
+  return {
+    app:apps[index].project, device_id:device, session_id:session, time:session+delay,
+    user_id:role === 'member' ? person : null, event_type:name,
+    event_properties:{service:apps[index].service,identity_scope:scope,visitor_type:role,...properties}
+  }
+}
+
+test('Weekly linked guest counts use only both-app temporary scope without exporting identities', () => {
+  const report = aggregate(latest, new Set())
+  const start = 'session_started'
+  report.add(0,signal(0,start,sid+800))
+  report.add(1,signal(1,start,sid+200))
+  report.add(0,signal(0,start,sid))
+  report.add(0,signal(0,start,sid))
+  report.add(0,signal(0,start,sid-7*86_400_000))
+  report.add(1,signal(1,start,sid-7*86_400_000,0,'guest_app'))
+  report.add(1,signal(1,start,sid-7*86_400_000,0,'member_linked'))
+  report.add(1,signal(0,start,sid-7*86_400_000))
+  report.add(1,{...signal(1,start),device_id:'invalid'})
+  report.add(1,{...signal(1,start),user_id:person})
+  report.add(1,signal(1,start,sid,0,'guest_linked',{visitor_type:'member'}))
+  const result = report.result()
+  assert.deepEqual(result.linkedGuests,[
+    {devices:[1,1],union:1,both:1,first:[1,0],tied:0},
+    {devices:[1,0],union:1,both:0,first:[0,0],tied:0}
+  ])
+  assert.equal(result.replay[0].guest.sessions,3)
+  assert.equal(result.replay[1].guest.sessions,2)
+  assert.equal(result.replay[1].member.sessions,1)
+  assert.equal(result.replay[1].invalid,3)
+  assert.equal(result.testers[0].open.union,0)
+  for (const secret of [person,device,String(sid)]) assert.ok(!JSON.stringify(result).includes(secret))
+})
+
+test('Replay starts and action coverage stay independent across retries, scopes, and early exits', () => {
+  const report = aggregate(latest,new Set())
+  const add = (name,offset,delay=0,extra={},scope='guest_app') =>
+    report.add(0,signal(0,name,sid+offset,delay,scope,extra))
+  const link = {[marker]:device+'/'+sid}
+  add('replay_snapshot_sent',0,2500,link)
+  add('replay_snapshot_sent',0,2500,link)
+  add('replay_snapshot_sent',1,2600,link) // mismatched session must not count
+  add('control_activated',0,2000,link)
+  add('replay_started',0,1200,link)
+  add('replay_started',0,1200,link)
+  add('replay_unavailable',0,500,{replay_state:'unavailable'})
+  add('session_started',0)
+  add('session_started',1)
+  add('control_activated',1,300,link) // wrong session
+  add('page_exited',1,3000,{page_state:'unloaded',replay_state:'starting'})
+  add('session_started',2)
+  add('page_exited',2,900,{page_state:'cached',replay_state:'starting'})
+  add('replay_unavailable',2,10,{replay_state:'restricted'})
+  add('replay_started',2,2000,{},'member_app') // no member start
+  add('replay_started',2,2000,{},'guest_linked') // no linked start
+  add('session_started',3)
+  add('session_started',4)
+  add('replay_snapshot_sent',4,2300,{[marker]:device+'/'+(sid+4)})
+  add('page_exited',3,3001,{page_state:'unloaded',replay_state:'starting'})
+  add('screen_viewed',3,100,{[marker]:device+'/'+(sid+3)})
+  const { replay:[baro] } = report.result()
+  assert.deepEqual(baro.guest, {
+    sessions:5, started:1, snapshots:2, linked:2, failed:1, recovered:1,
+    earlyExit:1, exitStarting:2, restricted:1, missingStart:1
+  })
+  assert.equal(baro.member.sessions,0)
+  assert.equal(baro.member.missingStart,1)
 })

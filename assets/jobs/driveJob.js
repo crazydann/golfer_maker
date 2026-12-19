@@ -266,6 +266,7 @@ function driveJob(root, api) {
     root
       .querySelectorAll('.dj-power')
       .forEach((b, i) => b.setAttribute('aria-pressed', String(power === powers[i])))
+    go.dataset.stage = 'drive_hit'
     go.textContent = `티샷 하기 · ${power}%`
     draw()
   }
@@ -352,6 +353,7 @@ function driveJob(root, api) {
       results.push({ score, error, distance: distance() })
       cap.textContent = `${distance()}m · 목표까지 ${error.toFixed(1)}m`
       go.disabled = false
+      go.dataset.stage = shot ? 'drive_review' : 'drive_next'
       go.textContent = shot ? '훈련 결과 보기' : '두 번째 샷 준비'
       api.sound(score >= 85 ? 'good' : 'tick')
       api.record('drive_land')

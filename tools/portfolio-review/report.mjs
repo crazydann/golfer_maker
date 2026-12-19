@@ -1,3 +1,4 @@
+import { waveTasks } from './wave.mjs'
 import { apps } from './aggregate.mjs'
 import { brief, cells } from './brief.mjs'
 
@@ -65,6 +66,60 @@ function dashboard(rows, mode, group, solo, demo) {
   </section>`
 }
 
+function signalTables({testers,linkedGuests,replay}) {
+  const rows = replay.flatMap((app,i) => [
+    [apps[i].name+' · 비회원',app.guest], [apps[i].name+' · 회원',app.member]
+  ])
+  function rate(c) {
+    if (!c.sessions) return '–'
+    const rounded = (100*c.started/c.sessions).toFixed(1)
+    return c.started < c.sessions && rounded === '100.0' ? '&gt;99.9%' : rounded+'%'
+  }
+  return `<article>
+    <h3>리플레이 시작과 행동 연결</h3>
+    <p>전체 기간의 회원과 비회원을 앱별로 나눴습니다. 리허설도 포함합니다. 분모는 session_started가 있는 세션입니다. 시작은 replay_started, 행동 연결은 화면이나 조작 등에서 같은 리플레이 ID가 확인된 세션입니다.</p>
+    <table><thead><tr><th>앱 · 유형</th><th>분모</th><th>시작</th><th>시작률</th><th>전송 확인</th><th>행동 연결</th></tr></thead><tbody>
+    ${rows.map(([label,c]) => `<tr><th scope="row">${label}</th><td>${c.sessions}</td><td>${c.started}</td><td>${rate(c)}</td><td>${c.snapshots}</td><td>${c.linked}</td></tr>`).join('')}
+    </tbody></table>
+    <p>분모에는 주소 제한도 포함됩니다. 전송 확인은 첫 전체 화면 전송에 성공 응답을 받은 세션입니다. 구버전과 확인 신호 누락은 실패로 단정할 수 없습니다. 실제 재생은 Amplitude에서 따로 확인하세요.</p>
+    <details><summary>초기 이탈과 실행 제한 확인</summary>
+    <table><thead><tr><th>앱 · 유형</th><th>3초 내 이탈</th><th>시작 중 이탈</th><th>제한</th><th>시작 불가</th><th>회복</th></tr></thead><tbody>
+    ${rows.map(([label,c]) => `<tr><th scope="row">${label}</th><td>${c.earlyExit}</td><td>${c.exitStarting}</td><td>${c.restricted}</td><td>${c.failed}</td><td>${c.recovered}</td></tr>`).join('')}
+    </tbody></table>
+    <p>3초 내 이탈은 시작 신호 없이 세션 시작 후 3초 안에 페이지를 종료한 경우입니다. 시작 중 이탈은 시간과 무관하게 종료 당시 녹화 준비 중이었던 경우입니다. 시작 불가 후 시작 신호가 오면 회복에도 셉니다. 열끼리 중복될 수 있습니다.</p>
+    ${replay.map((app,i) => `<p>${apps[i].name}에서 session_started 없이 관측된 세션 ${app.guest.missingStart+app.member.missingStart}건, 세션 키나 유형을 확인할 수 없는 시작 행 ${app.invalid}건은 분모에서 제외했습니다.</p>`).join('')}
+    </details>
+  </article>
+  <article>
+    <h3>비회원 · 두 앱에 참여한 임시 기기</h3>
+    <p>각 앱에서 guest_linked 범위의 세션을 시작한 임시 기기 ID를 주별로 한 번씩 셉니다. 같은 브라우저에서도 만료 후 ID가 바뀔 수 있습니다. 인원이나 회원 전환율을 추정하지 않습니다.</p>
+    <table><thead><tr><th>기간</th><th>바로</th><th>골퍼</th><th>둘 다</th><th>전체</th></tr></thead><tbody>
+    ${linkedGuests.map((c,i) => `<tr><th scope="row">${dates(testers[i])}</th><td>${c.devices[0]}</td><td>${c.devices[1]}</td><td><b>${c.both}</b></td><td>${c.union}</td></tr>`).join('')}
+    </tbody></table>
+    <details><summary>양쪽에서 관측된 경우의 첫 세션 순서</summary>
+    <p>해당 주에 연결된 상태로 먼저 관측된 앱입니다. 실제 첫 방문이나 앱 간 이동을 뜻하지 않습니다.</p>
+    <table><thead><tr><th>기간</th><th>바로 먼저</th><th>골퍼 먼저</th><th>동시</th></tr></thead><tbody>
+    ${linkedGuests.map((c,i) => `<tr><th scope="row">${dates(testers[i])}</th><td>${c.first[0]}</td><td>${c.first[1]}</td><td>${c.tied}</td></tr>`).join('')}
+    </tbody></table></details>
+  </article>`
+}
+
+function feedback(report, demo) {
+  const tasks = waveTasks(report,demo)
+  const summary = ([[a,b],[c,d]]) => `마지막 주 ${a}/${b} · 전주 ${c}/${d}`
+  return `<article>
+    <h3>Wave 검토 후보</h3>
+    <p>최근 두 주의 분석 품질을 점검합니다. 위 회원 선택과 독립적으로 집계하며, 아래 문안만 승인된 도구에서 검토하세요. 외부로 자동 전송하지 않습니다.</p>
+    ${tasks.length ? tasks.map(t => `<details><summary>${t.title}</summary>
+    <p>${t.measure}입니다. ${summary(t.values)}</p>
+    <textarea readonly spellcheck="false" aria-label="${t.title} 검토 문안" rows="12">${t.prompt}</textarea></details>`).join('') :
+    '<p>검토 후보를 만들지 않았습니다. 시연 자료, 적은 표본, 버전 미확인 또는 점검 기준 미충족일 수 있습니다. 위 집계표에서 관측 범위를 먼저 확인하세요.</p>'}
+    <details><summary>검토 기준</summary>
+    <p>골퍼 메이커 63.0과 바로얼라인 8.25부터 주소 제한과 알려진 회원 리허설을 뺀 세션을 사용합니다. 두 주 모두 주별 분모가 50세션 이상이고 공백이 있는 쪽과 없는 쪽에서 각 10개 이상의 집계 키가 확인될 때 공백률 10% 이상인 항목을 앱과 유형별로 하나씩 제시합니다.</p>
+    <p>비회원 교차 집계는 매주 임시 기기 50개 이상, 한쪽씩과 양쪽 모두 각 10개 이상이고 양쪽 비율이 10%p 이상 감소했을 때 확인합니다. 운영 점검용 기준이며, 통계적 유의성을 뜻하지 않습니다.</p>
+    </details></article>`
+}
+
 export function render(report, demo) {
   const rows = report.testers
   const buttons = (name, choices) => choices.map(([id,label], i) =>
@@ -100,8 +155,11 @@ summary{cursor:pointer;font-size:14px;font-weight:700;padding:14px 0 7px;color:#
 ${buttons('cohort', groups)}
 ${buttons('mode', modes)}
 ${groups.flatMap(([group]) => modes.map(([mode]) => dashboard(report[group], mode, group, report.soloGroup === group, demo))).join('')}
+
+${signalTables(report)}
+${feedback(report,demo)}
 <article>
-<h3>자료 검증 · 전체 입력</h3>
+<h3>회원 자료 검증 · 전체 입력</h3>
 <p>두 집단을 합친 대상 이벤트 수입니다. 실행, 핵심 행동, 지정된 실패 신호만 검사합니다.</p>
 <table><thead><tr><th>구분</th><th>바로얼라인</th><th>골퍼 메이커</th></tr></thead><tbody>
 ${Object.entries({included:'집계',duplicate:'중복 제외',unlinked:'공통 회원 범위 밖',invalid:'형식·출처 오류',outside:'기간 밖'}).map(([key,label]) =>

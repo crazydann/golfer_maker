@@ -49,7 +49,7 @@ for (const [region, host, visitor] of destinations.flatMap(target =>
     assert.ok(defined.includes('service_opened'))
     // Replay and transition states use capture.py. Marketing eligibility
     // requires a live guide bridge and cannot use the public record API.
-    const restricted = new Set(['replay_started', 'screen_exited'])
+    const restricted = new Set(['replay_started', 'replay_snapshot_sent', 'screen_exited'])
     restricted.add(golf ? 'pilot_training_home_viewed' : 'pilot_first_login_home_viewed')
     for (const name of restricted) assert.ok(defined.includes(name), name)
     for (const name of defined) assert.equal(await client.record(name), false, name)
@@ -65,8 +65,10 @@ for (const [region, host, visitor] of destinations.flatMap(target =>
       const room = { room_filter: 'finished', room_status: 'inviting' }
       const setup = { control_type: 'aim', gesture_type: 'drag',
         shot_stage: name === 'tour_setup_changed' ? 'tour_approach' : 'putt' }
-      const toggle = { setting_id: 'large_text', option_id: 'on' }
-      const privateData = { ...toggle, decision: 'dismissed', outcome: 'cancelled', ...setup, adjustment_reversed: true, x: 49, y: 23, power: 4, ...audio, ...room, uid, email: 'private@example.test', ...location, ...match, ...result, ...tour,
+      const toggle = { setting_id: golf ? 'large_text' : 'voice', option_id: 'on' }
+      const outcome = name === 'auth_finished' ? 'cancelled' : 'succeeded'
+      const privateData = { ...toggle, job_control: 'tap_work', depth_pct: 50, metric_id: 'first_screen', duration_band: 'under_1s',
+        decision: 'dismissed', intent: 'email_login', outcome, ...setup, adjustment_reversed: true, x: 49, y: 23, power: 4, ...audio, ...room, uid, email: 'private@example.test', ...location, ...match, ...result, ...tour,
         aim: 5, score: 3, specialty: 1, nickname: 'private-member', seed: 1024,
         opponent: uid, wins: 12, rank: 3, balance: 940, payout: 20, stamina: 80,
         query: 'private-search', form: 'WDL', ghost: { scores: [4, 3, 4] }, order: 'private-order',
@@ -104,9 +106,13 @@ for (const [region, host, visitor] of destinations.flatMap(target =>
         event_type: name, event_id: ids.size, ...(!guest && { user_id: userId }), time, insert_id, session_id, device_id, app_version,
         event_properties: { service, schema_version: 1, display_mode: display,
           entry_type: 'unmarked', visitor_type: visitor, identity_scope: visitor + '_app',
-          ...(golf && name === 'setting_changed' && toggle),
+          ...(name === 'setting_changed' && toggle),
+          ...(golf && ['club_job_control_viewed', 'club_job_action'].includes(name) && { job_control: 'tap_work' }),
+          ...(name === 'scroll_depth_reached' && { depth_pct: 50 }),
+          ...(name === 'performance_measured' && { metric_id: 'first_screen', duration_band: 'under_1s' }),
           ...(golf && name === 'install_prompt_resolved' && { decision: 'dismissed' }),
-          ...(golf && name === 'auth_finished' && { outcome: 'cancelled' }),
+          ...(name === 'auth_started' && { intent: 'email_login' }),
+          ...(['auth_finished', 'password_reset_requested', 'nickname_checked'].includes(name) && { outcome }),
           ...(golf && name === 'audio_preferences_changed' && audio),
           ...(golf && ['shot_setup_changed', 'tour_setup_changed'].includes(name) && { ...setup, adjustment_reversed: true }),
           ...(golf && name === 'shot_setup_cancelled' && setup),

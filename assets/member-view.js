@@ -195,7 +195,7 @@ const MemberView = (() => {
       seatsLeft()
       stage('기존 계정으로 로그인하고 있어요…')
       user = await authenticate(() => service.continueLogin())
-      await fetchAccount(false, season)
+      await fetchAccount({ season, login: true })
     } catch (err) { if (onScreen()) problem(err) }
     finally { busy = false }
   }
@@ -335,16 +335,50 @@ const MemberView = (() => {
     finally { busy = false }
   }
 
-  function authStarted() { usage.record('auth_started') }
+  function authFinished(outcome) { usage.record('auth_finished', { outcome }) }
+  // Login success here means an explicit sign-in has opened an existing,
+  // participating membership. It is never a delayed guest conversion.
+  function confirmLogin(profile) {
+    const grant = usage.choice()
+    if (!grant || grant.guest || grant.pending || !grant.time || !navigator.onLine) return
+    let timeoutId
+    function stop() {
+      if (timeoutId) clearTimeout(timeoutId)
+      window.removeEventListener('consentchange', confirmed)
+      window.removeEventListener('offline', stop)
+      window.removeEventListener('pagehide', stop)
+    }
+    function confirmed() {
+      stop()
+      if (locked || profile !== member || !usage.deliveryReady() || usage.isGuest() ||
+          usage.choice()?.time !== grant.time) return
+      authFinished('succeeded')
+    }
+    if (usage.deliveryReady()) return confirmed()
+    timeoutId = setTimeout(stop, 60000)
+    window.addEventListener('consentchange', confirmed)
+    window.addEventListener('offline', stop)
+    window.addEventListener('pagehide', stop)
+  }
+  function activeGuest() {
+    const time = usage.isGuest() && usage.consent() && usage.choice()?.time
+    return () => time && usage.isGuest() && usage.consent() && usage.choice()?.time === time
+  }
+  function activeMember() {
+    const uid = member?.uid
+    const time = uid && !usage.isGuest() && usage.deliveryReady() && usage.choice()?.time
+    return () => time && !locked && member?.uid === uid && usage.deliveryReady() &&
+      !usage.isGuest() && usage.choice()?.time === time
+  }
   async function authenticate(request) {
-    const eligible = usage.consent() && usage.isGuest()
+    const current = activeGuest()
     try { return await request() }
     catch (error) {
       // The seat warning is a choice within the same pending sign-in.
       // Never turn a subsequent profile, consent or backup error into an auth failure.
-      if (eligible && error?.message !== 'guest-seats' && usage.isGuest()) {
+      if (error?.message !== 'guest-seats' && current()) {
         const cancelled = ['auth/popup-closed-by-user', 'auth/cancelled-popup-request'].includes(error?.code)
-        usage.record('auth_finished', { outcome: cancelled ? 'cancelled' : 'failed' })
+        authFinished(cancelled ? 'cancelled' : 'failed')
       }
       throw error
     }
@@ -368,10 +402,10 @@ const MemberView = (() => {
     const choice = $('member-season')
     return choice?.checked ? choice.season : null
   }
-  function startLogin() {
+  function startLogin(intent) {
     const season = requestedSeason()
     if (season) usage.record('guest_season_link_requested')
-    authStarted()
+    usage.record('auth_started', { intent })
     return season
   }
   // Guide only an active trial guest. Keep the hint independent of account
@@ -504,16 +538,23 @@ const MemberView = (() => {
       submit.textContent = reset ? '메일 보내는 중…' : create ? '가입하는 중…' : '로그인 중…'
       try {
         if (reset) {
-          await service.resetPassword(email.value.trim())
+          const current = activeGuest()
+          let outcome = 'failed'
+          try {
+            await service.resetPassword(email.value.trim())
+            outcome = 'succeeded'
+          } finally {
+            if (current()) usage.record('password_reset_requested', { outcome })
+          }
           if (onScreen() && form.isConnected) panel(`<h3 id="reset-sent">메일함을 확인해 주세요</h3>
             <p>가입된 주소라면 재설정 링크가 도착해요. 스팸함도 확인해 주세요.</p>
             <button class="primary" data-do="memberEmail">이메일 로그인</button>`)
           return
         }
-        const season = startLogin()
+        const season = startLogin(create ? 'email_signup' : 'email_login')
         user = await authenticate(() => service.emailLogin(email.value.trim(), password.value, create))
         if (onScreen()) stage(create ? '인증 메일을 보내고 있어요…' : '골퍼를 확인하고 있어요…')
-        await fetchAccount(create, season)
+        await fetchAccount({ send: create, season, login: !create })
       } catch (error) {
         if (!onScreen()) return
         if (!form.isConnected) return problem(error)
@@ -564,7 +605,7 @@ const MemberView = (() => {
         user = await service.checkVerification()
         const request = panel.linkRequest
         const keep = panel.isConnected && request?.uid === user && request?.season === savedSnapshot
-        await fetchAccount(false, keep ? request.season : null)
+        await fetchAccount({ season: keep ? request.season : null })
       }
     } catch (error) { notice.textContent = message(error) }
     finally {
@@ -747,7 +788,7 @@ const MemberView = (() => {
       return pending?.uid === uid && Date.now() >= pending.at && Date.now() - pending.at < 120000
     } catch { return false }
   }
-  async function activate(profile, interactive, created = false, listNickname = false, season = null) {
+  async function activate(profile, interactive, { created = false, listNickname = false, season = null, login = false }) {
     if (locked || profile.uid !== user || !service.sameAccount(user) ||
         prefers() !== owner || staleSeason()) return hideAndReload()
     if (!member || member.uid !== profile.uid) usage.clearGuest()
@@ -775,6 +816,7 @@ const MemberView = (() => {
     member = profile
     connected = false
     usage.activate()
+    if (login) confirmLogin(profile)
     requireParticipation()
     // Do not attribute enrollment to a guest or replay after a later opt-in.
     if (created && profile.uid === user && usage.consent()) usage.record('membership_created')
@@ -802,7 +844,7 @@ const MemberView = (() => {
     OnlineSync.refresh(true)
     if (connected && !creating) Arena.refresh(null, true)
   }
-  async function fetchAccount(send = false, season = null) {
+  async function fetchAccount({ send = false, season = null, login = false } = {}) {
     if (user && !member) {
       usage.clearGuest()
       paintUsage()
@@ -824,10 +866,11 @@ const MemberView = (() => {
       if (onScreen()) editor(false, season)
       return
     }
-    await activate(profile, !!onScreen(), false, false, season)
+    await activate(profile, !!onScreen(), { season, login })
   }
   function initialize() {
     if (task) return task
+    const current = member ? activeMember() : activeGuest()
     task = (async () => {
       await OnlineSync.setup
       if (!OnlineSync.configured()) {
@@ -842,8 +885,10 @@ const MemberView = (() => {
       if (user) await fetchAccount()
       else if (onScreen()) signedOut()
     })().catch(e => {
-      if (onScreen()) problem(e)
-      else showNote(message(e))
+      if (onScreen()) {
+        problem(e)
+        if (current()) usage.record('operation_failed')
+      } else showNote(message(e))
     }).finally(() => { task = null })
     return task
   }
@@ -857,12 +902,12 @@ const MemberView = (() => {
   async function login() {
     if (busy || !service) return
     busy = true
-    const season = startLogin()
+    const season = startLogin('google')
     try {
       const handshake = authenticate(() => service.login(guestSeats))
       stage('Google 로그인을 기다리고 있어요…')
       user = await handshake
-      await fetchAccount(false, season)
+      await fetchAccount({ season, login: true })
     } catch (err) {
       if (err.message !== 'guest-seats') { if (onScreen()) problem(err) }
       else if (onScreen()) leaveSeats(service.guest(), season)
@@ -967,7 +1012,17 @@ const MemberView = (() => {
             return
           }
           const sameKey = rename && value.toLowerCase() === member.key
-          if (!sameKey && !await service.nicknameAvailable(value)) throw Error('taken')
+          if (!sameKey) {
+            const current = activeMember()
+            let outcome = 'failed'
+            try {
+              if (!await service.nicknameAvailable(value)) throw Error('taken')
+              outcome = 'succeeded'
+            } finally {
+              if (current() && onScreen() && input.isConnected && version === checkVersion && name() === value)
+                usage.record('nickname_checked', { outcome })
+            }
+          }
           if (version !== checkVersion || !input.isConnected || name() !== value) return
           $('member-check').textContent = '사용할 수 있는 닉네임이에요.'
           submit.disabled = false
@@ -1000,12 +1055,20 @@ const MemberView = (() => {
       options.forEach(button => { button.disabled = true })
       try {
         if (rename) {
-          member = await service.rename(value)
+          const current = activeMember()
+          const previous = member.nickname
+          try {
+            member = await service.rename(value)
+          } catch (error) {
+            if (current()) usage.record('nickname_change_failed')
+            throw error
+          }
+          if (previous !== member.nickname && current()) usage.record('nickname_changed')
           paint()
           if (onScreen()) card()
         } else {
           const { profile, created } = await service.register(value)
-          await activate(profile, true, created, listNickname, created ? season : null)
+          await activate(profile, true, { created, listNickname, season: created ? season : null })
         }
       } catch (e) {
         input.disabled = false
@@ -1094,10 +1157,15 @@ const MemberView = (() => {
       memberToggle: async () => {
         if (busy) return
         busy = true
+        const current = activeMember()
         try {
           member = await service.setInvites(!member.accepts)
+          if (current()) usage.record('invitation_preference_saved')
           if (onScreen()) card()
-        } catch (err) { if (onScreen()) problem(err) }
+        } catch (err) {
+          if (current()) usage.record('invitation_preference_failed')
+          if (onScreen()) problem(err)
+        }
         finally { busy = false }
       },
       memberBackup: async () => {
@@ -1109,6 +1177,7 @@ const MemberView = (() => {
         if (onScreen()) card()
       },
       memberLogout: () => {
+        usage.record('logout_requested')
         flush() // Best effort only. An unavailable server must never block locking this device.
         panel(`<h3>로그아웃할까요?</h3><p>계정에 아직 저장되지 않은 기록은 이 기기에서 같은 계정으로 로그인해야 이어갈 수 있어요.</p>
           <button class="primary" data-do="confirmLogout">기록을 잠그고 로그아웃</button>

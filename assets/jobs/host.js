@@ -55,7 +55,11 @@ window.ClubJobs = (() => {
       }
       return true
     }
+    const viewReady = () => !frame.hidden && !document.hidden && frame.isConnected &&
+      frame.contentWindow === child && popup.open && permitted() && state === owner &&
+      state.clubJobs === previous && state.money === balance && usage.deliveryReady()
     return {
+      viewReady,
       tab: frame.dataset.tab,
       player: new URL(portrait(state.player), document.baseURI).href,
       large: document.documentElement.classList.contains('large'),
@@ -71,6 +75,14 @@ window.ClubJobs = (() => {
       current,
       record(action) {
         if (current()) record(action)
+      },
+      // Both windows must be in front. The child checks the control and
+      // the host checks the same point against possible parent overlays.
+      controlViewed(action, x, y) {
+        if (!viewReady()) return false
+        const rect = frame.getBoundingClientRect()
+        if (document.elementFromPoint(rect.left + x, rect.top + y) !== frame) return false
+        return GolfPortfolio.clubControlViewed(usage, action) !== false
       },
       ready() {
         if (!current()) return

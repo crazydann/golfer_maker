@@ -9,7 +9,7 @@ import sys
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "product-standards"))
-from capture import ConsentForm, ORIGIN, PUBLIC_LABEL, REPLAY_ID, Receiver, SCOPE, UPLOAD, add_probe, until
+from capture import CONFIG, ConsentForm, ORIGIN, PUBLIC_LABEL, REPLAY_ID, Receiver, SCOPE, UPLOAD, add_probe, until
 
 
 class SnapshotReceiver(Receiver):
@@ -61,6 +61,7 @@ def exercise(browser, withdraw):
         until(page, lambda: page.evaluate("!usage.consent()"), "Guest grant still live")
         page.wait_for_timeout(1300)
         assert len(receiver.snapshots) == 1 and not receiver.frames
+        assert not receiver.properties("replay_snapshot_sent")
     else:
         until(page, lambda: PUBLIC_LABEL in receiver.snapshot, "Lost snapshot after a transient failure")
         until(page, lambda: receiver.properties("replay_started"), "No recording signal")
@@ -76,11 +77,54 @@ def exercise(browser, withdraw):
         }""")
         until(page, lambda: "LastVisibleAction" in receiver.additions, "Hidden tab lost pending frames")
         assert len(receiver.snapshots) == 2 and receiver.snapshots[0] == receiver.snapshots[1]
+        until(page, lambda: receiver.properties("replay_snapshot_sent"), "No accepted snapshot signal")
         start, = receiver.properties("replay_started")
+        sent, = receiver.properties("replay_snapshot_sent")
+        assert sent[REPLAY_ID] == start[REPLAY_ID]
+        assert sent["duration_band"] in ("under_1s", "1_to_3s", "3_to_10s", "10s_plus")
         assert {link for link, _ in receiver.frames} == {start[REPLAY_ID]}
     assert not receiver.errors, receiver.errors
     context.close()
     print("PASS", "withdrawal cancels Replay retry" if withdraw else "retry same snapshot, then send last hidden frames")
+
+
+def slow_policy(browser, enabled, transient=False):
+    with browser.new_context(service_workers="block", viewport={"width": 390, "height": 844},
+                             has_touch=True, is_mobile=True, reduced_motion="reduce") as context:
+        receiver = Receiver(guest=True, capture_guest=enabled, heatmaps=True)
+        waiting = []
+
+        def intercept(route):
+            if route.request.url.startswith(CONFIG) and route.request.method == "GET":
+                waiting.append(route)
+            else:
+                receiver.intercept(route)
+
+        context.route("**/*", intercept)
+        context.route_web_socket("**/*", lambda socket: socket.close())
+        page = context.new_page()
+        page.goto(ORIGIN + SCOPE)
+        ConsentForm(page).save()
+        until(page, lambda: waiting and receiver.properties("service_opened"), "No policy request")
+        page.wait_for_timeout(1800)
+        assert not receiver.frames and not receiver.interactions and not receiver.properties("replay_started")
+        assert not receiver.properties("replay_unavailable"), "SDK raced the policy lookup"
+        request, = waiting
+        if transient:
+            request.fulfill(status=503, headers={"Access-Control-Allow-Origin": ORIGIN})
+            until(page, lambda: len(waiting) == 2, "Missing policy retry")
+            assert not receiver.frames and not receiver.properties("replay_started")
+            request = waiting[-1]
+        receiver.intercept(request)
+        if enabled:
+            until(page, lambda: receiver.properties("replay_snapshot_sent") and
+                  receiver.properties("replay_started"), "Slow policy lost first snapshot")
+            assert receiver.frames and len(receiver.properties("replay_started")) == 1
+        else:
+            until(page, lambda: receiver.properties("replay_unavailable"), "Kill switch ignored")
+            assert not receiver.frames and not receiver.interactions and not receiver.properties("replay_started")
+        assert len(waiting) == (2 if transient else 1) and not receiver.errors, receiver.errors
+        print("PASS delayed policy", "retry" if transient else "enabled" if enabled else "disabled")
 
 
 if __name__ == "__main__":
@@ -90,5 +134,8 @@ if __name__ == "__main__":
         try:
             for withdrawal in [False, True]:
                 exercise(browser, withdrawal)
+            for enabled in [True, False]:
+                slow_policy(browser, enabled)
+            slow_policy(browser, True, transient=True)
         finally:
             browser.close()

@@ -161,6 +161,10 @@ const ArenaView = (() => {
       ${allowed ? `<button class="primary" data-do="arenaConfirm">${label} · ${money(fee)}${icon('arrow', 19)}</button>`
         : '<p role="alert">참가비가 부족해요.</p><button class="secondary" data-do="tourHub">무료 18홀 치기</button>'}
     </section>`, true, returning())
+    if (!allowed) {
+      const alert = popup.querySelector('#arena-setup [role=alert]')
+      observeMilestone(alert, alert, () => usage.record('interaction_blocked'))
+    }
   }
 
   function board(list, mine = null) {

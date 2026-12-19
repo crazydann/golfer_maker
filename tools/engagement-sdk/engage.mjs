@@ -67,6 +67,7 @@ function start(options) {
       ready = true
       if (active()) for (const event of pending) forwardGuide(event)
       pending = []
+      if (active()) options.onReady?.()
     } catch { pending = [] }
     finally { booting = false }
   }
@@ -107,6 +108,7 @@ function start(options) {
   optional(() => { web = startWeb(options) })
   void boot()
   return {
+    get ready() { return ready },
     visible,
     forward(event) {
       if (!active()) return

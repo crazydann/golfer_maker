@@ -98,6 +98,30 @@ function demo() {
       }
     }
   })
+  // Demonstrate normal, restricted and very short sessions independently
+  // from the original member cohorts and without any production data.
+  for (const [index,app] of apps.entries()) {
+    for (const variant of ['guest','member','short','restricted']) {
+      const member = variant === 'member'
+      const scope = member ? 'member_app' : variant === 'guest' ? 'guest_linked' : 'guest_app'
+      const device = '00000000-0000-4000-8000-' + variant.charCodeAt(0).toString().padStart(12,'0')
+      const session = (range.start + 23) * 86_400_000 + index * 60_000
+      const add = (name,delay,properties) => report.add(index,{
+        event_type:name, device_id:device, session_id:session, time:session+delay,
+        user_id:member ? key('A') : null, insert_id:'demo-' + ++n,
+        event_properties:{service:app.service, identity_scope:scope, visitor_type:member ? 'member' : 'guest', ...properties}
+      })
+      add('session_started',0)
+      if (variant === 'short') add('page_exited',200,{page_state:'unloaded',replay_state:'starting'})
+      else if (variant === 'restricted') add('replay_unavailable',500,{replay_state:'restricted'})
+      else {
+        const link = {'[Amplitude] Session Replay ID':device+'/'+session}
+        add('replay_started',500,link)
+        add('control_activated',900,link)
+        add('replay_snapshot_sent',1500,link)
+      }
+    }
+  }
   return report.result()
 }
 

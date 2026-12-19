@@ -414,6 +414,89 @@
     paint()
   }
 
+  // Only reviewed button names cross the host's analytics adapter. The
+  // transient slot distinguishes visible copies of a button after a redraw.
+  function controlName(el) {
+    if (el.dataset.do) return 'tap_' + el.dataset.do
+    if (el.id === 'accept' || el.id === 'cancel') return 'tap_' + el.id
+    if (el.hasAttribute('data-cf-add')) return 'cafe_add'
+    if (el.hasAttribute('data-cf-remove')) return 'cafe_remove'
+    if (el.hasAttribute('data-cf-submit')) return 'cafe_serve'
+    if (el.hasAttribute('data-hj-club')) return 'hole_club'
+    if (el.hasAttribute('data-hj-aim')) return 'hole_aim'
+    if (el.hasAttribute('data-hj-hit')) return 'hole_shot'
+    if (el.hasAttribute('data-delta')) return el.closest('.pj-line') ? 'putt_line' : 'putt_length'
+    const id = el.dataset.analyticsId
+    if (id === 'drive-go') return el.dataset.stage
+    if (id === 'advice') return 'caddie_requested'
+    if (id === 'effects' || id === 'rates') return 'tap_' + id
+    if (id === 'picker-stop') {
+      if (el.matches('[aria-pressed=true]')) return 'picker_remove'
+      return el.closest('.pk-route') ? 'picker_swap' : 'picker_add'
+    }
+    return id?.replace('-', '_')
+  }
+  function observeControls() {
+    if (!window.IntersectionObserver || !host.controlViewed) return
+    let area, scope, scheduled, lastReady
+    const pending = new Map(), seen = new Set()
+    const currentScope = () => dlg.open ? dlg : document
+    const observer = new IntersectionObserver(entries => {
+      if (document.hidden || area !== current || scope !== currentScope()) return
+      for (const entry of entries) {
+        const el = entry.target, item = pending.get(el)
+        if (!item || !el.isConnected || !entry.isIntersecting || entry.intersectionRatio < .5 ||
+            item.action !== controlName(el) || el.closest('[hidden],[inert],form,[data-private]')) continue
+        const r = entry.intersectionRect
+        if (!r.width || !r.height || el.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) === false) continue
+        const x = r.x + r.width / 2, y = r.y + r.height / 2
+        const hit = document.elementFromPoint(x, y)
+        if (!hit || !(el.contains(hit) || (el.disabled && hit.contains(el)))) continue
+        if (host.controlViewed(item.action, x, y)) {
+          seen.add(item.key)
+          pending.delete(el)
+          observer.unobserve(el)
+        }
+      }
+    }, { threshold: [.5] })
+    function sync() {
+      scheduled = false
+      observer.disconnect()
+      pending.clear()
+      lastReady = host.viewReady()
+      if (!lastReady || document.hidden) {
+        seen.clear()
+        return
+      }
+      if (area !== current || scope !== currentScope()) seen.clear()
+      area = current
+      scope = currentScope()
+      const slots = new Map()
+      for (const el of scope.querySelectorAll('button,summary,input[type=range]')) {
+        if (el.closest('[hidden],[inert],form,[data-private]')) continue
+        const action = controlName(el)
+        if (!action) continue
+        const index = slots.get(action) || 0
+        slots.set(action, index + 1)
+        const key = action + '/' + index
+        if (seen.has(key)) continue
+        pending.set(el, { action, key })
+        observer.observe(el)
+      }
+    }
+    function schedule() {
+      if (!scheduled) scheduled = requestAnimationFrame(sync)
+    }
+    new MutationObserver(changes => {
+      if (changes.some(c => c.type === 'attributes' ||
+          [...c.addedNodes, ...c.removedNodes].some(node => node.nodeType === 1))) schedule()
+    }).observe(document.body, { subtree: true, childList: true, attributes: true,
+      attributeFilter: ['open', 'hidden', 'aria-pressed', 'data-analytics-id', 'data-stage'] })
+    for (const type of ['animationend', 'transitionend', 'scrollend', 'visibilitychange', 'resize'])
+      window.addEventListener(type, schedule, true)
+    schedule()
+    return () => { if (lastReady !== host.viewReady()) schedule() }
+  }
   function record(action) {
     host.record(action)
   }
@@ -839,8 +922,10 @@
     if (!document.hidden) refresh()
   })
   setInterval(() => {
+    checkExposure?.()
     if (!document.hidden && st.day.date < today()) refresh()
   }, 1000)
   host.tab === 'store' ? catalog() : home()
   host.ready()
+  const checkExposure = observeControls()
 })()

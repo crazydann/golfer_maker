@@ -158,6 +158,17 @@ def check(browser):
     assert a.locator('#arena-hub [data-do=member]').is_visible()
     a.tap(CLOSE)
     attach(a, 'alice')
+    # A fee warning below the fold should count only on actual exposure.
+    a.evaluate("ArenaView.setup({balance:0, kind:'weekly'})")
+    warning = a.locator('#arena-setup [role=alert]')
+    warning.wait_for()
+    assert not a.evaluate("signals.some(([e])=>e==='interaction_blocked')")
+    warning.scroll_into_view_if_needed()
+    a.wait_for_function("() => signals.some(([e])=>e==='interaction_blocked')")
+    a.locator('#arena-setup h3').first.scroll_into_view_if_needed()
+    warning.scroll_into_view_if_needed()
+    assert a.evaluate("signals.filter(([e])=>e==='interaction_blocked')") == [['interaction_blocked', None]]
+    lobby(a)
     tap(a, 'arenaPublic')
     tap(a, 'arenaConfirm')
     assert '모집' in detail(a) and balance(a) == 1197

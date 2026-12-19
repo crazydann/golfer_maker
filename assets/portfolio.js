@@ -77,11 +77,14 @@ const GolfPortfolio = (() => {
     typeof GolfViews !== 'undefined' ? GolfViews : null
   const replayStates = ['ready', 'starting', 'restricted', 'unavailable', 'off']
   const product = {
-    version: '62.0',
+    version: '63.0',
     views,
     service: 'golfer-maker', path: '/golfer_maker/',
     marketingEvent: 'pilot_training_home_viewed',
     eventOptions: {
+      scroll_depth_reached: { depth_pct: [25, 50, 75, 100] },
+      performance_measured: { metric_id: ['first_screen'], duration_band: ['under_1s', '1_to_3s', '3_to_10s', '10s_plus'] },
+      replay_snapshot_sent: { duration_band: ['under_1s', '1_to_3s', '3_to_10s', '10s_plus'] },
       service_opened: { entry_context: ['pilot_start'] },
       control_viewed: views?.placements,
       control_activated: views?.placements,
@@ -92,10 +95,14 @@ const GolfPortfolio = (() => {
       replay_unavailable: { replay_state: ['restricted', 'unavailable'] },
       setting_changed: { setting_id: ['large_text', 'auto_swing'], option_id: ['on', 'off'] },
       install_prompt_resolved: { decision: ['accepted', 'dismissed', 'failed'] },
-      auth_finished: { outcome: ['cancelled', 'failed'] },
+      auth_started: { intent: ['google', 'email_login', 'email_signup'] },
+      auth_finished: { outcome: ['cancelled', 'failed', 'succeeded'] },
+      password_reset_requested: { outcome: ['failed', 'succeeded'] },
+      nickname_checked: { outcome: ['failed', 'succeeded'] },
       ghost_settled: { result_band: ['win', 'tie', 'loss'] },
       arena_settled: { result_band: ['win', 'tie', 'loss'] },
       club_job_viewed: { job_area: jobAreas },
+      club_job_control_viewed: { job_control: jobControls },
       club_job_action: { job_control: jobControls },
       club_job_feedback: { job_kind: ['drive', 'putt', 'hole'] },
       club_job_started: jobs,
@@ -135,7 +142,7 @@ const GolfPortfolio = (() => {
       },
     },
     events: new Set(`service_opened replay_started session_started
-      control_viewed content_viewed session_backgrounded page_exited replay_unavailable
+      control_viewed content_viewed scroll_depth_reached performance_measured replay_snapshot_sent session_backgrounded page_exited replay_unavailable
       player_stats_viewed activity_previewed
       friend_pin_changed friend_pin_save_failed friend_filter_selected friend_comparison_viewed
       golfer_directory_loaded golfer_directory_empty golfer_directory_failed duel_roster_listed duel_roster_failed golfer_history_listed golfer_history_failed visitor_page_loaded visitor_page_failed golfer_search_applied golfer_sort_changed
@@ -144,13 +151,15 @@ const GolfPortfolio = (() => {
       ghost_hub_viewed ghost_result_viewed ghost_settled ghost_reward_claimed ghost_save_failed
       arena_reserved arena_refunded arena_settled weekly_reward_claimed arena_save_failed
       arena_invited arena_matched arena_declined arena_cancelled arena_score_sent arena_sync_failed arena_stats_shared arena_stats_hidden
-      club_job_viewed club_job_action club_job_feedback club_job_started club_job_completed club_job_cancelled
+      club_job_viewed club_job_control_viewed club_job_action club_job_feedback club_job_started club_job_completed club_job_cancelled
       club_caddie_changed club_equipment_changed club_job_load_failed club_job_save_failed
       audio_preferences_changed audio_preferences_failed
       pilot_training_home_viewed match_turn_viewed rivalry_turn_viewed match_turn_rematch_sent session_resumed screen_viewed control_activated
       setting_changed setting_save_failed install_prompt_viewed install_prompt_resolved
       standalone_opened signup_guide_viewed signup_guide_started signup_guide_dismissed
       auth_screen_viewed auth_started auth_finished guest_season_link_requested member_card_viewed cloud_save_failed cloud_save_started
+      password_reset_requested nickname_checked nickname_changed nickname_change_failed
+      invitation_preference_saved invitation_preference_failed logout_requested operation_failed interaction_blocked
       cloud_save_finished restore_finished guest_match_warning_viewed guest_match_login_continued
       guest_match_login_cancelled creator_viewed golfer_option_changed coaching_step_completed
       coaching_plan_chosen golfer_created intro_mission_completed intro_reward_claimed opportunity_selected
@@ -248,6 +257,10 @@ const GolfPortfolio = (() => {
   }
   // The embedded games cannot bubble taps to the parent document. Map their
   // fixed signals here, using the same consent and delivery path as the host.
+  function clubControlViewed(usage, action) {
+    if (!jobControls.includes(action)) return false
+    return usage.record('club_job_control_viewed', { job_control: action })
+  }
   function clubJob(usage, action) {
     if (typeof action !== 'string' || action.length > 32) return false
     if (jobControls.includes(action)) return usage.record('club_job_action', { job_control: action })
@@ -284,6 +297,6 @@ const GolfPortfolio = (() => {
     const verifiedEmail = uid => MemberView.profile()?.uid === uid ? MemberView.api()?.verifiedEmail(uid) : null
     return create({ ...config, participationSessionKey: 'gm-session' }, currentMember, window, guestReady, verifiedEmail)
   }
-  return { start, create, clubJob, describe: el => views ? views.describe(el, product) : product.action(el), userId: client.userId, config }
+  return { start, create, clubJob, clubControlViewed, describe: el => views ? views.describe(el, product) : product.action(el), userId: client.userId, config }
 })()
 if (typeof module !== 'undefined') module.exports = GolfPortfolio

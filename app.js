@@ -224,23 +224,59 @@ function matchInviteViewed() {
 // must not suppress an offer impression or report the same result twice.
 const seenMilestones = new WeakSet()
 const visibleMilestones = new Map()
+// Removing an overlay or returning to the tab need not change the target's
+// intersection ratio. Recheck only milestones previously obscured in view.
+const coveredMilestones = new Set()
+const coverChanges = new MutationObserver(refreshMilestones)
+function refreshMilestones() {
+  if (document.hidden) return
+  for (const item of coveredMilestones) {
+    const { element, observer } = item
+    if (!element.isConnected) {
+      forgetMilestone(item.key)
+      continue
+    }
+    observer.unobserve(element)
+    observer.observe(element)
+  }
+}
+function forgetMilestone(key) {
+  const item = visibleMilestones.get(key)
+  if (!item) return
+  item.observer.disconnect()
+  visibleMilestones.delete(key)
+  if (coveredMilestones.delete(item) && !coveredMilestones.size) coverChanges.disconnect()
+}
+for (const type of ['visibilitychange', 'scrollend', 'transitionend', 'animationend', 'resize', 'consentchange', 'online'])
+  window.addEventListener(type, refreshMilestones, true)
 function stopMilestones() {
-  for (const observer of visibleMilestones.values()) observer.disconnect()
-  visibleMilestones.clear()
+  for (const key of visibleMilestones.keys()) forgetMilestone(key)
 }
 function observeMilestone(element, key, report, active = () => popup.open) {
-  visibleMilestones.get(key)?.disconnect()
-  visibleMilestones.delete(key)
+  forgetMilestone(key)
   if (!element || !key || seenMilestones.has(key) || !window.IntersectionObserver) return
   const observer = new IntersectionObserver(entries => {
-    if (document.hidden || !active() || !element.isConnected || observer !== visibleMilestones.get(key)) return
-    if (!entries.some(entry => entry.intersectionRatio >= 0.5)) return
-    observer.disconnect()
-    visibleMilestones.delete(key)
+    if (visibleMilestones.get(key) !== item) return
+    if (!element.isConnected) return forgetMilestone(key)
+    const entry = entries.at(-1)
+    if (!entry?.isIntersecting || entry.intersectionRatio < .5) {
+      if (coveredMilestones.delete(item) && !coveredMilestones.size) coverChanges.disconnect()
+      return
+    }
+    if (document.hidden || !active() || (usage.configured && !usage.deliveryReady()) ||
+        !GolfViews.visible(window, entry)) {
+      if (!coveredMilestones.size) coverChanges.observe(document.body, {
+        subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'open', 'inert', 'class', 'style'],
+      })
+      coveredMilestones.add(item)
+      return
+    }
+    forgetMilestone(key)
     seenMilestones.add(key)
     report()
   }, { threshold: 0.5 })
-  visibleMilestones.set(key, observer)
+  const item = { observer, element, key }
+  visibleMilestones.set(key, item)
   observer.observe(element)
 }
 function watchLeaderboard(mode, players, me) {

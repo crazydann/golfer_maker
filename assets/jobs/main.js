@@ -297,6 +297,7 @@
   }
   let st = loadGame(),
     current = '',
+    drillStep = 0,
     epoch = 0,
     dispose = null,
     timer,
@@ -438,11 +439,16 @@
   }
   function observeControls() {
     if (!window.IntersectionObserver || !host.controlViewed) return
-    let area, scope, scheduled, lastReady
-    const pending = new Map(), seen = new Set()
+    let area, scope, scheduled, lastReady, step
+    const pending = new Map(), seen = new Set(), stepSeen = new Set()
     const currentScope = () => dlg.open ? dlg : document
+    // The list, fitting details and drill controls change within an area.
+    // Keep the surrounding navigation and category tabs deduplicated.
+    const currentStep = () => current === 'store' ? group : current === 'fit' ? st.selected
+      : current === 'play' ? drillStep : null
+    const regions = { store: '.cards', fit: '.case,.upgrade + button,.rates', play: '#game' }
     const observer = new IntersectionObserver(entries => {
-      if (document.hidden || area !== current || scope !== currentScope()) return
+      if (document.hidden || area !== current || scope !== currentScope() || step !== currentStep()) return
       for (const entry of entries) {
         const el = entry.target, item = pending.get(el)
         if (!item || !el.isConnected || !entry.isIntersecting || entry.intersectionRatio < .5 ||
@@ -453,7 +459,7 @@
         const hit = document.elementFromPoint(x, y)
         if (!hit || !(el.contains(hit) || (el.disabled && hit.contains(el)))) continue
         if (host.controlViewed(item.action, x, y)) {
-          seen.add(item.key)
+          item.history.add(item.key)
           pending.delete(el)
           observer.unobserve(el)
         }
@@ -466,9 +472,14 @@
       lastReady = host.viewReady()
       if (!lastReady || document.hidden) {
         seen.clear()
+        stepSeen.clear()
         return
       }
-      if (area !== current || scope !== currentScope()) seen.clear()
+      if (area !== current || scope !== currentScope()) {
+        seen.clear()
+        stepSeen.clear()
+      } else if (step !== currentStep()) stepSeen.clear()
+      step = currentStep()
       area = current
       scope = currentScope()
       const slots = new Map()
@@ -479,8 +490,9 @@
         const index = slots.get(action) || 0
         slots.set(action, index + 1)
         const key = action + '/' + index
-        if (seen.has(key)) continue
-        pending.set(el, { action, key })
+        const history = regions[area] && el.closest(regions[area]) ? stepSeen : seen
+        if (history.has(key)) continue
+        pending.set(el, { action, key, history })
         observer.observe(el)
       }
     }
@@ -662,6 +674,7 @@
   }
   function start(i) {
     st.last = i
+    drillStep = 0
     frame('play', jobs[i])
     const token = epoch,
       round = st.counts[i] + 1,
@@ -672,6 +685,7 @@
       best: st.best[i],
       sound,
       record,
+      nextStep() { if (token === epoch) drillStep++ },
       reduced: reduced(),
       control: driveControl(),
       rescue: bonus()[5],

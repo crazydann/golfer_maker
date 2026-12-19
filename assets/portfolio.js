@@ -25,7 +25,9 @@ const GolfPortfolio = (() => {
     '#today-tasks': 'tasks', '.record-menu': 'records', '.growth-heading': 'growth',
     '.bio': 'player', '.preferences': 'settings', '.pin-grid': 'markers',
     '.game-guide': 'guide', '#shot-hit': 'shot', '#putt-hit': 'putt',
-    '#near-hit': 'near', '#swing-play': 'swing', '.studio': 'swing_studio', '.retake': 'retake',
+    // The trip and daily games share a button ID but have different layouts.
+    '.closest:not(.daily-pin) #near-hit': 'trip_near', '#near-hit': 'near',
+    '.lesson-option': 'lesson', '#swing-play': 'swing', '.studio': 'swing_studio', '.retake': 'retake',
     '[data-do=buy]': 'shop',
     '[data-do=roll]': 'tournament', '[data-do=choice]': 'choice',
     '[data-do=pickLife]': 'activity', '[data-do=storyPage]': 'story',
@@ -77,7 +79,7 @@ const GolfPortfolio = (() => {
     typeof GolfViews !== 'undefined' ? GolfViews : null
   const replayStates = ['ready', 'starting', 'restricted', 'unavailable', 'off']
   const product = {
-    version: '63.0',
+    version: '64.0',
     views,
     service: 'golfer-maker', path: '/golfer_maker/',
     marketingEvent: 'pilot_training_home_viewed',
@@ -97,6 +99,7 @@ const GolfPortfolio = (() => {
       install_prompt_resolved: { decision: ['accepted', 'dismissed', 'failed'] },
       auth_started: { intent: ['google', 'email_login', 'email_signup'] },
       auth_finished: { outcome: ['cancelled', 'failed', 'succeeded'] },
+      survey_response_delivery: { outcome: ['failed', 'succeeded'] },
       password_reset_requested: { outcome: ['failed', 'succeeded'] },
       nickname_checked: { outcome: ['failed', 'succeeded'] },
       ghost_settled: { result_band: ['win', 'tie', 'loss'] },
@@ -142,7 +145,7 @@ const GolfPortfolio = (() => {
       },
     },
     events: new Set(`service_opened replay_started session_started
-      control_viewed content_viewed scroll_depth_reached performance_measured replay_snapshot_sent session_backgrounded page_exited replay_unavailable
+      control_viewed content_viewed scroll_depth_reached performance_measured replay_snapshot_sent survey_response_delivery session_backgrounded page_exited replay_unavailable
       player_stats_viewed activity_previewed
       friend_pin_changed friend_pin_save_failed friend_filter_selected friend_comparison_viewed
       golfer_directory_loaded golfer_directory_empty golfer_directory_failed duel_roster_listed duel_roster_failed golfer_history_listed golfer_history_failed visitor_page_loaded visitor_page_failed golfer_search_applied golfer_sort_changed

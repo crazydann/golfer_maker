@@ -198,18 +198,26 @@ const TrainingView = (() => {
     return rows[key].canStart ? key : rows.findIndex((row) => row.canStart)
   }
 
+  // Saving a different lesson clones the training log. Hold one local token
+  // per skill and milestone for this golfer, independent of clone identity.
+  const milestoneKeys = new WeakMap()
+  function milestoneKey(kind, index, stamp) {
+    if (!milestoneKeys.has(state)) milestoneKeys.set(state, { ready: [], recovery: [] })
+    const keys = milestoneKeys.get(state)[kind]
+    if (!keys[index] || keys[index].stamp !== stamp) keys[index] = { stamp }
+    return keys[index]
+  }
   function watchAction({ job, lost }, index) {
     const log = state.journey?.training
     const behind = popup.querySelector('.training-behind')
     if (job?.ready) {
-      const original = log.jobs?.find(item => item.index === index) ?? log.job
-      observeMilestone(popup.querySelector('[data-do=trainClaim]:enabled'), original,
+      observeMilestone(popup.querySelector('[data-do=trainClaim]:enabled'), milestoneKey('ready', index, job.end),
         () => usage.record('training_ready_seen'))
     } else if (behind) {
       // Once per opened panel, however often the clock or plan refreshes.
       observeMilestone(behind, $('training'), () => usage.record('training_clock_blocked'))
     } else if (lost && !job) {
-      observeMilestone(popup.querySelector('[data-do=trainStart]'), log.skills[index],
+      observeMilestone(popup.querySelector('[data-do=trainStart]'), milestoneKey('recovery', index, log.skills[index].day),
         () => usage.record('form_recovery_offered'))
     }
   }

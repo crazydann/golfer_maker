@@ -64,7 +64,7 @@ function chartWeek() {
 }
 
 export function aggregate({start, weeks}, rehearsals, solo) {
-  const signals = coverage(weeks, rehearsals)
+  const signals = coverage(weeks, rehearsals, start * DAY - KST)
   const groups = { testers: Array.from({length:weeks}, chartWeek), rehearsals: Array.from({length:weeks}, chartWeek) }
   const quality = apps.map(() => ({ duplicate: 0, invalid: 0, outside: 0, unlinked: 0, included: 0 }))
   // App-only members and guests contribute to an independent day count.
@@ -88,9 +88,8 @@ export function aggregate({start, weeks}, rehearsals, solo) {
       return
     }
     if (sessionSignals.has(name)) {
-      const valid = memberId(event.user_id) || validAddress(event.user_id)
-      const owner = name === 'session_started' && p.visitor_type === 'member' ? memberKey(event.user_id) : null
-      signals.add(index, event, w, time, valid, owner)
+      const owner = p.visitor_type === 'member' ? memberKey(event.user_id) : null
+      signals.add(index, event, w, time, owner)
     }
     if (!primary) return
     if (p.identity_scope !== 'member_linked') {

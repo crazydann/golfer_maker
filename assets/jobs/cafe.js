@@ -311,6 +311,7 @@ function cafe(root, api) {
           tray = []
           retried = false
           pending = false
+          api.nextStep()
           space.classList.remove('cf-sent')
           paint()
         },

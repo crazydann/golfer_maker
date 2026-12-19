@@ -12,7 +12,7 @@ test('Wave source follows live definitions, public heatmap keys and funnel event
   assert.equal(client.create, create)
   const names = source.events.map(e => e.name)
   assert.deepEqual(names, events.filter(e => e.status === 'defined').map(e => e.name))
-  for (const name of [...Object.values(source.funnels).flat(), source.sdk_signals.guide_trigger]) {
+  for (const name of [...Object.values(source.funnels).flat(), source.sdk_signals.guide_trigger, source.sdk_signals.survey_delivery]) {
     assert.ok(names.includes(name), name)
   }
   for (const { fields } of source.events) {
@@ -21,9 +21,49 @@ test('Wave source follows live definitions, public heatmap keys and funnel event
   const golf = source.service === 'golfer-maker'
   const base = 'https://crazydann.github.io/' + (golf ? 'golfer_maker/' : 'baro-align/')
   assert.equal(source.heatmaps.home, base)
-  assert.equal(Object.keys(source.heatmaps).length, golf ? 23 : 8)
+  assert.equal(Object.keys(source.heatmaps).length, golf ? 25 : 8)
+  if (golf) {
+    assert.equal(source.heatmaps.lesson, base + 'lesson')
+    assert.equal(source.heatmaps.near, base + 'near')
+    assert.equal(source.heatmaps.trip_near, base + 'trip_near')
+  }
   for (const [view, url] of Object.entries(source.heatmaps)) {
     assert.equal(url, base + (view === 'home' ? '' : view))
   }
   assert.doesNotMatch(JSON.stringify(source), /[a-f0-9]{32}|@[^ ]+\.[a-z]+|AIza[A-Za-z0-9_-]+/)
+})
+
+test('Wave limits property values to the per-event adapter contract', () => {
+  const source = waveSource()
+  const options = name => source.events.find(e => e.name === name).options
+  assert.deepEqual(options('replay_unavailable').replay_state,['restricted','unavailable'])
+  assert.ok(options('session_backgrounded').replay_state.includes('starting'))
+  assert.deepEqual(options('password_reset_requested').outcome,['failed','succeeded'])
+  for (const row of source.events) {
+    assert.deepEqual(row.fields.filter(f => f !== 'action_id'),Object.keys(row.options))
+    for (const [field,values] of Object.entries(row.options)) {
+      assert.ok(values.length && values.every(v => source.event_properties[field].includes(v)), row.name + '.' + field)
+    }
+  }
+})
+
+test('Wave separates participation boundaries, activation, visible actions and SDK signals', () => {
+  const s = waveSource()
+  assert.deepEqual(Object.keys(s.funnels), Object.keys(s.funnel_scope))
+  assert.deepEqual(s.funnels.account_attempt,['auth_screen_viewed','auth_started'])
+  assert.ok(!Object.values(s.funnels).flat().includes('auth_finished'))
+  for (const row of s.account_observations) {
+    const event = s.events.find(e => e.name === row.event)
+    assert.ok(event)
+    for (const value of row.outcome || []) assert.ok(event.options.outcome.includes(value))
+    if (row.visitor_type === 'guest') assert.ok(!row.outcome.includes('succeeded'))
+  }
+  assert.match(s.funnel_scope.repeat,/회원/)
+  assert.ok(s.interpretation.some(line => line.includes('$impression') && line.includes('control_viewed')))
+  assert.ok(s.interpretation.some(line => line.includes('Guide Viewed') && line.includes('Survey Submitted')))
+  if (s.service === 'golfer-maker') {
+    assert.deepEqual(s.funnels.training_claim,['training_ready_seen','training_claimed'])
+    assert.ok(s.actions.includes('do:trainStart'))
+    assert.match(s.funnel_scope.training_claim,/training_ref/)
+  }
 })

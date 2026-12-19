@@ -92,3 +92,122 @@ test('Guest overlap flags only material observed declines with large enough disj
   assert.deepEqual(tasks(week(9,11,30),before),[])
   assert.deepEqual(tasks(after),[])
 })
+
+test('A total outage stays visible locally when copyable tasks are suppressed', () => {
+  for (const topic of ['start','upload','action']) {
+    const report = reports(topic,{gaps:[50,50]})
+    assert.deepEqual(waveTasks(report,false),[])
+    const page = render(report,false)
+    assert.match(page,/즉시 점검이 필요합니다/)
+    assert.match(page,/50\/50/)
+    assert.doesNotMatch(page,/\[Wave 검토 요청\]/)
+  }
+  assert.doesNotMatch(render(reports('start',{gaps:[0,0]}),false),/즉시 점검이 필요합니다/)
+})
+
+function session(report, sid, index = 0, role = 'guest', scope = role + '_app') {
+  const id = device(7)
+  const link = {[replayField]:id+'/'+sid}
+  function send(event_type, delay, event_id, detail={}, user_id) {
+    report.add(index,{event_type, event_id, time:sid+delay, device_id:id, session_id:sid,
+      user_id, app_version:index ? '63.0' : '8.25',
+      event_properties:{service:apps[index].service,visitor_type:role,identity_scope:scope,...detail}})
+  }
+  return {send,link}
+}
+const end = Date.parse('2025-01-05T15:00Z')
+
+test('First 30 minutes are observable in both weeks, tail and restricted sessions stay outside QA', () => {
+  const report = aggregate(range,new Set())
+  for (const edge of [end,end-7*86400000]) {
+    const boundary = session(report,edge-100)
+    boundary.send('session_started',0,1)
+    boundary.send('replay_started',101,2,boundary.link)
+    const ok = session(report,edge-1800000)
+    ok.send('session_started',0,1)
+    ok.send('replay_started',1000,2,ok.link)
+    ok.send('replay_snapshot_sent',1500,3,ok.link)
+    const hidden = session(report,edge-1900000)
+    hidden.send('session_started',0,1)
+    hidden.send('session_backgrounded',90,2,{replay_state:'restricted'})
+    const long = session(report,edge-3600000)
+    long.send('session_started',0,1)
+    long.send('replay_started',1800000,2,long.link)
+  }
+  const {replay,checks} = report.result()
+  assert.equal(replay[0].guest.censored,2)
+  assert.equal(replay[0].guest.restricted,2)
+  for (const week of checks[0].guest) {
+    assert.deepEqual(week.start,{total:2,gap:1,sufficient:false})
+    assert.deepEqual(week.upload,{total:1,gap:0,sufficient:false})
+    assert.equal(week.action.total,0)
+  }
+})
+
+test('Check both Replay IDs, tie-break by event_id and distinguish a missing start from impossible order', () => {
+  const report = aggregate(range,new Set())
+  for (let i=0;i<6;i++) {
+    const {send,link} = session(report,end-3600000-i)
+    send('session_started',0,1)
+    send('replay_snapshot_sent',100,i===2 ? 2 : i===3 ? undefined : 4,link)
+    if (i===4) continue
+    send('replay_started',100,3,i===0 ? {} : i===1 ? {[replayField]:'wrong'} : link)
+    send('control_viewed',100,5,{})
+    send('control_activated',100,2,link)
+  }
+  const {replay,checks} = report.result()
+  assert.equal(replay[0].guest.invalidReplay,2)
+  assert.equal(replay[0].guest.uncertainOrder,2)
+  assert.equal(replay[0].guest.started,3)
+  assert.equal(replay[0].guest.snapshots,4)
+  const week = checks[0].guest[0]
+  assert.equal(week.start.total,2)
+  assert.equal(week.start.gap,1)
+  assert.equal(week.upload.total,1)
+  assert.equal(week.upload.gap,0)
+  assert.equal(week.action.total,1)
+  assert.equal(week.action.gap,1)
+})
+
+test('A different member cannot provide Replay evidence for a matching session key', () => {
+  const report = aggregate(range,new Set())
+  const {send,link} = session(report,end-3600000,0,'member')
+  send('session_started',0,1,{},email(1))
+  send('replay_started',200,2,link,email(2))
+  assert.equal(report.result().replay[0].member.started,0)
+  assert.equal(report.result().replay[0].member.missingStart,1)
+})
+
+test('Guest overlap needs linked foreground use after a start and uses the actual activity week', () => {
+  const report = aggregate(range,new Set())
+  const edge = end-7*86400000
+  const a = session(report,edge-200,0,'guest','guest_linked')
+  const b = session(report,edge-100,1,'guest','guest_linked')
+  for (const {send,link} of [a,b]) {
+    send('session_started',0,1)
+    send('service_opened',5,2)
+    send('replay_started',10,3,link)
+  }
+  assert.ok(report.result().linkedGuests.every(w => w.union===0))
+  b.send('club_job_control_viewed',200,4,b.link)
+  a.send('screen_viewed',400,4,a.link)
+  a.send('control_activated',400,5,a.link)
+  const [recent,previous]=report.result().linkedGuests
+  assert.equal(previous.union,0)
+  assert.equal(recent.both,1)
+  assert.deepEqual(recent.first,[0,1])
+})
+
+test('An export with broken replay identifiers shows a local integrity warning even without eligible checks', () => {
+  const report = aggregate(range,new Set())
+  for (let n=0;n<50;n++) {
+    const {send} = session(report,end-3600000-n)
+    send('session_started',0,1)
+    send('replay_started',100,2,{[replayField]:'invalid-id'})
+  }
+  const data = report.result()
+  assert.equal(data.checks[0].guest[0].start.total,0)
+  assert.deepEqual(waveTasks(data,false),[])
+  assert.match(render(data,false),/전체 기간 · 녹화 연결 ID 오류 50\/50/)
+  assert.doesNotMatch(render(data,false),/invalid-id/)
+})

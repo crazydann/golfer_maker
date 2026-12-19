@@ -215,6 +215,7 @@ def exercise(browser, receiver):
         until(page, lambda: receiver.properties(IMPRESSION) and receiver.properties(VIEW), "Missing native events")
         impression, = receiver.properties(IMPRESSION)
         viewed, = receiver.properties(VIEW)
+        assert viewed["screen_id"] == impression["screen_id"] == "home"
         assert impression["flag_key"] == "cta" and impression["variant"] == "B" and "metadata" not in impression
         assert viewed["[Guides-Surveys] Key"] == "tutorial" and "[Guides-Surveys] Page" not in viewed
         receiver.phase = "idempotent activation"

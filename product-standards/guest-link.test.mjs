@@ -74,7 +74,8 @@ function browser(t, data = new Map()) {
     const env = {
       localStorage, sessionStorage, navigator: { onLine: true },
       location: { origin: 'https://crazydann.github.io', pathname: path },
-      document: { hidden: true, querySelector: () => null, addEventListener() {} },
+      document: Object.assign(new EventTarget(), { hidden: false, querySelector: () => null }),
+      requestAnimationFrame() {},
       MutationObserver: class { observe() {} disconnect() {} },
       addEventListener: target.addEventListener.bind(target),
       dispatchEvent: target.dispatchEvent.bind(target), Event,
@@ -103,7 +104,11 @@ function browser(t, data = new Map()) {
       if (app === 'golf') localStorage.setItem('gm-session', uid)
       client.activate()
     }
-    return { client, login, sent, changes: () => changes, send: () => client.record('test_action') }
+    function visibility(hidden) {
+      env.document.hidden = hidden
+      env.document.dispatchEvent(new Event('visibilitychange'))
+    }
+    return { client, login, sent, visibility, changes: () => changes, send: () => client.record('test_action') }
   }
   return {
     open, random: () => random,
@@ -126,6 +131,24 @@ async function record(tab, scope) {
 }
 
 for (const [first, second] of [['golf', 'baro'], ['baro', 'golf']]) {
+  test(first + ' hidden during peer linkage waits for foreground before starting a new scope', async t => {
+    const b = browser(t), a = b.open(first), peer = b.open(second)
+    assert.ok(a.client.choice().save({ ...off, [first]: 15 }, true))
+    b.flush()
+    const previous = await record(a, 'guest_app')
+    a.visibility(true)
+    const before = a.sent.length
+    assert.ok(peer.client.choice().save(linked, true))
+    b.flush()
+    const shared = await record(peer, 'guest_linked')
+    assert.equal(await a.send(), false)
+    assert.equal(a.sent.length, before)
+    a.visibility(false)
+    assert.equal((await record(a, 'guest_linked')).device_id, shared.device_id)
+    assert.notEqual(previous.device_id, shared.device_id)
+    assert.deepEqual(a.sent.slice(before).map(e => e.event_type), ['service_opened', 'session_started', 'test_action'])
+  })
+
   test(first + ' guest approval is scoped, linking requires confirmation and stops on withdrawal', async t => {
     const b = browser(t), a = b.open(first, true), peer = b.open(second, true)
     b.tick()

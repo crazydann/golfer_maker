@@ -268,7 +268,7 @@ class Receiver:
             assert self.capture, "Replay uploaded despite a remote kill switch"
             assert "referer" not in request.headers
             root = ORIGIN + SCOPE
-            paths = ("daily weekly tasks training tour_hub tour_setup tour_play online_list arena_hub arena_setup golf_directory friends clubhouse shot putt near play_styles swing_studio shop guide activity story" if GOLF else
+            paths = ("daily weekly tasks training tour_hub tour_setup tour_play online_list arena_hub arena_setup golf_directory friends clubhouse shot putt near trip_near lesson play_styles swing_studio shop guide activity story" if GOLF else
                      "exercises tour closet round routine exercise_demo workout_controls")
             public = {root, *(root + view for view in paths.split())}
             header = request.headers.get("x-client-url")
@@ -994,6 +994,174 @@ def guest_controls(browser, legacy):
     print(SERVICE, "verified guest opt-in, remote disable and withdrawal at 320px")
 
 
+def transport_burst(browser, guest):
+    """Hold more than one Fetch keepalive budget during real foreground taps."""
+    with browser.new_context(service_workers="block", viewport={"width": 390, "height": 844},
+                             has_touch=True, is_mobile=True, reduced_motion="reduce") as context:
+        receiver = Receiver(guest=guest, capture_guest=True, remote_light=True, heatmaps=True)
+        held = []
+        holding = False
+
+        def handle(route):
+            if holding and route.request.url == ENDPOINT and route.request.method == "POST":
+                held.append(route)
+            else:
+                receiver.intercept(route)
+
+        context.route("**/*", handle)
+        context.route_web_socket("**/*", lambda socket: socket.close())
+        page = context.new_page()
+        # Compare attempts to the actual HTTP receiver. A rejected fetch may
+        # never reach Playwright's router. Keep only synthetic insertion IDs.
+        page.add_init_script("""(() => {
+          const original = window.fetch
+          window.attempts = new Set()
+          window.fetch = (url, options) => {
+            if (url === 'https://api2.amplitude.com/2/httpapi' && options?.body) {
+              for (const e of JSON.parse(options.body).events) window.attempts.add(e.insert_id)
+            }
+            return original.call(window, url, options)
+          }
+        })()""")
+        page.goto(ORIGIN + SCOPE)
+        if not guest:
+            page.evaluate("""([uid,golf])=>{
+                window.__member = uid
+                if (golf) localStorage.setItem('gm-session', uid)
+                __client.activate()
+            }""", [MEMBER, GOLF])
+        ui = ConsentForm(page)
+        ui.check_unselected()
+        assert not receiver.calls
+        ui.save()
+        until(page, lambda: receiver.properties("replay_snapshot_sent"), "No full snapshot before burst")
+        if GOLF:
+            if guest:
+                dismiss_signup_guide(page)
+            page.tap("[data-do=begin]")
+            page.tap("[data-do=schedule]")
+            tabs = ["[data-do=weekTab]", "[data-do=dayTab]"]
+        else:
+            tabs = ["#tabs [data-r=exercises]", "#tabs [data-r=home]"]
+        page.wait_for_timeout(500)
+        holding = True
+        for step in range(8):
+            page.tap(tabs[step % 2])
+            page.wait_for_timeout(225)
+        page.wait_for_timeout(1300)
+        holding = False
+        attempted = set(page.evaluate("Array.from(window.attempts)"))
+        size = sum(len(route.request.post_data_buffer) for route in held)
+        for route in held:
+            receiver.intercept(route)
+        until(page, lambda: attempted <= {e["insert_id"] for e in receiver.events}, "Missing burst events")
+        assert size > 65536, "Pressure test no longer crosses the browser limit"
+        delivered = [e["insert_id"] for e in receiver.events]
+        assert len(set(delivered)) == len(delivered) and not receiver.errors
+        assert len(receiver.properties("control_activated")) >= 8
+        print("PASS burst", "guest" if guest else "member", len(attempted), "unique events,", size, "bytes")
+
+
+def heatmap_layouts(browser):
+    """Check the actual mobile coordinates sent after changing scroll roots."""
+    base = ORIGIN + SCOPE
+    with browser.new_context(service_workers="block", viewport={"width": 390, "height": 680},
+                             has_touch=True, is_mobile=True, reduced_motion="reduce") as context:
+        receiver = Receiver(guest=True, capture_guest=True, heatmaps=True)
+        context.route("**/*", receiver.intercept)
+        context.route_web_socket("**/*", lambda socket: socket.close())
+        page = context.new_page()
+        page.on("pageerror", lambda error: receiver.errors.append(str(error)))
+        page.goto(base)
+        ConsentForm(page).save()
+        until(page, lambda: receiver.properties("replay_started"), "No mobile recorder")
+        page.evaluate("document.fonts.ready")
+
+        def settled():
+            page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+
+        def clicks(view):
+            return [e for e in receiver.interactions if e["type"] == "click" and e["pageUrl"] == base + view]
+
+        def check_tap(selector, view, scroller=None):
+            target = page.locator(selector).first
+            target.scroll_into_view_if_needed()
+            settled()
+            box = target.bounding_box()
+            x, y = round(box["x"] + box["width"] / 2), round(box["y"] + box["height"] / 2)
+            offset = page.locator(scroller).evaluate("el => el.scrollTop") if scroller else 0
+            page.touchscreen.tap(x, y)
+            until(page, lambda: clicks(view), "No tap on " + selector)
+            event, = clicks(view)
+            assert abs(event["x"] - x) <= 1 and abs(event["y"] - y - offset) <= 1, selector
+
+        if GOLF:
+            dismiss_signup_guide(page)
+            page.tap("[data-do=begin]")
+            page.locator("[data-do=lesson]").first.evaluate("el => el.scrollIntoView({block:'center'})")
+            check_tap("[data-do=lesson]", "", "#game-scroll")
+            check_tap("#popup .lesson-option", "lesson", "#popup")
+            page.tap("#popup .dialog-head [data-do=close]")
+            page.tap("[data-do=near]")
+            check_tap("#near-more", "near")
+            page.tap("#popup .dialog-head [data-do=close]")
+            page.tap(".story-pin")
+            page.tap("#popup [data-do=pickDream][data-field=trip]")
+            page.tap("#popup [data-do=storyPlay]")
+            page.tap("#popup [data-do=tripShot]")
+            check_tap("#near-more", "trip_near", "#popup")
+        else:
+            # Reproduce the alternative golf layouts without requiring earned
+            # balls, a completed round or a live tournament in this test.
+            page.evaluate("""() => {
+                const el = document.createElement('section')
+                el.id = el.className = 'golf'
+                el.innerHTML = '<div class="gin ghome" style="height:1100px"></div>' +
+                    '<div class="gdlg"><button>Confirm</button></div>'
+                document.body.append(el)
+                el.scrollTop = 180
+            }""")
+            check_tap("#golf .gdlg button", "tour")
+            tour = page.locator("#golf")
+            tour.evaluate("""el => el.innerHTML = '<div class="gin play-g noball"><button>Return</button></div>'""")
+            check_tap("#golf button", "round")
+            for result in ("gfin", "gholeres", "gcres", "gpick"):
+                tour.evaluate("""(el, result) => el.innerHTML = '<div class="gin ' + result + '"><button>Exit</button></div>'""", result)
+                settled()
+                page.tap("#golf button")
+            tour.evaluate("el => el.remove()")
+            page.locator(".rec .rh h3, .rec .rh .gear-note").evaluate_all(
+                "([title, note], marker) => { title.textContent = marker; note.textContent = marker }", PRIVATE)
+            check_tap("#view [data-routine]", "")
+            sheet = page.locator("#sheetBody")
+            sheet.evaluate("""el => {
+                el.querySelector('[data-sh=opt]').open = true
+                el.scrollTop = 210
+            }""")
+            assert sheet.evaluate("el => el.scrollTop") > 0
+            check_tap("#sheetBody .stick [data-start]", "routine")
+            for _ in range(30):
+                if page.locator("#pRate").is_visible():
+                    break
+                page.tap("#next")
+            assert page.locator("#pRate").is_visible()
+            settled()
+            page.tap("#voiceBtn")
+        page.evaluate("window.dispatchEvent(new Event('pagehide'))")
+        until(page, lambda: receiver.properties("page_exited"), "No exit after heatmap test")
+        if GOLF:
+            assert len(clicks("lesson")) == 1, "Review included in quiz map"
+        else:
+            until(page, lambda: receiver.pages[-2:] == [base + "workout_controls", "about:blank"],
+                  "Rating behind workout URL")
+            assert len(clicks("tour")) == 1, "Result or avatar tap included in tour map"
+            assert len(clicks("workout_controls")) == len(
+                [e for e in receiver.properties("control_activated") if e["action_id"] == "id:next"]
+            ) > 0, "Rating tap included in workout map"
+        assert not receiver.errors, receiver.errors
+        print(SERVICE, "verified mobile heatmap coordinates, screen transitions and protected surfaces")
+
+
 def heatmaps(browser, *, short=False):
     base = ORIGIN + SCOPE
     context = browser.new_context(service_workers="block", viewport={"width": 390, "height": 700},
@@ -1097,6 +1265,9 @@ if __name__ == "__main__":
                 golf_member_welcome(chromium)
             heatmaps(chromium)
             heatmaps(chromium, short=True)
+            heatmap_layouts(chromium)
+            transport_burst(chromium, True)
+            transport_burst(chromium, False)
             guest_entry(chromium)
             guest_entry(chromium, standalone=True)
             guest_entry(chromium, "?via=sms")

@@ -658,10 +658,10 @@ const Clubhouse = (() => {
       <span class="amp-private">${dayLabel(entry)} · 제${group.rounds.length - i}경기
       ${i ? '' : '<small>최근 베스트볼 · 스킨스 복기</small>'}</span>
       ${icon('chevron', 18)}</button>`
-    const board = rows => rows.length ? `<ol class="cup-board amp-private">${rows.map(row =>
+    const board = rows => rows.length ? `<div class="cup-standings"><ol class="cup-board amp-private">${rows.map(row =>
       `<li><em>${row.place}위</em><span>${label(row.id)}
       ${row.scores.length > 1 ? `<small>${row.scores.map(score).join(' / ')}</small>` : ''}</span>
-      <strong>${score(row.total)}</strong></li>`).join('')}</ol>` : '<p>아직 완주한 경기가 없어요.</p>'
+      <strong>${score(row.total)}</strong></li>`).join('')}</ol></div>` : '<p>아직 완주한 경기가 없어요.</p>'
     show('모임 기록', `<section id="clubhouse"><div id="club-group">
       <div class="friend-cover amp-private" data-course="2">
         <small>${group.members.length}인 모임 · ${group.rounds.length}경기</small>
@@ -757,8 +757,8 @@ const Clubhouse = (() => {
           ${duels.map(({opponent, result}, i) => `<small>${i + 1}홀 · ${result ? name(result > 0 ? captain : opponent) + ' 승' : '동점'}${seats.length === 4 ? ' (상대 ' + name(opponent) + ')' : ''}</small>`).join('')}
         </div>` : ''}
       <h4>스킨스</h4><small>단독 최저타가 깃발을 가져가요. 비기면 다음 홀로 이월해요.</small>
-      <ol class="cup-board amp-private">${holes.map(({winner, count}, i) =>
-        `<li><em>${i + 1}홀</em><span>${winner ? name(winner) : i < 2 ? '이월' : '미획득'}</span><strong>${count}개</strong></li>`).join('')}</ol>
+      <div class="cup-standings"><ol class="cup-board amp-private">${holes.map(({winner, count}, i) =>
+        `<li><em>${i + 1}홀</em><span>${winner ? name(winner) : i < 2 ? '이월' : '미획득'}</span><strong>${count}개</strong></li>`).join('')}</ol></div>
       <h4>획득한 깃발</h4>
       <div class="cup-honors amp-private">${seats.slice().sort((a, b) => flags.get(b.id) - flags.get(a.id)).map(p =>
         `<p>${name(p)} · ${flags.get(p.id)}개</p>`).join('')}

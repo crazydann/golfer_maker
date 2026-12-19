@@ -311,6 +311,7 @@ function driveJob(root, api) {
     if (state === 'land') {
       if (shot === 0) {
         shot++
+        api.nextStep()
         api.record('drive_next')
         api.sound('tap')
         setup()

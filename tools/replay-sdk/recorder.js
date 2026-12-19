@@ -97,8 +97,9 @@ export class ScreenReplay extends SessionReplay {
         const target = mirror.getNode(e.id)
         if (!target?.closest || target.closest(excluded)) return
         watcher.update()
-        if (target.closest('#tabs, .dialog-head') || !scrollRoot().contains(target)) {
-          // The fixed navigation stays at viewport coordinates.
+        if (target.closest('.dialog-head') || !scrollRoot().contains(target)) {
+          // The SDK adds the current scroll offset to every tap. The sticky
+          // dialog header and navigation outside #game-scroll stay on screen.
           e = { ...e, x: e.x - watcher.currentScrollX, y: e.y - watcher.currentScrollY }
         }
         onClick(e)

@@ -95,7 +95,7 @@ const denied = () => new Response(null, { status: 403 })
 const api = 'https://gs.amplitude.com/sdk/v1/'
 const reads = new Set(['config', 'config?locale=ko-KR', 'resource_center', 'decide', 'state'])
 
-export async function guideRequest(request, { allowed, signal, deviceId, userId, projectKey, sessionId }, fetcher = fetch) {
+export async function guideRequest(request, { allowed, signal, deviceId, userId, projectKey, sessionId, surveyDelivery }, fetcher = fetch) {
   const active = () => !signal?.aborted && !request?.signal?.aborted && allowed() === true
   let headers, body, path
   try {
@@ -131,9 +131,20 @@ export async function guideRequest(request, { allowed, signal, deviceId, userId,
   const combined = signal && request.signal && AbortSignal.any
     ? AbortSignal.any([signal, request.signal]) : signal || request.signal
   if (!active()) return denied()
-  const result = await fetcher(api + path, {
-    method: request.method, headers, body, signal: combined, keepalive: request.keepalive === true,
-    credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store',
-  })
-  return active() ? result : denied()
+  // Native Survey Submitted reports an action. Report HTTP acceptance only
+  // for a validated /responses attempt, with no IDs, answer or error detail.
+  // Preserve the SDK's original result and never retry a submission here.
+  let result
+  try {
+    result = await fetcher(api + path, {
+      method: request.method, headers, body, signal: combined, keepalive: request.keepalive === true,
+      credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store',
+    })
+    return active() ? result : denied()
+  } finally {
+    if (path === 'responses' && active() && surveyDelivery) {
+      try { Promise.resolve(surveyDelivery(result?.ok ? 'succeeded' : 'failed')).catch(() => {}) }
+      catch { /* Telemetry cannot cause the SDK to repeat the submission. */ }
+    }
+  }
 }

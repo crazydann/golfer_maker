@@ -138,3 +138,35 @@ test('consent withdrawal cancels requests and withholds late responses', async (
   })
   assert.equal(result.status, 403)
 })
+
+test('submission actions and actual /responses HTTP outcomes are independent', async () => {
+  const outcomes = [], hooks = { ...config, surveyDelivery: (...args) => outcomes.push(args) }
+  const submitted = guideEvent({ event_type: prefix + 'Survey Submitted', event_properties: {
+    [prefix + 'Survey Response']: ['예'],
+  } })
+  assert.deepEqual(submitted.event_properties[prefix + 'Survey Response'], ['예'])
+  assert.deepEqual(outcomes, [])
+
+  const request = survey({ value: ['예'] })
+  for (const status of [204, 503, 403]) {
+    const original = new Response(null, { status })
+    const result = await guideRequest(request, hooks, async () => original)
+    assert.equal(result, original)
+  }
+  await assert.rejects(guideRequest(request, hooks, async () => { throw Error('offline') }), /offline/)
+  assert.deepEqual(outcomes, [['succeeded'], ['failed'], ['failed'], ['failed']])
+
+  // Invalid choices, test traffic, non-survey requests, and late replies after
+  // withdrawal must not generate false positives or count as delivery failures.
+  await guideRequest(survey({ value: canary }), hooks, assert.fail)
+  await guideRequest(post('responses', { ...JSON.parse(request.body), isFromTestMode: true }), hooks, assert.fail)
+  await guideRequest(get('state'), hooks, async () => new Response('{}'))
+  const controller = new AbortController()
+  const late = await guideRequest(request, { ...hooks, signal: controller.signal }, async () => {
+    controller.abort()
+    return new Response('{}')
+  })
+  assert.equal(late.status, 403)
+  assert.equal(outcomes.length, 4)
+  await send(request, { surveyDelivery() { throw Error('listener unavailable') } })
+})

@@ -1,15 +1,18 @@
 // The visual Web Experiment script contains the project's live page objects and
 // flags. It is a document singleton, not a Feature Experiment client. A new
 // account may use it only in a fresh document, never with old assignments.
+import { pendingTriggers } from './triggers.mjs'
+
 const flagsUrl = 'https://flag.lab.amplitude.com/sdk/v2/flags?delivery_method=web'
 const native = name => name === '$impression' || name === '$exposure'
 const key = value => typeof value === 'string' && /^[a-zA-Z0-9_.:-]{1,128}$/.test(value)
 const empty = () => ({})
 const discard = () => true
 
-export function startWeb({ allowed, signal, projectKey, userId, deviceId, service, emit, window: env = window }) {
+export function startWeb({ allowed, signal, projectKey, userId, deviceId, service, emit, screen, window: env = window }) {
   let script, client, timer, stopped = false, paused = true, ready = false
-  const seen = new Map(), pending = [], requests = new Set()
+  let retry = false, retried = false
+  const seen = new Map(), pending = pendingTriggers(screen), requests = new Set()
   const active = () => !stopped && !paused && !signal.aborted && allowed()
   const identity = () => active() ? { device_id: deviceId, ...(userId && { user_id: userId }) } : {}
 
@@ -62,7 +65,7 @@ export function startWeb({ allowed, signal, projectKey, userId, deviceId, servic
   function pause() {
     paused = true
     clearTimeout(timer)
-    pending.length = 0
+    pending.clear()
     for (const request of requests) request.abort()
     try { client?.revertVariants() } catch {}
   }
@@ -91,7 +94,7 @@ export function startWeb({ allowed, signal, projectKey, userId, deviceId, servic
     if (!active() || native(event_type)) return
     if (ready) {
       try { client.trackEvent(event_type, event_properties) } catch {}
-    } else if (pending.length < 32) pending.push({ event_type, event_properties })
+    } else pending.add({ event_type, event_properties })
   }
 
   function waitForStart(attempts = 100) {
@@ -102,7 +105,7 @@ export function startWeb({ allowed, signal, projectKey, userId, deviceId, servic
       return
     }
     ready = true
-    for (const event of pending.splice(0)) forward(event)
+    pending.flush(forward)
   }
 
   function grant() {
@@ -135,6 +138,26 @@ export function startWeb({ allowed, signal, projectKey, userId, deviceId, servic
     } catch { stop() }
   }
 
+  // Only repeat a failed script download. A partially installed singleton
+  // must never be granted a second assignment or another identity.
+  function download() {
+    if (!active() || env.webExperiment) return
+    retry = false
+    script?.remove()
+    script = env.document.createElement('script')
+    script.async = true
+    script.referrerPolicy = 'no-referrer'
+    script.src = 'https://cdn.amplitude.com/script/' + projectKey + '.experiment.js'
+    script.onload = grant
+    script.onerror = () => {
+      if (retried || env.webExperiment || stopped) return stop()
+      script.onload = script.onerror = null
+      retry = retried = true
+      if (active()) timer = setTimeout(download, 1000)
+    }
+    try { env.document.head.appendChild(script) } catch { stop() }
+  }
+
   function resume() {
     if (!paused || stopped || signal.aborted || !allowed()) return
     paused = false
@@ -144,7 +167,8 @@ export function startWeb({ allowed, signal, projectKey, userId, deviceId, servic
       return
     }
     if (script) {
-      if (env.webExperiment) grant()
+      if (retry) download()
+      else if (env.webExperiment) grant()
       return
     }
     if (env.webExperiment || env.experimentIntegration || !/^[a-f0-9]{32}$/.test(projectKey)) return stop()
@@ -161,13 +185,7 @@ export function startWeb({ allowed, signal, projectKey, userId, deviceId, servic
       }) },
     }
     env.experimentIntegration = { type: 'integration', getUser: identity, track }
-    script = env.document.createElement('script')
-    script.async = true
-    script.referrerPolicy = 'no-referrer'
-    script.src = 'https://cdn.amplitude.com/script/' + projectKey + '.experiment.js'
-    script.onload = grant
-    script.onerror = stop
-    try { env.document.head.appendChild(script) } catch { stop() }
+    download()
   }
 
   signal.addEventListener('abort', stop, { once: true })

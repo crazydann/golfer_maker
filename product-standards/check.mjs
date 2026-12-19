@@ -18,6 +18,7 @@ const narrative = x => typeof x === 'string' && x.trim().length >= 4
 // A second argument at any other delivery site must fail the check.
 const payloads = {
   'vendor/amplitude/client.js': {
+    survey_response_delivery: '{ outcome }',
     scroll_depth_reached: '{ depth_pct: step }',
     replay_snapshot_sent: '{ duration_band: duration(s) }',
     performance_measured: "{ metric_id: 'first_screen', duration_band: duration(s) }",
@@ -37,6 +38,7 @@ const payloads = {
   },
   'pwa.js': { install_prompt_resolved: '{ decision }' },
   'app.js': {
+    weekly_check_finished: '{ outcome }', schedule_change_finished: '{ outcome }', reminder_change_finished: '{ outcome }',
     opportunity_selected: 'control',
     setting_changed: '{ setting_id: setting, option_id: option }',
     shot_setup_changed: 'setup', tour_setup_changed: 'setup',
@@ -118,7 +120,7 @@ export function validate({events, properties, components, actual, baseline, chan
   const views = {
     service_opened: ['entry_context'],
     scroll_depth_reached: ['depth_pct'], performance_measured: ['metric_id', 'duration_band'],
-    replay_snapshot_sent: ['duration_band'],
+    survey_response_delivery: ['outcome'], replay_snapshot_sent: ['duration_band'],
     setting_changed: ['setting_id', 'option_id'],
     auth_started: ['intent'], auth_finished: ['outcome'], password_reset_requested: ['outcome'],
     control_viewed: placement, control_activated: placement,
@@ -142,7 +144,9 @@ export function validate({events, properties, components, actual, baseline, chan
     tour_setup_viewed: ['tour_type'], tour_round_started: ['tour_type'], tour_round_completed: ['tour_type'],
     tour_round_resumed: ['half', 'hole_index'], tour_round_exited: ['half', 'hole_index'], tour_hole_completed: ['half', 'hole_index'],
     tour_shot_played: ['half', 'hole_index', 'par', 'shot_route'], tour_putt_played: ['half', 'hole_index', 'putt_mode'], tour_comparison_viewed: ['result_band'],
-  } : views
+  } : {
+    ...views, weekly_check_finished: ['outcome'], schedule_change_finished: ['outcome'], reminder_change_finished: ['outcome'],
+  }
   const allowed = {
     entry_context: ['pilot_start'],
     surface: ['home_primary', 'home_other', 'navigation', 'dialog', 'screen'],

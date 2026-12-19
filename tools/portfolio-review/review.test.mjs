@@ -217,6 +217,11 @@ function signal(index, name, session=sid, delay=0, scope='guest_linked', propert
 test('Weekly linked guest counts use only both-app temporary scope without exporting identities', () => {
   const report = aggregate(latest, new Set())
   const start = 'session_started'
+  // A session start alone is not evidence of foreground use. The first
+  // observed activity in the two apps is in reverse order from their starts.
+  report.add(1,signal(1,'club_job_action',sid+200,20))
+  report.add(0,signal(0,'screen_viewed',sid,500))
+  report.add(0,signal(0,'control_activated',sid-7*86_400_000,100))
   report.add(0,signal(0,start,sid+800))
   report.add(1,signal(1,start,sid+200))
   report.add(0,signal(0,start,sid))
@@ -230,7 +235,7 @@ test('Weekly linked guest counts use only both-app temporary scope without expor
   report.add(1,signal(1,start,sid,0,'guest_linked',{visitor_type:'member'}))
   const result = report.result()
   assert.deepEqual(result.linkedGuests,[
-    {devices:[1,1],union:1,both:1,first:[1,0],tied:0},
+    {devices:[1,1],union:1,both:1,first:[0,1],tied:0},
     {devices:[1,0],union:1,both:0,first:[0,0],tied:0}
   ])
   assert.equal(result.replay[0].guest.sessions,3)
@@ -269,7 +274,8 @@ test('Replay starts and action coverage stay independent across retries, scopes,
   add('screen_viewed',3,100,{[marker]:device+'/'+(sid+3)})
   const { replay:[baro] } = report.result()
   assert.deepEqual(baro.guest, {
-    sessions:5, started:1, snapshots:2, linked:2, failed:1, recovered:1,
+    sessions:5, started:1, snapshots:2, linked:1, failed:1, recovered:1,
+    invalidReplay:1, uncertainOrder:0, censored:0,
     earlyExit:1, exitStarting:2, restricted:1, missingStart:1
   })
   assert.equal(baro.member.sessions,0)

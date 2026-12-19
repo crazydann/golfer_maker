@@ -124,7 +124,7 @@ test('heatmap collection requires an explicit remote grant and keeps timestamp p
 test('replay markers contain only fixed reporting URLs and safe display dimensions', () => {
   const home = 'https://crazydann.github.io/golfer_maker/'
   assert.equal(pageFor('home'), home)
-  for (const view of 'daily weekly tasks training tour_hub tour_setup tour_play online_list arena_hub arena_setup golf_directory friends clubhouse shot putt near play_styles swing_studio shop guide activity story'.split(' ')) {
+  for (const view of 'daily weekly tasks training tour_hub tour_setup tour_play online_list arena_hub arena_setup golf_directory friends clubhouse shot putt near trip_near lesson play_styles swing_studio shop guide activity story'.split(' ')) {
     assert.equal(pageFor(view), home + view)
     assert.equal(pageFor(view + '?id=' + sentinel), 'about:blank')
   }

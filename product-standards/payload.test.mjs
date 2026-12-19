@@ -49,7 +49,7 @@ for (const [region, host, visitor] of destinations.flatMap(target =>
     assert.ok(defined.includes('service_opened'))
     // Replay and transition states use capture.py. Marketing eligibility
     // requires a live guide bridge and cannot use the public record API.
-    const restricted = new Set(['replay_started', 'replay_snapshot_sent', 'screen_exited'])
+    const restricted = new Set(['replay_started', 'replay_snapshot_sent', 'screen_exited', 'survey_response_delivery'])
     restricted.add(golf ? 'pilot_training_home_viewed' : 'pilot_first_login_home_viewed')
     for (const name of restricted) assert.ok(defined.includes(name), name)
     for (const name of defined) assert.equal(await client.record(name), false, name)
@@ -112,7 +112,8 @@ for (const [region, host, visitor] of destinations.flatMap(target =>
           ...(name === 'performance_measured' && { metric_id: 'first_screen', duration_band: 'under_1s' }),
           ...(golf && name === 'install_prompt_resolved' && { decision: 'dismissed' }),
           ...(name === 'auth_started' && { intent: 'email_login' }),
-          ...(['auth_finished', 'password_reset_requested', 'nickname_checked'].includes(name) && { outcome }),
+          ...(['auth_finished', 'password_reset_requested', 'nickname_checked',
+            'weekly_check_finished', 'schedule_change_finished', 'reminder_change_finished'].includes(name) && { outcome }),
           ...(golf && name === 'audio_preferences_changed' && audio),
           ...(golf && ['shot_setup_changed', 'tour_setup_changed'].includes(name) && { ...setup, adjustment_reversed: true }),
           ...(golf && name === 'shot_setup_cancelled' && setup),

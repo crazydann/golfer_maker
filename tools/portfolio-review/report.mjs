@@ -1,4 +1,4 @@
-import { waveTasks } from './wave.mjs'
+import { diagnostics, integrityAlerts, waveTasks } from './wave.mjs'
 import { apps } from './aggregate.mjs'
 import { brief, cells } from './brief.mjs'
 
@@ -77,11 +77,11 @@ function signalTables({testers,linkedGuests,replay}) {
   }
   return `<article>
     <h3>리플레이 시작과 행동 연결</h3>
-    <p>전체 기간의 회원과 비회원을 앱별로 나눴습니다. 리허설도 포함합니다. 분모는 session_started가 있는 세션입니다. 시작은 replay_started, 행동 연결은 화면이나 조작 등에서 같은 리플레이 ID가 확인된 세션입니다.</p>
+    <p>전체 기간의 회원과 비회원을 앱별로 나눴습니다. 리허설도 포함합니다. 분모는 session_started가 있는 세션입니다. 시작은 현재 세션의 ID와 일치한 replay_started입니다. 행동 연결은 녹화 시작 후 화면 노출이나 조작에서 같은 리플레이 ID를 확인한 세션입니다.</p>
     <table><thead><tr><th>앱 · 유형</th><th>분모</th><th>시작</th><th>시작률</th><th>전송 확인</th><th>행동 연결</th></tr></thead><tbody>
     ${rows.map(([label,c]) => `<tr><th scope="row">${label}</th><td>${c.sessions}</td><td>${c.started}</td><td>${rate(c)}</td><td>${c.snapshots}</td><td>${c.linked}</td></tr>`).join('')}
     </tbody></table>
-    <p>분모에는 주소 제한도 포함됩니다. 전송 확인은 첫 전체 화면 전송에 성공 응답을 받은 세션입니다. 구버전과 확인 신호 누락은 실패로 단정할 수 없습니다. 실제 재생은 Amplitude에서 따로 확인하세요.</p>
+    <p>분모에는 주소 제한도 포함됩니다. 전송 확인은 전체 화면 전송의 성공 응답을 같은 세션에서 확인한 경우입니다. 녹화 시작 신호가 빠진 전송도 따로 세므로 시작 건수를 넘을 수 있습니다. 구버전과 확인 신호 누락은 실패로 단정할 수 없습니다. 실제 재생은 Amplitude에서 따로 확인하세요.</p>
     <details><summary>초기 이탈과 실행 제한 확인</summary>
     <table><thead><tr><th>앱 · 유형</th><th>3초 내 이탈</th><th>시작 중 이탈</th><th>제한</th><th>시작 불가</th><th>회복</th></tr></thead><tbody>
     ${rows.map(([label,c]) => `<tr><th scope="row">${label}</th><td>${c.earlyExit}</td><td>${c.exitStarting}</td><td>${c.restricted}</td><td>${c.failed}</td><td>${c.recovered}</td></tr>`).join('')}
@@ -89,14 +89,18 @@ function signalTables({testers,linkedGuests,replay}) {
     <p>3초 내 이탈은 시작 신호 없이 세션 시작 후 3초 안에 페이지를 종료한 경우입니다. 시작 중 이탈은 시간과 무관하게 종료 당시 녹화 준비 중이었던 경우입니다. 시작 불가 후 시작 신호가 오면 회복에도 셉니다. 열끼리 중복될 수 있습니다.</p>
     ${replay.map((app,i) => `<p>${apps[i].name}에서 session_started 없이 관측된 세션 ${app.guest.missingStart+app.member.missingStart}건, 세션 키나 유형을 확인할 수 없는 시작 행 ${app.invalid}건은 분모에서 제외했습니다.</p>`).join('')}
     </details>
+    <p>연결 ID가 다르거나 녹화 신호에 ID가 없는 경우, 순서가 확인되지 않은 경우, 주간 비교에 필요한 30분이 부족한 경우를 구분합니다. 아래 수치는 세션 수이며 항목 간 중복이 있습니다.</p>
+    <table><thead><tr><th>앱 · 유형</th><th>연결 오류</th><th>순서 미확인</th><th>주 경계</th></tr></thead><tbody>
+    ${rows.map(([label,c]) => `<tr><th scope="row">${label}</th><td>${c.invalidReplay}</td><td>${c.uncertainOrder}</td><td>${c.censored}</td></tr>`).join('')}
+    </tbody></table>
   </article>
   <article>
     <h3>비회원 · 두 앱에 참여한 임시 기기</h3>
-    <p>각 앱에서 guest_linked 범위의 세션을 시작한 임시 기기 ID를 주별로 한 번씩 셉니다. 같은 브라우저에서도 만료 후 ID가 바뀔 수 있습니다. 인원이나 회원 전환율을 추정하지 않습니다.</p>
+    <p>각 앱에서 guest_linked로 세션을 시작한 뒤 화면 노출이나 조작이 확인된 임시 기기만 행동이 발생한 주에 한 번씩 셉니다. 시작 신호만 있는 기기는 제외합니다. 같은 브라우저에서도 만료 후 ID가 바뀔 수 있습니다. 인원이나 회원 전환율을 추정하지 않습니다.</p>
     <table><thead><tr><th>기간</th><th>바로</th><th>골퍼</th><th>둘 다</th><th>전체</th></tr></thead><tbody>
     ${linkedGuests.map((c,i) => `<tr><th scope="row">${dates(testers[i])}</th><td>${c.devices[0]}</td><td>${c.devices[1]}</td><td><b>${c.both}</b></td><td>${c.union}</td></tr>`).join('')}
     </tbody></table>
-    <details><summary>양쪽에서 관측된 경우의 첫 세션 순서</summary>
+    <details><summary>양쪽에서 관측된 경우의 첫 전면 활동 순서</summary>
     <p>해당 주에 연결된 상태로 먼저 관측된 앱입니다. 실제 첫 방문이나 앱 간 이동을 뜻하지 않습니다.</p>
     <table><thead><tr><th>기간</th><th>바로 먼저</th><th>골퍼 먼저</th><th>동시</th></tr></thead><tbody>
     ${linkedGuests.map((c,i) => `<tr><th scope="row">${dates(testers[i])}</th><td>${c.first[0]}</td><td>${c.first[1]}</td><td>${c.tied}</td></tr>`).join('')}
@@ -106,8 +110,23 @@ function signalTables({testers,linkedGuests,replay}) {
 
 function feedback(report, demo) {
   const tasks = waveTasks(report,demo)
+  const rows = diagnostics(report.checks)
+  const warnings = rows.flatMap(r => r.metrics.filter(m => m.severe).map(m =>
+    `<li>${r.label} · ${dates(report.testers[r.week])} · ${m.title} ${m.gap}/${m.total}</li>`))
+  for (const w of integrityAlerts(report.replay)) warnings.push(
+    `<li>${apps[w.index].name} ${w.role==='guest' ? '비회원' : '회원'} · 전체 기간 · ${w.title} ${w.gap}/${w.total}</li>`)
   const summary = ([[a,b],[c,d]]) => `마지막 주 ${a}/${b} · 전주 ${c}/${d}`
   return `<article>
+    <h3>주별 수집 상태 · 로컬 전용</h3>
+    ${warnings.length ? `<strong>즉시 점검이 필요합니다</strong>
+    <p>분모가 50세션 이상이고 주별 신호 공백 또는 전체 기간의 자료 오류 비율이 80% 이상입니다. 내보내기 범위, 수신 지연과 설정을 확인하세요. 복사할 문안이 없어도 확인이 필요합니다.</p>
+    <ul>${warnings.join('')}</ul>` : ''}
+    <p>각 칸은 공백 세션 수와 해당 분모입니다. 빠른 종료와 시작 공백은 점검 대상 전체, 전송 공백은 녹화가 시작된 세션, 행동 연결 공백은 녹화 후 노출·조작이 관측된 세션을 기준으로 합니다. 분모가 없는 경우 – 로 표시합니다.</p>
+    <table><thead><tr><th>앱 · 유형</th><th>빠른 종료</th><th>시작</th><th>전송</th><th>행동 연결</th></tr></thead><tbody>
+    ${rows.map(r => `<tr><th scope="row">${r.label}<br>${dates(report.testers[r.week])}</th>${r.metrics.map(m =>
+      `<td>${m.total ? m.gap+'/'+m.total : '–'}</td>`).join('')}</tr>`).join('')}
+    </tbody></table>
+    <p>세션 시작 후 첫 30분을 비교합니다. 매주 마지막 30분 안에 시작한 세션은 제외합니다. 지원 버전에서 주소 제한, 알려진 회원 리허설, 연결 ID 오류와 순서 미확인도 제외합니다. 비회원의 앱별 임시 키는 세션마다 바뀌므로 키 수로 표본 인원을 추정할 수 없습니다.</p>
     <h3>Wave 검토 후보</h3>
     <p>최근 두 주의 분석 품질을 점검합니다. 위 회원 선택과 독립적으로 집계하며, 아래 문안만 승인된 도구에서 검토하세요. 외부로 자동 전송하지 않습니다.</p>
     ${tasks.length ? tasks.map(t => `<details><summary>${t.title}</summary>

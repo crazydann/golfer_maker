@@ -94,13 +94,15 @@ const ProductUsage = (() => {
     const declined = app => (app === 'golf' ? 'golfer-maker' : 'baro-align') + '.analytics.v3.declined'
     let expiryTimer, noticeTimer, deferredNotice
     const sending = new Set(), blocked = new Set()
+    let priorityBytes = 0, consentWrites = new Map()
     let session, opened, loading, replay, observer, frame, views, replayRetryTimer, revision = 0
     let pageExited = false
     let refreshViews = false, scrollTimer
     let pilotStart
     let experience, engagementScript, webRetired = false
-    let cloud, sync, lastSync, lastResponse, verified, refreshTimer, deadlineTimer
+    let cloud, sync, lastSync, lastResponse, verified, refreshTimer, deadlineTimer, verificationRetry, checkpoint
     const refreshAfter = 50000, maxAge = 60000
+    const retryDelays = [2000, 8000, 30000]
     const pilot = STATS | REPLAY | ENGAGE | MARKETING
     // The bound pilot accepts only complete participation or withdrawal.
     // Unbound SDK contract tests also exercise individual capabilities.
@@ -229,8 +231,8 @@ const ProductUsage = (() => {
     // delivery permission is short-lived and never persisted or shared by tabs.
     function fresh(uid, r) {
       const now = Date.now()
-      return verified?.uid === uid && verified.revision === r?.revision && !r.dirty &&
-        now >= verified.at && now < verified.until
+      return verified?.uid === uid && verified.revision === r?.revision && verified.time === r.time && !r.dirty &&
+        now >= verified.at && now < verified.until && (!r[here] || verified.email === memberEmail(uid))
     }
     function authorized(uid) {
       const r = read(uid)
@@ -262,19 +264,39 @@ const ProductUsage = (() => {
       verified = null
       env.clearTimeout?.(refreshTimer)
       env.clearTimeout?.(deadlineTimer)
+      env.clearTimeout?.(verificationRetry)
+    }
+    function pauseMember(uid) {
+      // Retire the sender, queued work and both SDKs. Keep only in-page
+      // continuity data, never a usable authorization or missed actions.
+      if (session) {
+        const { email, link, scope, device, id, entry, last, sequence, background,
+          screen, depth, snapshotSent, snapshotReported } = session
+        const local = read(uid)
+        const retain = session.active && uid === session.uid && uid === verified?.uid &&
+          email && email === memberEmail(uid) && permission(uid) === pilot &&
+          !local?.dirty && local?.revision === verified.revision && local.time === verified.time
+        const prior = retain && { uid, email, link, scope, device, id, entry, last, sequence, background,
+          screen, depth, snapshotSent, snapshotReported }
+        reset()
+        if (prior) {
+          checkpoint = { prior, revision: verified.revision, time: verified.time }
+          opened = uid
+        }
+      }
+      forgetVerification()
     }
     function scheduleVerification(proof) {
       if (!env.setTimeout) return
       const active = () => verified === proof && account() === proof.uid
       refreshTimer = env.setTimeout(() => {
-        if (active() && !env.document?.hidden && session && Date.now() - session.last < 1800000)
+        if (active() && !pageExited && !env.document?.hidden && session && Date.now() - session.last < 1800000)
           void reconcile(proof.uid)
       }, Math.max(0, proof.at + refreshAfter - Date.now()))
       deadlineTimer = env.setTimeout(() => {
         if (!active()) return
         const resume = session && Date.now() - session.last < 1800000
-        forgetVerification()
-        reset()
+        pauseMember(proof.uid)
         if (resume && !env.document?.hidden) activate()
         announce()
       }, Math.max(0, proof.until - Date.now()))
@@ -355,6 +377,8 @@ const ProductUsage = (() => {
     }
     function reset() {
       revision++
+      checkpoint = null
+      env.clearTimeout?.(verificationRetry)
       lastResponse = null
       views?.stop()
       views = null
@@ -505,21 +529,38 @@ const ProductUsage = (() => {
     }
     // An app can always withdraw locally. A server read can reduce permissions,
     // never switch a new device on. Do not overwrite a newer remote withdrawal.
-    async function reconcile(uid) {
+    async function reconcile(uid, retry = 0) {
       if (!cloud || !uid || uid === guest || !online()) return
-      if (sync && sync.uid === uid && Date.now() >= sync.at && Date.now() - sync.at < maxAge) return
+      // A newer decision invalidates the old read immediately, but an issued
+      // transaction may still commit. Wait for that account's write, then
+      // re-read the head and the latest local choice. Reset cancels the marker.
+      const writer = consentWrites.get(uid)
+      if (writer) {
+        if (lastSync !== writer) lastSync = writer.followUp = { uid }
+        return
+      }
+      if (sync && sync === lastSync && sync.uid === uid && Date.now() >= sync.at && Date.now() - sync.at < maxAge) return
       const local = read(uid)
-      if (!local || lastSync?.uid === uid && lastSync.time === local.time &&
+      if (!local || !retry && lastSync?.uid === uid && lastSync.time === local.time &&
           lastSync.revision === local.revision && Date.now() >= lastSync.at &&
           Date.now() - lastSync.at < refreshAfter && (lastSync.failed || fresh(uid, local))) return
+      const email = permission(uid) ? memberEmail(uid) : undefined
       const attempt = { uid, time: local.time, revision: local.revision, at: Date.now() }
+      env.clearTimeout?.(verificationRetry)
       sync = lastSync = attempt
-      let confirmed = false
-      const unchanged = () => lastSync === attempt && uid === account() && JSON.stringify(read(uid)) === JSON.stringify(local)
+      let confirmed = false, transient = false, timeout
+      const unchanged = () => lastSync === attempt && uid === account() &&
+        JSON.stringify(read(uid)) === JSON.stringify(local) && (!permission(uid) || email === memberEmail(uid))
       try {
         const api = cloud()
-        if (!api?.readConsent) return
-        let remote = await api.readConsent()
+        if (!api?.readConsent) { transient = true; return }
+        // An unresponsive read must not hold the page in verification forever.
+        // Do not race the write, whose commit may still be in flight.
+        const readHead = api.readConsent()
+        let remote = env.setTimeout ? await Promise.race([readHead, new Promise((_, reject) => {
+          timeout = env.setTimeout(() => reject(Error('timeout')), maxAge)
+        })]) : await readHead
+        env.clearTimeout?.(timeout)
         if (!unchanged() || remote && !valid(remote)) return
         const head = remote?.revision || 0
         if (remote && (!Number.isSafeInteger(head) || head < 1 || head < local.revision)) return
@@ -560,7 +601,9 @@ const ProductUsage = (() => {
         const changedDate = ['golf', 'baro'].some(app => since[app] !== grantedAt(remote, app))
         if (backfill || local.dirty && (!remote || remote.legacy || changedDate ||
             Object.keys(target).some(k => remote[k] !== target[k]))) {
-          remote = await api.saveConsent(head, target, since)
+          consentWrites.set(uid, attempt)
+          try { remote = await api.saveConsent(head, target, since) }
+          finally { consentWrites.delete(uid) }
         }
         if (!unchanged() || !valid(remote) || !Number.isSafeInteger(remote.revision) || remote.revision < 1 ||
             Date.now() - attempt.at >= maxAge || Date.now() < attempt.at) return
@@ -577,7 +620,7 @@ const ProductUsage = (() => {
           ? (updated.since?.[other] ?? updated.time) + memberLifetime : Infinity
         const linkedEnd = Math.min(linkUntil, peerEnd)
         forgetVerification()
-        verified = { uid, revision: remote.revision, at: attempt.at, linkUntil: linkedEnd,
+        verified = { uid, email, time: updated.time, revision: remote.revision, at: attempt.at, linkUntil: linkedEnd,
           until: Math.min(attempt.at + maxAge, localEnd, linkedEnd > Date.now() ? linkedEnd : Infinity) }
         confirmed = true
         if (updated[here]) scheduleVerification(verified)
@@ -590,17 +633,25 @@ const ProductUsage = (() => {
         announce()
       } catch {
         // Keep the local choice for retry, never replay missed actions.
+        transient = true
       } finally {
+        env.clearTimeout?.(timeout)
         if (!confirmed && lastSync === attempt && uid === account()) {
-          attempt.failed = true
-          forgetVerification()
-          if (session?.uid === uid) reset()
+          // Do not throttle confirmation of a changed account or receipt.
+          attempt.failed = unchanged()
+          pauseMember(uid)
+          const pendingChoice = local.dirty && local.pendingApps?.includes(here)
+          if (transient && retry < retryDelays.length && unchanged() && (permission(uid) === pilot || pendingChoice) && env.setTimeout) {
+            verificationRetry = env.setTimeout(() => {
+              if (unchanged() && online() && !pageExited && !env.document?.hidden &&
+                  (!checkpoint || Date.now() - checkpoint.prior.last < 1800000)) void reconcile(uid, retry + 1)
+            }, retryDelays[retry])
+          }
         }
         attempt.guideView = null
-        if (sync === attempt) {
-          sync = null
-          if (!unchanged()) void reconcile(account())
-        }
+        const latest = sync === attempt
+        if (latest) sync = null
+        if (lastSync && (latest || lastSync === attempt.followUp) && !unchanged()) void reconcile(account())
       }
     }
     const online = () => env.navigator.onLine === true
@@ -688,6 +739,14 @@ const ProductUsage = (() => {
         active.sdk = sdk.start({
           service, projectKey, deviceId: s.device, userId: id, sessionId: s.id, allowed,
           onReady: observeView,
+          screen: () => allowed() ? screen(env.document) : null,
+          surveyDelivery(outcome) {
+            if (!allowed() || !['succeeded', 'failed'].includes(outcome)) return
+            // The public record API cannot synthesize an SDK receipt.
+            surveySource = active
+            try { void usage.record('survey_response_delivery', { outcome }) }
+            finally { surveySource = null }
+          },
           signal: active.controller.signal,
           emit(event) { if (allowed() && event) void deliver(event.event_type, undefined, { active, event }) },
         })
@@ -718,7 +777,7 @@ const ProductUsage = (() => {
       if (pageExited || !current(s)) return
       s.safeRoute = safePage()
       const eligible = () => current(s) && !env.opener && region === 'US' && !!(permission(s.uid) & REPLAY) &&
-        safePage() && Date.now() - s.last < 1800000
+        (!env.document.hidden || !!replay?.ready) && safePage() && Date.now() - s.last < 1800000
       if (!eligible()) {
         stopReplay()
         if (replayState(s) === 'restricted') missingReplay(s, 'restricted')
@@ -796,6 +855,20 @@ const ProductUsage = (() => {
     }
     function ensureSession(uid, now) {
       const link = linked(uid)
+      if (checkpoint) {
+        const prior = checkpoint.prior
+        const match = prior.uid === uid && verified?.uid === uid && checkpoint.revision === verified.revision &&
+          checkpoint.time === verified.time && sameIdentity(prior)
+        checkpoint = null
+        if (!match) opened = null
+        else if (now >= prior.last && now - prior.last < 1800000) {
+          // Use a distinct object so old promises can never become current.
+          // A silent recheck alone does not restart the inactivity clock.
+          session = prior
+          session.restored = true
+          return session
+        }
+      }
       if (session && (uid !== session.uid || !sameIdentity(session) || now - session.last >= 1800000 || now < session.last)) {
         const samePage = uid === opened
         reset()
@@ -834,7 +907,10 @@ const ProductUsage = (() => {
           !['sms_link', 'unmarked'].includes(entry_type) || visitor_type !== (s.uid === guest ? 'guest' : 'member') ||
           identity_scope !== visitor_type + (s.link ? '_linked' : '_app') ||
           (link !== undefined && link !== s.device + '/' + s.id)) return false
-      if (native) return validSDK(name, fields)
+      if (native) {
+        const { screen_id, ...signal } = fields
+        return publicScreen(screen_id) && screens.has(screen_id) && validSDK(name, signal)
+      }
       if (!events.has(name)) return false
       if (controls.has(name) && !actions.has(fields.action_id)) return false
       for (const [key, value] of Object.entries(fields)) {
@@ -860,30 +936,46 @@ const ProductUsage = (() => {
       batch.rows.push(entry)
       return batch.result
     }
-    async function post(s, rows, parent) {
+    async function post(s, rows, parent, retrySDK = false) {
       if (!current(s) || parent?.aborted) return false
       const request = new AbortController()
       const cancel = () => request.abort()
       sending.add(request)
       parent?.addEventListener('abort', cancel, { once: true })
+      let reserved = 0
       try {
         // Serialize once. A transient transport retry keeps every insert_id.
+        const body = JSON.stringify({ api_key: projectKey, events: rows })
+        const type = rows.length === 1 && rows[0].event_type
+        const leaving = type === 'session_backgrounded' || type === 'page_exited'
+        // Unfinished keepalive bodies share 64 KiB with Replay (up to 60 KiB).
+        // Leave room for both exit rows. Protect the first visit and taps even
+        // on short visits, without making bulk delivery depend on that quota.
+        if (['service_opened', 'session_started', 'control_activated', 'club_job_action'].includes(type)) {
+          const size = new TextEncoder().encode(body).byteLength
+          if (priorityBytes + size <= 2048) {
+            priorityBytes += size
+            reserved = size
+          }
+        }
         const options = {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store',
-          signal: request.signal, keepalive: true, body: JSON.stringify({ api_key: projectKey, events: rows }),
+          signal: request.signal, keepalive: leaving || reserved > 0, body,
         }
         let ok = false
         for (let n = 0; n < 2; n++) {
           if (!current(s) || request.signal.aborted) return false
           if (n && (env.document?.hidden || s.exited || Date.now() - s.last >= 1800000)) return false
+          if (n && parent && (!retrySDK || !eligible(s) ||
+              screen(env.document) !== rows[0].event_properties.screen_id)) return false
           let response
           try { response = await env.fetch(endpoints[region], options) } catch { /* transient network error */ }
           ok = response?.ok === true
           if (ok || n || request.signal.aborted || !env.setTimeout || !current(s) ||
               (response && response.status !== 429 && !(response.status >= 500))) break
-          // End on withdrawal, do not retry native/marketing signals after their gate closes.
-          if (parent || env.document?.hidden) break
+          // Never replay a promotion trigger or start a retry during teardown.
+          if ((parent && !retrySDK) || env.document?.hidden || s.exited || leaving) break
           const delay = response?.status === 429 ? 30000 : 1000
           await new Promise(resolve => {
             const timer = env.setTimeout(finish, delay)
@@ -900,11 +992,12 @@ const ProductUsage = (() => {
         return ok
       } catch { return false }
       finally {
+        priorityBytes -= reserved
         parent?.removeEventListener('abort', cancel)
         sending.delete(request)
       }
     }
-    let pilotView
+    let pilotView, surveySource
     const record = (name, detail) => deliver(name, detail)
     async function deliver(name, detail, native) {
       try {
@@ -912,6 +1005,9 @@ const ProductUsage = (() => {
         const sdk = native && sdkSnapshot(native.event.event_properties)
         if (native && !sdk) return false
         const uid = account(), opening = name === 'service_opened'
+        const survey = name === 'survey_response_delivery'
+        const source = survey && surveySource
+        if (survey && (!source || source !== experience || !eligible(source.session))) return false
         const promotion = name === product.marketingEvent
         if (promotion && (!pilotView || session !== pilotView || !(permission(uid) & MARKETING))) return false
         if (!authorized(uid) || !online() || (opening && opened === uid)) return false
@@ -920,6 +1016,8 @@ const ProductUsage = (() => {
         if (name === 'replay_snapshot_sent') session.snapshotReported = true
         const wasActive = session?.active && session.uid === uid
         const time = Date.now()
+        if (env.document?.hidden && (!wasActive || !current(session) || time < session.last ||
+            time - session.last >= 1800000)) return false
         const background = !native && passive.has(name)
         if (background && session && (!current(session) || time - session.last >= 1800000 || time < session.last)) return false
         const s = background && session ? session : ensureSession(uid, time)
@@ -953,14 +1051,17 @@ const ProductUsage = (() => {
             if (allowed.includes(value)) options[key] = value
           }
         }
-        if (!native) {
+        if (native) {
+          if (experience !== native.active || !eligible(s)) return false
+          props.screen_id = screen(env.document)
+        } else {
           const id = name === 'screen_exited' ? s.screen : env.document && screen?.(env.document)
           if (screens?.has(id)) props.screen_id = id
           else if (name === 'screen_exited' || name === 'screen_viewed' || controls.has(name)) return false
         }
         // Capture the source before a tap or an identity lookup can move the UI.
         // In particular, screen_exited refers to the old screen, not the new DOM.
-        const destination = !native && !passive.has(name) && experience?.sdk && eligible(s) &&
+        const destination = !native && !survey && !passive.has(name) && experience?.sdk && eligible(s) &&
           (!props.screen_id || publicScreen(props.screen_id)) ? experience : null
         const webCrypto = env.crypto || globalThis.crypto
         // Let synchronous logout, account changes and withdrawal cancel an
@@ -969,8 +1070,9 @@ const ProductUsage = (() => {
         if (revision !== version || !current(s)) return false
         if (promotion && (!destination || destination !== experience || !eligible(s) ||
             !(permission(uid) & MARKETING) || screen(env.document) !== s.screen)) return false
+        if (survey && (experience !== source || source.session !== s || !eligible(s))) return false
         if (native) {
-          if (experience !== native.active || !eligible(s)) return false
+          if (experience !== native.active || !eligible(s) || props.screen_id !== screen(env.document)) return false
           Object.assign(props, sdk)
         } else if (destination && destination === experience && eligible(s)) {
           // Never echo an SDK event, a private screen or a Replay identifier.
@@ -997,13 +1099,20 @@ const ProductUsage = (() => {
         }
         if (!approved(entry, s, native) || revision !== version || !current(s)) return false
         if (!native && impressions.has(name)) return impression(s, entry)
-        return post(s, [entry], (native?.active || (promotion && destination))?.controller?.signal)
+        const owner = native?.active || source || (promotion && destination)
+        return post(s, [entry], owner?.controller?.signal, !!native || survey)
       } catch { return false }
     }
     function refreshVisibility() {
       if (!session || pageExited || env.document.hidden) return
       refreshViews = true
       observeView()
+    }
+    function resetPanelDepth(s) {
+      const panel = product.views?.panel?.(env.document)
+      if (panel === s.depthPanel) return
+      s.depthPanel = panel
+      s.depth = 0
     }
     function scrollView(e) {
       const s = session, doc = env.document
@@ -1018,6 +1127,7 @@ const ProductUsage = (() => {
       if (!el || el.closest?.('form,input,textarea,select,[contenteditable],.amp-private,[data-private],#membership,#accountPanel,#consent-center,#participation-recovery,#golf-operator')) return
       const max = el.scrollHeight - el.clientHeight
       if (!(max > 1 && el.clientHeight > 0 && el.scrollTop > 0)) return
+      resetPanelDepth(s)
       const depth = Math.floor((el.scrollTop + 1) * 100 / max)
       if (depth < 25 || (s.depth || 0) >= Math.min(100, depth)) return
       const overlay = doc.querySelector('dialog[open],#sheet:not([hidden]),#play:not([hidden]),#golf:not([hidden])')
@@ -1051,6 +1161,7 @@ const ProductUsage = (() => {
           void usage.record('screen_viewed')
           if (first) void usage.record('performance_measured', { metric_id: 'first_screen', duration_band: duration(s) })
         }
+        resetPanelDepth(s)
         if (screens.has(id)) views?.sync(id, refreshViews)
         refreshViews = false
         void syncEngagement(s)
@@ -1073,14 +1184,28 @@ const ProductUsage = (() => {
         recognized(uid)
         scheduleNotice()
         if (uid === guest) scheduleExpiry()
+        if (checkpoint && (checkpoint.prior.uid !== uid || !permission(uid) ||
+            checkpoint.prior.email !== memberEmail(uid))) reset()
         void reconcile(uid)
-        if (!authorized(uid) || !online()) { if (session) reset(); return }
+        if (!authorized(uid) || !online()) {
+          // A throttled background timer may not have fired by pageshow.
+          if (session && online() && uid && uid === verified?.uid) pauseMember(uid)
+          else if (session) reset()
+          return
+        }
+        // A peer decision can rotate identity, but cannot open a hidden tab.
+        if (env.document?.hidden) {
+          if (session && !current(session)) reset()
+          return
+        }
         const s = ensureSession(uid, Date.now())
         if (!s.active) {
           s.active = true
-          void usage.record('service_opened')
-          void usage.record('session_started')
-          if (standalone()) void usage.record('standalone_opened')
+          if (!s.restored) {
+            void usage.record('service_opened')
+            void usage.record('session_started')
+            if (standalone()) void usage.record('standalone_opened')
+          }
           if (env.document) {
             views = product.views?.observe(env, product, () => current(s) && Date.now() - s.last < 1800000,
               control => void usage.record('control_viewed', control),
@@ -1094,12 +1219,19 @@ const ProductUsage = (() => {
               attributes: true, attributeFilter: ['open', 'hidden', 'inert', 'aria-hidden', 'data-r', 'aria-pressed', 'disabled', 'aria-disabled', 'data-do', 'data-g'] })
           }
         }
+        // The visibility event may have returned before member verification.
+        // Only the first authorized foreground activation consumes the resume.
+        if (s.background) {
+          s.background = false
+          void usage.record('session_resumed')
+        }
         if (env.document) { observeView(); void syncReplay(s) }
       } catch { reset() }
     }
     function interaction(e, target) {
       if (!e.isTrusted || !permission(account()) || !online()) return
-      const el = (target || e.target).closest?.('button,a,summary,input,select,[role=button],.gstage[data-g],#gIntro[data-g]')
+      if (!target && product.views?.ignoreClick?.(e)) return
+      const el = target || product.views?.target?.(e) || e.target.closest?.('button,a,summary,input,select,[role=button],.gstage[data-g],#gIntro[data-g]')
       if (!el || el.disabled || el.closest('.amp-private,form,[data-private]')) return
       if ((e.type === 'change') !== el.matches('input,select')) return
       const control = product.views ? product.views.describe(el, product) : action(el)
@@ -1107,6 +1239,10 @@ const ProductUsage = (() => {
       activate()
       views?.tap(el, control, screen(env.document))
       void usage.record('control_activated', control)
+    }
+    function pointerActivation(e, el) {
+      if (e?.isTrusted && e.type === 'pointerdown' && el?.isConnected && el.ownerDocument === env.document &&
+          e.target?.closest?.('#gSwing') === el) interaction(e, el)
     }
     function keyboardActivation(e, el) {
       if (e?.type !== 'keydown' || !e.isTrusted || !el?.isConnected || el.ownerDocument !== env.document ||
@@ -1123,7 +1259,7 @@ const ProductUsage = (() => {
       engagementEnabled: () => !!(permission(account()) & ENGAGE), setEngagement,
       marketingEnabled: () => !!(permission(account()) & MARKETING),
       experimentNeedsReload: () => webRetired && !!(permission(account()) & ENGAGE),
-      choice, bindConsentCloud, setConsent, setReplay, activate, clearGuest, record, keyboardActivation, onMemberGuideView, memberGuideSession,
+      choice, bindConsentCloud, setConsent, setReplay, activate, clearGuest, record, keyboardActivation, pointerActivation, onMemberGuideView, memberGuideSession,
       reset() { forgetVerification(); lastSync = null; reset() } }
     if (configured && env.document) {
       env.document.addEventListener('click', interaction, true)
@@ -1167,6 +1303,8 @@ const ProductUsage = (() => {
               }
             } catch {}
           }
+          forgetVerification()
+          lastSync = null
           reset()
           activate()
           announce()
@@ -1213,13 +1351,9 @@ const ProductUsage = (() => {
       })
       function resumeView() {
         pageExited = false
-        const prior = session
-        if (prior) prior.exited = false
+        if (lastSync?.failed && !env.document.hidden) lastSync = null
+        if (session) session.exited = false
         activate()
-        if (prior && prior === session && prior.background && !env.document.hidden) {
-          prior.background = false
-          void usage.record('session_resumed')
-        }
       }
       env.addEventListener('pageshow', resumeView)
       env.document.addEventListener('visibilitychange', e => {

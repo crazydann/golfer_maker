@@ -68,8 +68,25 @@ function fixture(t, member = false) {
   const events = type => sent.filter(e => e.event_type === type)
   const hide = () => env.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: true }))
   const show = () => env.dispatchEvent(new Event('pageshow'))
-  return { client, scripts, starts, loaded, advance, events, hide, show }
+  return { client, scripts, starts, loaded, advance, events, hide, show, document: env.document }
 }
+
+test('a late Replay script cannot start a recorder in a hidden tab', async t => {
+  const { document, loaded, starts, events } = fixture(t)
+  document.hidden = true
+  document.dispatchEvent(new Event('visibilitychange'))
+  await loaded()
+  assert.equal(starts.length, 0)
+  assert.equal(events('replay_unavailable').length, 0)
+  document.hidden = false
+  document.dispatchEvent(new Event('visibilitychange'))
+  await settle()
+  assert.equal(starts.length, 1)
+  starts[0].finish()
+  await settle()
+  assert.equal(events('replay_started').length, 1)
+  assert.equal(events('session_resumed').length, 1)
+})
 
 for (const member of [false, true]) {
   test(service + ' · loading replay exits and resumes once · ' + (member ? 'member' : 'guest'), async t => {

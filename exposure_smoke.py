@@ -33,7 +33,7 @@ def check(page):
         window.currentView = 'golf_directory'
         window.active = true
         const product = {
-            actions: new Set(['do:golfPlayer']), action: el => 'do:' + el.dataset.do,
+            actions: new Set(['do:golfPlayer', 'do:onlinePlay']), action: el => 'do:' + el.dataset.do,
             screen: () => currentView,
         }
         const report = detail => results.push(detail)
@@ -86,6 +86,84 @@ def check(page):
     page.evaluate("step('tp-tee')")
     assert collect() == [shot_map, shot_map, shot_map]
 
+    page.evaluate("""() => {
+        results.length = 0
+        currentView = 'online_round'
+        window.hole = n => {
+            document.body.innerHTML = '<div class="online-status">status</div>' +
+              '<section id="friend-tee" data-hole="' + n + '">' +
+              '<button data-do="onlinePlay">1</button><button data-do="onlinePlay">2</button></section>'
+            sync()
+        }
+    }""")
+    online = dict(enabled, action_id="do:onlinePlay")
+    for hole in (1, 1, 2, 3):
+        page.evaluate("n => hole(n)", hole)
+        assert collect() == [dict(section_id="online_status")] + [online] * (2 * hole)
+
+    for screen, before, after, start, finish in (
+        ("near", 'class="near-play"', 'class="near-result"', "near_controls", "near_result"),
+        ("shot", 'class="field-bottom approach-controls"', 'class="field-bottom" id="shot-result"',
+         "shot_controls", "shot_result"),
+        ("putt", 'class="field-bottom putt-controls"', 'class="field-bottom" id="putt-result"',
+         "putt_controls", "putt_result"),
+    ):
+        page.evaluate("id => { results.length = 0; currentView = id }", screen)
+        for attrs in (before, before, after, before, after):
+            page.evaluate("""attrs => {
+                document.body.innerHTML = '<div ' + attrs + '>practice</div>'
+                sync()
+            }""", attrs)
+            collect()
+        assert collect() == [dict(section_id=start), dict(section_id=finish)] * 2
+
+    page.evaluate("""() => {
+        results.length = 0
+        currentView = 'club_group'
+        document.body.innerHTML = '<div class="cup-standings"><ol class="cup-board amp-private">' +
+          '<li><button data-do="golfPlayer">private-name</button></li></ol></div>'
+        sync()
+    }""")
+    assert collect() == [dict(section_id="club_standings")]
+
+
+def check_training(page, receiver):
+    from capture import until
+
+    def impressions(action):
+        return [p for p in receiver.properties("control_viewed")
+                if p["action_id"] == "do:" + action and p["control_state"] == "enabled"]
+
+    page.tap("#schedule [data-do=training]")
+    page.tap("#training [data-do=trainStart]")
+    # Place a solid cover within the open dialog before the lesson unlocks.
+    skill = page.evaluate("""() => {
+        const { index, end } = Training.read(state, Date.now()).jobs[0]
+        const cover = document.createElement('div')
+        cover.id = 'cover'
+        cover.style.cssText = 'position:fixed;inset:0;z-index:99999;background:black'
+        popup.append(cover)
+        const clock = Date.now
+        Date.now = () => clock() + 61000
+        actions.skillPick(index)
+        return index
+    }""")
+    page.locator("#training [data-do=trainClaim]:enabled").wait_for()
+    page.wait_for_timeout(250)
+    assert not receiver.properties("training_ready_seen") and not impressions("trainClaim")
+    page.evaluate("document.querySelector('#cover').remove()")
+    until(page, lambda: receiver.properties("training_ready_seen") and impressions("trainClaim"),
+          "Removing the cover should expose the pending reward")
+    # Starting a different job clones the save. It must not turn the original
+    # completed lesson into a different pending reward.
+    page.tap(f"#training [data-do=skillPick][data-n='{(skill + 1) % 5}']")
+    until(page, lambda: len(impressions("trainStart")) == 2, "Missing second training opportunity")
+    page.tap("#training [data-do=trainStart]")
+    page.tap(f"#training [data-do=skillPick][data-n='{skill}']")
+    until(page, lambda: len(impressions("trainClaim")) == 2, "Missing return to a completed lesson")
+    assert len(receiver.properties("training_ready_seen")) == 1
+    page.tap("#popup .dialog-head [data-do=close]")
+
 
 def check_frame(browser):
     sys.path.insert(0, str(Path(__file__).parent / "product-standards"))
@@ -102,6 +180,7 @@ def check_frame(browser):
     ConsentForm(page).save()
     dismiss_signup_guide(page)
     page.tap("[data-do=begin]")
+    check_training(page, receiver)
     page.tap(".club-list [data-do=clubJobs]")
     game = page.frame_locator("#club-jobs")
 
@@ -111,8 +190,18 @@ def check_frame(browser):
 
     until(page, lambda: "tap_start" in views(), "Missing visible job selection")
     assert "tap_item" not in views() and "tap_cancel" not in views()
+    game.locator("#nav [data-do=golf]").tap()
+    game.locator('[data-do=start][data-i="3"]').tap()
+    for n, action in enumerate(("drive_hit", "drive_next", "drive_hit", "drive_review")):
+        count = 2 if n == 2 else 1
+        until(page, lambda: views().count(action) == count, "Missing driver action " + action)
+        game.locator(".dj-go").tap()
+    game.locator("[data-do=back]").first.tap()
     game.locator("#nav [data-do=store]").tap()
     until(page, lambda: "tap_item" in views(), "Missing visible shop item")
+    previous = views().count("tap_item")
+    game.locator("[data-do=category]").nth(1).tap()
+    until(page, lambda: views().count("tap_item") > previous, "Missing filtered items")
     game.locator("[data-do=item]").first.tap()
     until(page, lambda: "tap_preview" in views(), "Missing visible equipment design")
     assert "tap_cancel" not in views()

@@ -28,10 +28,43 @@ export function waveSource() {
   const maps = golf ? screens : [...screens, 'routine', 'exercise_demo', 'workout_controls']
   const heatmaps = Object.fromEntries(maps.map(view => [view, pageFor(view)]).filter(([,url]) => url !== 'about:blank'))
   const events = registry.events.filter(e => e.status === 'defined').map(({ name, group, trigger, guard }) => {
-    const fields = Object.keys(product.eventOptions[name] || {})
+    const options = product.eventOptions[name] || {}
+    const fields = Object.keys(options)
     if (['control_viewed','control_activated','opportunity_selected'].includes(name)) fields.unshift('action_id')
-    return { name, group, trigger, guard, fields }
+    return { name, group, trigger, guard, fields, options }
   })
+  // Keep ordered steps distinct from observations that cannot share a session.
+  if (product.version !== protocol.app_version || events.length !== product.events.size ||
+      events.some(e => !product.events.has(e.name))) throw Error('Wave source does not match the release adapter')
+  const paths = {
+    replay: [['session_started','replay_started','replay_snapshot_sent'],
+      '같은 프로젝트·참여 범위·기기·세션에서 시작한 세션을 분모로 삼는다. 녹화 시작과 첫 전체 화면 전송은 같은 세션의 Replay ID가 일치해야 한다. 시작 신호가 빠진 전송 확인은 따로 센다.'],
+    screen: [['screen_viewed','content_viewed'],
+      '같은 화면 방문에서 section_id별로 센다. 구역 노출로 안쪽 버튼의 노출을 추정하지 않는다.'],
+    action: [['control_viewed','control_activated'],
+      '같은 세션과 화면 방문에서 활성 버튼의 action_id와 surface를 맞춘다. 반복된 목록은 행을 식별할 수 없어 세션 기준으로 비교한다.'],
+    account_attempt: [['auth_screen_viewed','auth_started'],
+      '참여 중인 게스트의 로그인 안내에서 시도까지 같은 세션만 센다. 외부 브라우저 전환과 회원 세션은 연결하지 않는다.'],
+    repeat: [[golf ? 'practice_day_credited' : 'workout_completed'],
+      '회원의 앱별 첫 관측일을 기준으로 한국 시간의 다른 날에 같은 행동이 있었는지 본다. 관측 기간이 끝난 코호트만 비교하고 게스트는 장기 재방문 분모에서 제외한다.'],
+    ...(golf ? {
+      first_play: [['service_opened','intro_mission_completed'],
+        '같은 세션에서 입문 과제 하나 이상을 달성한 비율이다. 과제 완료 건수와 보상 수령을 구분한다.'],
+      training_start: [['control_viewed','control_activated','training_started'],
+        '같은 세션에서 활성 do:trainStart 노출과 조작 뒤 훈련 예약이 저장된 비율이다.'],
+      training_claim: [['training_ready_seen','training_claimed'],
+        '수령 버튼을 본 세션 중 이후 같은 세션에 수령한 비율이다. 여러 종목을 동시에 훈련할 수 있고 training_ref가 없어 같은 훈련의 예약과 수령을 연결할 수 없다.'],
+      mini_game_action: [['club_job_control_viewed','club_job_action'],
+        '동일 세션의 같은 job_control로 비교한다. 비활성 노출도 포함하므로 일반 활성 버튼 클릭률과 구분한다.'],
+      mini_game: [['club_job_started','club_job_completed'],
+        '같은 세션과 job_kind 안에서 정산 저장 성공을 센다. 중단 및 저장 실패와 구분하고 개별 판을 식별할 수 없는 재시도는 세션 단위로 본다.'],
+    } : {
+      first_play: [['service_opened','workout_started','workout_completed'],
+        '같은 세션 안에서 운동 시작과 전체 운동 저장까지 본다. 이어하기, 부분 저장과 저장 실패는 분리한다.'],
+      preview: [['routine_previewed','workout_started'],
+        '루틴 상세를 본 세션 중 같은 세션에서 이후 운동을 시작한 비율이다.'],
+    }),
+  }
   return {
     source: 'release_contract_only', service: registry.service, project: registry.project,
     project_id: golf ? 934186 : 934187, app_version: protocol.app_version,
@@ -43,33 +76,31 @@ export function waveSource() {
       web_experiment: ['$impression', '$exposure'],
       guide_prefix: '[Guides-Surveys] ',
       guide_trigger: product.marketingEvent,
+      survey_delivery: 'survey_response_delivery',
     },
-    funnels: {
-      replay: ['session_started', 'replay_started', 'replay_snapshot_sent'],
-      screen: ['screen_viewed','content_viewed'],
-      action: ['control_viewed','control_activated'],
-      account: ['auth_started','auth_finished'],
-      ...(golf ? {
-        first_play: ['service_opened','intro_mission_completed'],
-        training: ['training_started','training_ready_seen','training_claimed'],
-        repeat: ['practice_day_credited'],
-        mini_game: ['club_job_control_viewed','club_job_action','club_job_started','club_job_completed'],
-      } : {
-        first_play: ['service_opened','workout_started','workout_completed'],
-        preview: ['routine_previewed','workout_started'],
-        repeat: ['workout_completed'],
-      }),
-    },
+    funnels: Object.fromEntries(Object.entries(paths).map(([key,[events]]) => [key, events])),
+    funnel_scope: Object.fromEntries(Object.entries(paths).map(([key,[,scope]]) => [key, scope])),
+    account_observations: [
+      {event:'auth_finished', visitor_type:'guest', outcome:['failed','cancelled'], meaning:'게스트 상태에서 확인한 실패와 취소'},
+      {event:'auth_finished', visitor_type:'member', outcome:['succeeded'], meaning:'서버에서 참여를 확인한 기존 회원의 직접 로그인 성공'},
+      {event:'membership_activated', visitor_type:'member', meaning:'앱별 신규 회원 활성화 조건 도달'},
+    ],
     interpretation: [
-      '정의 목록과 실제 수신을 구분한다. SDK 노출과 제출은 실제 게시 후 별도로 확인한다.',
-      '서비스와 버전, 회원 유형, 표시 방식별로 분모를 적는다. 첫 참여 직후의 실행은 entry_context=pilot_start로 한정한다.',
-      '한 세션 안에서 같은 화면과 action_id, surface로 노출과 조작을 연결한다. 비활성 노출은 클릭률 분모에서 분리한다.',
-      '화면을 다시 그린 횟수를 노출로 세지 않는다. 화면 이동과 각 기능의 실제 성공을 구분한다.',
-      '세션 안의 순서는 time과 event_id로 확인한다. 전송 수락과 재생 가능 여부는 각각 검증한다.',
-      '훈련 수령과 재방문은 세션을 넘어 확인한다. 인증 단계가 끊겼다고 게스트와 회원 기록을 강제로 합치지 않는다.',
-      '두 프로젝트에서 겹친 member_linked와 guest_linked를 분리한다. 비회원은 사람 수가 아닌 임시 기기 단위로 보고한다.',
-      '히트맵 주소는 집계용이다. 모바일과 데스크톱을 구분하고 좌표만으로 의도를 단정하지 않는다.',
-      '근거가 부족하면 추가 측정부터 제안한다. 신호가 충분하면 하나의 가설과 변경안, 실험 지표, 보호 지표, 중단 조건을 제시한다.'
+      '각 이벤트의 options가 개별 속성의 허용값이다. 공통 목록 전체를 모든 이벤트에 적용하지 않는다. action_id와 screen_id는 actions와 screens를 확인한다.',
+      '프로젝트·앱 버전·회원 유형·표시 방식별로 실제 수신된 분모와 제외 건수를 적는다. pilot_start는 첫 단계 service_opened에만 걸며 참여 전 접속이나 동의율을 추정하지 않는다.',
+      'service_opened는 참여가 확인된 실행이다. 장기 미사용 후 같은 페이지에서 session_started만 다시 발생할 수 있다. 첫 화면 시간은 참여 세션 시작부터 측정한다.',
+      '세션 단위 순서는 발생 시각과 event_id로 확인한다. 중복 재시도와 주 경계, 지연 도착을 확인하고 순서를 알 수 없으면 별도 표시한다.',
+      '리플레이 시작 전의 행동 연결 공백은 따로 본다. session_backgrounded·page_exited·replay_unavailable의 제한 상태와 시작 실패 후 복구를 구분한다. 응답 대기 중 종료하면 확인이 빠질 수 있다. 전송 수락과 실제 재생을 따로 검증한다.',
+      '화면 재렌더를 추가 노출로 세지 않는다. 조작으로 확인한 노출도 있어 조작률만으로 주목도를 판단하지 않는다. 스크롤할 필요가 없는 화면을 이탈로 세지 않는다.',
+      '게스트와 회원의 인증 전후 기록을 결합하지 않는다. 시도에서 실패를 빼거나 auth_finished 전체를 성공으로 간주해 가입률을 추정하지 않는다.',
+      '두 프로젝트의 해당 이벤트에서 각각 member_linked가 확인된 회원만 연결한다. guest_app은 기기 키가 세션마다 바뀐다. guest_linked는 앱별 최대 24시간 참여가 겹치는 동안만 유지하는 임시 키다. 실제 인원으로 환산하지 않는다.',
+      '비회원 교차 이용은 양쪽에서 guest_linked로 세션 시작 후 실제 전면 노출이나 조작이 확인된 경우만 센다. 첫 신호 순서가 앱 간 이동을 입증하지 않는다.',
+      '히트맵 주소는 집계용이다. 모바일과 데스크톱을 구분하고 좌표만으로 의도를 단정하지 않는다. 보호 영역과 지원되지 않는 화면은 제외한다.',
+      'Web Experiment의 $impression은 변경 적용 신호다. $exposure와 합산하지 말고 실험 키·flag_key·variant를 확인한다. 실제 가시 노출은 해당 요소의 control_viewed 또는 content_viewed와 별도로 검증한다.',
+      'G&S의 guide_trigger는 표시 기회다. [Guides-Surveys] Guide Viewed와 Survey Viewed를 실제 표시 기준으로 삼고 Survey Submitted와 Survey Completed, 닫기를 구분한다. 게시 여부와 권한을 먼저 확인한다.',
+      'survey_response_delivery는 허용된 응답 요청의 HTTP 성공·실패다. 설문별 키가 없으므로 특정 캠페인의 응답 저장률이나 개별 제출의 처리 결과로 해석하지 않는다.',
+      '주간 리플레이 점검은 한국 시간 월요일 시작으로 세션 시작 후 첫 30분을 비교한다. 매주 마지막 30분 안의 시작, 주소 제한, 연결 오류와 순서 미확인, 알려진 회원 리허설을 제외한다. 로컬 점검과 전체 기간 표의 분모는 다르다.',
+      '관측된 공백과 실제 장애를 구분한다. 근거가 부족하면 추가 점검을 제안한다. 근거가 충분하면 가설, 변경안, 성공 및 부작용 지표와 중단 조건을 제시한다. 개인정보와 원문은 출력하지 않는다.'
     ],
   }
 }

@@ -2,7 +2,7 @@
 // link, a DOM attribute or document.title. Private views have no heatmap.
 const root = 'https://crazydann.github.io/golfer_maker/'
 const views = `daily weekly tasks training tour_hub tour_setup tour_play online_list
-  arena_hub arena_setup golf_directory friends clubhouse shot putt near
+  arena_hub arena_setup golf_directory friends clubhouse shot putt near trip_near lesson
   play_styles swing_studio shop guide activity story`.split(/\s+/)
 const pages = new Map([['home', root], ...views.map(id => [id, root + id])])
 const urls = new Set(pages.values())

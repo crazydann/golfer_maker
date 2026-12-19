@@ -59,7 +59,7 @@ function setup() {
     requests.length = forwarded.length = 0
     return (event_type, event_properties) => bridge.emit({ event_type, event_properties })
   }
-  return { env, client, member, start, requests, forwarded }
+  return { env, client, member, start, requests, forwarded, sdk: () => bridge }
 }
 const settle = () => new Promise(resolve => setImmediate(resolve))
 
@@ -112,7 +112,7 @@ test('the final request accepts only SDK signal names, types and closed answers 
     assert.equal(e.user_id, verifiedEmail())
     assert.equal(e.app_version, protocol.app_version)
     assert.deepEqual(e.event_properties, { service, schema_version: 1, display_mode: 'browser',
-      entry_type: 'unmarked', visitor_type: 'member', identity_scope: 'member_app', ...accepted[i][1] })
+      entry_type: 'unmarked', visitor_type: 'member', identity_scope: 'member_app', screen_id: 'home', ...accepted[i][1] })
   })
   assert.equal(new Set(requests.map(e => e.insert_id)).size, accepted.length)
   assert.equal(forwarded.length, 0)
@@ -211,4 +211,43 @@ test('out-of-order responses keep distinct IDs and revocation cancels a pending 
   assert.equal(await pending, false)
   assert.equal(client.choice().delivered, null)
   assert.equal(sent.length, 3)
+})
+
+test('survey receipt is a closed SDK-only outcome and cannot feed another campaign', async () => {
+  const { start, client, sdk, requests, forwarded } = setup()
+  await start()
+  const send = sdk().surveyDelivery
+  assert.equal(sdk().screen(), 'home')
+  assert.equal(await client.record('survey_response_delivery', { outcome: 'succeeded' }), false)
+  for (const outcome of ['succeeded', 'failed', 'cancelled', sensitive, { value: 10 }]) send(outcome)
+  await settle()
+  assert.deepEqual(requests.map(e => [e.event_type, e.event_properties.screen_id, e.event_properties.outcome]),
+    [['survey_response_delivery', 'home', 'succeeded'], ['survey_response_delivery', 'home', 'failed']])
+  assert.deepEqual(forwarded, [])
+  client.setConsent(false)
+  send('succeeded')
+  await settle()
+  assert.equal(requests.length, 2)
+})
+
+test('native SDK retries one transient failure with the same envelope on the same active screen only', async () => {
+  for (const way of ['live', 'withdraw', 'private', 'hidden']) {
+    const { start, env, client } = setup()
+    const emit = await start()
+    const calls = []
+    let again
+    env.setTimeout = (fn, ms) => { if (ms === 1000) again = fn }
+    env.clearTimeout = () => {}
+    env.fetch = async (_, req) => { calls.push(req.body); return { ok: false, status: 503 } }
+    emit('$impression', { flag_key: 'cta', variant: 'b' })
+    await settle()
+    assert.equal(typeof again, 'function')
+    if (way === 'withdraw') client.setConsent(false)
+    if (way === 'private') env.location.search = '?unapproved'
+    if (way === 'hidden') env.document.hidden = true
+    again()
+    await settle()
+    assert.equal(calls.length, way === 'live' ? 2 : 1)
+    assert.equal(calls.at(-1), calls[0])
+  }
 })

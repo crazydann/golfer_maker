@@ -50,7 +50,7 @@ const GolfViews = (() => {
     ['.friend-courses', 'friendly_courses'], ['.friend-formats', 'friendly_formats'],
     ['.friend-plan', 'friendly_strategy'], ['.relay-hero', 'relay_intro'],
     ['.invite-course', 'daily_course'], ['.invite-board', 'daily_board'],
-    ['.cup-board', 'club_standings'], ['#club-jobs', 'club_activities'],
+    ['.cup-standings', 'club_standings'], ['#club-jobs', 'club_activities'],
   ])
   const controls = 'button,a,summary,input,select,[role=button]'
   const surfaces = [...sections.keys()].join(',')
@@ -78,12 +78,26 @@ const GolfViews = (() => {
     return context
   }
 
+  // Semantic milestones and generic impressions use the same visibility
+  // check. IntersectionObserver alone cannot see a covering dialog or bar.
+  function visible(env, entry) {
+    const el = entry.target, rect = entry.intersectionRect
+    if (!entry.isIntersecting || entry.intersectionRatio < .5 || !rect.width || !rect.height) return false
+    if (el.checkVisibility && !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false
+    const css = env.getComputedStyle(el)
+    if (css.visibility !== 'visible' || css.opacity === '0') return false
+    const hit = env.document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
+    // A disabled control may itself have pointer-events:none.
+    return !!hit && (el.contains(hit) || (el.matches(':disabled,[aria-disabled=true]') && hit.contains(el)))
+  }
+
   function observe(env, product, allowed, report, content) {
     const doc = env.document
     if (!env.IntersectionObserver || !doc?.elementFromPoint) return
     const tracked = new Map()
     const seen = new Set()
-    let scope, view, phase
+    const stepSeen = new Set()
+    let scope, view, phase, step
     // The 18-hole round and several dialog flows reuse the same screen
     // across steps. Count each return to a step, even for identical buttons.
     const phases = {
@@ -93,42 +107,60 @@ const GolfViews = (() => {
       social: ['#social-list', '#social-result', '#social-url', '.social-danger', '.social-cover'],
     }
     const panel = (id, root) => phases[id]?.find(selector => root.querySelector(selector))
+    // Only the changing part gets a fresh set of slots. A different lesson
+    // or attempt doesn't expose the stationary header or skill picker again.
+    const regions = {
+      online_round: '#friend-tee',
+      training: '.training-focus,.training-action',
+      near: '.near-play,.near-result,.field-utility',
+      trip_near: '.near-play,.near-result,.field-utility',
+      shot: '.field-bottom,.field-utility',
+      putt: '.field-bottom,.field-utility',
+      field_duel: '.fd-options,.fd-outcome',
+    }
+    function stepOf(id, root) {
+      if (id === 'online_round') return root.querySelector('#friend-tee')?.dataset.hole
+      if (id === 'training') {
+        const plan = root.querySelector('.training-plan')
+        if (!plan) return
+        const status = plan.querySelector('.training-earned') ? 'earned'
+          : plan.querySelector('[data-do=trainClaim]:disabled') ? 'running'
+          : plan.querySelector('[data-do=trainClaim]') ? 'ready' : 'plan'
+        return plan.dataset.index + '/' + status
+      }
+      if (id === 'shot') return root.querySelector('#approach-bag:not([hidden])') ? 'bag'
+        : !!root.querySelector('#shot-result:not([hidden])')
+      if (id === 'near' || id === 'trip_near') return !!root.querySelector('.near-result:not([hidden])')
+      if (id === 'putt') return !!root.querySelector('#putt-result:not([hidden])')
+      if (id === 'field_duel') return !!root.querySelector('.fd-outcome')
+    }
     // A list may contain several copies of one approved button. Locally
     // distinguish its slots without reading or sending row IDs or contents.
     // A redraw of the same slot is not a new exposure.
-    function expose(info, slot = 0) {
+    function expose(info, slot = 0, history = seen) {
       const key = JSON.stringify(info) + '/' + slot
-      if (seen.has(key)) return
-      seen.add(key)
+      if (history.has(key)) return
+      history.add(key)
       if (info.section_id) content(info)
       else report(info)
     }
     const currentScope = () => doc.querySelector('#consent-center[open],#participation-recovery[open]') ||
       doc.querySelector('dialog[open]') || doc
     function active() {
-      return !doc.hidden && allowed() && product.screen(doc) === view && currentScope() === scope && panel(view, scope) === phase
-    }
-    function visible(el, rect) {
-      if (el.checkVisibility && !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false
-      const css = env.getComputedStyle(el)
-      if (css.visibility !== 'visible' || css.opacity === '0') return false
-      const hit = doc.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
-      // Disabled controls may have pointer-events:none. Do not count controls
-      // behind another dialog, a floating bar, or the device keyboard.
-      return !!hit && (el.contains(hit) || (el.matches(':disabled,[aria-disabled=true]') && hit.contains(el)))
+      return !doc.hidden && allowed() && product.screen(doc) === view && currentScope() === scope &&
+        panel(view, scope) === phase && stepOf(view, scope) === step
     }
     const observer = new env.IntersectionObserver(entries => {
       if (!active()) return
       for (const e of entries) {
         const el = e.target
         const item = tracked.get(el)
-        if (!item || !el.isConnected || el.closest(blocked) || !e.isIntersecting || e.intersectionRatio < .5 ||
-            !e.intersectionRect.width || !e.intersectionRect.height || !visible(el, e.intersectionRect)) continue
+        if (!item || !el.isConnected || el.closest(blocked) || !visible(env, e)) continue
         if (el.matches(controls)) {
           const info = describe(el, product)
-          if (info) expose(info, item.slot)
+          if (info) expose(info, item.slot, item.history)
         }
-        if (item.section) expose({ section_id: item.section }, item.sectionSlot)
+        if (item.section) expose({ section_id: item.section }, item.sectionSlot, item.history)
         item.done = true
       }
     }, { threshold: [.5] })
@@ -136,16 +168,20 @@ const GolfViews = (() => {
       observer.disconnect()
       tracked.clear()
       seen.clear()
-      view = scope = phase = null
+      stepSeen.clear()
+      view = scope = phase = step = null
     }
     function sync(id, refresh = false) {
       const root = currentScope()
-      const step = panel(id, root)
-      if (id !== view || root !== scope || phase !== step) stop()
+      const nextPhase = panel(id, root)
+      if (id !== view || root !== scope || phase !== nextPhase) stop()
       if (root !== doc && root.matches(blocked)) return
       view = id
       scope = root
-      phase = step
+      phase = nextPhase
+      const nextStep = stepOf(id, root)
+      if (step !== nextStep) stepSeen.clear()
+      step = nextStep
       const rows = new Map()
       function nextSlot(group) {
         if (!group) return 0
@@ -170,21 +206,24 @@ const GolfViews = (() => {
         if (!info && !section) continue
         const slot = nextSlot(info && info.surface + '/' + info.action_id)
         const sectionSlot = nextSlot(section)
-        const signature = JSON.stringify([info, slot, section, sectionSlot])
+        const changing = regions[id] && el.closest(regions[id])
+        const signature = JSON.stringify([info, slot, section, sectionSlot, changing ? step : null])
         const previous = tracked.get(el)
         if (previous?.signature === signature && (!refresh || previous.done)) continue
         if (previous) observer.unobserve(el)
-        tracked.set(el, { signature, slot, section, sectionSlot, done: false })
+        tracked.set(el, { signature, slot, section, sectionSlot, history: changing ? stepSeen : seen, done: false })
         observer.observe(el)
       }
     }
     function tap(el, info, id) {
       if (doc.hidden || !allowed() || !el.isConnected || el.closest(blocked)) return
-      if (view !== id || currentScope() !== scope || !tracked.has(el) || panel(view, scope) !== phase) sync(id)
-      if (active() && scope.contains(el)) expose(info, tracked.get(el)?.slot)
+      if (view !== id || currentScope() !== scope || !tracked.has(el) ||
+          panel(view, scope) !== phase || stepOf(view, scope) !== step) sync(id)
+      const item = tracked.get(el)
+      if (active() && scope.contains(el)) expose(info, item?.slot, item?.history)
     }
     return { sync, tap, stop }
   }
-  return { observe, describe, placements, sections: [...sections.values()] }
+  return { observe, visible, describe, placements, sections: [...sections.values()] }
 })()
 if (typeof module !== 'undefined') module.exports = GolfViews

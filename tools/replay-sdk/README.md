@@ -52,6 +52,8 @@ python3 tools/replay-sdk/reliability.py
 | 샷 연습 (`shot`) | `https://crazydann.github.io/golfer_maker/shot` |
 | 퍼팅 연습 (`putt`) | `https://crazydann.github.io/golfer_maker/putt` |
 | 니어핀 (`near`) | `https://crazydann.github.io/golfer_maker/near` |
+| 여행 니어핀 (`trip_near`) | `https://crazydann.github.io/golfer_maker/trip_near` |
+| 오늘의 한 수 문항 (`lesson`) | `https://crazydann.github.io/golfer_maker/lesson` |
 | 플레이 스타일 (`play_styles`) | `https://crazydann.github.io/golfer_maker/play_styles` |
 | 스윙 스튜디오 (`swing_studio`) | `https://crazydann.github.io/golfer_maker/swing_studio` |
 | 상점 (`shop`) | `https://crazydann.github.io/golfer_maker/shop` |

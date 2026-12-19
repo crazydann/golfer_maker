@@ -281,3 +281,52 @@ test('simultaneous impressions are bounded, ordered, scoped and never delivered 
   assert.equal(await pending, false)
   assert.equal(batches.length, 3)
 })
+
+test('foreground bursts leave the shared keepalive budget for departure beacons', async () => {
+  for (const member of [false, true]) {
+    const { client, login, env } = fixture()
+    if (member) login()
+    client.setConsent(true)
+    const packets = []
+    let release
+    const gate = new Promise(resolve => { release = resolve })
+    env.fetch = async (_, request) => {
+      packets.push(request)
+      await gate
+      return { ok: true }
+    }
+    const sends = Array.from({ length: 240 }, () => client.record('content_viewed', { section_id: 'today' }))
+    await new Promise(resolve => setImmediate(resolve))
+    assert.ok(packets.reduce((sum, req) => sum + Buffer.byteLength(req.body), 0) > 65536)
+    assert.ok(packets.every(req => req.keepalive === false))
+    sends.push(client.record('session_backgrounded', { replay_state: 'starting' }),
+      client.record('page_exited', { replay_state: 'starting', page_state: 'unloaded' }))
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(packets.filter(req => req.keepalive).map(req => JSON.parse(req.body).events[0].event_type),
+      ['session_backgrounded', 'page_exited'])
+    release()
+    assert.ok((await Promise.all(sends)).every(Boolean))
+  }
+})
+
+test('short visits retain open, start and taps without taking the Replay and exit budget', async () => {
+  const { client, env } = fixture()
+  env.document = { querySelector: () => null, getElementById: () => null }
+  const packets = []
+  let release
+  const held = new Promise(resolve => { release = resolve })
+  env.fetch = async (_, req) => { packets.push(req); await held; return { ok: true } }
+  client.setConsent(true)
+  const tap = () => client.record('control_activated', { action_id: golf ? 'do:step' : 'data:start' })
+  const sends = [client.record('service_opened'), client.record('session_started'), ...Array.from({ length: 18 }, tap)]
+  await new Promise(resolve => setImmediate(resolve))
+  const kept = packets.filter(q => q.keepalive)
+  assert.deepEqual(kept.slice(0, 3).map(q => JSON.parse(q.body).events[0].event_type),
+    ['service_opened', 'session_started', 'control_activated'])
+  assert.ok(kept.reduce((sum, q) => sum + Buffer.byteLength(q.body), 0) <= 2048)
+  assert.ok(packets.some(q => !q.keepalive))
+  release()
+  assert.ok((await Promise.all(sends)).every(Boolean))
+  assert.ok(await tap())
+  assert.equal(packets.at(-1).keepalive, true)
+})

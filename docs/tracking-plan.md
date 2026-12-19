@@ -52,7 +52,7 @@
 
 ## 이벤트 관리
 
-`analytics/events.json`의 `defined`에는 실제 호출과 허용 목록이 모두 있는 224개 이름이 있다. 배포와 실제 수신은 따로 확인한다. `planned`는 검토 중인 앱 이벤트 후보로 이 테스트의 수집 범위에서 제외한다. 실험과 가이드·설문은 아래의 SDK 기본 이름을 사용한다. 화면에 없던 광고의 노출이나 권한 없는 계정 동작을 집계하지 않는다. `proposedProperties`는 후보이고 허용 속성은 `analytics/properties.json`에 정의한다.
+`analytics/events.json`의 `defined`에는 실제 호출과 허용 목록이 모두 있는 229개 이름이 있다. 배포와 실제 수신은 따로 확인한다. `planned`는 검토 중인 앱 이벤트 후보로 이 테스트의 수집 범위에서 제외한다. 실험과 가이드·설문은 아래의 SDK 기본 이름을 사용한다. 화면에 없던 광고의 노출이나 권한 없는 계정 동작을 집계하지 않는다. `proposedProperties`는 후보이고 허용 속성은 `analytics/properties.json`에 정의한다.
 
 - `service_opened`는 페이지에서 처음으로 전송에 동의한 상태가 확인된 시점이다. `session_started`는 새 페이지와 30분 이상 활동이 없던 뒤 첫 활동에 기록한다. 연결한 비회원의 공통 기기 ID는 여러 세션에 나타날 수 있다. 회원 유지율, 비회원 세션 수, 연결된 임시 기기 수를 분리한다.
 - `screen_viewed`와 `screen_exited`는 화면이 실제 전환될 때 기록한다. 같은 화면의 재렌더링을 반복 집계하지 않는다. `control_activated`는 사용자가 조작한 사실만 기록한다. 시간이 지났어도 받지 않은 훈련과 실제 수령을 구분한다.
@@ -68,6 +68,36 @@
 3. 같은 프로젝트의 **Heatmaps**에서 새 세션이 포함된 기간을 지정하고 **URL → 정확히 일치**로 [화면별 보고서 주소](../tools/replay-sdk/README.md#히트맵)를 선택한다. 클릭맵에서 누른 위치, 선택자에서 공개 요소, 스크롤맵에서 화면별 도달 깊이를 확인한다.
 
 히트맵에는 홈, 하루 일정, 주간 훈련만 포함한다. 이전 세션은 소급 집계하지 않는다. 실제 수신 여부는 새 리플레이와 히트맵에서 각각 확인한다. `replay_started`는 녹화 시작을 뜻한다.
+
+### v60 Wave 판독 기준
+
+`mk-demo-golfer-maker`에서 `app_version=60.0`을 선택하고 같은 기간에 관측한 세션을 `visitor_type=guest`와 `member`로 나눠 본다. 각 단계의 세션 수와 분모를 함께 적는다. 회원가입 전후를 연결하거나 게스트 기기 수로 사람 수를 추정하지 않는다.
+
+|질문|판독 기준|
+|---|---|
+|무엇이 보였나|앱 이벤트의 `screen_id`는 확인된 화면이다. `screen_viewed`만으로 홈 대표 버튼 노출을 추정하지 않는다. `content_viewed`는 `section_id`로 정한 홈 구역, `control_viewed`는 조작 요소의 노출이다. 요소 면적의 절반 이상이 화면에 들어왔을 때 기록한다. 버튼은 노출 검사 전에 실제 조작으로 확인된 경우에도 센다. 같은 화면이 전면에 있는 동안 같은 위치와 상태의 같은 동작은 한 번만 센다. 다른 화면에서 돌아오거나 백그라운드에서 복귀하면 다시 측정한다.|
+|어디를 눌렀나|`control_activated`는 실제 조작이다. `control_viewed`와 `screen_id`, `action_id`, `surface`를 맞춘다. 위치는 홈 대표 버튼(`home_primary`), 홈 카드의 다른 버튼(`home_other`), 내비게이션(`navigation`), 창(`dialog`), 일반 화면(`screen`)으로 구분한다. `control_state=disabled`는 비활성 노출이다.|
+|빨간 점을 눌렀나|`has_dot`은 빨간 점 표시 여부다. `opportunity_selected`는 빨간 점이 있는 메뉴를 열어도 발생한다. `control_activated`와 더하지 않는다. 빨간 점 없는 여행 추천(`do:storyPlay`)의 실행은 조작과 후속 화면으로 확인한다. v59까지 비어 있던 속성은 추정하지 않는다.|
+|무엇을 완료했나|일정 확인(`do:step`) 직후 `schedule_slot_completed`가 있으면 홈에 그대로 있어도 일정 한 칸을 완료했다. 성공 기록이 없으면 저장 실패와 Replay를 확인하고 원인이 불명확하면 미확인으로 남긴다.|
+|언제 나갔나|`session_backgrounded`는 화면이 숨겨진 시점, `session_resumed`는 같은 세션 복귀, `page_exited`는 브라우저가 페이지를 떠나는 신호를 보낸 시점이다. `page_state=cached`는 복귀할 수 있다. `unloaded`에도 새로고침이 포함될 수 있다. 두 이탈 신호를 더하지 않는다. 강제 종료나 통신 중단으로 마지막 신호가 없을 수 있다.|
+
+홈에서 구역별로 `section_id`를 나눈다. 오늘의 활동(`today`), 골퍼(`golfer`), 활동 목록(`activities`), 함께하기(`play_together`), 클럽 활동·연습(`practice`), 더보기(`more`)다. 구역 노출을 그 안에 있는 모든 버튼의 노출이나 내용을 읽었다는 뜻으로 해석하지 않는다.
+
+v60에서 조작 ID 19개를 추가했다. 스윙 스튜디오(`screen_id=swing_studio`)의 재생·배속·구간 이동, 다시 치기(`screen_id=retake`)의 조절·샷, 외모 조절, 샷 분석, 다시 보기(`do:storyReplay`), 취소(`do:cancel`) 등이 포함된다. 조절한 값이나 화면 문구는 보내지 않는다. 이전 버전에서 일반 창(`dialog`)으로 묶였던 화면을 비교할 때는 이 분류 변경을 고려한다.
+
+보호된 가입·로그인 양식은 입력을 읽지 않고 열린 화면만 구별한다. `email_signup`, `email_login`, `email_recovery`, `external_browser_help`는 각 화면의 진입을 뜻한다. 인증 요청과 성공은 별도 단계다.
+
+HTTP V2 최상위 `event_id`는 현재 세션 안에서 1부터 증가한다. 같은 밀리초에 발생한 조작과 결과는 네트워크 수신 순서보다 이 번호를 우선한다. 재전송에도 `insert_id`와 `event_id`를 그대로 쓴다. 다른 세션과 연결할 식별자로 쓰지 않는다.
+
+**홈 첫 행동을 진단하는 순서**
+
+1. `screen_id=home`, `surface=home_primary`, `control_state=enabled`인 첫 `control_viewed`가 있는 세션을 분모로 둔다. `season_origin=restored`는 페이지를 열 때 저장된 시즌을 불러온 경우다. 새로 골퍼를 만든 세션(`new`)과 따로 집계한다. 이 값으로 개인의 방문 이력을 추정하지 않는다.
+2. 같은 세션에서 같은 버튼을 누른 비율과 그중 실제 행동을 마친 비율을 나눠 본다. 대표 버튼이 바뀌기 전의 첫 노출과 조작을 짝짓고, 이후 동작별 완료 이벤트를 대조한다. 노출은 묶어서 전송하므로 수신 순서 대신 이벤트 시각을 쓴다. 조작으로 노출을 확인한 경우에는 두 시각이 같을 수 있다. 다른 메뉴로 같은 행동을 한 세션도 별도로 확인한다.
+3. 입문 미션은 첫 노출에서 `intro_state=incomplete`인 세션만 대상으로 한다. `intro_mission_completed`는 과제 하나의 첫 달성이고 `intro_reward_claimed`는 세 과제 완주 보상이 반영된 시점이다. 비교 집단과 관측 기간이 다른 비율을 직접 비교하지 않는다.
+
+**Replay와 전송 상태**는 [운영 점검](analytics-operations.md#v60-누락과-중복-점검)에서 대조한다. `replay_unavailable`은 주소 등 실행 제한(`restricted`)과 시작 확인 불가(`unavailable`)를 구분한다. 백그라운드와 페이지 이탈 시점의 `replay_state`에는 연결 확인(`ready`), 시작 중(`starting`), 비활성(`off`)도 포함한다.
+
+**일반 앱 이벤트 전송**에서는 같은 시점의 노출을 최대 16건씩 묶는다. 화면이 보이는 동안 일시적인 통신 실패, HTTP 429, 5xx가 발생하면 같은 권한과 세션을 확인한 뒤 동일한 `insert_id`로 한 번 더 시도할 수 있다. 실험·가이드 SDK 신호와 가상 광고 전용 이벤트는 이 재시도에서 제외한다. 실패한 내역을 기기에 쌓아 다음 방문으로 넘기지 않는다.
 
 ### v59 게스트 가입 절차 안내
 
@@ -107,7 +137,7 @@
 
 홈 화면 앱과 브라우저의 재접속은 동의 후 `service_opened`의 `app_version`과 `display_mode`로 구분해 본다. 자동 갱신으로 새 페이지가 열리면 실행이 한 번 더 집계될 수 있다. 같은 페이지에 복귀한 `session_resumed`와 합산해 고유 방문 수로 해석하지 않는다. 설치 확인과 다운로드 완료는 브라우저 QA에서 검증한다.
 
-앱 이벤트와 Web Experiment, Guides & Surveys 신호의 HTTP V2 이벤트 최상위에 `app_version=59.0`을 넣는다. 기존 분석 참여 조건을 유지한다. 공개 골퍼 등록은 회원이 직접 결정하며 분석 참여와 분리한다. 릴리스 값은 가이드 대상 조건으로 보내지 않으며 과거 누락값을 추정하지 않는다.
+앱 이벤트와 Web Experiment, Guides & Surveys 신호의 HTTP V2 이벤트 최상위에 `app_version=60.0`을 넣는다. 기존 분석 참여 조건을 유지한다. 공개 골퍼 등록은 회원이 직접 결정하며 분석 참여와 분리한다. 릴리스 값은 가이드 대상 조건으로 보내지 않으며 과거 누락값을 추정하지 않는다.
 
 전송 직전에 동의와 계정, 세션, 온라인 상태를 다시 확인하고 신호별로 허용한 필드명과 형식, 값만 통과시킨다. 리플레이 연결에는 현재 세션에서 확인된 SDK 값만 허용한다. 합성 시험 요청은 `insert_id`로 대조한다. 영구 일련번호를 저장하지 않으며 전송하지 못한 이벤트를 다른 계정에 넘기지 않는다.
 
@@ -305,9 +335,11 @@ node product-standards/check.mjs --base origin/main
 node --test product-standards/*.test.mjs tools/replay-sdk/privacy.test.mjs
 python3 product-standards/browser.py
 python3 product-standards/capture.py
+python3 product-standards/wave.py
+python3 tools/replay-sdk/reliability.py
 ```
 
-`capture.py`는 합성 사용자로 실제 SDK와 HTTP 요청 본문을 로컬에서 검증한다. 운영 프로젝트로 시험 이벤트를 전송하지 않는다. 배포 후 `node product-standards/live-config.mjs`는 사용자를 만들지 않고 공개 리플레이 설정만 조회한다. 실제 수신 건수, 재생 가능 여부, Portfolio의 회원 교집합과 비회원 기기 연결은 관리자 화면에서 각각 확인한다.
+`capture.py`는 합성 사용자로 실제 SDK와 HTTP 요청 본문을, `wave.py`는 게스트와 회원의 홈 행동을, `reliability.py`는 Replay 전송 재시도와 철회 시 중단을 검사한다. 운영 프로젝트로 시험 이벤트를 전송하지 않는다. 배포 후 `node product-standards/live-config.mjs`는 사용자를 만들지 않고 공개 리플레이 설정만 조회한다. 실제 수신 건수, 재생 가능 여부, Portfolio의 회원 교집합과 비회원 기기 연결은 관리자 화면에서 각각 확인한다.
 
 ## 화면 실험과 가이드·설문
 

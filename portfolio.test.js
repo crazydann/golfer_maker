@@ -128,7 +128,7 @@ test('directory impressions and outcomes exclude signup controls, disclosure cho
   assert.equal(sent.length, events.length)
   for (const { body } of sent) {
     assert.deepEqual(body.events[0].event_properties, { service: 'golfer-maker', schema_version: 1,
-      display_mode: 'browser', entry_type: 'unmarked', visitor_type: 'member', identity_scope: 'member_app' })
+      display_mode: 'browser', screen_id: 'home', entry_type: 'unmarked', visitor_type: 'member', identity_scope: 'member_app' })
   }
 })
 

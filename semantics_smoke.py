@@ -44,6 +44,13 @@ def check(browser):
             assert isinstance(name, str), signal
             if name == "shot_setup_changed":
                 assert details == [None], signal
+            elif name == "opportunity_selected":
+                assert len(details) == 1, signal
+                control = details[0]
+                assert control["has_dot"] is True and control["control_state"] == "enabled", signal
+                assert control["action_id"].startswith(("do:", "task:", "id:")), signal
+                assert set(control) <= {"action_id", "has_dot", "control_state", "surface",
+                                        "season_origin", "intro_state"}, signal
             elif name in {"match_hole_played", "match_result_viewed"}:
                 assert len(details) == 1, signal
             else:

@@ -74,8 +74,15 @@ for (const [region, host, visitor] of destinations.flatMap(target =>
         assert.equal(await client.record(name, privateData), false)
         continue
       }
-      if (name === 'control_activated') assert.equal(await client.record(name, privateData), false)
-      assert.equal(await client.record(name, name === 'control_activated' ? action_id : privateData), true, name)
+      const control = ['control_activated', 'control_viewed', 'opportunity_selected'].includes(name)
+      const placement = golf ? { surface: 'home_primary', has_dot: true, control_state: 'enabled',
+        season_origin: 'restored', intro_state: 'incomplete' } : { surface: 'home_primary', control_state: 'enabled' }
+      const detail = control ? { action_id, ...placement } :
+        name === 'page_exited' ? { page_state: 'cached', replay_state: 'restricted' } :
+        name === 'session_backgrounded' || name === 'replay_unavailable' ? { replay_state: 'restricted' } :
+        name === 'content_viewed' ? { section_id: 'today' } : {}
+      if (control) assert.equal(await client.record(name, privateData), false)
+      assert.equal(await client.record(name, { ...privateData, ...detail }), true, name)
       assert.equal(calls.length, ids.size + 1, name)
       const { url, request } = calls.at(-1)
       assert.equal(url, 'https://' + host + '/2/httpapi')
@@ -92,7 +99,7 @@ for (const [region, host, visitor] of destinations.flatMap(target =>
       assert.match(insert_id, /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/)
       ids.add(insert_id)
       assert.deepEqual(body, { api_key: projectKey, events: [{
-        event_type: name, ...(!guest && { user_id: userId }), time, insert_id, session_id, device_id, app_version,
+        event_type: name, event_id: ids.size, ...(!guest && { user_id: userId }), time, insert_id, session_id, device_id, app_version,
         event_properties: { service, schema_version: 1, display_mode: display,
           entry_type: 'unmarked', visitor_type: visitor, identity_scope: visitor + '_app',
           ...(golf && name === 'setting_changed' && toggle),
@@ -112,8 +119,7 @@ for (const [region, host, visitor] of destinations.flatMap(target =>
           ...(golf && name === 'tour_shot_played' && { par: tour.par, shot_route: tour.shot_route }),
           ...(golf && name === 'tour_putt_played' && { putt_mode: tour.putt_mode }),
           ...(golf && ['tour_comparison_viewed', 'arena_settled', 'ghost_settled'].includes(name) && { result_band: result.result_band }),
-          ...(['screen_viewed', 'control_activated'].includes(name) && { screen_id }),
-          ...(name === 'control_activated' && { action_id }) },
+          screen_id, ...detail },
       }] })
     }
     for (const { name, status } of events) {

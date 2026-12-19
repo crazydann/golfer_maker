@@ -7,11 +7,11 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "product-standards"))
-from capture import ConsentForm, ORIGIN, REPLAY_ID, Receiver, SCOPE, dismiss_signup_guide, until
+from capture import ConsentForm, MEMBER, ORIGIN, REPLAY_ID, Receiver, SCOPE, dismiss_signup_guide, until
 
 STAGE = (ROOT / "analytics/stages/duels.js").read_text()
 ALLOWED = {"control_type", "shot_stage", "gesture_type", "adjustment_reversed",
-           "display_mode", "entry_type", "visitor_type", "identity_scope", "service", "schema_version", REPLAY_ID}
+           "display_mode", "entry_type", "visitor_type", "identity_scope", "service", "schema_version", "screen_id", REPLAY_ID}
 
 
 def exercise(page, receiver, scenario, taps, readouts, protected, actions, changes):
@@ -60,24 +60,77 @@ def exercise(page, receiver, scenario, taps, readouts, protected, actions, chang
     assert len(props) == changes and all(set(p) <= ALLOWED for p in props), (scenario, props)
     controls = [p["action_id"] for p in receiver.properties("control_activated")]
     assert sorted(controls) == sorted(actions), (scenario, controls)
+    if scenario == "retake":
+        assert all(p["screen_id"] == "retake" for p in receiver.properties("control_activated"))
     assert not receiver.errors, receiver.errors
     print("Verified private shot controls and HTTP events", scenario)
 
 
-def check(browser):
+def verify_local_handlers(page, receiver, guest):
+    # These controls run their own handlers instead of going through data-do.
+    visitor = "guest" if guest else "member"
+    # Exercise the runtime dispatch table too. Template scans cannot enumerate
+    # values like the best-shot home recommendation or reset's back button.
+    omitted = page.evaluate("""() => Object.keys(actions).filter(key => {
+        const button = document.createElement("button")
+        button.dataset.do = key
+        return !GolfPortfolio.describe(button)
+    })""")
+    # Only public benefit offers can use do:member, never a bare button.
+    assert set(omitted) == {
+        "onlineCloseInvites", "usageInfo", "member", "memberLogin", "memberEmail",
+        "emailJoin", "emailReset", "emailSubmit", "emailResend", "emailVerify",
+        "memberRetry", "memberSwitch", "memberLeaveGuest", "memberKeepGuest",
+        "memberRename", "memberRegister", "memberKeep", "memberRestore",
+        "memberToggle", "memberBackup", "memberLogout", "confirmLogout",
+    }, omitted
+    receiver.events.clear()
+    page.locator(".look-scale button").first.tap()
+    page.locator("#golfer-look").press("ArrowRight")
+    page.evaluate(STAGE, "statsHome")
+    page.evaluate("actions.studio()")
+    for selector in [".studio-layer", ".studio-play", ".studio-rate", ".studio-stops button"]:
+        page.locator(selector).first.tap()
+    page.locator(".studio-player input").press("ArrowRight")
+    page.locator(".studio-back").tap()
+    expected = [("creator", "ui:lookPreset"), ("creator", "id:golfer-look")]
+    expected += [("swing_studio", "ui:studio" + name) for name in ("Layer", "Play", "Rate", "Moment", "Seek", "Back")]
+    until(page, lambda: len(receiver.properties("control_activated")) >= len(expected), "Missing swing controls")
+    taps = receiver.properties("control_activated")
+    assert sorted((p["screen_id"], p["action_id"]) for p in taps) == sorted(expected), taps
+    assert all(p["visitor_type"] == visitor for p in taps)
+    assert not receiver.errors, receiver.errors
+    print("Verified local swing and appearance handlers", visitor)
+
+
+def check(browser, *, guest=True, studio=False):
     context = browser.new_context(service_workers="block", viewport={"width": 390, "height": 844},
                                   has_touch=True, is_mobile=True, reduced_motion="reduce")
-    receiver = Receiver(guest=True, capture_guest=True, remote_light=True)
+    receiver = Receiver(guest=guest, capture_guest=True, remote_light=True)
     context.route("**/*", receiver.intercept)
     context.route_web_socket("**/*", lambda socket: socket.close())
     page = context.new_page()
     page.set_default_timeout(10000)
     page.on("pageerror", lambda e: receiver.errors.append(str(e)))
     page.goto(ORIGIN + SCOPE)
+    if not guest:
+        page.evaluate("""uid => {
+            window.__member = uid
+            localStorage.setItem('gm-session', uid)
+            __client.activate()
+        }""", MEMBER)
     ConsentForm(page).save()
-    dismiss_signup_guide(page)
-    until(page, lambda: receiver.properties("signup_guide_dismissed"), "Missing guest guide dismissal")
+    if guest:
+        dismiss_signup_guide(page)
+        until(page, lambda: receiver.properties("signup_guide_dismissed"), "Missing guest guide dismissal")
+    until(page, lambda: receiver.properties("creator_viewed"), "Missing creator view")
     until(page, lambda: any(t == 2 for _, t in receiver.frames), "Missing initial Replay snapshot")
+    # The studio has a public playback slider. Isolate its Replay frames from
+    # the shot checks below, which assert that no slider value was exposed.
+    if studio:
+        verify_local_handlers(page, receiver, guest)
+        context.close()
+        return
     exercise(page, receiver, "putt", ['[data-step="0.1"]'] * 2 + ['[data-aim="1"]'],
              ["[for=putt-power]", ".putt-line output"], ["#putt-result", "#putt-guide"],
              ["data:step", "data:step", "data:aim"], 3)
@@ -96,7 +149,7 @@ def check(browser):
     exercise(page, receiver, "shotBook", ["[data-shape][aria-pressed=false]"], ["#shot-retry"],
              [".shot-tabs", ".shot-card", "#shot-retry"], ["data:shape"], 0)
     exercise(page, receiver, "retake", [".retake-control button:last-child"], ["[for=retake-range]"],
-             [".retake-message", ".retake-course"], ["data:retake"], 1)
+             [".retake-message", ".retake-course"], ["data:retake", "ui:retakeAdjust"], 1)
     context.close()
 
 
@@ -104,4 +157,6 @@ if __name__ == "__main__":
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=which("google-chrome") or which("chromium"))
         check(browser)
+        check(browser, studio=True)
+        check(browser, studio=True, guest=False)
         browser.close()

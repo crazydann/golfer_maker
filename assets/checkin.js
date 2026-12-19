@@ -199,7 +199,7 @@ const Checkin = (() => {
       }
       </span></button>`
     return `<section class="checkin club-home" aria-label="오늘의 활동" data-ready="${ready}" data-date="${target.day}" data-claim="${session.readyCount}">
-      <div class="club-hero">
+      <div class="club-hero" data-origin="${restoredSeason ? 'restored' : 'new'}" data-intro="${state.introPaid ? 'complete' : 'incomplete'}">
         ${scenic ? `<div class="cover story-landscape"><img src="${lead.image}" alt=""></div>` : `<div class="cover"><img class="player" src="${portrait(state.player)}" alt="골프 선수 ${playerName()}"></div>`}
         <button class="today-link" data-do="todayTasks"><span>오늘 할 일</span> ${status.items.length ? `<b>${status.items.length}</b>` : icon('check', 17)}</button>
         <small class="lead-tag">${icon(lead.glyph, 18)}${lead.tag}</small>

@@ -94,7 +94,7 @@ const ProductUsage = (() => {
     const declined = app => (app === 'golf' ? 'golfer-maker' : 'baro-align') + '.analytics.v3.declined'
     let expiryTimer, noticeTimer, deferredNotice
     const sending = new Set(), blocked = new Set()
-    let session, opened, loading, replay, observer, frame, revision = 0
+    let session, opened, loading, replay, observer, frame, views, retryTimer, revision = 0
     let experience, engagementScript, webRetired = false
     let cloud, sync, lastSync, lastResponse, verified, refreshTimer, deadlineTimer
     const refreshAfter = 50000, maxAge = 60000
@@ -353,6 +353,10 @@ const ProductUsage = (() => {
     function reset() {
       revision++
       lastResponse = null
+      views?.stop()
+      views = null
+      env.clearTimeout?.(retryTimer)
+      retryTimer = null
       opened = session = null
       observer?.disconnect()
       observer = null
@@ -690,10 +694,27 @@ const ProductUsage = (() => {
         }
       }
     }
+    function replayState(s) {
+      if (!(permission(s.uid) & REPLAY)) return 'off'
+      if (!safePage() || region !== 'US') return 'restricted'
+      if (replayProperty(s)) return 'ready'
+      return replay?.session === s ? 'starting' : 'unavailable'
+    }
+    function missingReplay(s, reason) {
+      if (!current(s) || s.replayIssue === reason) return
+      s.replayIssue = reason
+      void usage.record('replay_unavailable', { replay_state: reason })
+    }
     async function syncReplay(s) {
+      s.safeRoute = safePage()
       const eligible = () => current(s) && region === 'US' && !!(permission(s.uid) & REPLAY) &&
         safePage() && Date.now() - s.last < 1800000
-      if (!eligible()) { stopReplay(); return }
+      if (!current(s)) return
+      if (!eligible()) {
+        stopReplay()
+        if (replayState(s) === 'restricted') missingReplay(s, 'restricted')
+        return
+      }
       if (replay?.session === s || s.retryAfter > Date.now()) return
       const token = { session: s }
       replay = token
@@ -704,6 +725,7 @@ const ProductUsage = (() => {
         const readScreen = () => env.document.querySelector('#consent-center[open]') ? null : screen(env.document)
         const ready = await sdk.start({ projectKey, deviceId: s.device, sessionId: s.id, allowed, screen: readScreen })
         if (ready && allowed() && replayProperty(s)) {
+          s.replayIssue = null
           void usage.record('replay_started')
           return
         }
@@ -711,6 +733,16 @@ const ProductUsage = (() => {
       if (token === replay) {
         s.retryAfter = Date.now() + 60000
         stopReplay()
+        if (!eligible()) return
+        missingReplay(s, 'unavailable')
+        // A missed SDK load need not cost the rest of a long, open session.
+        // Retry once without a new tap and re-read remote eligibility.
+        if (!s.retried && env.setTimeout) {
+          s.retried = true
+          retryTimer = env.setTimeout(() => {
+            if (eligible() && !env.document.hidden) void syncReplay(s)
+          }, 60010)
+        }
       }
     }
     function replayProperty(s) {
@@ -744,17 +776,20 @@ const ProductUsage = (() => {
         // existing opaque identifier so no address enters their URLs or stores.
         uid, link, email: memberEmail(uid), scope: link ? 'linked:v3' : 'app:v3:' + service,
         device: link && uid === guest ? read(guest).device : (env.crypto || globalThis.crypto).randomUUID(),
-        id: now, entry: entryType(),
+        id: now, entry: entryType(), sequence: 0,
       }
       session.last = now
       return session
     }
+    const controls = new Set(['control_activated', 'control_viewed', 'opportunity_selected'])
+    const impressions = new Set(['control_viewed', 'content_viewed'])
+    const passive = new Set([...impressions, 'session_backgrounded', 'page_exited', 'replay_unavailable', 'replay_started'])
     // Check the complete HTTP V2 event after all SDK, screen, release and
     // replay data have been added. Fail closed on an unreviewed field or type.
     function approved(entry, s, native) {
       const { event_type: name, event_properties: props, user_id, device_id, session_id, time,
-        insert_id, app_version, ...unknown } = entry
-      if (Object.keys(unknown).length || !uuid(insert_id) || !uuid(device_id) || device_id !== s.device ||
+        insert_id, event_id, app_version, ...unknown } = entry
+      if (!count(event_id) || event_id < 1 || event_id !== s.sequence || Object.keys(unknown).length || !uuid(insert_id) || !uuid(device_id) || device_id !== s.device ||
           !count(session_id) || session_id !== s.id || !count(time) || time < session_id ||
           (s.uid === guest ? user_id !== undefined : !s.email || user_id !== s.email) ||
           (app_version !== undefined && (typeof app_version !== 'string' || !/^v?\d{1,6}(?:\.\d{1,6}){0,3}$/.test(app_version)))) return false
@@ -766,20 +801,77 @@ const ProductUsage = (() => {
           (link !== undefined && link !== s.device + '/' + s.id)) return false
       if (native) return validSDK(name, fields)
       if (!events.has(name)) return false
-      const view = ['screen_viewed', 'screen_exited', 'control_activated'].includes(name)
+      if (controls.has(name) && !actions.has(fields.action_id)) return false
       for (const [key, value] of Object.entries(fields)) {
-        if (view && key === 'screen_id' && screens.has(value)) continue
-        if (name === 'control_activated' && key === 'action_id' && actions.has(value)) continue
+        if (key === 'screen_id' && screens.has(value)) continue
+        if (controls.has(name) && key === 'action_id' && actions.has(value)) continue
         const options = product.eventOptions?.[name]
         if (!options || !Object.hasOwn(options, key) || !options[key].includes(value)) return false
       }
       return true
     }
+    // Group only the simultaneous impressions of one paint. Never queue across
+    // pages, identity changes, consent boundaries, offline time or SDK bridges.
+    function impression(s, entry) {
+      let batch = s.batch
+      if (!batch || batch.rows.length >= 16) {
+        batch = { rows: [] }
+        s.batch = batch
+        batch.result = Promise.resolve().then(() => {
+          if (s.batch === batch) s.batch = null
+          return post(s, batch.rows)
+        })
+      }
+      batch.rows.push(entry)
+      return batch.result
+    }
+    async function post(s, rows, parent) {
+      if (!current(s) || parent?.aborted) return false
+      const request = new AbortController()
+      const cancel = () => request.abort()
+      sending.add(request)
+      parent?.addEventListener('abort', cancel, { once: true })
+      try {
+        // Serialize once. A transient transport retry keeps every insert_id.
+        const options = {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store',
+          signal: request.signal, keepalive: true, body: JSON.stringify({ api_key: projectKey, events: rows }),
+        }
+        let ok = false
+        for (let n = 0; n < 2; n++) {
+          if (!current(s) || request.signal.aborted) return false
+          if (n && (env.document?.hidden || s.exited || Date.now() - s.last >= 1800000)) return false
+          let response
+          try { response = await env.fetch(endpoints[region], options) } catch { /* transient network error */ }
+          ok = response?.ok === true
+          if (ok || n || request.signal.aborted || !env.setTimeout || !current(s) ||
+              (response && response.status !== 429 && !(response.status >= 500))) break
+          // End on withdrawal, do not retry native/marketing signals after their gate closes.
+          if (parent || env.document?.hidden) break
+          const delay = response?.status === 429 ? 30000 : 1000
+          await new Promise(resolve => {
+            const timer = env.setTimeout(finish, delay)
+            function finish() {
+              env.clearTimeout?.(timer)
+              request.signal.removeEventListener('abort', finish)
+              resolve()
+            }
+            request.signal.addEventListener('abort', finish, { once: true })
+          })
+        }
+        if (!current(s) || request.signal.aborted) return false
+        lastResponse = { uid: s.uid, ok }
+        return ok
+      } catch { return false }
+      finally {
+        parent?.removeEventListener('abort', cancel)
+        sending.delete(request)
+      }
+    }
     let pilotView
     const record = (name, detail) => deliver(name, detail)
     async function deliver(name, detail, native) {
-      let request, parent
-      const cancel = () => request.abort()
       try {
         if (!native && !events.has(name)) return false
         const sdk = native && sdkSnapshot(native.event.event_properties)
@@ -789,7 +881,11 @@ const ProductUsage = (() => {
         if (promotion && (!pilotView || session !== pilotView || !(permission(uid) & MARKETING))) return false
         if (!authorized(uid) || !online() || (opening && opened === uid)) return false
         const wasActive = session?.active && session.uid === uid
-        const time = Date.now(), s = ensureSession(uid, time), version = revision
+        const time = Date.now()
+        const background = !native && passive.has(name)
+        if (background && session && (!current(session) || time - session.last >= 1800000 || time < session.last)) return false
+        const s = background && session ? session : ensureSession(uid, time)
+        const version = revision
         // A canvas gesture or an embedded game's message can be the first
         // action after idle. Restore observation before dispatching it, just
         // like a parent click. activate marks the session active synchronously.
@@ -799,9 +895,10 @@ const ProductUsage = (() => {
         }
         if (opening) opened = uid
         const props = { service, schema_version: 1, display_mode: standalone() ? 'standalone' : 'browser' }
-        if (name === 'control_activated') {
-          if (!actions.has(detail)) return false
-          props.action_id = detail
+        if (!native && controls.has(name)) {
+          const id = typeof detail === 'string' ? detail : detail?.action_id
+          if (!actions.has(id)) return false
+          props.action_id = id
         }
         // Snapshot approved options before any await. Never copy the caller's
         // object, or forward its values to guide and experiment triggers.
@@ -812,14 +909,14 @@ const ProductUsage = (() => {
             if (allowed.includes(value)) options[key] = value
           }
         }
-        if (['screen_viewed', 'control_activated', 'screen_exited'].includes(name)) {
-          const id = name === 'screen_exited' ? s.screen : env.document && screen(env.document)
-          if (!screens.has(id)) return false
-          props.screen_id = id
+        if (!native) {
+          const id = name === 'screen_exited' ? s.screen : env.document && screen?.(env.document)
+          if (screens?.has(id)) props.screen_id = id
+          else if (name === 'screen_exited' || name === 'screen_viewed' || controls.has(name)) return false
         }
         // Capture the source before a tap or an identity lookup can move the UI.
         // In particular, screen_exited refers to the old screen, not the new DOM.
-        const destination = !native && experience?.sdk && eligible(s) &&
+        const destination = !native && !passive.has(name) && experience?.sdk && eligible(s) &&
           (!props.screen_id || publicScreen(props.screen_id)) ? experience : null
         const webCrypto = env.crypto || globalThis.crypto
         // Let synchronous logout, account changes and withdrawal cancel an
@@ -833,7 +930,11 @@ const ProductUsage = (() => {
           Object.assign(props, sdk)
         } else if (destination && destination === experience && eligible(s)) {
           // Never echo an SDK event, a private screen or a Replay identifier.
-          destination.sdk.forward({ event_type: name, event_properties: { ...props } })
+          // Keep the original guide criteria. Expanded screen context is
+          // for HTTP V2 analysis only, not a change to campaign targeting.
+          const trigger = { ...props }
+          if (!['screen_viewed', 'screen_exited', 'control_activated'].includes(name)) delete trigger.screen_id
+          destination.sdk.forward({ event_type: name, event_properties: trigger })
         }
         // Keep the classification local to the HTTP V2 event, out of targeting.
         Object.assign(props, options)
@@ -845,33 +946,16 @@ const ProductUsage = (() => {
         if (name === 'replay_started' && !link) return false
         const entry = {
           user_id: s.email, device_id: s.device, session_id: s.id,
-          event_type: name, time, insert_id: webCrypto.randomUUID(), event_properties: props,
+          // A tap and its result can share a millisecond and arrive in reverse
+          // network order. Assign their order before batching or retrying.
+          event_type: name, event_id: ++s.sequence, time, insert_id: webCrypto.randomUUID(), event_properties: props,
           app_version: product.version,
         }
         if (!approved(entry, s, native) || revision !== version || !current(s)) return false
-        request = new AbortController()
-        parent = (native?.active || (promotion && destination))?.controller?.signal
-        if (parent?.aborted) return false
-        sending.add(request)
-        parent?.addEventListener('abort', cancel, { once: true })
-        const result = await env.fetch(endpoints[region], {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store',
-          signal: request.signal, keepalive: true, body: JSON.stringify({ api_key: projectKey, events: [entry] }),
-        })
-        const ok = result.ok === true && !request.signal.aborted
-        if (current(s) && !request.signal.aborted) lastResponse = { uid, ok }
-        return ok
-      } catch {
-        if (request && !request.signal.aborted && session?.uid === account()) lastResponse = { uid: session.uid, ok: false }
-        return false
-      } finally {
-        parent?.removeEventListener('abort', cancel)
-        sending.delete(request)
-      }
+        if (!native && impressions.has(name)) return impression(s, entry)
+        return post(s, [entry], (native?.active || (promotion && destination))?.controller?.signal)
+      } catch { return false }
     }
-
-    // A render may rebuild the whole view every second. Count visible transitions only.
     function observeView() {
       if (frame || !session || env.document.hidden) return
       frame = env.requestAnimationFrame(() => {
@@ -879,12 +963,16 @@ const ProductUsage = (() => {
         const s = session
         if (!s || !current(s) || env.document.hidden) return
         const id = screen(env.document)
+        // History.replaceState removes invitation fragments without hashchange.
+        // Never expose an invitation to Replay or wait for another tap after cleanup.
+        if (s.safeRoute !== safePage()) void syncReplay(s)
         env.ProductReplay?.syncPage?.()
         if (screens.has(id) && id !== s.screen) {
           if (s.screen) void usage.record('screen_exited')
           s.screen = id
           void usage.record('screen_viewed')
         }
+        if (screens.has(id)) views?.sync(id)
         void syncEngagement(s)
         const view = s.guideView
         if (view) {
@@ -913,9 +1001,12 @@ const ProductUsage = (() => {
           void usage.record('session_started')
           if (standalone()) void usage.record('standalone_opened')
           if (env.document) {
+            views = product.views?.observe(env, product, () => current(s) && Date.now() - s.last < 1800000,
+              control => void usage.record('control_viewed', control),
+              section => void usage.record('content_viewed', section))
             observer = new env.MutationObserver(observeView)
             observer.observe(env.document.body, { childList: true, subtree: true,
-              attributes: true, attributeFilter: ['open', 'hidden', 'data-r', 'aria-pressed'] })
+              attributes: true, attributeFilter: ['open', 'hidden', 'data-r', 'aria-pressed', 'disabled', 'aria-disabled', 'data-do'] })
           }
         }
         if (env.document) { observeView(); void syncReplay(s) }
@@ -926,9 +1017,10 @@ const ProductUsage = (() => {
       const el = e.target.closest?.('button,a,summary,input,select,[role=button]')
       if (!el || el.disabled || el.closest('.amp-private,form,[data-private]')) return
       if ((e.type === 'change') !== el.matches('input,select')) return
-      const control = action(el)
-      if (!actions.has(control)) return
+      const control = product.views ? product.views.describe(el, product) : action(el)
+      if (!control || !actions.has(control.action_id || control)) return
       activate()
+      views?.tap(el, control, screen(env.document))
       void usage.record('control_activated', control)
     }
     const consent = () => !!permission(account())
@@ -996,17 +1088,41 @@ const ProductUsage = (() => {
       function reportError() { void usage.record('client_error_observed') }
       env.addEventListener('error', reportError)
       env.addEventListener('unhandledrejection', reportError)
-      env.addEventListener('pagehide', stopEngagement)
-      env.addEventListener('pageshow', activate)
-      env.document.addEventListener('visibilitychange', () => {
+      function finishView(e) {
+        const s = session
+        views?.stop()
+        if (!s?.active || !current(s) || Date.now() - s.last >= 1800000) return
+        const status = { replay_state: replayState(s) }
+        if (e.type === 'pagehide') {
+          if (s.exited) return
+          s.exited = true
+          if (e.persisted) s.background = true
+          status.page_state = e.persisted ? 'cached' : 'unloaded'
+          void usage.record('page_exited', status)
+        } else if (!s.background && !s.exited) {
+          s.background = true
+          void usage.record('session_backgrounded', status)
+        }
+      }
+      env.addEventListener('pagehide', e => { finishView(e); stopEngagement() })
+      function resumeView() {
+        const prior = session
+        if (prior) prior.exited = false
+        activate()
+        if (prior && prior === session && prior.background && !env.document.hidden) {
+          prior.background = false
+          void usage.record('session_resumed')
+        }
+      }
+      env.addEventListener('pageshow', resumeView)
+      env.document.addEventListener('visibilitychange', e => {
         if (env.document.hidden) {
+          finishView(e)
           cancelGuideView()
           experience?.sdk?.visible(false)
           return
         }
-        const prior = session
-        activate()
-        if (prior && prior === session) void usage.record('session_resumed')
+        resumeView()
       })
     }
     return usage

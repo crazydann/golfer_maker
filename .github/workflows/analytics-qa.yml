@@ -45,6 +45,8 @@ jobs:
           "$RUNNER_TEMP/analytics-test/bin/pip" install playwright==1.62.0
           "$RUNNER_TEMP/analytics-test/bin/python" product-standards/browser.py
           "$RUNNER_TEMP/analytics-test/bin/python" product-standards/capture.py
+          "$RUNNER_TEMP/analytics-test/bin/python" product-standards/wave.py
+          "$RUNNER_TEMP/analytics-test/bin/python" tools/replay-sdk/reliability.py
           "$RUNNER_TEMP/analytics-test/bin/python" tools/replay-sdk/shot-controls.py
           "$RUNNER_TEMP/analytics-test/bin/python" product-standards/engagement.py
       - name: Exercise official SDKs with isolated service responses

@@ -32,12 +32,12 @@ const TourPlay = (() => {
     const completed = round.holes.filter(h => h.strokes)
     const total = completed.reduce((sum, h) => sum + h.strokes - h.par, 0)
     const tally = completed.length && active.phase !== 'result'
-      ? `<small class="tp-tally" data-private><span>누적 </span>${score(total)}</small>` : ''
+      ? `<small class="tp-tally"><span>누적 </span>${score(total)}</small>` : ''
     const track = Array.from({ length: T.length }, (_, i) =>
       `<i class="${i < completed.length ? 'played' : i === index ? 'playing' : ''}"></i>`).join('')
     show(`<span class="tp-hole">${index + 1}<span>/${T.length}홀</span></span> ${title}${tally}`,
       `<section id="tour-play" class="tp-${active.phase}"${TourView.friendly() ? ' data-friendly' : ''}>
-        <div class="tp-track" aria-hidden="true" data-private>${track}</div>
+        <div class="tp-track" aria-hidden="true">${track}</div>
         ${ghost ? Ghost.pace(ghost, round, active.phase === 'result') : ''}
         ${active.phase === 'read' ? '' : headline(course)}${body}
         <button class="tp-hub" data-do="tourHub">${rest ? '저장하고 쉬기' : ghost ? '기록 대결로' : '대결 목록으로'}</button></section>`)
@@ -80,7 +80,7 @@ const TourPlay = (() => {
   function clubs() {
     const { round, index, setup } = active
     return T.bag(round, index, setup.route).map(n => `<button data-do="tourClub" data-n="${n}" aria-pressed="${n === setup.club}">
-      ${club(n)}<small data-private>${distance(n)}</small></button>`).join('')
+      ${club(n)}<small>${distance(n)}</small></button>`).join('')
   }
 
   function address() {
@@ -89,24 +89,24 @@ const TourPlay = (() => {
     const skill = T.specialties[round.specialty]
     const routeOptions = course.par === 3 ? '' : `<div class="tp-options tp-routes" role="group" aria-label="티샷부터 그린 앞까지의 공략">
       ${routes.map((r, n) => `<button data-do="tourRoute" data-n="${n}" aria-pressed="${n === setup.route}">
-        ${r.name}<small data-private>${course.length - r.distance}m · 위험 ${rate(r.risk)}</small></button>`).join('')}</div>`
+        ${r.name}<small>${course.length - r.distance}m · 위험 ${rate(r.risk)}</small></button>`).join('')}</div>`
     panel(course.par === 3 ? '티샷 공략' : '코스 공략', `${routeOptions}
-      <div id="tp-forecast" data-private>${predictions()}</div>
-      <div class="tp-options" id="tp-clubs" data-amp-block role="group" aria-label="그린을 노릴 클럽과 예상 비거리">${clubs()}</div>
-      <div class="tp-options" data-amp-block role="group" aria-label="구질 선택">
+      <div id="tp-forecast">${predictions()}</div>
+      <div class="tp-options" id="tp-clubs" role="group" aria-label="그린을 노릴 클럽과 예상 비거리">${clubs()}</div>
+      <div class="tp-options" role="group" aria-label="구질 선택">
         ${T.specialties.map((s, i) => `<button data-do="tourShape" data-n="${i}" aria-pressed="${i === setup.shape}">
-          ${i === round.specialty ? '<span class="tp-star" aria-hidden="true" data-private>★</span><span class="tp-sr" data-private>주특기</span>' : ''}${s.name}</button>`).join('')}
+          ${i === round.specialty ? '<span class="tp-star" aria-hidden="true">★</span><span class="tp-sr">주특기</span>' : ''}${s.name}</button>`).join('')}
       </div>
-      <div class="tp-step" data-amp-block role="group" aria-label="조준">
+      <div class="tp-step" role="group" aria-label="조준">
         <button data-do="tourAim" data-n="-2" aria-label="왼쪽으로 2m">${icon('left', 22)}</button>
-        <span aria-live="polite" data-private><small>지도를 밀어 조준 · 2m씩</small><b id="tp-aim">${direction(setup.aim)}</b></span>
+        <span aria-live="polite"><small>지도를 밀어 조준 · 2m씩</small><b id="tp-aim">${direction(setup.aim)}</b></span>
         <button data-do="tourAim" data-n="2" aria-label="오른쪽으로 2m">${icon('chevron', 22)}</button>
       </div>
       <button class="primary" data-do="tourStrike">${course.par === 3 ? '티샷 치기' : '이 공략으로 그린까지'}</button>
       <div class="tp-note">
         ${course.par === 3 ? '' : `<div id="tp-route">${routes[setup.route].description}</div>`}
-        <div id="tp-approach-note" data-private>${approachNote()}</div>
-        <div data-private><b>★ 주특기</b> ${skill.description}</div>
+        <div id="tp-approach-note">${approachNote()}</div>
+        <div><b>★ 주특기</b> ${skill.description}</div>
         <div><b>${season.name}</b> ${season.description}</div>
       </div>`)
     // The map redraws inside this stable target. Changing the course view
@@ -188,14 +188,14 @@ const TourPlay = (() => {
   function arrival() {
     const { green, result, before } = active.hole
     if (!green.distance) {
-      panel('홀아웃', `<div data-private>${approach()}</div>
+      panel('홀아웃', `<div>${approach()}</div>
         <button class="primary" data-do="tourPutt" data-n="0">홀아웃 기록하기</button>`)
       return
     }
     const recovery = result.lie === 'water' ? '물에 빠져 1벌타를 받고 그린에 올렸어요.'
       : result.lie !== 'green' ? lie[result.lie] + '에서 그린에 올렸어요.' : before + '타 만에 그린에 올렸어요.'
-    panel('그린 공략', `<div data-private>${approach()}</div>
-      <div class="tp-feedback" data-private>
+    panel('그린 공략', `<div>${approach()}</div>
+      <div class="tp-feedback">
         <div>${recovery}</div>
         <strong>${name(before + 1)} 퍼트 · ${metres(green.distance)}</strong>
         <div>${readText(green)}</div>
@@ -293,25 +293,25 @@ const TourPlay = (() => {
     active.reportAim = Field.reporter(() => choice.aim, 'aim', true)
     active.reportPower = Field.reporter(() => choice.power, 'power', true)
     const { lo, hi } = PuttModel.ruler(green.distance)
-    panel('그린 읽기', `<div class="tp-target" data-private>
+    panel('그린 읽기', `<div class="tp-target">
         <div id="tp-read">${greenMap(green, active.choice)}</div>
         <div class="tp-readout"><strong>${name(before + 1)} 퍼트 · ${metres(green.distance)}</strong>
           <span>${readText(green)}</span></div>
       </div>
       <div class="tp-caption">점선은 출발 방향${green.drift || green.grade ? ' · 화살표는 경사' : ''}</div>
-      <div class="tp-step" data-amp-block role="group" aria-label="퍼트 방향">
+      <div class="tp-step" role="group" aria-label="퍼트 방향">
         <button data-do="tourLine" data-n="-0.5" aria-label="왼쪽으로 반 컵">${icon('left', 22)}</button>
-        <span data-private aria-live="polite"><small>그린을 밀어 조준 · 반 컵씩</small><b id="tp-line">홀 중앙</b></span>
+        <span aria-live="polite"><small>그린을 밀어 조준 · 반 컵씩</small><b id="tp-line">홀 중앙</b></span>
         <button data-do="tourLine" data-n="0.5" aria-label="오른쪽으로 반 컵">${icon('chevron', 22)}</button>
       </div>
-      <div class="tp-step" data-amp-block role="group" aria-label="평지 기준 퍼트 세기">
+      <div class="tp-step" role="group" aria-label="평지 기준 퍼트 세기">
         <button data-do="tourPace" data-n="-0.1" aria-label="10cm 짧게">${icon('minus', 20)}</button>
-        <div id="tp-ruler" data-private role="slider" tabindex="0" aria-label="평지 기준 거리" aria-valuemin="${lo}" aria-valuemax="${hi}">
+        <div id="tp-ruler" role="slider" tabindex="0" aria-label="평지 기준 거리" aria-valuemin="${lo}" aria-valuemax="${hi}">
           평지 기준 <b id="tp-power">${metres(green.distance)}</b>
           <i aria-hidden="true" style="--ticks:${Math.round((hi - lo) * 10)}"></i>
         </div>
         <button data-do="tourPace" data-n="0.1" aria-label="10cm 길게">${icon('plus', 20)}</button>
-        <output class="tp-sr" data-private aria-live="polite"></output>
+        <output class="tp-sr" aria-live="polite"></output>
       </div>
       <button class="primary" data-do="tourPutt" data-n="1">이대로 퍼트하기</button>${delegate}`)
     const ruler = $('tp-ruler')
@@ -394,13 +394,13 @@ const TourPlay = (() => {
         ${i + 1}<span class="tp-sr">홀</span><b class="${mark}">${h ? h.strokes + '<span class="tp-sr">타 · 파' + h.par + '</span>' : '—'}</b></div>`
     }).join('')
     const stage = index === 8 ? '전반 9홀 완료' : T.done(round) ? '정규 18홀 완료' : index < 9 ? '전반 스코어' : '후반 스코어'
-    panel('홀 결과', `<div class="tp-target" data-private>
+    panel('홀 결과', `<div class="tp-target">
         ${stroke ? greenMap(hole.green, hole.putt, stroke) : approach()}
         <div class="tp-readout"><strong>${name(hole.strokes)} · ${hole.strokes}타</strong>
           <span>${stroke ? (hole.putt ? '직접 공략' : '선수 공략') + ' · ' + hole.putts + '퍼트' : '퍼트 없이 홀아웃'}</span></div>
       </div>
-      <div class="tp-caption" data-private>${feedback(hole, stroke)}</div>
-      <div data-private>
+      <div class="tp-caption">${feedback(hole, stroke)}</div>
+      <div>
         <div class="tp-head"><strong>${stage}</strong><b>누적 ${gross}타 · ${total === 0 ? '이븐' : total > 0 ? '+' + total : total}</b></div>
         <div class="tp-score">${scores}</div>
       </div>

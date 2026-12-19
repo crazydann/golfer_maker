@@ -201,13 +201,13 @@ const TourReview = (() => {
         `<button data-do="tourReviewStage" data-n="${i}" aria-pressed="${i === stage}">${name}</button>`
     ).join('')
     return `<div class="tr-line">
-        <strong data-private>${index + 1}홀 · 파${course.par} · ${course.length}m</strong>
+        <strong>${index + 1}홀 · 파${course.par} · ${course.length}m</strong>
         <button data-do="tourReviewMotion">${icon('reset', 18)}다시 보기</button>
       </div>
       <div class="tr-tabs" role="group" aria-label="샷 선택">${tabs}</div>
       <div class="tr-map amp-private" data-private aria-live="polite">${picture}</div>
       <div class="tr-coach">
-        <div data-private><strong>${index + 1}홀 · ${Training.skills[skill].name} 훈련 추천</strong>
+        <div><strong>${index + 1}홀 · ${Training.skills[skill].name} 훈련 추천</strong>
           <p>${note}</p>
           ${cards[0].daily ? '<small>훈련 효과는 내 선수로 경기할 때 적용돼요.</small>' : ''}
         </div>
@@ -282,7 +282,7 @@ const TourReview = (() => {
       ? '여러 구질을 고루 쓰는 편이에요.'
       : `그린 공략 ${T.length * count}번 중 ${top}번은 ${shape(favourite[0].i)}였어요.`
     show('내 골프 DNA', `<section id="tour-dna">
-      <div class="amp-private" data-private>
+      <div>
         <div class="tr-crest">${icon('medal', 34)}
           <div><h3>${title || '나만의 칭호에 도전'}</h3><p>${style}</p></div>
         </div>

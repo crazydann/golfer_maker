@@ -49,7 +49,7 @@ async function until(check, ms = 5000) {
   while (!check() && performance.now() < end) await sleep(1)
 }
 
-function fixture(t, { member = false, flags } = {}) {
+function fixture(t, { member = false, flags, replay } = {}) {
   let now = 1700000000000, frame
   t.mock.method(Date, 'now', () => now)
   const uid = member ? 'demoSharedMember01' : null
@@ -78,6 +78,7 @@ function fixture(t, { member = false, flags } = {}) {
     },
     ProductAnalytics: analytics.lib,
     ...(flags && { ProductFlags: flags }),
+    ...(replay && { ProductReplay: replay }),
   })
   const client = portfolio.create({ projectKey: 'test-only-' + service, region: 'US' },
     () => uid, env, () => !uid, () => email)
@@ -108,7 +109,7 @@ test('the registry lists exactly the fields each standard event can carry', () =
   }
   const props = Object.fromEntries(Object.entries(valid).map(([k, v]) => [A + k, v]))
   const ctx = { tokens: new Set(['#x', '.y']), actions: new Set(), page: root, pageView: crypto.randomUUID(),
-    title: 'T', origin: 'https://crazydann.github.io', path }
+    title: 'T', origin: 'https://crazydann.github.io', path, text: '다시 도전' }
   assert.equal(automatic.standard.length, 11)
   for (const { name, fields } of automatic.standard) {
     assert.deepEqual(Object.keys(standardFields(name, props, ctx)), fields, name)
@@ -146,6 +147,16 @@ test('standard fields keep structure and numbers, never text, labels, links or q
   assert.equal(error[A + 'Filename'], root + 'app.js')
   assert.ok(!(A + 'Message' in error) && !(A + 'Stack' in error))
   assert.equal(standardFields(A + 'Element Clicked', { [A + 'Element Tag']: 'BUTTON"' }, ctx), undefined)
+  // v66: the public copy that the sender read at the tap, on clicks only.
+  const tap = { [A + 'Element Tag']: 'button', [A + 'Element Text']: 'SDK copy' }
+  assert.equal(standardFields(A + 'Element Clicked', tap, { ...ctx, text: '주간 훈련 시작' })[A + 'Element Text'], '주간 훈련 시작')
+  assert.ok(!(A + 'Element Text' in standardFields(A + 'Element Changed', tap, { ...ctx, text: '주간 훈련 시작' })))
+  assert.ok(!(A + 'Element Text' in standardFields(A + 'Rage Click', tap, { ...ctx, text: '주간 훈련 시작' })))
+  for (const text of ['user@example.test 로 보내기', 'https://x.test', 'www.x.test', '010-1234-5678', '회원 123456',
+    'a'.repeat(24), 'x'.repeat(256), ' 앞 공백', '', '줄\n바꿈', 42]) {
+    assert.ok(!(A + 'Element Text' in standardFields(A + 'Element Clicked', tap, { ...ctx, text })), String(text))
+  }
+  assert.equal(standardFields(A + 'Element Clicked', tap, { ...ctx, text: '1,250,000 G 보유' })[A + 'Element Text'], '1,250,000 G 보유')
   assert.equal(standardFields(A + 'Web Vitals', { [A + 'Page URL']: 'x' }, ctx), undefined)
   assert.equal(standardFields('[Amplitude] Form Submitted', {}, ctx), undefined)
   const block = standardFields(A + 'Main Thread Block', { [A + 'Main Thread Block Duration']: 180,
@@ -297,7 +308,7 @@ test(`${service} · hidden-time and page-end SDK rows leave with keepalive when 
   assert.equal(events('page_exited').at(-1).keepalive, true)
 })
 
-test(`${service} · the anonymous notice counts steps only, under an unlinked page ID`, async t => {
+test(`${service} · a first-visit notice continues as the participant's session after acceptance`, async t => {
   const { client, events, sent, env, advance } = fixture(t)
   const dialog = { open: true, isConnected: true }
   client.notice.start(dialog)
@@ -309,37 +320,126 @@ test(`${service} · the anonymous notice counts steps only, under an unlinked pa
   const notice = sent.filter(e => e.event_properties.screen_id === 'pilot_notice')
   assert.deepEqual(notice.map(e => e.event_type),
     ['pilot_notice_viewed', A + 'Page Viewed', 'pilot_notice_choice_changed', 'pilot_notice_blocked_tap', 'pilot_notice_decided'])
+  // Before the decision nothing identifies the browser: no user, device details or IP lookup.
   for (const e of notice) {
     assert.equal(e.user_id, undefined)
     assert.equal(e.event_properties.visitor_type, 'anonymous')
     assert.equal(e.event_properties.identity_scope, 'anonymous')
+    for (const key of ['ip', 'platform', 'user_agent', 'language']) assert.ok(!(key in e), key)
   }
   assert.equal(new Set(notice.map(e => e.device_id)).size, 1)
+  assert.deepEqual(notice.map(e => e.event_id), [1, 2, 3, 4, 5])
   assert.equal(notice[4].event_properties.decision, 'accepted')
-  // The participation that follows uses a new ID and never refers back.
+  // The participation keeps the notice's device and session, and its numbering.
   advance(1000)
   assert.ok(client.setConsent(true, true))
   client.activate()
   await settle()
   const opened = events('service_opened')[0]
-  assert.notEqual(opened.device_id, notice[0].device_id)
-  assert.notEqual(opened.session_id, notice[0].session_id)
+  assert.equal(opened.device_id, notice[0].device_id)
+  assert.equal(opened.session_id, notice[0].session_id)
+  assert.ok(opened.event_id > 5)
+  assert.equal(opened.event_properties.visitor_type, 'guest')
+  assert.equal(opened.ip, '$remote')
+  assert.equal(opened.platform, 'Web')
   env.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: false }))
   await settle()
   assert.equal(events('pilot_notice_exited').length, 0)
 })
 
-test(`${service} · no notice measurement after a refusal, for members, or with a valid grant`, async t => {
+test(`${service} · a held notice recording ends for good when the page leaves its clean route`, async t => {
+  const starts = [], stops = []
+  const replay = {
+    start(options) { starts.push(options); return Promise.resolve(true) },
+    stop(match) { stops.push(match) },
+    properties: () => ({}), syncPage() {}, hidden: () => false,
+  }
+  const { client, env, paint } = fixture(t, { replay })
+  client.notice.start({ open: true, isConnected: true })
+  await settle()
+  await settle()
+  const held = starts[0]
+  assert.equal(held?.hold, true)
+  assert.equal(held.allowed(), true)
+  // An invitation route opens under the notice: everything held is discarded.
+  env.location.hash = golf ? '#club=12345678' : '#invite=demo'
+  env.dispatchEvent(new Event('hashchange'))
+  await settle()
+  assert.equal(held.allowed(), false)
+  assert.deepEqual(stops, [{ deviceId: held.deviceId, sessionId: held.sessionId }])
+  // Back on a clean route, the stopped recording stays closed. The session that
+  // continues the notice records anew instead of adopting it.
+  env.location.hash = ''
+  env.dispatchEvent(new Event('hashchange'))
+  assert.equal(held.allowed(), false)
+  client.notice.decide('accepted')
+  assert.ok(client.setConsent(true, true))
+  client.activate()
+  await paint()
+  await settle()
+  const later = starts.find(options => !options.hold)
+  assert.ok(later)
+  assert.equal(later.deviceId, held.deviceId)
+  assert.equal(held.allowed(), false)
+})
+
+test(`${service} · a first-visit notice that ends without joining discards its ID`, async t => {
+  const { client, sent, values, advance } = fixture(t)
+  client.notice.start({ open: true, isConnected: true })
+  client.notice.decide('declined')
+  client.notice.stop()
+  values.set(declinedKey, '20261219-pilot-v3')
+  await settle()
+  const first = sent.filter(e => e.event_properties.screen_id === 'pilot_notice')
+  assert.deepEqual(first.map(e => e.event_type), ['pilot_notice_viewed', A + 'Page Viewed', 'pilot_notice_decided'])
+  // A later participation on the same page starts from a new ID.
+  advance(1000)
+  client.notice.start({ open: true, isConnected: true })
+  client.notice.decide('accepted')
+  assert.ok(client.setConsent(true, true))
+  client.activate()
+  await settle()
+  const opened = sent.find(e => e.event_type === 'service_opened')
+  assert.notEqual(opened.device_id, first[0].device_id)
+  assert.notEqual(opened.session_id, first[0].session_id)
+})
+
+test(`${service} · members and declined browsers hold notice steps until they join`, async t => {
   const refused = fixture(t)
-  refused.values.set(declinedKey, '20261217-pilot-v2')
+  refused.values.set(declinedKey, '20261219-pilot-v3')
   refused.client.notice.start({ open: true, isConnected: true })
+  refused.client.notice.choice('stats', true)
+  refused.client.notice.decide('declined')
+  refused.client.notice.stop()
   await settle()
   assert.equal(refused.sent.length, 0)
 
   const member = fixture(t, { member: true })
   member.client.notice.start({ open: true, isConnected: true })
+  member.client.notice.choice('stats', true)
+  member.client.notice.blocked(2)
+  member.client.notice.decide('accepted')
   await settle()
-  assert.equal(member.sent.filter(e => e.event_properties.screen_id === 'pilot_notice').length, 0)
+  assert.equal(member.sent.length, 0)
+  member.advance(1000)
+  assert.ok(member.client.setConsent(true, true))
+  member.client.activate()
+  await until(() => member.events('service_opened').length > 0)
+  const opened = member.events('service_opened')[0]
+  const held = member.sent.filter(e => e.event_properties.screen_id === 'pilot_notice')
+  assert.deepEqual(held.map(e => e.event_type),
+    ['pilot_notice_viewed', A + 'Page Viewed', 'pilot_notice_choice_changed', 'pilot_notice_blocked_tap', 'pilot_notice_decided'])
+  assert.deepEqual(held.map(e => e.event_id), [1, 2, 3, 4, 5])
+  for (const e of held) {
+    assert.equal(e.user_id, email)
+    assert.equal(e.event_properties.visitor_type, 'member')
+    assert.equal(e.event_properties.identity_scope, 'member_app')
+    assert.equal(e.device_id, opened.device_id)
+    assert.equal(e.session_id, opened.session_id)
+    assert.ok(e.time <= opened.time)
+  }
+  assert.ok(member.sent.indexOf(held.at(-1)) < member.sent.indexOf(opened))
+  assert.ok(opened.event_id > 5)
 
   const exit = fixture(t)
   exit.client.notice.start({ open: true, isConnected: true })

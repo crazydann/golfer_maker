@@ -186,7 +186,7 @@ const ReturnShot = (() => {
   function course(i) {
     const scene = scenes[i]
     const [x, y] = scene.target
-    return `<div class="retake-course" data-private style="background-image:url(assets/${scene.image}.webp)">
+    return `<div class="retake-course" style="background-image:url(assets/${scene.image}.webp)">
       <svg viewBox="0 0 400 225" aria-hidden="true">
         <defs>
           <radialGradient id="retake-ivory" cx=".38" cy=".19" r=".8">
@@ -244,7 +244,7 @@ const ReturnShot = (() => {
             const growth =
               scene.skill + (value === 100 ? ' · 최고치' : ' ' + value + ' → ' + (value + 1))
             return `<button data-retake="${i}" ${coaching ? 'data-task="coach"' : ''} ${coaching && value >= 100 ? 'disabled' : ''} style="background-image:linear-gradient(90deg, #051913f5, #081e19b0 49%, #10261c1c),url(assets/${scene.image}.webp)">
-            <span><b>${scene.title}</b><small data-private>${coaching ? growth : note}</small></span>${icon('chevron', 22)}
+            <span><b>${scene.title}</b><small>${coaching ? growth : note}</small></span>${icon('chevron', 22)}
           </button>`
           })
           .join('')}</div>
@@ -275,8 +275,8 @@ const ReturnShot = (() => {
           <button class="retake-swap">장면 변경 ${icon('down', 18)}</button>
         </div>
         ${course(i)}
-        <div class="retake-message" data-private role="status"><strong></strong><span></span></div>
-        <div class="retake-control" data-amp-block>
+        <div class="retake-message" role="status"><strong></strong><span></span></div>
+        <div class="retake-control">
           <button aria-label="${['왼쪽으로 1 m', '1 m 짧게', '5 cm 짧게'][i]}">${icon(i ? 'minus' : 'left')}</button>
           <div><output for="retake-range"></output>
             <input id="retake-range" type="range" min="${min}" max="${max}" value="${r.last?.setting ?? scene.neutral}" aria-label="${i ? '보낼 거리' : '조준 방향'}">
@@ -286,7 +286,7 @@ const ReturnShot = (() => {
         <button class="primary retake-shot" ${coaching ? 'data-task="coach"' : ''}><span></span>${icon('arrow', 21)}</button>
         <div class="retake-footer">
           <button class="retake-back">${icon('left', 18)} 돌아가기</button>
-          <small data-private>${coaching ? '첫 샷에 ' + scene.skill + ' +1' : gain(state, i) ? improvement(state, i) + ' · 오차 감소' : scene.training + ' 훈련으로 오차 감소'}</small>
+          <small>${coaching ? '첫 샷에 ' + scene.skill + ' +1' : gain(state, i) ? improvement(state, i) + ' · 오차 감소' : scene.training + ' 훈련으로 오차 감소'}</small>
         </div>
       </section>`,
       )

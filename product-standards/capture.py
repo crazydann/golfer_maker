@@ -3,6 +3,7 @@ import base64
 import gzip
 import json
 import re
+import uuid
 from hashlib import sha256
 from pathlib import Path
 from shutil import which
@@ -168,10 +169,16 @@ def check_key(value):
 
 
 class Receiver:
-    def __init__(self, *, guest=False, linked=False, capture_guest=False, remote_light=False, heatmaps=False, min_ms=0):
+    def __init__(self, *, guest=False, linked=False, capture_guest=False, remote_light=False, heatmaps=False, min_ms=0,
+                 production=False, remote_mask=False):
         self.guest = guest
         self.capture = not guest or capture_guest
         self.remote_light = remote_light
+        # The project adds its own mask and block selectors to the local ones.
+        self.remote_mask = remote_mask
+        # The projects' current public settings, as live-config.mjs reads them.
+        self.production = production
+        heatmaps = heatmaps or production
         self.scope = ("guest" if guest else "member") + ("_linked" if linked else "_app")
         self.events = []
         self.heatmaps = heatmaps
@@ -189,7 +196,15 @@ class Receiver:
         # participation traffic, so "no calls" still means no participation data.
         self.notice_calls = []
         self.notices = []
+        self.held = []
         self.flag_users = []
+        # v66 resends a page's failed rows from the next page. Count each
+        # insert_id once, as Amplitude does, and note which page a session
+        # was first seen on.
+        self.page_loads = 0
+        self.first_seen = {}
+        self.by_insert = {}
+        self.resent = 0
 
     @staticmethod
     def inspect_node(node, seen):
@@ -205,6 +220,8 @@ class Receiver:
         url = urlsplit(request.url)
         if url.scheme + "://" + url.netloc == ORIGIN and url.path.startswith(SCOPE):
             path = (ROOT / (unquote(url.path[len(SCOPE):]) or "index.html")).resolve()
+            if request.resource_type == "document" and request.frame.parent_frame is None:
+                self.page_loads += 1
             if not path.is_relative_to(ROOT) or ".git" in path.parts or not path.is_file():
                 route.abort()
             elif GOLF and path.name == "guest-entry-api.js":
@@ -256,6 +273,13 @@ class Receiver:
             check_key(url.path.split("/")[-1])
             # Leave sample rate at the app default to test the local 100% setting.
             result = {"configs": {"sessionReplay": {"sr_sampling_config": {"capture_enabled": self.capture}}}}
+            if self.production:
+                return route.fulfill(json={"configs": {"sessionReplay": {
+                    "sr_interaction_config": {"batch": False, "enabled": True},
+                    "sr_privacy_config": {"maskAttributes": [], "maskSelector": [], "blockSelector": [], "unmaskSelector": [],
+                                          "defaultMaskLevel": "light", "urlMaskLevels": []},
+                    "sr_sampling_config": {"sample_rate": 1, "capture_enabled": True},
+                }}}, headers=headers)
             if self.min_ms:
                 result["configs"]["sessionReplay"]["sr_sampling_config"]["min_session_duration_ms"] = self.min_ms
             if self.heatmaps or not self.capture:
@@ -264,14 +288,26 @@ class Receiver:
                 result["configs"]["sessionReplay"]["sr_privacy_config"] = {"maskSelector": [".remote-mask"]}
             if self.remote_light:
                 result["configs"]["sessionReplay"]["sr_privacy_config"] = {"defaultMaskLevel": "light"}
+            if self.remote_mask:
+                result["configs"]["sessionReplay"]["sr_privacy_config"] = {
+                    "maskSelector": [".remote-mask"], "blockSelector": [".remote-block"]}
         elif request.url == ENDPOINT:
             assert request.method == "POST"
             check_key(payload["api_key"])
             assert "referer" not in request.headers
-            assert set(payload) == {"api_key", "events"} and 1 <= len(payload["events"]) <= 16
+            assert set(payload) == {"api_key", "events"} and 1 <= len(payload["events"]) <= 16, \
+                (sorted(payload), [e["event_type"] for e in payload.get("events", [])])
             if len(payload["events"]) > 1:
-                assert all(e["event_type"] in BATCHED for e in payload["events"])
-                assert len({(e["session_id"], e["device_id"]) for e in payload["events"]}) == 1
+                # Batched exposures, or the notice steps a joining member or declined browser held.
+                held = all(e["event_type"] in NOTICE and e["event_properties"].get("screen_id") == "pilot_notice"
+                           and e["event_properties"].get("identity_scope") != "anonymous" for e in payload["events"])
+                # Or a previous page's failed rows, resent when the next page's session starts.
+                resent = not anonymous and all(
+                    self.first_seen.get(e["session_id"], self.page_loads) < self.page_loads for e in payload["events"])
+                assert held or resent or all(e["event_type"] in BATCHED for e in payload["events"]), \
+                    [(e["event_type"], e["session_id"], e["event_id"]) for e in payload["events"]]
+                if not resent:
+                    assert len({(e["session_id"], e["device_id"]) for e in payload["events"]}) == 1
             fields = {"device_id", "session_id", "time", "insert_id", "event_id", "app_version", "event_type", "event_properties"}
             for event in payload["events"]:
                 if anonymous:
@@ -279,16 +315,22 @@ class Receiver:
                     continue
                 name = event["event_type"]
                 sdk = {"library"} if name in STANDARD and "library" in event else set()
-                assert set(event) == (fields if self.guest else fields | {"user_id"}) | sdk
+                # v66: device, browser and language from the browser, location from the IP.
+                assert set(event) - {"user_agent", "language"} == \
+                    (fields if self.guest else fields | {"user_id"}) | sdk | {"platform", "ip"}
+                assert event["platform"] == "Web" and event["ip"] == "$remote"
+                assert event.get("user_agent", "Mozilla/5.0").startswith("Mozilla/5.0") and len(event.get("user_agent", "")) <= 512
+                assert re.fullmatch(r"[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8}){0,3}", event.get("language", "en"))
+                if event["event_properties"].get("screen_id") == "pilot_notice":
+                    self.check_held(event)
                 if sdk:
                     assert LIBRARY.fullmatch(event["library"]) and name != "[Amplitude] Page Viewed"
                 if name in STANDARD:
                     extra = set(event["event_properties"]) - COMMON
                     assert extra <= STANDARD[name], (name, extra - STANDARD[name])
-                elif name not in DEFINED:
+                elif name not in DEFINED and name not in NOTICE:
                     # Native experiment and guide signals. engagement.py checks their fields.
                     assert name in {"$exposure", "$impression"} or name.startswith("[Guides-Surveys] "), name
-                assert event["device_id"] not in {n["device_id"] for n in self.notices}, "Notice linked to participation"
                 assert event["app_version"] == APP_VERSION and "app_version" not in event["event_properties"]
                 if self.guest:
                     assert "user_id" not in event, "Guest linked to an account"
@@ -301,6 +343,13 @@ class Receiver:
                     assert event["event_properties"]["entry_context"] == "pilot_start"
                 assert event["session_id"] > 0 and event["device_id"]
                 assert type(event["event_id"]) is int and event["event_id"] > 0
+                prior = self.by_insert.get(event["insert_id"])
+                if prior is not None:
+                    assert prior == event, ("A resent event changed", prior, event)
+                    self.resent += 1
+                    continue
+                self.by_insert[event["insert_id"]] = event
+                self.first_seen.setdefault(event["session_id"], self.page_loads)
                 self.events.append(event)
             result = {"code": 200, "events_ingested": len(payload["events"])}
         elif request.url.startswith(UPLOAD):
@@ -391,8 +440,25 @@ class Receiver:
             assert rest["[Amplitude] Page URL"] == ORIGIN + SCOPE + "pilot_notice"
         else:
             assert all(value in NOTICE_VALUES[key] for key, value in rest.items()), rest
-        assert event["device_id"] not in {e["device_id"] for e in self.events}, "Notice linked to participation"
+        # v66: a participation that follows continues this device and session.
         self.notices.append(event)
+
+    def check_held(self, event):
+        """A member's or declined browser's notice step, sent once it joined, under its session."""
+        name, props = event["event_type"], event["event_properties"]
+        assert name in NOTICE, name
+        assert props["service"] == SERVICE and props["schema_version"] == 1
+        assert props["visitor_type"] == ("guest" if self.guest else "member")
+        rest = {k: v for k, v in props.items() if k not in COMMON}
+        assert set(rest) == NOTICE[name], (name, rest)
+        if name == "[Amplitude] Page Viewed":
+            assert rest["[Amplitude] Page URL"] == ORIGIN + SCOPE + "pilot_notice"
+        else:
+            assert all(value in NOTICE_VALUES[key] for key, value in rest.items()), rest
+        assert REPLAY_ID not in props, "No replay exists for a held notice"
+        assert not any(e["device_id"] == event["device_id"] and e["event_type"] == "service_opened" and
+                       e["event_id"] < event["event_id"] for e in self.events), "Notice step after the launch"
+        self.held.append(event)
 
     def notice_types(self):
         return {e["event_type"] for e in self.notices}
@@ -461,10 +527,19 @@ class ConsentForm:
         assert self.step("age").is_visible() and self.step("overseas").is_visible()
         text = self.dialog.inner_text()
         assert all(item in text for item in ["시범 서비스", "미국", "Amplitude", "14세", "1년", "30일", "가상 광고", "팝업"])
-        assert "안내를 거쳐 시작" in text and "입력한 글과 화면 글자는 보내지 않아요" in text
-        anonymous = self.step("anonymous")
+        # Third notice: public button text, device, browser, language and IP location; never typed text.
+        assert all(item in text for item in ["공개 버튼의 글자", "직접 입력한 글은 보내지 않아요", "접속 IP"])
+        details = self.dialog.locator(".cc-transfer details").text_content()
+        assert all(item in details for item in ["기기 종류·운영체제·브라우저·언어", "IP를 함께 보관", "최대 7일"])
+        # A guest's consent lasts up to 30 days in this browser. A member's follows the account.
+        assert ("최대 30일" in details) == ("로그인 이메일" not in text)
+        anonymous, deferred = self.step("anonymous"), self.step("deferred")
+        assert anonymous.count() + deferred.count() == 1
         if anonymous.count():
-            assert "임시 번호로 익명 집계" in anonymous.inner_text() and "연결하지 않아요" in anonymous.inner_text()
+            assert "저장하지 않는 임시 번호로 보내요" in anonymous.inner_text()
+            assert "같은 번호로 이 화면부터 이어서 기록" in anonymous.inner_text()
+        else:
+            assert "참여할 때만 함께 보내요" in deferred.inner_text()
         self.check_blocked()
 
     def check_blocked(self):
@@ -663,8 +738,17 @@ def competition_replay(page, receiver):
     stage = (ROOT / "analytics/stages/duels.js").read_text(encoding="utf-8")
     page.route("**/assets/arena-api.js", lambda route: route.fulfill(path=ROOT / "analytics/stages/arena-api.js"))
     page.locator('.induction-tools [data-do="close"]').tap()
+    # v66: your own stats, record, balance and sharing choices are readable game
+    # state. Other players, their records and account areas stay hidden.
+    readable = {
+        "stats": "#player-stats .ps-condition strong",
+        "ghost:hub": ".ghost-record b",
+        "arena:lobby": ".ar-balance",
+        "directory:published": "#golf-publication .gd-check small",
+    }
+    shown = set()
     for scenario, protected in [
-        ("stats", "#player-stats .ps-condition strong"),
+        ("stats", None),
         ("social", ".rival-compare td b"),
         ("arena:rivals", ".lounge-rival h3"),
         ("directory:browse", "#golf-results .gd-row"),
@@ -673,11 +757,11 @@ def competition_replay(page, receiver):
         ("directory:visits", "#golf-visit-list li"),
         ("directory:basic", "#golf-profile .gd-person"),
         ("directory:quick", "#golf-profile tbody td"),
-        ("directory:published", "#golf-publication .gd-check small"),
-        ("ghost:hub", ".ghost-record b"),
+        ("directory:published", None),
+        ("ghost:hub", None),
         ("ghost:setup", "#ghost-opponent"),
         ("ghost:result", "#ghost-board .tv-table strong"),
-        ("arena:lobby", ".ar-balance"),
+        ("arena:lobby", None),
         ("arena:invited", "#arena-detail .ar-cover small"),
         ("arena:setup", "#arena-setup .ar-cover h3 span"),
         ("arena:ranks", ".ar-board td"),
@@ -693,10 +777,15 @@ def competition_replay(page, receiver):
         if scenario == "directory:published":
             for selector in ("#golf-share-stats", "#golf-share-ghost"):
                 target = page.locator(selector)
-                assert target.evaluate("el => !!el.closest('[data-amp-block]')")
+                assert not target.evaluate("el => !!el.closest('[data-amp-block],[data-private],.amp-private')")
                 target.tap()
+        if scenario in readable:
+            marker = "GameState" + str(len(shown))
+            page.locator(readable[scenario]).first.evaluate("(node, marker) => node.textContent = marker", marker)
+            shown.add(marker)
         # The receiver rejects the marker anywhere in an HTTP or Replay payload.
-        page.locator(protected).first.evaluate("(node, marker) => node.textContent = marker", PRIVATE)
+        if protected:
+            page.locator(protected).first.evaluate("(node, marker) => node.textContent = marker", PRIVATE)
         if scenario == "directory:browse":
             page.locator("#golf-query").fill(PRIVATE)
             page.locator("#golf-query").press("Enter")
@@ -705,6 +794,8 @@ def competition_replay(page, receiver):
     public = {"전체 스탯", "공개 대결 열기", "초대 거절", "결과별 코인 변화", "최종 순위", "실력 비슷한 순"}
     until(page, lambda: public <= {s.strip() for s in receiver.additions if isinstance(s, str)},
           "Missing public labels in arena replay")
+    until(page, lambda: shown <= {s.strip() for s in receiver.additions | receiver.changes if isinstance(s, str)},
+          "Own game state is hidden in the replay")
     print(SERVICE, "verified personal stats, rivals, discovery, ghost and arena masking with readable controls")
 
 
@@ -845,8 +936,10 @@ def guest_entry(browser, query="", standalone=False):
                                   has_touch=True, is_mobile=True, reduced_motion="reduce")
     sms = query == "?via=sms"
     private = bool(query and not sms)
-    # Check both the app defaults (plain visit) and an explicit remote light policy (SMS).
-    receiver = Receiver(guest=True, capture_guest=True, remote_light=sms)
+    # Check the projects' current settings (plain visit), the app defaults (home
+    # screen) and an explicit remote light policy without heatmaps (SMS).
+    continued = not query and not standalone
+    receiver = Receiver(guest=True, capture_guest=True, remote_light=sms, production=continued)
     context.route("**/*", receiver.intercept)
     context.route_web_socket("**/*", lambda socket: socket.close())
     page = context.new_page()
@@ -864,8 +957,8 @@ def guest_entry(browser, query="", standalone=False):
         # rrweb creates helper iframes after consent. Seed only the main page,
         # or Playwright would overwrite the fresh decision with this old one.
         page.add_init_script(f"""if (window === top) localStorage.setItem('portfolio.guest.v4', JSON.stringify({{
-            golf: 0, baro: 0, link: false, ['{app}']: 7, projects: {{'{app}': 'US:{key}'}},
-            time: Date.now(), version: 'guest-20261216-v4', age: true, overseas: true,
+            golf: 0, baro: 0, link: false, ['{app}']: 15, projects: {{'{app}': 'US:{key}'}},
+            time: Date.now(), version: 'guest-20261216-v5', age: true, overseas: true,
             until: {{'{app}': Date.now() + 7200000}}
         }}))""")
     page.goto(base + query)
@@ -912,17 +1005,30 @@ def guest_entry(browser, query="", standalone=False):
         until(page, lambda: "pilot_notice_decided" in receiver.notice_types(), "Missing anonymous decision")
         decided = [e for e in receiver.notices if e["event_type"] == "pilot_notice_decided"]
         assert [e["event_properties"]["decision"] for e in decided] == ["accepted"]
-    choice = page.evaluate("JSON.parse(localStorage.getItem('portfolio.guest.v4'))")
+    choice = page.evaluate("JSON.parse(localStorage.getItem('portfolio.guest.v5'))")
     if GOLF:
         # Playwright's wait_for_function may evaluate a string inside the page,
         # which Chrome can reject under the production script-src policy.
         until(page, lambda: page.evaluate("window.guestRegistrations === 1"),
               "Expected exactly one guest registration after accepting")
         assert page.evaluate("Object.keys(JSON.parse(localStorage.getItem('gm.guest-entry.v1')))") == ["end"]
-    assert choice["version"] == "guest-20261216-v5" and choice[APP] == 15
+    assert choice["version"] == "guest-20261219-v6" and choice[APP] == 15
     assert choice[PEER] == 0 and not choice["link"] and "device" not in choice
-    assert PEER not in choice["projects"] and PEER not in choice["until"]
+    assert PEER not in choice["projects"] and PEER not in choice["until"] and list(choice["devices"]) == [APP]
+    assert choice["until"][APP] - choice["time"] == 30 * 86400000
     until(page, lambda: receiver.properties("service_opened"), "Missing guest launch")
+    opened = next(e for e in receiver.events if e["event_type"] == "service_opened")
+    assert opened["device_id"] == choice["devices"][APP]
+    if private:
+        # A declined browser held its notice steps and sends them with this session.
+        until(page, lambda: {"pilot_notice_viewed", "pilot_notice_decided"} <= {e["event_type"] for e in receiver.held},
+              "Missing held notice steps")
+        assert {(e["device_id"], e["session_id"]) for e in receiver.held} == {(opened["device_id"], opened["session_id"])}
+    else:
+        # The notice and the first session are one device, one session, one numbering.
+        assert (opened["device_id"], opened["session_id"]) == (receiver.notices[0]["device_id"], receiver.notices[0]["session_id"])
+        assert opened["event_id"] > max(e["event_id"] for e in receiver.notices)
+        assert not receiver.held
     assert receiver.properties("service_opened")[0]["entry_context"] == "pilot_start"
     assert page.evaluate("!JSON.stringify([localStorage, sessionStorage]).includes('pilot_start')")
     if private:
@@ -940,7 +1046,16 @@ def guest_entry(browser, query="", standalone=False):
     assert not receiver.properties("control_activated"), "Consent controls must remain private"
     until(page, lambda: any(t == 2 for _, t in receiver.frames) and receiver.properties("replay_started"),
           "Missing guest capture with remote recording enabled")
-    assert {PUBLIC_LABEL, ("range", "37")} <= receiver.snapshot, "Missing readable controls in guest snapshot"
+    link = opened["device_id"] + "/" + str(opened["session_id"])
+    assert {key for key, _ in receiver.frames} == {link}
+    if continued:
+        # v66: under the projects' settings the recording began at the notice
+        # and was uploaded only after joining, as part of the same session.
+        until(page, lambda: "시범 서비스 테스트 참여" in {t.strip() for t in receiver.snapshot if isinstance(t, str)},
+              "The notice recording was not continued")
+    # A continued recording took its full snapshot at the notice: later content arrives as additions.
+    shown = lambda: receiver.snapshot | (receiver.additions if continued else set())
+    until(page, lambda: {PUBLIC_LABEL, ("range", "37")} <= shown(), "Missing readable controls in guest snapshot")
     if GOLF:
         assert len(receiver.properties("signup_guide_viewed")) == 1
         dismiss_signup_guide(page)
@@ -948,7 +1063,8 @@ def guest_entry(browser, query="", standalone=False):
               receiver.properties("screen_viewed")[-1]["screen_id"] == "creator", "Missing creator after guide")
     first_control = page.locator('[data-do=induction]' if GOLF else 'a[href="#exercises"]')
     label = first_control.inner_text().strip()
-    assert label and label in receiver.snapshot, "The actual first control is unreadable in Replay"
+    assert label
+    until(page, lambda: label in shown(), "The actual first control is unreadable in Replay")
     first_control.tap()
     until(page, lambda: len(receiver.properties("screen_viewed")) == (3 if GOLF else 2), "Missing first navigation")
     assert len(receiver.properties("service_opened")) == len(receiver.properties("session_started")) == 1
@@ -1038,10 +1154,10 @@ def guest_controls(browser, legacy):
         }})"""
         # A valid, independent grant exists already on the other app.
         # The real UI in this app must not expand, renew or remove it.
-        page.add_init_script(f"""if (window === top) localStorage.setItem('portfolio.guest.v4', JSON.stringify({{
+        page.add_init_script(f"""if (window === top) localStorage.setItem('portfolio.guest.v5', JSON.stringify({{
             golf: 0, baro: 0, link: false, ['{PEER}']: 15, projects: {{'{PEER}': '{PEER_PROJECT}'}},
-            time: Date.now(), version: 'guest-20261216-v5', age: true, overseas: true,
-            until: {{'{PEER}': Date.now() + 7200000}}
+            time: Date.now(), version: 'guest-20261219-v6', age: true, overseas: true,
+            until: {{'{PEER}': Date.now() + 7200000}}, devices: {{'{PEER}': '{uuid.uuid4()}'}}
         }}))""")
     page.add_init_script(f"sessionStorage.setItem('{SERVICE}.analytics.v{legacy}.visit', {old})")
     page.goto(ORIGIN + SCOPE)
@@ -1056,7 +1172,7 @@ def guest_controls(browser, legacy):
         context.close()
         return
     def choice():
-        return page.evaluate("JSON.parse(localStorage.getItem('portfolio.guest.v4'))")
+        return page.evaluate("JSON.parse(localStorage.getItem('portfolio.guest.v5'))")
 
     expires = choice()["until"][PEER]
     ui.decline()
@@ -1171,7 +1287,7 @@ def sdk_autocapture(browser, guest):
     """Official SDK plugins run in memory and reach HTTP V2 only through the reviewed sender."""
     with browser.new_context(service_workers="block", viewport={"width": 390, "height": 844},
                              has_touch=True, is_mobile=True, reduced_motion="reduce") as context:
-        receiver = Receiver(guest=guest, capture_guest=True)
+        receiver = Receiver(guest=guest, capture_guest=True, remote_mask=True)
         context.route("**/*", receiver.intercept)
         context.route_web_socket("**/*", lambda socket: socket.close())
         page = context.new_page()
@@ -1198,6 +1314,16 @@ def sdk_autocapture(browser, guest):
 
         until(page, lambda: standard("Page Viewed"), "Missing SDK page view")
         until(page, lambda: receiver.flag_users, "Flags were not evaluated")
+        if not guest:
+            # A member's notice steps wait for the decision, then join its first session.
+            until(page, lambda: {"pilot_notice_viewed", "pilot_notice_decided"} <= {e["event_type"] for e in receiver.held},
+                  "Missing a member's held notice steps")
+            opened = next(e for e in receiver.events if e["event_type"] == "service_opened")
+            assert {(e["device_id"], e["session_id"]) for e in receiver.held} == {(opened["device_id"], opened["session_id"])}
+            assert all(e["user_id"] == EMAIL for e in receiver.held)
+        else:
+            opened = next(e for e in receiver.events if e["event_type"] == "service_opened")
+            assert (opened["device_id"], opened["session_id"]) == (receiver.notices[0]["device_id"], receiver.notices[0]["session_id"])
         if GOLF:
             if guest:
                 dismiss_signup_guide(page)
@@ -1207,6 +1333,27 @@ def sdk_autocapture(browser, guest):
             page.tap("#tabs [data-r=exercises]")
         until(page, lambda: standard("Element Clicked") and receiver.properties("control_activated"),
               "Missing SDK click next to the app tap")
+        # v66: a public control's own copy rides on its click, without the parts a replay
+        # hides (the project's own selectors included) or the page does not draw.
+        until(page, lambda: receiver.properties("replay_started"), "Replay did not start under the project's policy")
+        # A replay records undrawn copy as it is, so that copy is not the private marker.
+        page.evaluate("""marker => {
+            const span = (attrs, text) => ' <span ' + attrs + '>' + text + '</span>'
+            const b = document.createElement('button')
+            b.id = 'text-probe'
+            b.innerHTML = '공개 <span style="display:contents">문구</span>' +
+                ['data-amp-block', 'class="remote-mask"', 'class="remote-block"'].map(attrs => span(attrs, marker)).join('') +
+                ['style="display:none"', 'style="visibility:hidden"', 'hidden'].map(attrs => span(attrs, 'UndrawnCopy')).join('')
+            b.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:2147483647'
+            ;(document.querySelector('dialog[open]') || document.body).append(b)
+        }""", PRIVATE)
+        page.tap("#text-probe")
+        until(page, lambda: any(e["event_properties"].get("[Amplitude] Element Text") == "공개 문구"
+                                for e in standard("Element Clicked")), "Missing public button text")
+        page.evaluate("document.getElementById('text-probe').remove()")
+        for click in standard("Element Clicked"):
+            text = click["event_properties"].get("[Amplitude] Element Text")
+            assert text is None or (0 < len(text) <= 255 and not re.search(r"@|https?://|\d{6,}", text)), text
         # Rapid taps on one public spot.
         spot = page.evaluate("""() => {
             const el = [...document.querySelectorAll('h1,h2,h3')].find(h => {
@@ -1263,6 +1410,8 @@ def sdk_autocapture(browser, guest):
         taps = [(e["event_properties"]["screen_id"], e["time"]) for e in receiver.events if e["event_type"] == "control_activated"]
         for click in standard("Element Clicked"):
             props = click["event_properties"]
+            if props.get("[Amplitude] Element Text") == "공개 문구":
+                continue  # The unregistered probe button above has no app tap.
             assert any(screen == props["screen_id"] and abs(time - click["time"]) <= 50 for screen, time in taps), \
                 ("SDK click moved to another screen", props["screen_id"], taps)
             assert props["[Amplitude] Page URL"] == ORIGIN + SCOPE + ("" if props["screen_id"] == "home" else props["screen_id"])
@@ -1357,10 +1506,15 @@ def heatmap_layouts(browser):
                 settled()
                 page.tap("#golf button")
             tour.evaluate("el => el.remove()")
-            page.locator(".rec .rh h3, .rec .rh .gear-note").evaluate_all(
-                "([title, note], marker) => { title.textContent = marker; note.textContent = marker }", PRIVATE)
+            # Since 8.28 the routine title and gear note are public in Replay.
+            # The reasons, which can quote body-check results, stay hidden.
+            until(page, lambda: any("가지 동작" in text for text in receiver.snapshot | receiver.additions
+                                    if isinstance(text, str)), "Public routine title missing from Replay")
             check_tap("#view [data-routine]", "")
             sheet = page.locator("#sheetBody")
+            sheet.locator("ul.why").evaluate(
+                "(list, marker) => list.append(Object.assign(document.createElement('li'), {textContent: marker}))",
+                PRIVATE)
             sheet.evaluate("""el => {
                 el.querySelector('[data-sh=opt]').open = true
                 el.scrollTop = 210

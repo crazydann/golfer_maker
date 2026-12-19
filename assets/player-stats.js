@@ -72,7 +72,7 @@ const PlayerStats = (() => {
     if (state.phase !== 'plan') return ''
     const { focus, fatigue } = condition()
     return `<button class="ps-link" data-do="playerStats" data-task="trainClaim">
-      <span data-amp-block>${heart()}<b aria-label="현재 체력 ${state.energy}">${state.energy}</b><span>집중 ${focus}</span><span>피로 ${fatigue}</span></span>
+      <span>${heart()}<b aria-label="현재 체력 ${state.energy}">${state.energy}</b><span>집중 ${focus}</span><span>피로 ${fatigue}</span></span>
       <b>전체 스탯 ${icon('chevron', 16)}</b>
     </button>`
   }
@@ -240,7 +240,7 @@ const PlayerStats = (() => {
   function open() {
     if (state.phase !== 'plan') return
     const now = Date.now()
-    show('나의 스탯', `<div id="player-stats" class="amp-block">
+    show('나의 스탯', `<div id="player-stats">
       ${overview()}
       <section>${planner()}</section>
       <section>${abilities(now)}</section>

@@ -40,10 +40,14 @@ def check(browser):
         fits()
 
     initial = saved()
-    assert home.locator("[data-amp-block]").count() == 1
+    # Since v66 the player's own condition and stats are readable in a replay.
+    hidden = "el => !!el.closest('.amp-block, [data-amp-block], .amp-private, [data-private]')"
+    assert not home.locator("[data-amp-block], .amp-block").count()
+    assert not home.evaluate(hidden)
     page.evaluate("window.observed = []; usage.record = name => observed.push(name)")
     open_stats()
-    assert stats.evaluate("el => el.classList.contains('amp-block')")
+    assert not stats.evaluate(hidden)
+    assert not stats.locator("[data-amp-block], .amp-block, [data-private]").count()
     assert stats.locator(".ps-rating").count() == 4
     assert stats.locator(".ps-skill").count() == 5
     expect(stats.locator(".ps-condition strong")).to_have_text("80")

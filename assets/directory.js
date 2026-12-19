@@ -495,7 +495,7 @@ const GolferDirectory = (() => {
       <div class="gd-head"><div data-amp-block>${mode === 'all' ? `<strong>${esc(MemberView.profile().nickname)} · 나</strong>` : ''}
         <small>${mode === 'ghost' ? '완주 기록을 공유한 회원' : self ? '내 닉네임 공개 중' : book.myDuel ? '내 대결명 · ' + esc(book.myDuel.nickname) : '내 닉네임 비공개'}</small></div>
         <button data-do="golfPublish">${self ? '공개 설정' : '닉네임 공개'}${icon('chevron', 15)}</button></div>
-      <div class="gd-head"><h3 id="golf-count" data-amp-block aria-live="polite"></h3>
+      <div class="gd-head"><h3 id="golf-count" aria-live="polite"></h3>
         ${mode === 'all' ? '<button data-do="golfRefresh">새로고침</button>' : ''}</div>
       ${mode === 'all' ? `<p id="golf-partial" role="status" hidden>${book.duelFailed ? '대결명 목록을 불러오지 못했어요.' : '일부 친구나 경기 명단을 불러오지 못했어요.'} 새로고침해 주세요.</p>` : ''}
       <div class="gd-search" data-amp-block><input id="golf-query" type="search" maxlength="32" aria-label="닉네임 검색"
@@ -511,7 +511,7 @@ const GolferDirectory = (() => {
         <button hidden data-do="golfVisits" aria-controls="golf-visit-list" aria-expanded="false">
           <strong>게스트 방문</strong>${icon('chevron',16)}</button>
         <div id="golf-visit-list" hidden>
-          <p>새 안내에 동의하면 게임 시작 전에도 표시돼요. 같은 브라우저에서 한 번 참여하면 최대 24시간 동안 한 건으로 세요. 게스트에게는 대결을 신청할 수 없어요.</p>
+          <p>새 안내에 동의하면 게임 시작 전에도 표시돼요. 같은 브라우저에서 한 번 참여하면 최대 30일 동안 한 건으로 세요. 게스트에게는 대결을 신청할 수 없어요.</p>
           <ol></ol><button hidden data-do="golfVisitsMore">방문 기록 더 보기</button>
         </div>
         <p id="golf-past"></p>
@@ -573,7 +573,7 @@ const GolferDirectory = (() => {
       ${mode === 'ghost' ? ghost + invite : invite + ghost}
       ${quick && list.length > 1 ? '<button class="secondary" data-do="golfNext">다른 상대 추천</button>' : ''}
       ${p.duel ? '<p>신청하면 내 회원 닉네임이 상대에게 보여요. 상대의 회원 닉네임은 수락 후에 확인할 수 있어요.</p>' :
-        `<button class="secondary" data-do="golfAdd" data-amp-block>${relation === 'accepted' ? '친구 정보' : relation ? '친구 신청 확인' : '친구 추가 · 프로필 보기'}</button>`}
+        `<button class="secondary" data-do="golfAdd">${relation === 'accepted' ? '친구 정보' : relation ? '친구 신청 확인' : '친구 추가 · 프로필 보기'}</button>`}
       <p>1대1 대결은 참가 조건을 보고 확정할 때 3 G가 들어요. 두 사람 모두 48시간 안에 완주하면 결과가 열려요.${p.ghost ? ' 기록 대결은 무료예요.' : ''}</p>
     </section>`, true, back('golfBack','골퍼 목록으로 돌아가기'))
     const el = $('golf-profile')
@@ -594,11 +594,11 @@ const GolferDirectory = (() => {
       <h3>${esc(MemberView.profile().nickname)}</h3>
       <p>친구가 아닌 회원도 나를 찾고 18홀 대결을 신청할 수 있어요.</p></div>
       <p>${disclosure} 차단한 사람은 앱 목록에서만 숨겨져요. 초대 수신은 내 멤버십에서 바꿀 수 있어요.</p>
-      <label class="gd-check" data-amp-block><input type="checkbox" id="golf-share-stats"
+      <label class="gd-check"><input type="checkbox" id="golf-share-stats"
         ${detailed ? 'checked' : ''} ${fresh ? '' : 'disabled'}><span>실력 비교 허용 (선택)
         <small>${fresh ? `Lv.${me.level} · ${average(me)} · 드라이버 ${me.distance}m · ${record(me)}` : '전적 확인 중'}</small>
         <small>최근 5경기 결과, 경기 수와 최근 활동 시각도 공개해요.</small></span></label>
-      <label class="gd-check" data-amp-block><input type="checkbox" id="golf-share-ghost"
+      <label class="gd-check"><input type="checkbox" id="golf-share-ghost"
         ${self?.ghost ? 'checked' : ''} ${fresh && card ? '' : 'disabled'}><span>기록 대결 허용 (선택)
         <small>${card ? `${card.scores.reduce((a,b) => a+b)}타 · 18홀 코스와 홀별 타수를 공개해요.` :
         '내 골퍼로 18홀을 완주하면 기록을 공유할 수 있어요.'}</small></span></label>

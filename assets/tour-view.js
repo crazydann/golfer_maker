@@ -75,8 +75,8 @@ const TourView = (() => {
     const status = playing ? `${finished + 1}번 홀 ${finished < r.holes.length ? '퍼팅' : '공략'}` : `${T.gross(r)}타`
     const note = other ? '친구 대결' : T.specialties[r.specialty].name
     return `<button class="tv-row" data-do="tourResume" data-n="${snapshot.rows.indexOf(row)}" data-task="${playing ? 'friends' : 'none'}">
-      <span data-private><b>${label(r)} · ${note}</b><small>${date(r.day)} · ${cup(r)}</small></span>
-      <strong data-private>${status}</strong>${icon('chevron', 17)}</button>`
+      <span><b>${label(r)} · ${note}</b><small>${date(r.day)} · ${cup(r)}</small></span>
+      <strong>${status}</strong>${icon('chevron', 17)}</button>`
   }
   function progress() {
     const n = active.round.holes.filter(h => h.strokes).length
@@ -123,7 +123,7 @@ const TourView = (() => {
         <button data-do="tourSetup" data-n="1" data-task="${todayTask ? 'friends' : 'none'}"><b>오늘의 코스</b><small>${dailyNote}</small>${icon('arrow', 18)}</button>
       </div>
       <p>18홀을 마치고 친구에게 내 카드를 보내세요. 친구가 카드를 돌려주면 두 사람의 샷을 겹쳐 볼 수 있어요.</p>
-      <button class="tv-row tv-dna" data-do="tourDNA"><span><b>나의 골프 DNA</b><small data-private>${title || '샷 기록으로 찾는 플레이 스타일'}</small></span>${icon('chevron', 17)}</button>
+      <button class="tv-row tv-dna" data-do="tourDNA"><span><b>나의 골프 DNA</b><small>${title || '샷 기록으로 찾는 플레이 스타일'}</small></span>${icon('chevron', 17)}</button>
       ${completed.length ? '<h4>지난 라운드</h4>' + completed.map(rowButton).join('') : ''}
       <details><summary data-do="tourDetails">보관 방법과 다음 시즌 ${icon('down', 18)}</summary>
         <p>이 기기에 완주한 경기 20개와 진행 중인 경기를 보관해요. 오늘의 코스는 한국 자정에 바뀌고 미완주한 일일 경기는 최근 6개까지 이어 칠 수 있어요.</p>
@@ -149,8 +149,8 @@ const TourView = (() => {
         <h3>${season.name}</h3><p>${season.description}</p></div>
       ${ghost ? Ghost.note(arena) : `<p>${note} ${other ? '친구의 기록은 완주한 뒤에 열려요.' : ''}</p>`}
       <h4>이번 경기의 주특기</h4>
-      <div class="tv-styles" data-amp-block>${T.specialties.map((s, i) => `<button data-do="tourStyle" data-n="${i}" aria-pressed="${i === 0}">
-        <span><b>${s.name}</b>${recommended === i ? '<em data-private>내 그린 적중률 1위</em>' : ''}<small>${s.description}</small></span></button>`).join('')}</div>
+      <div class="tv-styles">${T.specialties.map((s, i) => `<button data-do="tourStyle" data-n="${i}" aria-pressed="${i === 0}">
+        <span><b>${s.name}</b>${recommended === i ? '<em>내 그린 적중률 1위</em>' : ''}<small>${s.description}</small></span></button>`).join('')}</div>
       <small>선택한 구질로 칠 때만 효과가 있어요. 샷과 퍼팅은 한 번 칠 때마다 저장돼요.</small>
       <button class="primary" data-do="tourStart">첫 홀로 ${icon('arrow', 19)}</button>
       ${ghost ? '<button class="tv-back" data-do="tourHub">기록 대결로 돌아가기</button>' : hubButton}</section>`)
@@ -225,7 +225,7 @@ const TourView = (() => {
     }).join('')
     const distance = card => (T.pin(card) / 100).toFixed(2) + 'm'
     show('18홀 스코어카드', `<section class="tv" id="tour-board" data-compared="${!!other}" data-result="${band}">
-      <div class="tv-cover" data-private data-quarter="${season.index}">
+      <div class="tv-cover"${other ? ' data-private' : ''} data-quarter="${season.index}">
         <small>${date(mine.day)}　/　${season.name} · ${label(mine)}</small>
         <h3>${T.gross(mine)}타　${headline}</h3>
         <p>${TourReview.tip(mine, other)}</p>
@@ -238,7 +238,7 @@ const TourView = (() => {
         홀마다 더 좋은 기록을 골랐어요. ${team <= T.par ? '파72를 지켰어요!' : '파72까지 ' + (team - T.par) + '타 남았어요.'}</p>` : ''}
       <details><summary data-do="tourScorecard">홀별 타수와 동점 규정 ${icon('down', 18)}</summary>
         <div class="tv-table" data-private><div><span>홀</span><span>파</span><span>나</span><span>친구</span></div>${lines}</div>
-        <p>동타면 18홀에서 그린을 공략한 샷이 핀까지 남긴 거리 합계로 겨뤄요. 짧은 쪽이 이겨요. 같으면 무승부예요.<br>나 ${distance(mine)}${other ? ' · 친구 ' + distance(other) : ''}</p>
+        <p>동타면 18홀에서 그린을 공략한 샷이 핀까지 남긴 거리 합계로 겨뤄요. 짧은 쪽이 이겨요. 같으면 무승부예요.<br><span${other ? ' data-amp-block' : ''}>나 ${distance(mine)}${other ? ' · 친구 ' + distance(other) : ''}</span></p>
       </details>
       <button class="primary" data-do="tourReview">${other ? '승부처와 두 사람의 샷 보기' : '내 샷 복기와 훈련 추천'} ${icon('arrow', 18)}</button>
       <button class="secondary" data-do="tourShare">${other ? '내 카드 돌려보내기' : '친구에게 도전장 보내기'}</button>

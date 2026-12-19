@@ -330,28 +330,28 @@ const FieldDuel = (() => {
     const angle = setup.aim ? (setup.aim < 0 ? '왼쪽 ' : '오른쪽 ') + Math.abs(setup.aim) + 'm' : '핀 정면'
     const coverage = (1 - t.tail) * (1 - Math.exp(-2)) + t.tail * (1 - Math.exp(-0.5))
     return `${banner()}
-      <div data-private>${map(hole, t)}
+      <div>${map(hole, t)}
         <div class="fd-numbers" aria-live="polite">
           <span>그린 <b>${pct(f.green)}</b></span><span>물 <b>${pct(f.water)}</b></span>
           <span>벙커 <b>${pct(f.sand)}</b></span><span>예상 <b>${f.strokes.toFixed(2)}타</b></span>
         </div>
         <p class="fd-guide-text"><b>캐디</b> · 점선 안 약 ${pct(coverage)} · ${tip(hole, t, f)}</p>
       </div>
-      <div class="fd-options" data-amp-block role="group" aria-label="클럽과 예상 비거리">
+      <div class="fd-options" role="group" aria-label="클럽과 예상 비거리">
         ${bag(player, hole).map(n => `<button data-do="fieldClub" data-n="${n}" aria-pressed="${n === setup.club}">
-          ${label(n)}<small data-private>${Math.round(plan(player, hole, { ...setup, club:n }).distance)}m</small>
+          ${label(n)}<small>${Math.round(plan(player, hole, { ...setup, club:n }).distance)}m</small>
         </button>`).join('')}
       </div>
-      <div class="fd-options" data-amp-block role="group" aria-label="구질">
+      <div class="fd-options" role="group" aria-label="구질">
         ${shots.map((s, i) => `<button data-do="fieldShape" data-n="${i}" aria-pressed="${setup.shape === i}">${s.name}</button>`).join('')}
       </div>
-      <div class="fd-adjust" data-amp-block role="group" aria-label="조준">
+      <div class="fd-adjust" role="group" aria-label="조준">
         <button data-do="fieldAim" data-n="-2" aria-label="왼쪽으로 2m" ${setup.aim <= -18 ? 'disabled' : ''}>←</button>
         <span aria-live="polite">조준 · ${angle}</span>
         <button data-do="fieldAim" data-n="2" aria-label="오른쪽으로 2m" ${setup.aim >= 18 ? 'disabled' : ''}>→</button>
       </div>
-      <div class="fd-context" data-private>캐리 ${metres(t.distance - t.roll)} · 런 ${metres(t.roll)}${player.ranks[setup.shape] ? ' · 구질 Lv.' + player.ranks[setup.shape] : ''}</div>
-      ${mode === 'daily' && !first() ? `<div class="fd-record" data-private>오늘 첫 샷 · ${status(book.daily)}</div>` : ''}
+      <div class="fd-context">캐리 ${metres(t.distance - t.roll)} · 런 ${metres(t.roll)}${player.ranks[setup.shape] ? ' · 구질 Lv.' + player.ranks[setup.shape] : ''}</div>
+      ${mode === 'daily' && !first() ? `<div class="fd-record">오늘 첫 샷 · ${status(book.daily)}</div>` : ''}
       <button class="primary" data-do="fieldStrike">${mode === 'playoff' ? '결판 샷 치기' : first() ? '오늘의 한 타 기록하기' : '연습 샷 치기'}</button>
       ${mode === 'practice' ? `<div class="fd-links">
         <button class="fd-sub" data-do="fieldCourse">${layouts[(hole.index + 1) % 3].name} 코스로</button>
@@ -365,7 +365,7 @@ const FieldDuel = (() => {
     if (!past) return ''
     const prior = plan(past.player, hole, setup)
     const old = play(hole, prior, seed)
-    return `<div class="fd-card" data-private><strong>${game.life.dateInfo(past.day).md}의 나와 비교</strong>
+    return `<div class="fd-card"><strong>${game.life.dateInfo(past.day).md}의 나와 비교</strong>
       <p>같은 바람과 같은 실수로 다시 친다면</p>
       <div class="fd-row"><span>기준 샷</span><b>${status(old)}</b></div>
       <div class="fd-row"><span>지금</span><b>${status(result)}</b></div>
@@ -377,14 +377,14 @@ const FieldDuel = (() => {
     const { mode, setup, hole, target, result, book, saved, previous, official } = current
     const right = result.x > 0 ? '오른쪽' : '왼쪽'
     return `${banner()}
-      <div data-private>${map(hole, target, result)}
+      <div>${map(hole, target, result)}
         <div class="fd-outcome" role="status"><strong>${status(result)}</strong> ${label(setup.club)} · ${shots[setup.shape].name}</div>
         <p class="fd-context">핀에서 ${right} ${metres(Math.abs(result.x))} · ${metres(Math.abs(result.y))} ${result.y > 0 ? '길어요' : '짧아요'}</p>
         <p class="fd-context">캐리 ${metres(result.carry)} · 런 ${metres(result.run)}</p>
       </div>
       ${!saved ? '<p role="alert">기록을 저장하지 못했어요. 기기 저장 공간을 확인해 주세요.</p>' : ''}
       ${mode === 'playoff' ? '<button class="primary" data-do="fieldConfirm">결과 확정하고 3홀 시작</button>'
-        : `${mode === 'daily' && saved ? `<div class="fd-record" data-private>${official ? '첫 기록을 남겼어요' : '오늘 첫 샷'} · ${status(book.daily)}</div>` : ''}
+        : `${mode === 'daily' && saved ? `<div class="fd-record">${official ? '첫 기록을 남겼어요' : '오늘 첫 샷'} · ${status(book.daily)}</div>` : ''}
           ${mode === 'practice' && saved ? previous ? compare() : '<p class="fd-context">첫 샷을 기준으로 저장했어요. 다음 샷부터 성장 전과 비교할 수 있어요.</p>' : ''}
           <button class="primary" data-do="fieldRetry">${mode === 'daily' ? '같은 조건으로 다시 연습' : '한 번 더 치기'}</button>
           ${mode === 'practice' ? '<button class="fd-sub" data-do="fieldNotes">클럽 노트</button>'
@@ -398,12 +398,12 @@ const FieldDuel = (() => {
       <li><b>${label(n)} · ${club.count}회</b>
         <span>그린 ${pct(club.green / club.count)} · 평균 ${metres(club.total / club.count / 100)}</span>
       </li>`).join('')
-    panel(`<div class="fd-card" data-private>
+    panel(`<div class="fd-card">
       <strong>내 클럽 노트</strong>
       <p>이 기기에서 내 골퍼로 연습한 샷의 그린 적중률과 핀까지 평균 거리예요.</p>
       ${rows ? `<ul>${rows}</ul>` : '<p>아직 기록이 없어요. 첫 샷을 쳐 보세요.</p>'}
     </div>
-    <div class="fd-card" data-private>
+    <div class="fd-card">
       <strong>성장 비교 · ${book?.snapshot ? game.life.dateInfo(book.snapshot.day).md + ' 기준' : '첫 샷부터 자동 저장'}</strong>
       <p>기준 골퍼와 같은 클럽, 조준, 바람으로 비교해요. 새로 저장하면 이전 기준을 교체해요.</p>
       <div class="fd-row">현재 7번 비거리 <b>${metres(seven(player))}</b></div>

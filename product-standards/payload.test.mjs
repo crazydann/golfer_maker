@@ -12,6 +12,8 @@ const portfolio = require(golf ? '../assets/portfolio.js' : '../vendor/account/p
 const uid = 'demoSharedMember01'
 const userId = 'verified+member@example.test'
 const projectKey = 'test-only-' + service
+// v66: device, browser and language come from the browser; Amplitude looks up the IP.
+const agent = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'
 
 // Exercise both apps' real senders against the registry, never against a live project.
 const destinations = [['US', 'api2.amplitude.com'], ['EU', 'api.eu.amplitude.com']]
@@ -28,7 +30,7 @@ for (const [region, host, visitor] of destinations.flatMap(target =>
       hash: '#match=private-invite', search: '?code=private-code',
     }
     const env = {
-      location, navigator: { onLine: true, standalone: display === 'standalone' },
+      location, navigator: { onLine: true, standalone: display === 'standalone', userAgent: agent, language: 'ko-KR' },
       matchMedia: () => ({ matches: false }),
       localStorage: {
         getItem: key => values.get(key) ?? null,
@@ -104,6 +106,7 @@ for (const [region, host, visitor] of destinations.flatMap(target =>
       ids.add(insert_id)
       assert.deepEqual(body, { api_key: projectKey, events: [{
         event_type: name, event_id: ids.size, ...(!guest && { user_id: userId }), time, insert_id, session_id, device_id, app_version,
+        platform: 'Web', ip: '$remote', user_agent: agent, language: 'ko-KR',
         event_properties: { service, schema_version: 1, display_mode: display,
           entry_type: 'unmarked', visitor_type: visitor, identity_scope: visitor + '_app',
           ...(name === 'setting_changed' && toggle),

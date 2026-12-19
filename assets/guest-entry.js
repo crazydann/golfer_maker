@@ -5,7 +5,8 @@
 // member, an online match, an Amplitude device, an invite or a URL.
 function installGuestEntry(usage, env, load = () => import('./guest-entry-api.js')) {
   const slot = 'gm.guest-entry.v1'
-  const lifetime = 86400000
+  // Matches the 30-day guest participation in the shared sender.
+  const lifetime = 30 * 86400000
   let pending, timer, attempts = 0
   function current() {
     const view = usage.choice()

@@ -153,7 +153,9 @@ def check_publication(page):
     ghost = page.locator("#golf-share-ghost")
     ghost.wait_for()
     assert not stats.is_checked() and not ghost.is_checked()
-    assert stats.evaluate("el => !!el.closest('[data-amp-block]')")
+    # Since v66 the player's own publication choices are readable in a replay.
+    assert not stats.evaluate("el => !!el.closest('[data-amp-block], .amp-private, [data-private]')")
+    assert not ghost.evaluate("el => !!el.closest('[data-amp-block], .amp-private, [data-private]')")
     tap(page, "golfSave")
     wait_events(page, golfer_profile_published=1)
     assert not page.locator("#golfer-offer").count()

@@ -1,7 +1,7 @@
 import { cleanInteraction, pageFor, urlPlugin } from './heatmaps.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { cleanPacket, configResponse, privacyConfig } from './privacy.js'
+import { cleanPacket, configResponse, heldPolicy, privacyConfig, sameAsHeld, textHidden } from './privacy.js'
 
 const sentinel = 'UnapprovedValue948'
 const href = 'https://example.invalid/#' + sentinel
@@ -37,7 +37,9 @@ test('Light works before configuration, with partial configuration and after an 
     'input[type="email"]', 'input[type="tel"]', 'input[autocomplete~="one-time-code" i]',
     'input[name*="token" i]', 'input[id*="otp" i]', '#golfer-name', '#friend-input'])
     assert.ok(privacyConfig.maskSelector.includes(selector))
-  for (const area of ['.amp-private', '[data-private]', '#membership', '.social-cover', '.social-medallion', '#online-live',
+  // The third notice records the participation dialog itself, which shows fixed copy only.
+  assert.ok(!privacyConfig.blockSelector.some(selector => selector.includes('#consent-center') && !selector.includes(':not(')))
+  for (const area of ['.amp-private:not(#consent-center)', '[data-private]', '#membership', '.social-cover', '.social-medallion', '#online-live',
     '.friend-room', '.friend-player', '.friend-table', '.player-label', '.gate-title', '.shot-link b', 'video', 'canvas'])
     assert.ok(privacyConfig.blockSelector.includes(area))
 })
@@ -165,4 +167,62 @@ test('click and scroll packets reject unreviewed fields, arbitrary selectors and
   assert.equal(scroll.maxScrollY, 100)
   assert.ok(!('selector' in scroll || 'x' in scroll || 'title' in scroll || 'extra' in scroll))
   assert.equal(cleanInteraction(JSON.stringify({ version: 99, events: [base] }), surface), null)
+})
+
+test('a held notice recording is kept only under the policy it recorded with', () => {
+  // The project's current settings: full capture, heatmaps, local masking.
+  const project = { configs: { sessionReplay: {
+    sr_interaction_config: { batch: false, enabled: true },
+    sr_privacy_config: { maskAttributes: [], maskSelector: [], blockSelector: [], unmaskSelector: [],
+      defaultMaskLevel: 'light', urlMaskLevels: [] },
+    sr_sampling_config: { sample_rate: 1, capture_enabled: true },
+  } } }
+  // What the recorder receives: undefined settings do not survive the JSON response.
+  assert.deepEqual(JSON.parse(JSON.stringify(configResponse(heldPolicy()))), heldPolicy())
+  assert.ok(sameAsHeld(configResponse(project)) && sameAsHeld(heldPolicy()))
+  const change = (key, value) => {
+    const copy = structuredClone(project)
+    Object.assign(copy.configs.sessionReplay[key], value)
+    return sameAsHeld(configResponse(copy))
+  }
+  for (const [key, value] of [
+    ['sr_sampling_config', { capture_enabled: false }], ['sr_sampling_config', { sample_rate: 0.5 }],
+    ['sr_sampling_config', { min_session_duration_ms: 5000 }], ['sr_sampling_config', { capture_enabled_mobile: true }],
+    ['sr_interaction_config', { enabled: false }], ['sr_privacy_config', { defaultMaskLevel: 'medium' }],
+    ['sr_privacy_config', { blockSelector: ['.remote-block'] }], ['sr_privacy_config', { maskSelector: ['.remote-mask'] }],
+    ['sr_privacy_config', { maskAttributes: ['title'] }],
+  ]) assert.equal(change(key, value), false, JSON.stringify(value))
+  const targeted = structuredClone(project)
+  targeted.configs.sessionReplay.sr_targeting_config = { key: 'sr_targeting_config', variants: {} }
+  assert.equal(sameAsHeld(configResponse(targeted)), false)
+  for (const value of [null, undefined, {}, { configs: {} }]) assert.equal(sameAsHeld(value && configResponse(value)), false)
+  // Local masking still applies to a held recording.
+  assert.equal(heldPolicy().configs.sessionReplay.sr_privacy_config.defaultMaskLevel, privacyConfig.defaultMaskLevel)
+})
+
+test('Element Text is read only where a replay under the project settings shows text', () => {
+  const settings = sr_privacy_config => configResponse({ configs: { sessionReplay: { sr_privacy_config } } })
+    .configs.sessionReplay.sr_privacy_config
+  // closest() matches the listed selectors and, like a browser, throws on one it cannot read.
+  const element = (...applies) => ({
+    closest(selectors) {
+      const list = selectors.split(',')
+      if (list.some(selector => selector.includes('[['))) throw new SyntaxError('unreadable selector')
+      return list.some(selector => applies.includes(selector)) ? {} : null
+    },
+  })
+  const plain = element()
+  for (const project of [undefined, settings({}), settings({ defaultMaskLevel: 'light' }), settings({ defaultMaskLevel: 'medium' })])
+    assert.equal(textHidden(plain, project), false)
+  assert.equal(textHidden(plain, settings({ defaultMaskLevel: 'conservative' })), true)
+  for (const local of ['[data-amp-block]', '.amp-mask', 'input', 'textarea', '[contenteditable]', '[data-private]',
+    'input[type="password"]'])
+    assert.equal(textHidden(element(local), settings({})), true, local)
+  assert.equal(textHidden(element('.remote-mask'), undefined), false)
+  assert.equal(textHidden(element('.remote-mask'), settings({ maskSelector: ['.remote-mask'] })), true)
+  assert.equal(textHidden(element('.remote-block'), settings({ blockSelector: '.remote-block' })), true)
+  assert.equal(textHidden(element('.public'), settings({ maskSelector: ['.remote-mask'], blockSelector: ['.remote-block'] })), false)
+  // An unreadable project selector hides the text rather than reveal it.
+  assert.equal(textHidden(plain, settings({ maskSelector: ['a[[b'] })), true)
+  assert.equal(textHidden(null, settings({})), true)
 })

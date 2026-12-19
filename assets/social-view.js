@@ -197,8 +197,8 @@ const SocialView = (() => {
 
   function link(home = false) {
     return `<button class="${home ? 'friend-link social-shortcut' : 'social-link'}" data-do="social" data-task="${action()}">
-      ${home ? '' : icon('pair', 23)}<span><b>내 친구 <span class="social-count" data-amp-block>${countLabel()}</span></b>
-      <small data-amp-block>${linkHint()}</small></span>${icon('chevron', 18)}</button>`
+      ${home ? '' : icon('pair', 23)}<span><b>내 친구 <span class="social-count">${countLabel()}</span></b>
+      <small>${linkHint()}</small></span>${icon('chevron', 18)}</button>`
   }
   function panel(title, body, up = '') {
     show(title, `<section id="social"><div role="alert" tabindex="-1"></div>${body}</section>`, true, up)
@@ -675,13 +675,13 @@ const SocialView = (() => {
     const expanded = target.querySelector('details[open]')?.className
     target.innerHTML = (warning ? notice(warning) + retry : '') +
       (received ? '<b class="social-heading">받은 초대와 신청</b>' + received : '') +
-      (roster.length ? `<div><div class="social-heading"><span>친구 <span data-amp-block>${roster.length}명</span></span>
+      (roster.length ? `<div><div class="social-heading"><span>친구 <span>${roster.length}명</span></span>
          ${roomId ? '' : `<button class="rival-star" data-do="socialFilter" aria-pressed="${onlyPins}">
-           ${icon('star', 17)}고정만 <span data-amp-block>${pins.size}</span></button>`}
+           ${icon('star', 17)}고정만 <span>${pins.size}</span></button>`}
          <button data-do="socialRefresh">새로고침</button></div>
          ${friends.length ? listed(friends) : '<small>고정한 친구가 없어요. ‘고정만’을 다시 눌러 전체 목록을 열고 친구 카드에서 상단 고정을 선택하세요.</small>'}</div>` :
         roomId ? '<small>친구가 되면 바로 대결에 초대할 수 있어요.</small>' :
-        `<div class="social-empty"><b data-amp-block>친구 0명</b>
+        `<div class="social-empty"><b>친구 0명</b>
           <small>신청을 수락하면 이곳에서 실력을 비교하고 함께 라운드할 수 있어요.</small>
           <button class="secondary" data-do="golfBrowse">전체 골퍼 둘러보기 ${icon('arrow', 19)}</button></div>`) +
       section(sent, '보낸 신청', 'social-outgoing') + section(blocked, '차단 목록', 'social-blocked') +

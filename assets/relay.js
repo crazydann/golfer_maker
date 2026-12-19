@@ -163,7 +163,7 @@ const Relay = (() => {
       .map(({ card, i }) => `
       <button class="relay-option" data-do="relayResume" data-n="${i}" data-task="${ready(card) ? 'friends' : 'none'}">
         <b>${label(card)} · ${next(card)}</b>
-        <small data-private>${hole(card.seed, '').total}m · ${done(card) ? '결과 보기' :
+        <small>${hole(card.seed, '').total}m · ${done(card) ? '결과 보기' :
           card.status === 2 ? '공유·복사 완료 · 답장 링크로 갱신' : card.status === 1 ? '공 넘기기 또는 계속' : '내 차례'}</small>
       </button>`)
     panel('친구와 이어치기', `
@@ -253,7 +253,7 @@ const Relay = (() => {
     panel(label(active), `${recap(active)}
       <p>${hint}</p>
       ${active.mode === 1 && i === 0 ? '<small>동타면 그린 적중이 우선이고, 다음은 첫 퍼트가 짧은 팀이 이겨요.</small>' : ''}
-      <small data-private>${active.mode >= 2 ? '대여 골퍼' : '내 골퍼'} · ${names[skill]} 특기 적용</small>
+      <small>${active.mode >= 2 ? '대여 골퍼' : '내 골퍼'} · ${names[skill]} 특기 적용</small>
       ${option(0)}${option(1)}
       <small>${i === 1 ? '벙커에 빠지면 한 타를 더 써서 자동으로 탈출해요.' : i === 2 ? '홀에 들어갈 때까지 남은 퍼트는 자동 진행돼요.' : '티샷 후 링크를 보내거나 혼자서 끝까지 칠 수 있어요.'}</small>${exit}`)
   }

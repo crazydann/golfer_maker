@@ -95,7 +95,7 @@ const TrainingView = (() => {
     if (!goal || job || lost) return ''
     const target = (label, n, total) => `<span class="${n >= total ? 'met' : ''}">
       ${label}<b>${n >= total ? icon('check', 14) : n + '/'}${total}일</b></span>`
-    return `<div class="training-goal" data-private>
+    return `<div class="training-goal">
       <b>Lv.${goal.level} 승급 ${locked ? '조건' : '준비 완료'}</b>
       <div>${target('육성', year.elapsed, goal.elapsed)}
         ${target('연습', year.practice, goal.practice)}${target('실전', year.field, goal.field)}</div>
@@ -246,10 +246,10 @@ const TrainingView = (() => {
       ? `<button data-do="trainStylePick" data-n="${index}" data-day="${today}" aria-label="${name} 선택">선택</button>`
       : selected ? `<strong>${icon('check', 15)} 적용 중</strong>` : ''
     return `<section class="style-card">
-      <div><h3>${name} <small data-private>${status}</small></h3>${select}</div>
-      <b data-private>${rank ? '' : '해금 시 '}${option.effect}${rank || 1}%p</b>
+      <div><h3>${name} <small>${status}</small></h3>${select}</div>
+      <b>${rank ? '' : '해금 시 '}${option.effect}${rank || 1}%p</b>
       <p>집중 훈련 · ${skillsText}</p>
-      <div data-private>${next}</div>
+      <div>${next}</div>
     </section>`
   }
 

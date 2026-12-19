@@ -144,7 +144,7 @@ const OnlineView = (() => {
     return `${inbox ? '<button class="secondary full" data-do="onlineInvite" data-task="friends">받은 초대 보기</button>' : ''}
       ${!book.length ? '<p class="match-empty">새 경기를 만들고 친구를 초대하세요. 서로 다른 시간에 쳐도 순위가 자동으로 바뀌어요.</p>' : `
         <div class="match-filters" role="group" aria-label="경기 상태">${Object.entries(filters).map(([key, title]) =>
-          `<button data-do="onlineFilter" data-field="${key}" aria-pressed="${filter === key}">${title}<span data-private>${subset(key).length}</span></button>`).join('')}</div>
+          `<button data-do="onlineFilter" data-field="${key}" aria-pressed="${filter === key}">${title}<span>${subset(key).length}</span></button>`).join('')}</div>
         ${!navigator.onLine ? '<small class="match-warning">오프라인 · 마지막으로 저장된 상태예요.</small>' : ''}
         <div class="match-list" aria-live="polite">${visible.map(({e, info}) => row(e, info)).join('') ||
           `<p class="match-empty">${filters[filter]} 상태의 경기가 없어요.</p>`}</div>`}
@@ -301,7 +301,7 @@ const OnlineView = (() => {
       <div id="online-summary" role="status">${summary(entry)}</div>
       ${share}
       ${n < 3 ? V.teeBody(tee(entry), B.seats(entry), 'online') :
-        `<div class="friend-cover match-score" data-private data-course="${Friendly.course(entry.course)[2].id}">
+        `<div class="friend-cover match-score" data-course="${Friendly.course(entry.course)[2].id}">
           <div><small>내 기록 · 3홀 완주</small><h3>${12 + total(entry.me)}타 · ${score(total(entry.me))}</h3></div>
           <div class="match-holes">${entry.me.scores.map((n,i) =>
             `<span><small>${i + 1}H</small><b data-par="${n}">${['버디','파','보기'][n+1]}</b></span>`).join('')}</div></div>`}
@@ -337,7 +337,7 @@ const OnlineView = (() => {
         <button data-do="friendCopy">링크 복사</button>
       </div>
       <div id="friend-copy-note" role="status"></div>
-      ${entry.me.id === 1 ? '<button class="friend-remove" data-do="onlineCloseInvites" data-private>이 경기의 초대 마감</button>' : ''}
+      ${entry.me.id === 1 ? '<button class="friend-remove" data-do="onlineCloseInvites">이 경기의 초대 마감</button>' : ''}
       <button class="friend-exit" data-do="onlineRoom">경기장으로 돌아가기</button>`, entry.token)
     const field = $('friend-url')
     field.value = location.origin + location.pathname + B.fragment(entry.token, entry.course)

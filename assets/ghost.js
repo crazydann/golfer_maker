@@ -101,7 +101,7 @@ const Ghost = (() => {
   const choose = '<button class="primary" data-do="golfGhosts">상대 고르기</button>'
   function record(book) {
     const total = book.wins + book.ties + book.losses
-    return `<div class="ghost-record" data-amp-block><span>${book.wins}승　${book.ties}무　${book.losses}패</span>
+    return `<div class="ghost-record"><span>${book.wins}승　${book.ties}무　${book.losses}패</span>
       <b>${total ? '승률 ' + Math.round(book.wins * 100 / total) + '%' : '첫 도전'}</b></div>`
   }
   function hub(message = '') {
@@ -114,7 +114,7 @@ const Ghost = (() => {
       ${message ? '<p role="status">' + message + '</p>' : ''}
       <div class="tv-cover" data-quarter="${T.season(round?.day || today()).index}">
         <small>GHOST　/　18 HOLES</small>
-        <h3 data-amp-block>${round ? (n + 1) + '번 홀 ' + (round.holes.length > n ? '퍼팅' : '공략') : '기록에 도전하기'}</h3>
+        <h3>${round ? (n + 1) + '번 홀 ' + (round.holes.length > n ? '퍼팅' : '공략') : '기록에 도전하기'}</h3>
         <p>상대의 기록(고스트)과 같은 코스, 같은 바람에서 겨뤄요. 홀마다 상대 타수를 확인하세요.</p>
         ${member ? record(book) : ''}
       </div>
@@ -122,7 +122,7 @@ const Ghost = (() => {
         round ? '<button class="primary" data-do="ghostResume" data-task="friends">이어서 치기</button>' : choose}
       ${last ? `<button class="tv-row" data-do="ghostBoard">
         <span><b>지난 대결</b><small data-amp-block>나 ${sum(last.scores)}타 · 고스트 ${sum(last.card.scores)}타</small></span>
-        <strong data-amp-block>${labels[last.result]}</strong>${icon('chevron', 17)}</button>` : ''}
+        <strong>${labels[last.result]}</strong>${icon('chevron', 17)}</button>` : ''}
       <p><b>${terms}</b><br>같은 기록은 하루 첫 완주만 전적과 보상에 반영해요. 한국 자정까지는 연습으로 다시 칠 수 있어요.</p>
       ${member ? '<button class="secondary" data-do="golfPublish">내 18홀 기록 공개하기</button>' : ''}
       ${back}</section>`)
@@ -151,7 +151,7 @@ const Ghost = (() => {
     const golfer = target.daily ? '같은 대여 골퍼로' : '내 골퍼로'
     return `<p><b id="ghost-opponent" data-amp-block></b> 님의 기록에 ${golfer} 도전해요.
       홀마다 타수를 비교하고 18홀 합계로 승부를 가려요.</p>
-      <small data-amp-block>${target.ranked ? terms : '오늘 이미 도전한 기록이에요. 재도전은 전적과 보상 없이 연습으로 즐겨요.'}</small>`
+      <small>${target.ranked ? terms : '오늘 이미 도전한 기록이에요. 재도전은 전적과 보상 없이 연습으로 즐겨요.'}</small>`
   }
   function pace(target, round, reveal) {
     const mine = round.holes.filter(h => h.strokes).map(h => h.strokes)
@@ -171,7 +171,7 @@ const Ghost = (() => {
     const line = (name, row) => `<div><b>${name}</b><span>${sum(row.slice(0, 9))}</span>
       <span>${sum(row.slice(9))}</span><strong>${sum(row)}</strong></div>`
     show('기록 대결 결과', `<section class="tv" id="ghost-board">
-      <div class="tv-cover" data-quarter="${season.index}" data-amp-block>
+      <div class="tv-cover" data-quarter="${season.index}">
         <small>${season.name}　/　18 HOLES</small>
         <h3>${labels[result]} · ${reward ? '+' + money(reward) : '연습 경기'}</h3>
         ${record(book)}

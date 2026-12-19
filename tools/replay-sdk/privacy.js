@@ -17,7 +17,8 @@ export const privacyConfig = {
     '#friend-url', '#friend-input', '#social-url', '#relay-url', '#relay-input',
   ],
   blockSelector: [
-    '.amp-private', '[data-private]', '[contenteditable]', 'iframe', 'canvas', 'video', 'audio',
+    // The participation notice holds only fixed copy and the choices on it.
+    '.amp-private:not(#consent-center)', '[data-private]', '[contenteditable]', 'iframe', 'canvas', 'video', 'audio',
     'object', 'embed', 'script', 'style', 'head title',
     '#membership', '.social-cover', '.social-medallion', '.social-recap', '#toast', '.gate-title',
     '#online-live', '.online-history p', '.online-seat', '.friend-room', '.friend-player',
@@ -166,4 +167,43 @@ export function configResponse(response) {
       maskAttributes: strings(remote?.maskAttributes),
     },
   } } }
+}
+
+// The block and mask rules the recorder applies to text, the project's own
+// (as configResponse() keeps them) included. The analytics sender reads a
+// tapped control's copy only where a replay would show it. A conservative
+// project masks all text, and a selector the browser cannot read hides it too.
+const hiddenText = ['.amp-block', '[data-amp-block]', '.amp-mask', '[data-amp-mask]',
+  'input', 'textarea', 'select', '[contenteditable]',
+  ...privacyConfig.blockSelector, ...privacyConfig.maskSelector].join(',')
+export function textHidden(el, project) {
+  try {
+    if (typeof el?.closest !== 'function' || project?.defaultMaskLevel === 'conservative' ||
+        el.closest(hiddenText)) return true
+    const extra = [...project?.blockSelector || [], ...project?.maskSelector || []]
+    return extra.length > 0 && !!el.closest(extra.join(','))
+  } catch { return true }
+}
+
+// A held notice recording makes no request before participation, not even
+// for the project's replay policy. It records under this local policy, the
+// one configResponse() returns for the project's current settings.
+export function heldPolicy() {
+  return { configs: { sessionReplay: {
+    sr_sampling_config: { capture_enabled: true, sample_rate: 1 },
+    sr_interaction_config: { enabled: true, batch: false },
+    sr_privacy_config: { defaultMaskLevel: privacyConfig.defaultMaskLevel, blockSelector: [], maskSelector: [], maskAttributes: [] },
+  } } }
+}
+// Any other sampling, targeting, heatmap or masking setting would have
+// recorded differently, so the held packets are dropped and a new recording starts.
+export function sameAsHeld(safe) {
+  const config = safe?.configs?.sessionReplay
+  const sampling = config?.sr_sampling_config
+  const privacy = config?.sr_privacy_config
+  return !!sampling && Object.keys(sampling).every(key => ['capture_enabled', 'sample_rate', 'min_session_duration_ms'].includes(key)) &&
+    sampling.capture_enabled !== false && (sampling.sample_rate ?? 1) === 1 && !(sampling.min_session_duration_ms ?? 0) &&
+    !Object.keys(config.sr_targeting_config || {}).length && config.sr_interaction_config?.enabled === true &&
+    privacy?.defaultMaskLevel === privacyConfig.defaultMaskLevel &&
+    !privacy.blockSelector.length && !privacy.maskSelector.length && !privacy.maskAttributes.length
 }

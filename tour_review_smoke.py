@@ -82,7 +82,9 @@ def check(browser, large):
     page.evaluate("TourReview.dna([])")
     assert "첫 18홀" in page.locator("#tour-dna").inner_text()
     page.evaluate("TourReview.dna([cards[0]])")
-    assert page.locator("#tour-dna [data-private] .tr-award").count() == 5
+    # Since v66 the player's own DNA awards are readable in a replay.
+    assert page.locator("#tour-dna .tr-award").count() == 5
+    assert not page.locator("#tour-dna [data-private], #tour-dna .amp-private").count()
     assert "18홀" in page.locator(".tr-fine").last.inner_text()
     assert page.evaluate("popup.scrollWidth <= popup.clientWidth")
     assert original == season(page) and page.evaluate("window.cards") == cards

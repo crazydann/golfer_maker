@@ -106,7 +106,7 @@ const FriendlyView = (() => {
   }
   function link() {
     return `<button class="friend-link" data-do="friends">
-      <span><b>대결 라운지</b><small data-amp-block>${teaser()}</small></span>${icon('chevron', 18)}
+      <span><b>대결 라운지</b><small>${teaser()}</small></span>${icon('chevron', 18)}
     </button>`
   }
   function cardList(room) {
@@ -221,10 +221,10 @@ const FriendlyView = (() => {
   function plan(room) {
     const { me, id } = room
     draft = { id, focus: -1, picks: [0, 0, 0] }
-    panel('3홀 작전', `<div class="friend-cover" data-private data-course="${F.course(id)[0].id}">
+    panel('3홀 작전', `<div class="friend-cover" data-course="${F.course(id)[0].id}">
       <small>${formatLabel(me)} · 동점용 니어핀</small><h3>${playoffLabel(me.playoff)}</h3>
     </div>
-    ${me.allowance === undefined ? '' : `<small data-private>내 예상 기록은 ${12 + me.allowance / 2}타예요. 이보다 더 많이 줄인 사람이 이겨요.</small>`}
+    ${me.allowance === undefined ? '' : `<small>내 예상 기록은 ${12 + me.allowance / 2}타예요. 이보다 더 많이 줄인 사람이 이겨요.</small>`}
     <p>홀마다 공략을 고르세요. 한 홀에 집중하면 버디가 4%p 늘고 보기가 2%p 줄어요.</p>
     <div class="friend-plan" id="friend-plan"></div>
     <button class="primary" data-do="friendSubmit">3홀 확정하고 결과 보기</button>
@@ -343,7 +343,7 @@ const FriendlyView = (() => {
     return `<div id="friend-tee" data-hole="${i + 1}">
         <div class="friend-cover" data-course="${hole.id}">
           <small>${i + 1} / 3 홀 · 파${hole.par} · ${me.rules === 2 ? '대결 규정' : '이전 규정'}</small><h3>${hole.name}</h3>
-          <div data-private>${g.activities[hole.id].stat} ${me.stats[hole.id]}</div>
+          <div>${g.activities[hole.id].stat} ${me.stats[hole.id]}</div>
         </div>
         <div class="friend-context" data-private>${teeStatus(room, players)}</div>
         <p>${hole.text}</p>
@@ -491,7 +491,7 @@ const FriendlyView = (() => {
       : host ? '친구의 새 결과가 오면 링크를 열어 추가하세요. 최신 순위표는 직접 공유해 주세요.'
       : '같이 보려면 결과 링크를 친구에게 보내세요. 점수는 자동으로 전송되지 않아요.'
     panel('친구 대결', `<div id="friend-board">
-      <div class="friend-cover" data-private data-course="${F.course(id)[2].id}">
+      <div class="friend-cover" data-course="${F.course(id)[2].id}">
         <small>3홀 완주 · 마지막 홀 ${result(me.scores[2])}</small><h3>${headline}</h3>
       </div>
       ${standings(players, me, id, players.length === 2 ? turnCard(me, room.others[0]) : '')}

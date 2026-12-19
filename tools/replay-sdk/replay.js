@@ -2,16 +2,20 @@
 // being attached to a different user on a shared browser.
 import { ScreenReplay } from './recorder.js'
 import { cleanInteraction, pageFor } from './heatmaps.js'
-import { cleanPacket, configResponse, layouts, privacyConfig } from './privacy.js'
+import { cleanPacket, configResponse, heldPolicy, layouts, privacyConfig, sameAsHeld, textHidden } from './privacy.js'
 
 const property = '[Amplitude] Session Replay ID'
 const network = { credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error', cache: 'no-store' }
 let current
+// The project's masking settings as last read on this page. Until one is
+// read, the recorder's local rules apply.
+let projectPrivacy
 
-function stop() {
+// match: stop only the recording of that device and session, if current.
+function stop(match) {
   const run = current
+  if (!run || (match && (run.deviceId !== match.deviceId || run.sessionId !== match.sessionId))) return
   current = null
-  if (!run) return
   run.controller.abort()
   try { run.sdk.shutdown() } catch { /* Pending init might not have a recorder yet. */ }
   try {
@@ -27,7 +31,56 @@ function properties() {
   return run.id ? { [property]: run.id } : {}
 }
 
-async function start({ projectKey, deviceId, sessionId, allowed, screen, snapshotSent }) {
+// Participation continues a first-visit notice's session. Its recording,
+// held in memory so far, goes on under the session's own conditions.
+// { policy }: the project's policy differs, so the caller starts a new
+// recording under the policy just read, or reads it again if there is none.
+async function adopt(run, scope) {
+  Object.assign(run.scope, scope)
+  const ready = await run.ready
+  if (!ready || current !== run || !run.live()) {
+    if (current === run) stop()
+    return false
+  }
+  let policy
+  try { policy = await run.policy() } catch { /* Unreadable policy: record anew. */ }
+  if (current !== run || !run.live()) {
+    if (current === run) stop()
+    return false
+  }
+  if (!sameAsHeld(policy)) {
+    stop()
+    return { policy }
+  }
+  const queue = run.held || []
+  run.held = null
+  for (const item of queue) {
+    if (current !== run || !run.live()) return false
+    let response
+    try { response = await run.upload(item.url, item.headers, item.clean, false) } catch { /* Lost packet. */ }
+    if (response?.ok && item.snapshot && !run.sent && current === run && run.live()) {
+      run.sent = true
+      try { run.scope.snapshotSent?.() } catch { /* Observability must not trigger a second upload. */ }
+    }
+  }
+  if (current !== run || !run.live()) return false
+  // The SDK still buffers the notice's latest changes until a later change
+  // or the page hides. Send them with the joining, as it does on blur.
+  try { run.sdk.sendEvents?.(run.sessionId) } catch { /* The next change sends them. */ }
+  return true
+}
+
+// hold: record in memory only. Nothing is uploaded until a session adopts
+// this recording, and stopping it discards everything held.
+async function start({ projectKey, deviceId, sessionId, allowed, screen, snapshotSent, hold = false }) {
+  const prior = current
+  let known
+  if (!hold && prior?.held && prior.deviceId === deviceId && prior.sessionId === sessionId &&
+      !prior.controller.signal.aborted) {
+    const adopted = await adopt(prior, { allowed, screen, snapshotSent })
+    if (typeof adopted === 'boolean') return adopted
+    known = adopted.policy
+  }
   stop()
   const controller = new AbortController()
   const { signal } = controller
@@ -35,12 +88,14 @@ async function start({ projectKey, deviceId, sessionId, allowed, screen, snapsho
   const keyPrefix = projectKey.slice(0, 10)
   const startKey = 'AMP_SR_START_' + keyPrefix + '_' + sessionId
   const configKey = 'AMP_remote_config_' + keyPrefix
+  const scope = { allowed, screen, snapshotSent }
   function live() {
-    try { return !signal.aborted && navigator.onLine && !window.opener && allowed() === true }
+    try { return !signal.aborted && navigator.onLine && !window.opener && scope.allowed() === true }
     catch { return false }
   }
   if (!live()) return false
-  const run = current = { controller, live, sdk, startKey, configKey }
+  const run = current = { controller, live, sdk, startKey, configKey, deviceId, sessionId, scope,
+    held: hold ? [] : null, heldBytes: 0 }
   let layout
 
   const expected = 'https://sr-client-cfg.amplitude.com/config/' + encodeURIComponent(projectKey) + '?config_group=browser'
@@ -56,6 +111,11 @@ async function start({ projectKey, deviceId, sessionId, allowed, screen, snapsho
       initial = null
       return response
     }
+    // Until participation adopts it, a held recording stays offline.
+    if (run.held) return new Response(JSON.stringify(heldPolicy()), { headers: { 'Content-Type': 'application/json' } })
+    return remotePolicy(url, headers, timeout)
+  }
+  async function remotePolicy(url, headers, timeout) {
     const request = new AbortController()
     const abort = () => request.abort()
     const deadline = setTimeout(abort, 6000)
@@ -70,6 +130,7 @@ async function start({ projectKey, deviceId, sessionId, allowed, screen, snapsho
       ])
       if (!response.ok) return response
       const safe = configResponse(await response.json())
+      if (safe) projectPrivacy = safe.configs.sessionReplay.sr_privacy_config
       if (!safe || !live()) return new Response(null, { status: 403 })
       layout.heatmaps = safe.configs.sessionReplay.sr_interaction_config?.enabled === true
       return new Response(JSON.stringify(safe), { headers: { 'Content-Type': 'application/json' } })
@@ -84,9 +145,14 @@ async function start({ projectKey, deviceId, sessionId, allowed, screen, snapsho
     new URLSearchParams({ device_id: deviceId, session_id: sessionId, type })
   const interactions = endpoint('interaction')
   const recordings = endpoint('replay')
-  sdk.scope = { deviceId, sessionId, screen, live, sendScroll: request => handleSendEvents(request, true) }
+  sdk.scope = { deviceId, sessionId, screen: () => scope.screen?.(), live, sendScroll: request => handleSendEvents(request, true) }
 
-  window.addEventListener('pagehide', () => sdk.leavePage?.(), { signal })
+  window.addEventListener('pagehide', () => {
+    // A notice left undecided keeps nothing: drop the recording and the SDK's
+    // start and policy entries before the page goes.
+    if (run.held) stop(run)
+    else sdk.leavePage?.()
+  }, { signal })
 
   async function handleSendEvents({ url, headers, body, keepalive }, scroll = false) {
     const interaction = url === interactions
@@ -94,39 +160,72 @@ async function start({ projectKey, deviceId, sessionId, allowed, screen, snapsho
     // The default document-wide scroll beacon must never mix multiple views.
     if (interaction && (!layout.heatmaps || !run.id || !sdk.recordCancelCallback ||
         sdk.getSendDecision(sessionId) !== 'send')) return new Response(null, { status: 204 })
+    // A held notice recording has no heatmap: its taps belong to no screen.
+    if (run.held && (interaction || scroll)) return new Response(null, { status: 204 })
     const packet = {}
     const clean = interaction ? cleanInteraction(body, layout, scroll) : cleanPacket(body, layout, packet)
     if (!clean) return new Response(null, { status: 204 })
     const safeHeaders = new Headers(headers)
     safeHeaders.delete('X-Client-Url')
+    if (run.held) {
+      // Before participation nothing leaves the page. Keep the cleaned packet
+      // in memory, within a bound, and report it as accepted to the SDK.
+      run.heldBytes += clean.length
+      if (run.heldBytes > 4 * 1024 * 1024) {
+        stop()
+        return new Response(null, { status: 403 })
+      }
+      run.held.push({ url, headers: safeHeaders, clean, snapshot: !!packet.snapshot })
+      return new Response(null, { status: 200 })
+    }
     if (layout.heatmaps && !scroll) {
-      const pages = interaction ? new Set(JSON.parse(clean).events.map(e => e.pageUrl)) : new Set([pageFor(screen())])
+      const pages = interaction ? new Set(JSON.parse(clean).events.map(e => e.pageUrl)) : new Set([pageFor(scope.screen?.())])
       const [page] = pages
       if (pages.size === 1 && page !== 'about:blank') safeHeaders.set('X-Client-Url', page)
     }
     // Restoring the public stylesheet can take a previously small snapshot
     // over the browser's keepalive limit. Check the final payload size.
     if (keepalive && new Blob([clean]).size > 60 * 1024) keepalive = false
-    let payload = clean
-    if (clean.length > 4096 && !keepalive && typeof CompressionStream === 'function') {
-      const compressed = new Blob([clean]).stream().pipeThrough(new CompressionStream('gzip'))
-      payload = await new Response(compressed).arrayBuffer()
-      safeHeaders.set('Content-Encoding', 'gzip')
-    }
-    if (!live()) return new Response(null, { status: 403 })
-    const response = await fetch(url, { ...network, signal, method: 'POST', headers: safeHeaders, body: payload, keepalive })
+    const response = await upload(url, safeHeaders, clean, keepalive)
     // The receiver accepted a full snapshot, not just a scroll or a mutation.
     // A late response may never attach to a subsequent visitor or recorder.
     if (response.ok && packet.snapshot && !run.sent && run === current && live()) {
       run.sent = true
-      try { snapshotSent?.() } catch { /* Observability must not trigger a second upload. */ }
+      try { scope.snapshotSent?.() } catch { /* Observability must not trigger a second upload. */ }
     }
     return response
   }
+  async function upload(url, headers, clean, keepalive) {
+    let payload = clean
+    if (clean.length > 4096 && !keepalive && typeof CompressionStream === 'function') {
+      const compressed = new Blob([clean]).stream().pipeThrough(new CompressionStream('gzip'))
+      payload = await new Response(compressed).arrayBuffer()
+      headers.set('Content-Encoding', 'gzip')
+    }
+    if (!live()) return new Response(null, { status: 403 })
+    return fetch(url, { ...network, signal, method: 'POST', headers, body: payload, keepalive })
+  }
+  run.upload = upload
+  run.policy = async () => {
+    const response = await remotePolicy(expected, { Accept: '*/*' })
+    return response.ok ? response.json() : null
+  }
 
+  run.ready = (async () => {
   try {
+    if (hold) {
+      layout ??= layouts()
+      layout.heatmaps = true
+      initial = new Response(JSON.stringify(heldPolicy()), { headers: { 'Content-Type': 'application/json' } })
+    } else if (known?.configs?.sessionReplay) {
+      // The policy the project returned a moment ago, when the notice's
+      // recording could not continue. Already checked; not read twice.
+      layout ??= layouts()
+      layout.heatmaps = known.configs.sessionReplay.sr_interaction_config?.enabled === true
+      initial = new Response(JSON.stringify(known), { headers: { 'Content-Type': 'application/json' } })
+    }
     // Do not fall back to a cached, less restrictive configuration.
-    for (let attempt = 0; attempt < 2 && live(); attempt++) {
+    for (let attempt = 0; attempt < 2 && live() && !initial; attempt++) {
       try {
         initial = await handleFetchConfig({ url: expected, headers: { Accept: '*/*' } })
         // A denied, invalid or rate-limited policy must not be retried here.
@@ -164,10 +263,15 @@ async function start({ projectKey, deviceId, sessionId, allowed, screen, snapsho
     try { sdk.shutdown() } catch { /* Already stopped during initialization. */ }
   }
   return false
+  })()
+  return run.ready
 }
 
 function syncPage() {
   try { current?.sdk.syncPage?.() } catch { /* Optional telemetry cannot interrupt routing. */ }
 }
 
-window.ProductReplay = Object.freeze({ start, stop, properties, syncPage })
+// Text a replay of this page would hide, under the project's last-read settings.
+const hidden = el => textHidden(el, projectPrivacy)
+
+window.ProductReplay = Object.freeze({ start, stop, properties, syncPage, hidden })

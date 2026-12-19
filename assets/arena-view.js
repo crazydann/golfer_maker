@@ -62,7 +62,7 @@ const ArenaView = (() => {
     const end = closed(r) ? deadline(r.ends) : remaining(r.ends)
     return `<button class="ar-row" data-do="arenaDetail" data-field="${esc(r.id)}" data-task="${task(next(r))}" ${blocked ? 'disabled' : ''}>
       <span class="ar-line"><b data-amp-block>${title(r)}</b><strong class="ar-tag" data-amp-block>${blocked ? '재참가 대기' : status(r)}</strong></span>
-      <span class="ar-line"><small data-amp-block>${blocked ? '공개 대결' : plan(r)}</small><small>${end}</small></span>
+      <span class="ar-line"><small>${blocked ? '공개 대결' : plan(r)}</small><small>${end}</small></span>
     </button>`
   }
   function summary(w, d, l) {
@@ -70,7 +70,7 @@ const ArenaView = (() => {
     const rate = total ? Number((100 * w / total).toFixed(1)) + '%' : '—'
     return `<div class="ar-cover">
       <small>전체 1대1 승률</small>
-      <div class="ar-line" data-amp-block>
+      <div class="ar-line">
         <strong>${rate}</strong><b>${w}승　${d}무　${l}패</b>
       </div>
       <p>${total ? '완료한 대결 기준 · 무승부 포함' : '첫 대결을 마치면 전적이 쌓여요.'}</p>
@@ -84,21 +84,21 @@ const ArenaView = (() => {
     const unavailable = !week && !rows.length && notice
     const goBack = `<button class="friend-exit" data-do="friends" data-task="none" aria-label="친구 대결로 돌아가기">${icon('left', 22)}</button>`
     show('18홀 대결', `<section class="arena" id="arena-hub" aria-busy="${!!loading}">
-      ${notice ? `<p class="ar-note" role="status" data-amp-block>${esc(notice)}</p>` : ''}
+      ${notice ? `<p class="ar-note" role="status">${esc(notice)}</p>` : ''}
       ${loading ? '<p role="status">초대와 경기 기록을 확인하고 있어요…</p>' : `
         ${unavailable ? '<button class="primary" data-do="tourHub">무료 18홀 치기</button>' : summary(wins, ties, losses)}
-        <div class="ar-line"><b class="ar-balance" data-amp-block>${icon('coin', 19)}${money(balance)}</b>
+        <div class="ar-line"><b class="ar-balance">${icon('coin', 19)}${money(balance)}</b>
           <button class="ar-refresh" data-do="arenaHub">${icon('reset', 17)}${unavailable ? '다시 연결하기' : '새로고침'}</button></div>
         ${group('내 경기와 초대', active)}
         ${!unavailable ? `<div class="ar-options">
           <button class="primary" data-do="arenaPublic" ${cooldown > 0 ? 'disabled' : ''}>공개 대결 열기</button>
           <button class="secondary" data-do="social">친구 선택</button>
         </div>
-        ${cooldown > 0 ? `<p class="ar-note" role="status" data-amp-block>최근 공개 대결을 여러 번 마치지 못했어요. ${cooldown}분 뒤 새로고침하면 다시 참가할 수 있어요. 친구 대결과 주간 대회는 지금도 할 수 있어요.</p>`
+        ${cooldown > 0 ? `<p class="ar-note" role="status">최근 공개 대결을 여러 번 마치지 못했어요. ${cooldown}분 뒤 새로고침하면 다시 참가할 수 있어요. 친구 대결과 주간 대회는 지금도 할 수 있어요.</p>`
           : '<p>같은 코스와 바람, 48시간 안에 따로 쳐요. 한 경기당 3 G로 횟수 제한 없이 도전할 수 있어요.</p>'}` : ''}
         ${week ? `<button class="ar-week" data-do="arenaWeekly" data-field="${esc(week.id || '')}" data-task="${task(next(week))}">
-          <span class="ar-line"><b>주간 클럽 오픈</b><strong class="ar-tag" data-amp-block>${week.status === 'available' ? '참가비 10 G' : status(week)}</strong></span>
-          <span class="ar-line"><small data-amp-block>${plan(week)}</small><small>${remaining(week.ends)}</small></span>
+          <span class="ar-line"><b>주간 클럽 오픈</b><strong class="ar-tag">${week.status === 'available' ? '참가비 10 G' : status(week)}</strong></span>
+          <span class="ar-line"><small>${plan(week)}</small><small>${remaining(week.ends)}</small></span>
         </button>` : ''}
         ${group('모집 중인 공개 경기', rows.filter(r => r.status === 'open'))}
         ${group('지난 경기', rows.filter(closed))}
@@ -153,7 +153,7 @@ const ArenaView = (() => {
         <div class="ar-trio">${['승리', '무승부', '패배'].map((s, i) =>
           `<div><small>${s}</small><b>${['+3', '±0', '−3'][i]} G</b></div>`).join('')}</div>
         <p>참가할 때 3 G를 먼저 빼요. 둘 다 마치면 승리 6 G, 무승부 3 G, 패배 0 G를 받아요.</p></div>`}
-      <div class="ar-line"><b>참가비 ${money(fee)}</b><span data-amp-block>${allowed ? money(balance) + ' → ' + money(balance - fee) : '보유 ' + money(balance)}</span></div>
+      <div class="ar-line"><b>참가비 ${money(fee)}</b><span>${allowed ? money(balance) + ' → ' + money(balance - fee) : '보유 ' + money(balance)}</span></div>
       <p>${cup ? '매주 한 번 참가할 수 있어요. 미완주 시 참가비를 돌려드려요.' : '둘 다 완주해야 서로의 공략과 점수가 공개돼요. 한 명이라도 마치지 못하면 전적에서 빼고 참가비를 돌려드려요.'} 이 기기에서 이어 치세요.</p>
       ${kind === 'public' ? '<p>상대가 정해진 공개 경기에서 최근 7일간 두 번째 미완주부터 30분씩 재참가 대기가 늘어요. 최대 2시간이에요.</p>' : ''}
       ${direct ? '<p>같은 골퍼에게는 24시간에 한 번 신청할 수 있어요. 수락을 기다리는 동안에는 다시 보낼 수 없어요.</p>' : ''}
@@ -182,7 +182,7 @@ const ArenaView = (() => {
     const nearest = me < 0 ? [] : list.slice(Math.max(0, me - 2), me + 3)
     const finish = closed(r)
     return `<div class="ar-sheet">
-      <div class="ar-line"><h3>${finish ? '최종 순위' : '대회 현황'}</h3><small data-amp-block>완주 ${r.finished || 0} / 참가 ${r.players || 0}명</small></div>
+      <div class="ar-line"><h3>${finish ? '최종 순위' : '대회 현황'}</h3><small>완주 ${r.finished || 0} / 참가 ${r.players || 0}명</small></div>
       ${!list.length ? `<p>${finish ? '순위를 매길 완주 기록이 없어요.' : '마감되거나 20명이 모두 완주하면 참가자에게 순위를 공개해요.'}</p>` :
         me < 0 ? board(list) : `${board(nearest, list[me].score)}
         <details><summary data-do="arenaRanks">전체 순위와 수령액 ${icon('down', 18)}</summary>${board(list)}</details>`}
@@ -203,11 +203,11 @@ const ArenaView = (() => {
         <h3 data-amp-block>${headline}</h3>
         ${!closed(r) ? `<p>${deadline(r.ends)} 마감 · 한국 시간</p>` : ''}
       </div>
-      ${done && r.reward != null ? `<div class="ar-line" data-amp-block><span>${plan(r)}</span>
+      ${done && r.reward != null ? `<div class="ar-line"><span>${plan(r)}</span>
         <b>참가비 차감 후 ${signed(r.reward - ArenaBook.fee(r.id))} G</b></div>` : ''}
-      ${done && cup && r.awards?.length ? `<div class="ar-awards" data-amp-block>
+      ${done && cup && r.awards?.length ? `<div class="ar-awards">
         ${r.awards.map(a => `<span>${icon('medal', 19)}${esc(a)}</span>`).join('')}</div>` : ''}
-      ${!closed(r) && activity ? `<div data-amp-block><div class="ar-line"><b>내 기록</b><span>${r.holes} / 18홀 ${mine}</span></div>
+      ${!closed(r) && activity ? `<div><div class="ar-line"><b>내 기록</b><span>${r.holes} / 18홀 ${mine}</span></div>
         <progress value="${r.holes}" max="18" aria-label="내 18홀 진행률"></progress></div>` : ''}
       ${r.status === 'waiting' ? '<p>상대가 참가하기 전에 먼저 쳐도 돼요. 기다리는 동안에는 취소할 수 있어요.</p>' : ''}
       ${r.status === 'restore' ? '<p>참가한 기기에서 기존 선수의 저장 기록을 확인해 주세요. 기록이 남아 있지 않으면 이 경기를 이어 칠 수 없어요. 참가비는 다시 차감하지 않아요.</p>' : ''}
@@ -220,7 +220,7 @@ const ArenaView = (() => {
       ${['invited', 'open'].includes(r.status) ? `<button class="primary" data-do="arenaJoin" ${field}>참가 조건 보기 · 3 G</button>` : ''}
       ${r.status === 'invited' ? `<button class="secondary" data-do="arenaDecline" ${field}>초대 거절</button>` : ''}
       ${done && mine ? `<button class="primary" data-do="arenaReview" ${field}>홀별 점수와 샷 복기</button>` : ''}
-      ${done && r.kind === 'friend' && r.uid && SocialView.relationsReady() && !SocialView.blocked(r.uid) ? `<button class="secondary" data-do="${SocialView.connection(r.uid) === 'accepted' ? 'arenaFriend' : 'golfPlayer'}" data-field="${esc(r.uid)}" data-amp-block>다시 도전</button>` : ''}
+      ${done && r.kind === 'friend' && r.uid && SocialView.relationsReady() && !SocialView.blocked(r.uid) ? `<button class="secondary" data-do="${SocialView.connection(r.uid) === 'accepted' ? 'arenaFriend' : 'golfPlayer'}" data-field="${esc(r.uid)}">다시 도전</button>` : ''}
       ${cup ? standings(r) + prizes() : ''}
     </section>`, true, returning())
   }

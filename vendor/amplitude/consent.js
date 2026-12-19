@@ -75,7 +75,7 @@ window.ConsentCenter = (() => {
       get('back').onclick = () => {
         const latest = usage.choice()
         if (latest) render(latest)
-        if (latest?.pending && latest.guest) usage.notice?.start(el)
+        if (latest?.pending) usage.notice?.start(el)
       }
       focusTitle()
     }
@@ -88,7 +88,7 @@ window.ConsentCenter = (() => {
       el.setAttribute('closedby', fresh ? 'none' : 'closerequest')
       const expiry = guest && view.expiresAt ? new Date(view.expiresAt).toLocaleString('ko-KR', {
         month:'numeric', day:'numeric', hour:'numeric', minute:'2-digit',
-      }) + '까지' : '최대 24시간'
+      }) + '까지' : '최대 30일'
       const receipt = !fresh && !guest && view.time ? `<p class="cc-state">${new Date(view.time).toLocaleDateString('ko-KR')} 참여 · ${view.cloud ? '계정 동기화됨' : '이 기기에 적용 · 계정 동기화 대기'}</p>` : ''
       el.innerHTML = `<div class="cc-wrap">
         <div class="cc-top">
@@ -97,7 +97,9 @@ window.ConsentCenter = (() => {
         </div>
         <h2 id="cc-title" tabindex="-1" autofocus>${fresh ? '시범 서비스 테스트 참여' : '시범 서비스 참여 설정'}</h2>
         <p id="cc-intro">${fresh ? 'Amplitude 기능을 체험하는 가상 서비스입니다. 실제 이용 행동과 가상 광고에 대한 반응을 분석해요. 모든 항목에 동의해야 참여할 수 있어요.' : '아래 항목에 동의해 이 앱의 테스트에 참여 중이에요. 철회하면 이 앱의 이용과 새 정보 전송이 중단돼요.'}${guest ? '' : ' <b>인증된 로그인 이메일을 Amplitude 사용자 ID로 그대로 보내요.</b>'}</p>
-        ${guest && fresh ? '<p class="cc-state" data-consent="anonymous">결정하기 전에는 이 안내에서 고른 항목과 참여 여부만 저장하지 않는 임시 번호로 익명 집계해요. 참여 후 기록과 연결하지 않아요.</p>' : ''}
+        ${!fresh ? '' : view.notice === 'anonymous'
+          ? '<p class="cc-state" data-consent="anonymous">결정하기 전에도 이 안내에서 고른 항목과 참여 여부를 저장하지 않는 임시 번호로 보내요. 참여하면 같은 번호로 이 화면부터 이어서 기록하고, 참여하지 않으면 번호를 버려요.</p>'
+          : '<p class="cc-state" data-consent="deferred">이 안내에서 고른 항목과 참여 여부는 참여할 때만 함께 보내요. 참여하지 않으면 보내지 않아요.</p>'}
         ${guest && here === 'golf' && fresh ? '<p class="cc-state">참여하면 가입 전에도 전체 골퍼에 익명 방문 1건이 표시돼요. 목록에는 방문일만 보이고 회원은 등록 시각도 조회할 수 있어요. 임시 계정과 방문 기록은 Firebase에 최대 1년 보관해요.</p>' : ''}
         ${receipt}
         ${fresh ? '' : deletionRequest()}
@@ -112,8 +114,10 @@ window.ConsentCenter = (() => {
             <label><input type="checkbox" data-consent="terms">이용약관 동의</label>
             ${anchor('terms','약관 보기')}
           </div>
-          ${check('stats','이용 통계 및 행동 분석','버튼·화면 이동·스크롤과 화면 속도·오류 같은 자동 신호도 분석해요. 입력한 글과 화면 글자는 보내지 않아요. 동의 후 이 안내를 거쳐 시작한 경우를 구분해요.', anchor('privacy','처리방침'))}
-          ${check('replay','세션 리플레이','일반 안내 문구와 터치 흐름을 재현해요. 직접 입력한 글과 민감한 정보는 가려요.')}
+          ${check('stats','이용 통계 및 행동 분석','버튼·화면 이동·스크롤, 공개 버튼의 글자, 화면 속도·오류를 분석해요. 기기·브라우저·언어와 접속 IP로 추정한 대략적 위치도 보내요. 직접 입력한 글은 보내지 않아요.', anchor('privacy','처리방침'))}
+          ${check('replay','세션 리플레이',(view.notice === 'anonymous' ? '이 안내 화면부터 ' : '참여한 뒤부터 ') + (here === 'golf'
+            ? '게임 화면, 내 선수와 기록, 터치 흐름을 재현해요. 직접 입력한 글, 계정 정보와 다른 사람의 이름·기록은 가려요.'
+            : '오늘 루틴·운동 일정·바로 투어 화면과 터치 흐름을 재현해요. 직접 입력한 글, 계정 정보, 성별, 체크 결과와 운동 기록, 카메라와 운동 진행 화면은 가려요.'))}
           ${check('engage','실험·가이드·설문','화면 실험, 안내에 대한 반응과 설문 응답을 분석해요.')}
           ${check('marketing','가상 광고·팝업 반응 테스트','열기·닫기와 버튼 선택을 분석해요. 실제 구매나 마케팅 수신 신청은 없어요.', anchor('marketing','상세 보기'))}
           ${check('link','서비스 간 이용 분석', guest
@@ -121,14 +125,15 @@ window.ConsentCenter = (() => {
             : '관련 서비스에도 따로 동의하면 Amplitude Portfolio에서 같은 이메일로 이미 보관 중인 활동까지 연결해 볼 수 있어요.')}
           <section class="cc-transfer">
             <strong>미국 Amplitude, Inc.에 전송</strong>
-            <p>${guest ? '동의 후 이용 중에 임시 ID, 화면 이동과 활동 결과를 암호화해 보내요.'
-              : '동의 후 인증된 로그인 이메일(사용자 ID)과 활동 기록을 암호화해 보내요. 열람 권한이 있는 담당자는 사용자 프로필에서 이메일로 이용 내역과 리플레이를 볼 수 있어요.'}</p>
+            <p>${guest ? '동의하면 이 브라우저에 저장한 임시 기기 ID로 이용 기록, 기기·브라우저 정보와 접속 IP를 암호화해 보내요.'
+              : '동의 후 인증된 로그인 이메일(사용자 ID)과 활동 기록, 기기·브라우저 정보와 접속 IP를 암호화해 보내요. 열람 권한이 있는 담당자는 사용자 프로필에서 이메일로 이용 내역과 리플레이를 볼 수 있어요.'}</p>
             ${guest ? '' : '<p>광고 이메일은 보내지 않아요.</p>'}
             ${fresh ? '<p>철회하면 새 전송은 멈춰요. 이미 보낸 기록은 자동으로 삭제되지 않아요.</p>' : ''}
             <p data-duration>이용 통계 최대 1년 · 리플레이 최대 30일</p>
             <details><summary>전송 항목과 철회 방법</summary>
-              <p>앱, 회원 여부와 서비스 연결 여부, 실행 방식(문자 링크 구분 포함), 기기·세션 ID, 시각, 화면과 버튼, 훈련·운동의 진행과 결과를 보내요. 누른 요소의 구조와 위치, 스크롤 범위, 화면 속도와 응답 오류도 자동으로 보내요. 서버에 접속 IP와 브라우저 정보가 전달될 수 있어요.</p>
-              <p>${guest ? '비회원의 동의는 같은 브라우저에서 최대 24시간 적용돼요. 로그인하면 비회원 공유가 끝나요.' : '참여 동의는 현재 계정에 적용돼요.'} 이미 보낸 기록의 보관 기간은 별개예요.</p>
+              <p>앱, 회원 여부와 서비스 연결 여부, 실행 방식(문자 링크 구분 포함), 기기·세션 ID, 시각, 이 안내에서의 선택, 화면과 버튼(공개 버튼의 글자 포함), 훈련·운동의 진행과 결과를 보내요. 누른 요소의 구조와 위치, 스크롤 범위, 화면 속도와 응답 오류도 자동으로 보내요.</p>
+              <p>기기 종류·운영체제·브라우저·언어를 보내요. Amplitude는 접속 IP로 국가·지역·도시를 추정하고 IP를 함께 보관해요. 보내지 못한 기록은 이 기기에 최대 7일 두었다가 참여가 유효할 때 다시 보내요.</p>
+              <p>${guest ? '비회원의 동의는 같은 브라우저에서 최대 30일 적용돼요. 로그인하면 비회원 공유가 끝나요.' : '참여 동의는 현재 계정에 적용돼요.'} 이미 보낸 기록의 보관 기간은 별개예요.</p>
               <p>설정에서 언제든 이 앱의 참여를 철회할 수 있어요. 이전 문의는 privacy@amplitude.com으로 보내 주세요.</p>
               ${anchor('transfer','국외 이전 약관과 문의처')}
             </details>
@@ -150,8 +155,9 @@ window.ConsentCenter = (() => {
         warning.textContent = '저장하지 못했어요. 계정과 저장 공간을 확인한 뒤 다시 시도해 주세요.'
       }
       get('decline').onclick = () => {
-        // Count a first-visit decision before storing it. Nothing afterwards.
-        if (fresh && guest) usage.notice?.decide('declined')
+        // Record the decision before storing it. The sender sends it now,
+        // keeps it until participation starts or drops it with a refusal.
+        if (fresh) usage.notice?.decide('declined')
         const saved = view.save({ golf:view.golf, baro:view.baro, [here]:0, link:false }, false)
         if (!saved && !pending(usage)) return error()
         pause(!fresh, saved)
@@ -177,13 +183,13 @@ window.ConsentCenter = (() => {
         if (event.target === all) for (const box of purposes) box.checked = all.checked
         paint()
         const box = event.target
-        if (guest && box?.type === 'checkbox') usage.notice?.choice(box.dataset.choice || box.dataset.consent, box.checked)
+        if (box?.type === 'checkbox') usage.notice?.choice(box.dataset.choice || box.dataset.consent, box.checked)
       }
       // A tap on the inactive accept button shows which step is missing.
       // Only the number of unchecked items is counted, never which ones.
       el.querySelector('.cc-pair').addEventListener('pointerdown', event => {
         const r = accept.getBoundingClientRect()
-        if (!guest || saving || !accept.disabled || !event.isTrusted || event.clientX < r.left || event.clientX > r.right ||
+        if (saving || !accept.disabled || !event.isTrusted || event.clientX < r.left || event.clientX > r.right ||
             event.clientY < r.top || event.clientY > r.bottom) return
         usage.notice?.blocked([...purposes, get('age'), get('overseas')].filter(box => !box.checked).length)
       }, true)
@@ -196,7 +202,7 @@ window.ConsentCenter = (() => {
         saving = false
         paint()
         if (!complete()) return
-        if (guest) usage.notice?.decide('accepted')
+        usage.notice?.decide('accepted')
         if (view.save({ golf:view.golf, baro:view.baro, [here]:15, link:!!view[peer] }, true)) {
           el.close()
           if (guest && here === 'golf') usage.startGuestEntry?.()
@@ -215,8 +221,9 @@ window.ConsentCenter = (() => {
     render(initial)
     document.body.append(el)
     el.showModal()
-    // Anonymous notice measurement applies to a guest's first decision only.
-    if (initial.pending && initial.guest) usage.notice?.start(el)
+    // The sender measures a first decision anonymously, or keeps it in memory
+    // until participation starts, or not at all, depending on the visitor.
+    if (initial.pending) usage.notice?.start(el)
   }
   return { open, pending, decline, links }
 })()

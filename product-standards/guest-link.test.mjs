@@ -4,6 +4,8 @@ import { createRequire } from 'node:module'
 import test from 'node:test'
 import { setImmediate as settle } from 'node:timers/promises'
 
+// Guest participation lasts 30 days per app from the third notice.
+const life = 30 * 86400000
 const require = createRequire(import.meta.url)
 const { create } = require('../vendor/amplitude/client.js')
 const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8')
@@ -80,6 +82,8 @@ function browser(t, data = new Map()) {
       addEventListener: target.addEventListener.bind(target),
       dispatchEvent: target.dispatchEvent.bind(target), Event,
       setTimeout(fn, delay) {
+        // Browsers run a longer delay at once, as if it were 0.
+        assert.ok(!(delay > 2 ** 31 - 1), 'Timer delay ' + delay + ' overflows in browsers')
         const timer = { fn, at: Date.now() + delay }
         timers.add(timer)
         return timer
@@ -221,9 +225,9 @@ for (const [first, second] of [['golf', 'baro'], ['baro', 'golf']]) {
     const b = browser(t), a = b.open(first), peer = b.open(second)
     b.tick()
     assert.equal(a.client.choice().save({ ...off, [first]: 15 }, true), true)
-    const firstEnd = now + 86400000
+    const firstEnd = now + life
     now += 3600000
-    const secondEnd = now + 86400000
+    const secondEnd = now + life
     assert.equal(peer.client.choice().save(linked, true), true)
     b.flush()
     assert.equal(a.client.choice().expiresAt, firstEnd)
@@ -241,6 +245,36 @@ for (const [first, second] of [['golf', 'baro'], ['baro', 'golf']]) {
     now = secondEnd
     b.tick()
     assert.equal(await peer.send(), false)
+  })
+}
+
+for (const [first, second] of [['golf', 'baro'], ['baro', 'golf']]) {
+  test(second + ' joined from its notice drops the shared ID when ' + first + ' is withdrawn', async t => {
+    const b = browser(t), a = b.open(first)
+    assert.ok(a.client.choice().save({ ...off, [first]: 15 }, true))
+    const own = (await record(a, 'guest_app')).device_id
+    // A first visit to the other app measures its notice, then joins with the link.
+    const peer = b.open(second)
+    peer.client.notice.start({ open: true, isConnected: true })
+    peer.client.notice.decide('accepted')
+    await settle()
+    const notice = peer.sent.filter(e => e.event_properties.screen_id === 'pilot_notice')
+    assert.equal(notice.at(-1).event_type, 'pilot_notice_decided')
+    assert.ok(peer.client.choice().save(linked, true))
+    b.flush()
+    // The notice continues as the shared session of both apps.
+    const shared = (await record(peer, 'guest_linked')).device_id
+    assert.equal(shared, notice[0].device_id)
+    assert.equal((await record(a, 'guest_linked')).device_id, shared)
+    assert.notEqual(shared, own)
+    // Withdrawing the first app ends the shared ID. The other app goes on with
+    // an ID of its own that was never the shared one.
+    assert.ok(a.client.choice().save({ ...off, [second]: 15 }, true))
+    b.flush()
+    assert.equal(await a.send(), false)
+    const after = (await record(peer, 'guest_app')).device_id
+    assert.equal(new Set([own, shared, after]).size, 3)
+    assert.equal((await record(b.open(second), 'guest_app')).device_id, after)
   })
 }
 
@@ -267,7 +301,7 @@ test('unlink and re-link replace the guest ID even before the other tab receives
   assert.equal(new Set([old, replacement, one.device_id]).size, 3)
 })
 
-test('guest choice expires after 24 hours, including on an open tab and after a new session', async t => {
+test('guest choice expires after 30 days, including on an open tab and after a new session', async t => {
   let now = 1700000000000
   t.mock.method(Date, 'now', () => now)
   const b = browser(t), a = b.open('golf'), peer = b.open('baro')
@@ -275,7 +309,7 @@ test('guest choice expires after 24 hours, including on an open tab and after a 
   assert.ok(peer.client.choice().save(linked, true))
   const prior = a.client.choice()
   assert.equal(prior.time, now)
-  assert.equal(prior.expiresAt, now + 86400000)
+  assert.equal(prior.expiresAt, now + life)
   const original = (await record(a, 'guest_linked')).device_id
   now = prior.expiresAt - 1
   assert.equal((await record(b.open('baro'), 'guest_linked')).device_id, original)
@@ -290,10 +324,34 @@ test('guest choice expires after 24 hours, including on an open tab and after a 
   assert.notEqual((await record(peer, 'guest_linked')).device_id, original)
 })
 
+test('a guest keeps one device ID per app across pages until withdrawal or expiry', async t => {
+  let now = 1700000000000
+  t.mock.method(Date, 'now', () => now)
+  const b = browser(t), a = b.open('golf')
+  assert.ok(a.client.choice().save(golfOnly, true))
+  const first = (await record(a, 'guest_app')).device_id
+  now += 3 * 86400000
+  const again = b.open('golf')
+  assert.equal((await record(again, 'guest_app')).device_id, first)
+  assert.notEqual(again.sent.at(-1).session_id, a.sent.at(-1).session_id)
+  // Withdrawal discards the ID; joining again starts a new one.
+  assert.ok(again.client.choice().save(off))
+  assert.equal(await again.send(), false)
+  assert.ok(again.client.choice().save(golfOnly, true))
+  const second = (await record(again, 'guest_app')).device_id
+  assert.notEqual(second, first)
+  // Expiry does the same.
+  now += life
+  b.tick()
+  assert.equal(await again.send(), false)
+  assert.ok(again.client.choice().save(golfOnly, true))
+  assert.equal(new Set([first, second, (await record(again, 'guest_app')).device_id]).size, 3)
+})
+
 test('prior guest grants and declines require a new decision before any analytics', async t => {
   const now = Date.now()
   const receipt = JSON.stringify({
-    ...off, golf: 7, version: 'guest-20261216-v4', age: true, overseas: true,
+    ...off, golf: 15, version: 'guest-20261216-v5', age: true, overseas: true,
     projects: { golf: region + ':' + keys.golf }, time: now, until: { golf: now + 86400000 },
   })
   for (const entry of [['portfolio.guest.v4', receipt], ['golfer-maker.analytics.v3.declined', '20261216']]) {
@@ -323,7 +381,7 @@ test('guest marketing stops across tabs when revoked, on login and at expiry', t
   b.flush()
   assert.ok(peer.client.choice().pending && !peer.client.engagementEnabled())
   assert.ok(peer.client.choice().save(baroOnly, true))
-  now += 86400000
+  now += life
   b.tick()
   assert.equal(a.client.marketingEnabled(), false)
   assert.ok(a.client.choice().save(baroOnly, true))

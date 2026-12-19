@@ -518,7 +518,7 @@ function renderHeader() {
     )
     .join('')
   $('tools').innerHTML =
-    `<button class="balance" data-amp-block data-do="shop" aria-label="보유 금액 ${money(state.money)}, 상점 열기">${money(state.money)}</button>${menu}`
+    `<button class="balance" data-do="shop" aria-label="보유 금액 ${money(state.money)}, 상점 열기">${money(state.money)}</button>${menu}`
 }
 
 const swingButton = `<button class="watch" data-do="preview">${icon('play', 16)}스윙 보기</button>`
@@ -770,7 +770,7 @@ function showTour() {
 function shop() {
   show(
     `${icon('shop', 28)} 상점`,
-    `<p>이번 시즌 내내 적용돼요.<br><b data-amp-block>${money(state.money)} 보유</b></p>` +
+    `<p>이번 시즌 내내 적용돼요.<br><b>${money(state.money)} 보유</b></p>` +
       `<button class="option" data-do="clubStore">${icon('shop', 26)}<span><b>프로숍 · 용품 25종</b><br>오늘의 골프 전용</span>${icon('chevron', 18)}</button>` +
       g.gear
         .map((item, i) => {

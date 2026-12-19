@@ -37,7 +37,7 @@ const Lounge = (() => {
           <span><b>전체 골퍼</b><small>비친구도 1대1 신청</small></span></button>
         ${SocialView.link()}
         <button data-do="arenaInbox" data-task="${pending ? 'friends' : 'none'}">${icon('book', 23)}
-          <span><b>대결함</b><small data-amp-block>${inboxHint(rows)}</small></span></button>
+          <span><b>대결함</b><small>${inboxHint(rows)}</small></span></button>
         <button data-do="loungeRivals">${icon('medal', 23)}
           <span><b>라이벌</b><small>상대 전적 · 재대결</small></span></button>
         <button data-do="arenaWeekly" data-task="${weekly ? 'friends' : 'none'}">${icon('trophy', 23)}

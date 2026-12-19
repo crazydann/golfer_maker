@@ -1,6 +1,7 @@
-"""Verify that Replay masks real shot adjustments without suppressing normal tap events."""
+"""Verify that Replay shows the player's own shot settings and results next to normal tap events."""
 from pathlib import Path
 from shutil import which
+import re
 import sys
 
 from playwright.sync_api import sync_playwright
@@ -33,14 +34,25 @@ def exercise(page, receiver, scenario, taps, readouts, protected, actions, chang
     after = [page.locator(q).text_content() for q in readouts]
     assert all(x != y for x, y in zip(before, after)), (scenario, before, after)
 
-    # Also cover hidden choices and result panels. Flush a public sibling as a
-    # positive control so a disabled recorder cannot pass the privacy check.
+    # v66: the player's own aim, power, club and results are readable in
+    # Replay. A part still marked as hidden stays out. Flush a public sibling
+    # as a positive control so a stopped recorder cannot pass either check.
+    texts = page.evaluate("""selectors => selectors.flatMap(q => {
+      const out = [], walker = document.createTreeWalker(document.querySelector(q), 4)
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.data.trim()) out.push(n.data.trim())
+      return out
+    })""", readouts)
     marker = "ReplayEnd-" + scenario
     page.evaluate("""([targets, marker]) => {
       for (const selector of targets) {
         const target = document.querySelector(selector)
         if (!target) throw Error(selector)
-        target.append('SecretShotProbe')
+        const shown = document.createElement('span')
+        shown.textContent = 'ShotStateProbe'
+        const hidden = document.createElement('span')
+        hidden.dataset.ampBlock = ''
+        hidden.textContent = 'SecretShotProbe'
+        target.append(shown, hidden)
       }
       const publicNode = document.createElement('span')
       publicNode.textContent = marker
@@ -48,12 +60,12 @@ def exercise(page, receiver, scenario, taps, readouts, protected, actions, chang
     }""", [protected, marker])
     page.evaluate("window.dispatchEvent(new Event('blur'))")
     until(page, lambda: marker in receiver.additions, "Missing Replay control for " + scenario)
-    recorded = receiver.snapshot | receiver.changes | receiver.additions
-    for value in [*after, "SecretShotProbe"]:
-        assert value not in recorded, (scenario, value)
-    # The tested gameplay panels have no public range controls.
-    assert not any(isinstance(item, tuple) and item[0] in ("input", "range") for item in recorded), \
-        (scenario, "Exposed slider")
+    recorded = {x.strip() if isinstance(x, str) else x for x in receiver.snapshot | receiver.changes | receiver.additions}
+    assert texts and all(value in recorded for value in [*texts, "ShotStateProbe"]), (scenario, texts)
+    assert "SecretShotProbe" not in recorded, scenario
+    # Sliders replay their numeric position only.
+    values = [item[1] for item in recorded if isinstance(item, tuple)]
+    assert all(re.fullmatch(r"-?\d+(?:\.\d+)?", value) for value in values), (scenario, values)
 
     event = "tour_setup_changed" if scenario.startswith("tour") else "shot_setup_changed"
     props = receiver.properties(event)
@@ -63,7 +75,7 @@ def exercise(page, receiver, scenario, taps, readouts, protected, actions, chang
     if scenario == "retake":
         assert all(p["screen_id"] == "retake" for p in receiver.properties("control_activated"))
     assert not receiver.errors, receiver.errors
-    print("Verified private shot controls and HTTP events", scenario)
+    print("Verified readable shot controls, hidden parts and HTTP events", scenario)
 
 
 def verify_local_handlers(page, receiver, guest):

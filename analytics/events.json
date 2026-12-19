@@ -279,17 +279,17 @@
     {"name": "ad_reward_granted", "status": "planned", "group": "광고", "trigger": "보상형 광고 완료 확인 후 보상이 실제 반영됨", "proposedProperties": ["placement_id", "impression_ref", "reward_type"], "guard": "도입 시 적용. 동영상 완료만으로 보상 지급으로 간주하지 않는다."}
   ],
   "automatic": {
-    "delivery": "앱 이벤트 목록(events)과 별개다. 공식 Browser SDK 자동 수집 플러그인이 만든 표준 이벤트와 참여 결정 전 익명 안내 이벤트는 vendor/amplitude/client.js의 standardFields·noticeOptions 허용 필드 검사를 통과한 경우에만 같은 HTTP V2 경로로 나간다. 앱 이벤트 수와 합산하지 않는다.",
+    "delivery": "앱 이벤트 목록(events)과 별개다. 공식 Browser SDK 자동 수집 플러그인이 만든 표준 이벤트와 참여 안내 이벤트는 vendor/amplitude/client.js의 standardFields·noticeOptions 허용 필드 검사를 통과한 경우에만 같은 HTTP V2 경로로 나간다. 앱 이벤트 수와 합산하지 않는다. 3차 안내부터 참여 후 이벤트에는 전송부가 platform=Web, ip=$remote, user_agent, language를 붙인다. 일시 실패한 참여 후 이벤트는 이메일 없이 이 브라우저에 앱별 200건·7일까지 두었다가 같은 참여의 다음 세션에서 같은 insert_id로 다시 보낸다. 실험·가이드·설문 SDK 신호($exposure 포함)는 다시 보내지 않는다.",
     "notice": [
       {
         "name": "pilot_notice_viewed",
-        "trigger": "첫 방문 비회원에게 참여 안내가 실제로 보였을 때 안내가 열릴 때마다 한 번",
+        "trigger": "참여 안내가 실제로 보였을 때 안내가 열릴 때마다 한 번",
         "properties": [],
-        "guard": "회원, 이 브라우저에서 유효하게 참여 중, 이 앱에서 거절·철회한 브라우저, 숨겨진 탭, 오프라인, 참여 설정 점검 실패 시 제외"
+        "guard": "이 브라우저에서 유효하게 참여 중, 숨겨진 탭, 오프라인, 참여 설정 점검 실패 시 제외. 처음 방문한 비회원은 바로 익명으로 보낸다. 회원과 거절·철회했거나 저장 공간을 확인할 수 없는 브라우저는 메모리에 최대 64건 두었다가 참여가 확인된 첫 세션에서 그 신원으로 보내고, 참여하지 않으면 버린다"
       },
       {
         "name": "[Amplitude] Page Viewed",
-        "trigger": "익명 안내가 보일 때 가상 주소 pilot_notice로 한 번",
+        "trigger": "안내가 보일 때 가상 주소 pilot_notice로 한 번",
         "properties": [
           "[Amplitude] Page URL",
           "[Amplitude] Page View ID",
@@ -298,7 +298,7 @@
           "[Amplitude] Page Path",
           "[Amplitude] Page Title"
         ],
-        "guard": "screen_id=pilot_notice, visitor_type=anonymous로 참여 세션의 화면 보기와 구분"
+        "guard": "screen_id=pilot_notice로 참여 세션의 화면 보기와 구분. 바로 보낸 단계는 visitor_type=anonymous, 참여 후 보낸 단계는 guest 또는 member"
       },
       {
         "name": "pilot_notice_choice_changed",
@@ -323,7 +323,7 @@
         "properties": [
           "decision"
         ],
-        "guard": "결정 후에는 이 익명 ID로 더 보내지 않음. 참여 후 세션은 새 기기·세션 ID로 시작하며 연결하지 않음"
+        "guard": "결정 후에는 이 안내로 더 보내지 않음. 처음 방문한 비회원이 참여하면 같은 기기·세션 ID로 서비스를 이어 가고, 거절하면 그 ID를 저장하지 않음"
       },
       {
         "name": "pilot_notice_exited",
@@ -349,7 +349,7 @@
       },
       {
         "name": "[Amplitude] Element Clicked",
-        "trigger": "공개 영역의 버튼·링크·입력 요소를 눌렀을 때. 누른 시각과 그때의 화면으로 기록",
+        "trigger": "공개 영역의 버튼·링크·입력 요소를 눌렀을 때. 누른 시각과 그때의 화면으로 기록. v66부터 누른 순간 전송부가 읽은 공개 버튼 문구(최대 255자)를 붙인다",
         "fields": [
           "[Amplitude] Page URL",
           "[Amplitude] Page View ID",
@@ -364,7 +364,8 @@
           "[Amplitude] Viewport Width",
           "[Amplitude] Element Click Cell",
           "[Amplitude] Element Click Cell Min Size",
-          "[Amplitude] Element Click Cell Max Per Axis"
+          "[Amplitude] Element Click Cell Max Per Axis",
+          "[Amplitude] Element Text"
         ]
       },
       {
@@ -531,7 +532,7 @@
         ]
       }
     ],
-    "excluded_fields": "Element Text, Element Attributes, Aria Label, Parent Label, Href, 공개 스타일에 없는 ID·클래스, 쿼리·해시, 오류 메시지·스택, 요청·응답 헤더와 본문, 스크립트 주소·함수, 실제 페이지 주소와 제목은 보내지 않는다. 동의 화면, 인증·계정·개인 기록 영역은 수집 대상에서 제외한다.",
+    "excluded_fields": "SDK가 만든 Element Text(전송부가 직접 읽은 공개 버튼 문구만 Element Clicked에 사용), Element Attributes, Aria Label, Parent Label, Href, 공개 스타일에 없는 ID·클래스, 쿼리·해시, 오류 메시지·스택, 요청·응답 헤더와 본문, 스크립트 주소·함수, 실제 페이지 주소와 제목은 보내지 않는다. 동의 화면, 인증·계정·개인 기록 영역은 수집 대상에서 제외한다.",
     "flags": [
       {
         "key": "pilot-autocapture-stop",

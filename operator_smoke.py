@@ -85,7 +85,7 @@ def check(browser, *, live=False, missing=False, stale=None):
         "cloudshell_open_in_editor": ["tools/seed_duel_handles.py"],
     }
     visits = page.locator("#visits").inner_text()
-    for step in ("v58 통합 보안 규칙", "익명", "최대 24시간", "전체 골퍼", "자동으로 추가되지 않습니다",
+    for step in ("v58 통합 보안 규칙", "익명", "최대 30일", "전체 골퍼", "자동으로 추가되지 않습니다",
                  "visitSummary", "before57", "guestCount", "memberCount", "unknownCount", "number",
                  "0 이상의 정수", "모든 게임 회원", "세 숫자만"):
         assert step in visits

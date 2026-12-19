@@ -13,6 +13,13 @@ const ProductUsage = (() => {
   const uuid = v => typeof v === 'string' && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(v)
   const count = v => Number.isSafeInteger(v) && v >= 0
   const experimentKey = v => typeof v === 'string' && /^[a-zA-Z0-9_.:-]{1,128}$/.test(v)
+  const uuid4 = v => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(v)
+  // Third notice: consented events describe the browser and ask Amplitude to
+  // derive an approximate location from the request IP. Never the notice.
+  const userAgent = v => typeof v === 'string' && v.length <= 512 && /^[\x20-\x7e]+$/.test(v)
+  const languageTag = v => typeof v === 'string' && /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8}){0,3}$/.test(v)
+  const validDevice = (platform, ip, agent, language) => platform === 'Web' && ip === '$remote' &&
+    (agent === undefined || userAgent(agent)) && (language === undefined || languageTag(language))
   const guideKey = v => typeof v === 'string' && /^[a-z0-9][a-z0-9_-]{0,79}$/.test(v)
   const prefix = '[Guides-Surveys] '
   const guideSignal = /^(?:Engagement Booted|(?:Guide|Survey) (?:Viewed|Completed|Engaged|Dismissed|Rage Closed|Snoozed|Step Completed|Step Skipped)|Survey (?:Submitted|Abandoned)|Guide (?:Tooltip Icon Viewed|Checklist Expand State Changed)|Error(?:: Pin Target Not Found)?)$/
@@ -76,6 +83,11 @@ const ProductUsage = (() => {
   const tagName = v => typeof v === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(v)
   const isoTime = v => typeof v === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?Z$/.test(v)
   const pathStep = /^([a-z][a-z0-9-]{0,31})((?:[#.][A-Za-z_][\w-]{0,63})*)((?::nth-(?:of-type|child)\(\d{1,4}\))?)$/
+  // Visible copy of a tapped public control, read by this sender at the tap.
+  // Anything that looks like a link, contact detail, token or long number
+  // drops the whole text.
+  const unsafeCopy = /https?:\/\/|www\.|[^\s@]+@[^\s@]+|(?:\+?\d[-. ()]*){9,}|\d{6,}|[A-Za-z0-9_-]{24,}|[\u0000-\u001f\u007f]/i
+  const publicCopy = v => typeof v === 'string' && v.length > 0 && v.length <= 255 && v === v.trim() && !unsafeCopy.test(v)
   // Keep a structural selector only. Drop an ID or class that is not a token
   // of the app's own public stylesheets or a reviewed id: action.
   function publicPath(value, tokens) {
@@ -168,6 +180,8 @@ const ProductUsage = (() => {
       copy('Element Click Cell', v => typeof v === 'string' && /^\d{1,3}x\d{1,3}:\d{1,3},\d{1,3}$/.test(v))
       copy('Element Click Cell Min Size', whole)
       copy('Element Click Cell Max Per Axis', whole)
+      // Never the SDK's own text, which can include hidden descendants.
+      if (name === A + 'Element Clicked' && publicCopy(ctx.text)) out[A + 'Element Text'] = ctx.text
     }
     if (name === A + 'Rage Click') {
       copy('Begin Time', isoTime)
@@ -244,7 +258,7 @@ const ProductUsage = (() => {
       [path, path + 'index.html'].includes(env.location.pathname)
     // The version describes the notified purposes, fields, terms and destination.
     // A new allowlisted action within the same scope does not change this version.
-    const version = '20261217-pilot-v2'
+    const version = '20261219-pilot-v3'
     const here = service === 'golfer-maker' ? 'golf' : 'baro'
     const other = here === 'golf' ? 'baro' : 'golf'
     const approval = region + ':' + projectKey
@@ -252,10 +266,12 @@ const ProductUsage = (() => {
     // Guest receipts are local to this browser, never synchronized to an account.
     // Pin each service to its own destination. Never accept on a peer’s behalf.
     const pins = { golf: 'US:da419d99c2ebd6c415ee694048de5b20', baro: 'US:efaa643dccf91b5196f35e380ebb9cf9' }
-    const guestVersion = 'guest-20261216-v5'
-    const lifetime = 24 * 60 * 60 * 1000
-    const memberLifetime = 365 * lifetime
-    const key = uid => uid === guest ? 'portfolio.guest.v4' : 'portfolio.choice.v3.' + uid
+    const guestVersion = 'guest-20261219-v6'
+    const day = 24 * 60 * 60 * 1000
+    // A guest decision lasts 30 days in this browser, a member's 365 days.
+    const lifetime = 30 * day
+    const memberLifetime = 365 * day
+    const key = uid => uid === guest ? 'portfolio.guest.v5' : 'portfolio.choice.v3.' + uid
     const seenKey = (uid, app) => 'portfolio.joined.v3.' + app + '.' + uid
     const declined = app => (app === 'golf' ? 'golfer-maker' : 'baro-align') + '.analytics.v3.declined'
     let expiryTimer, noticeTimer, deferredNotice
@@ -321,6 +337,13 @@ const ProductUsage = (() => {
             !/[\s\x00-\x1f\x7f]/.test(value) && /^[^@]+@[^@.]+(?:\.[^@.]+)+$/.test(value)) return value
       } catch { /* A missing or changing session cannot identify an event. */ }
     }
+    function deviceFields() {
+      const nav = env.navigator || {}
+      const out = { platform: 'Web', ip: '$remote' }
+      if (userAgent(nav.userAgent)) out.user_agent = nav.userAgent
+      if (languageTag(nav.language)) out.language = nav.language
+      return out
+    }
     function marker(uid, app) {
       if (app === here) return approval
       if (uid === guest) return pins[here] === approval ? pins[app] : null
@@ -332,19 +355,19 @@ const ProductUsage = (() => {
       if (!raw) return
       const r = JSON.parse(raw), now = Date.now()
       if (!valid(r) || r.version !== guestVersion || r.age !== true || r.overseas !== true ||
-          !Number.isSafeInteger(r.time) || r.time > now || !r.projects || !r.until ||
-          (r.link && (typeof r.device !== 'string' ||
-            !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(r.device)))) return
+          !Number.isSafeInteger(r.time) || r.time > now || !r.projects || !r.until || !r.devices ||
+          (r.link && !uuid4(r.device))) return
       let expired = false
       for (const app of ['golf', 'baro']) {
         if (!r[app]) continue
         const end = r.until[app]
-        if (!Number.isSafeInteger(end) || end > r.time + lifetime ||
+        if (!Number.isSafeInteger(end) || end > r.time + lifetime || !uuid4(r.devices[app]) ||
             !r.projects[app] || r.projects[app] !== marker(guest, app)) return
         if (now >= end) {
           r[app] = 0
           delete r.projects[app]
           delete r.until[app]
+          delete r.devices[app]
           r.link = false
           delete r.device
           expired = true
@@ -361,11 +384,14 @@ const ProductUsage = (() => {
       const r = read(guest)
       if (!r || !env.setTimeout) return
       const end = Math.min(r.golf ? r.until.golf : Infinity, r.baro ? r.until.baro : Infinity)
+      // Browsers run a delay above 2^31-1 ms (about 24.8 days) at once, so a
+      // 30-day participation waits at most a day at a time.
       expiryTimer = env.setTimeout(() => {
+        if (Date.now() < end) return scheduleExpiry()
         if (account() !== guest) return
         activate()
         announce()
-      }, Math.max(0, end - Date.now()))
+      }, Math.min(Math.max(0, end - Date.now()), day))
     }
     function read(uid) {
       if (!uid || blocked.has(uid)) return
@@ -493,6 +519,8 @@ const ProductUsage = (() => {
         link: linked(uid), pending: level(r, here, uid) !== pilot, time: r?.since?.[here] ?? r?.time,
         stoppedOnSync: !!(r?.revision && r.age && !r.golf && !r.baro),
         cloud: !!r?.revision && !r.dirty, delivered: lastResponse?.uid === uid ? lastResponse.ok : null,
+        // How the sender treats this notice's steps. The dialog explains it.
+        notice: uid === guest && !declinedHere() ? 'anonymous' : 'deferred',
       }
       try {
         if (uid === guest) {
@@ -504,7 +532,7 @@ const ProductUsage = (() => {
           const legacy = [approval, approval + ':replay', approval + ':engage', approval + ':replay:engage']
           const i = legacy.indexOf(old)
           if (i >= 0) view.legacy = [1, 3, 5, 7][i]
-          if (JSON.parse(env.localStorage.getItem(key(uid)) || 'null')?.version === '20261216-pilot-v1')
+          if (['20261216-pilot-v1', '20261217-pilot-v2'].includes(JSON.parse(env.localStorage.getItem(key(uid)) || 'null')?.version))
             view.legacy = pilot
         }
       } catch {}
@@ -585,15 +613,22 @@ const ProductUsage = (() => {
       return false
     }
     function storeGuest(value, old, remember) {
-      const time = Date.now(), projects = {}, until = {}
-      const next = { ...fields(value), version: guestVersion, time, projects, until, age: true, overseas: true }
+      const time = Date.now(), projects = {}, until = {}, devices = {}
+      const webCrypto = env.crypto || globalThis.crypto
+      // Participation continues the random ID of this page's notice.
+      const carry = carried(guest)
+      const next = { ...fields(value), version: guestVersion, time, projects, until, devices, age: true, overseas: true }
       for (const app of ['golf', 'baro']) {
         if (!value[app]) continue
         projects[app] = marker(guest, app)
         // Changing options, linking or visiting the peer never extends an existing grant.
         until[app] = old?.until[app] || time + lifetime
+        // One random ID per app for the whole participation period. A notice that
+        // starts a linked participation continues as the shared ID only, so the
+        // app's own ID differs and ending either participation ends the shared one.
+        devices[app] = old?.devices?.[app] || (app === here && !value.link && carry?.device) || webCrypto.randomUUID()
       }
-      if (value.link) next.device = old?.device || (env.crypto || globalThis.crypto).randomUUID()
+      if (value.link) next.device = old?.device || carry?.device || webCrypto.randomUUID()
       if (!persist(guest, next, !value.golf && !value.baro)) return false
       try {
         if (value[here]) env.localStorage.removeItem(declined(here))
@@ -629,6 +664,11 @@ const ProductUsage = (() => {
           env.localStorage.removeItem(service + '.analytics.v2.member.' + uid)
         } catch {}
       }
+      if (!level) {
+        // A refusal drops notice steps kept in memory and rows kept for retry.
+        if (notice?.uid === uid && !notice.adopted) discardNotice(notice)
+        forgetFailed()
+      }
       if (remember) {
         // Only a newly persisted full grant from this page can mark a start.
         // A member still needs server confirmation. Nothing about the dialog
@@ -657,7 +697,11 @@ const ProductUsage = (() => {
       return storePermission(uid, { golf: 0, baro: 0, link: false,
         [here]: allow ? level | ENGAGE : level & ~(ENGAGE | MARKETING) }, false, false)
     }
-    function removeLegacyGuest() {
+    function removeLegacyGuest(login = false) {
+      // The second notice's shared guest receipt holds the other app's grant
+      // too. Only a login ends it, as it ends every guest grant. Otherwise it
+      // runs out within its own 24 hours.
+      if (login) env.localStorage.removeItem('portfolio.guest.v4')
       env.sessionStorage.removeItem(service + '.analytics.v3.visit')
       env.sessionStorage.removeItem(service + '.analytics.v2.visit')
     }
@@ -670,7 +714,9 @@ const ProductUsage = (() => {
       lastSync = null
       env.clearTimeout?.(expiryTimer)
       try { env.localStorage.removeItem(key(guest)) } catch { blocked.add(guest) }
-      try { removeLegacyGuest() } catch {}
+      try { removeLegacyGuest(true) } catch {}
+      forgetFailed()
+      if (notice?.uid === guest && !notice.adopted) discardNotice(notice)
     }
     // A local terms dialog never needs analytics, even on invitation links.
     // Defer to an existing system dialog or workout. The SDK still has its
@@ -830,8 +876,9 @@ const ProductUsage = (() => {
       }
     }
     const online = () => env.navigator.onLine === true
-    const sameIdentity = s => s.link === linked(s.uid) &&
-      (s.uid === guest ? !s.link || s.device === read(guest)?.device : !!s.email && s.email === memberEmail(s.uid))
+    const sameIdentity = s => s.link === linked(s.uid) && (s.uid === guest
+      ? s.device === (s.link ? read(guest)?.device : read(guest)?.devices?.[here])
+      : !!s.email && s.email === memberEmail(s.uid))
     const current = s => s === session && s.uid === account() && sameIdentity(s) && authorized(s.uid) && online()
     const safePage = () => product.safePage(env.location) && !env.location.search &&
       [path, path + 'index.html'].includes(env.location.pathname)
@@ -982,7 +1029,9 @@ const ProductUsage = (() => {
         if (!allowed()) { if (replay === token) stopReplay(); return }
         const readScreen = () => env.document.querySelector('#consent-center[open]') ? null :
           (product.heatmapScreen || screen)(env.document)
+        // A first-visit guest's notice recording continues in this session.
         const ready = await sdk.start({ projectKey, deviceId: s.device, sessionId: s.id, allowed, screen: readScreen, snapshotSent })
+        if (s.notice && noticeReplay?.n === s.notice) noticeReplay = null
         if (ready && allowed() && replayProperty(s)) {
           token.ready = true
           s.replayIssue = null
@@ -1049,12 +1098,31 @@ const ProductUsage = (() => {
         reset()
         if (samePage) opened = uid
       }
-      if (!session) session = {
-        // Only HTTP V2 uses email. Keep assignment and guide SDKs on their
-        // existing opaque identifier so no address enters their URLs or stores.
-        uid, link, email: memberEmail(uid), scope: link ? 'linked:v3' : 'app:v3:' + service,
-        device: link && uid === guest ? read(guest).device : (env.crypto || globalThis.crypto).randomUUID(),
-        id: now, entry: entryType(), sequence: 0,
+      if (!session) {
+        const webCrypto = env.crypto || globalThis.crypto
+        // A guest keeps one random ID per app for the participation period,
+        // or the shared ID while two participations overlap. A member is
+        // identified by the verified email; each session gets a new device ID.
+        let device
+        if (uid === guest) {
+          const r = read(guest), stored = link ? r?.device : r?.devices?.[here]
+          device = uuid4(stored) ? stored : webCrypto.randomUUID()
+        }
+        // Participation decided on this page's notice continues its session,
+        // so the notice and the first actions form one session (third notice).
+        const carry = carried(uid)
+        const resume = carry && (uid !== guest || carry.device === device) &&
+          now >= carry.last && now - carry.last < 1800000 ? carry : null
+        if (resume) resume.adopted = true
+        else if (carry) discardNotice(carry)
+        if (uid !== guest) device = resume ? resume.device : webCrypto.randomUUID()
+        session = {
+          // Only HTTP V2 uses email. Keep assignment and guide SDKs on their
+          // existing opaque identifier so no address enters their URLs or stores.
+          uid, link, email: memberEmail(uid), scope: link ? 'linked:v3' : 'app:v3:' + service, device,
+          id: resume ? resume.id : now, entry: entryType(), sequence: resume ? resume.sequence : 0,
+          notice: resume || null, held: resume?.mode === 'deferred' ? resume.held.splice(0) : null,
+        }
       }
       session.last = now
       return session
@@ -1071,8 +1139,9 @@ const ProductUsage = (() => {
     // replay data have been added. Fail closed on an unreviewed field or type.
     function approved(entry, s, native) {
       const { event_type: name, event_properties: props, user_id, device_id, session_id, time,
-        insert_id, event_id, app_version, ...unknown } = entry
+        insert_id, event_id, app_version, platform, ip, user_agent, language, ...unknown } = entry
       if (!count(event_id) || event_id < 1 || event_id !== s.sequence || Object.keys(unknown).length || !uuid(insert_id) || !uuid(device_id) || device_id !== s.device ||
+          !validDevice(platform, ip, user_agent, language) ||
           !count(session_id) || session_id !== s.id || !count(time) || time < session_id ||
           (s.uid === guest ? user_id !== undefined : !s.email || user_id !== s.email) ||
           (app_version !== undefined && (typeof app_version !== 'string' || !/^v?\d{1,6}(?:\.\d{1,6}){0,3}$/.test(app_version)))) return false
@@ -1100,7 +1169,7 @@ const ProductUsage = (() => {
     // pages, identity changes, consent boundaries, offline time or SDK bridges.
     function impression(s, entry) {
       let batch = s.batch
-      if (!batch || batch.rows.length >= 16) {
+      if (!batch || batch.rows.length >= batchLimit) {
         batch = { rows: [] }
         s.batch = batch
         batch.result = Promise.resolve().then(() => {
@@ -1145,17 +1214,20 @@ const ProductUsage = (() => {
           credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store',
           signal: request.signal, keepalive: leaving || reserved > 0, body,
         }
-        let ok = false
+        // The participation these rows belong to, read before anything can
+        // change it. SDK-owned signals and the anonymous notice have none.
+        const owner = live === current && !parent ? retryOwner(s) : undefined
+        let ok = false, transient = false
         for (let n = 0; n < 2; n++) {
-          if (!live(s) || request.signal.aborted) return false
-          if (n && (env.document?.hidden || s.exited || Date.now() - s.last >= 1800000)) return false
+          if (!live(s) || request.signal.aborted) break
+          if (n && (env.document?.hidden || s.exited || Date.now() - s.last >= 1800000)) break
           if (n && parent && (!retrySDK || !eligible(s) ||
               screen(env.document) !== rows[0].event_properties.screen_id)) return false
           let response
           try { response = await plainFetch(endpoints[region], options) } catch { /* transient network error */ }
           ok = response?.ok === true
-          if (ok || n || request.signal.aborted || !env.setTimeout || !live(s) ||
-              (response && response.status !== 429 && !(response.status >= 500))) break
+          transient = !ok && (!response || response.status === 429 || response.status >= 500)
+          if (ok || n || request.signal.aborted || !env.setTimeout || !live(s) || !transient) break
           // Never replay a promotion trigger or start a retry during teardown.
           if ((parent && !retrySDK) || env.document?.hidden || s.exited || leaving || unloading) break
           const delay = response?.status === 429 ? 30000 : 1000
@@ -1169,6 +1241,10 @@ const ProductUsage = (() => {
             request.signal.addEventListener('abort', finish, { once: true })
           })
         }
+        // Keep a session's transient failure for a later visit, also when the
+        // connection dropped meanwhile and cancelled the request. A refusal,
+        // a login or another account ends the participation: nothing is kept.
+        if (transient && owner && account() === s.uid && retryOwner(s) === owner) keepFailed(s, rows)
         if (!live(s) || request.signal.aborted) return false
         // An anonymous notice run is never a participation verification.
         if (live === current) lastResponse = { uid: s.uid, ok }
@@ -1179,6 +1255,65 @@ const ProductUsage = (() => {
         parent?.removeEventListener('abort', cancel)
         sending.delete(request)
       }
+    }
+    // ---- Failed delivery ----------------------------------------------------
+    // Third notice: rows that failed transiently wait in this browser for up
+    // to 7 days, at most 200 per app, and leave again only while the same
+    // participation is valid. A member's rows never keep the email; the
+    // verified address is added again when they leave. A refusal, a login
+    // or another participant drops them.
+    const retryKey = service + '.analytics.retry.v1'
+    const retryLimit = 200, retryAge = 7 * day, batchLimit = 16
+    function retryOwner(s) {
+      const r = read(s.uid)
+      if (!r?.[here]) return
+      if (s.uid === guest) return Number.isSafeInteger(r.until?.[here]) ? 'guest:' + r.until[here] : undefined
+      const since = r.since?.[here] ?? r.time
+      return validUid(s.uid) && Number.isSafeInteger(since) ? 'member:' + s.uid + ':' + since : undefined
+    }
+    function forgetFailed() {
+      try { env.localStorage.removeItem(retryKey) } catch {}
+    }
+    function storedRow(row, now) {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) return false
+      const { event_type: name, event_properties: props, device_id, session_id, time, insert_id, event_id,
+        app_version, library, platform, ip, user_agent, language, ...unknown } = row
+      // Experiment, guide and survey SDK signals ($exposure among them) are never kept.
+      return !Object.keys(unknown).length && typeof name === 'string' && name.length >= 1 && name.length <= 128 &&
+        !/^\$|^\[Guides-Surveys\] /.test(name) && uuid(device_id) && count(session_id) && count(time) &&
+        time >= session_id && time <= now && now - time < retryAge && uuid(insert_id) && count(event_id) && event_id >= 1 &&
+        (app_version === undefined || (typeof app_version === 'string' && app_version.length <= 32)) &&
+        (library === undefined || /^amplitude-ts\/\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(library)) &&
+        validDevice(platform, ip, user_agent, language) && !!props && typeof props === 'object' &&
+        !Array.isArray(props) && props.service === service
+    }
+    function keepFailed(s, rows) {
+      try {
+        const owner = retryOwner(s), now = Date.now()
+        if (!owner) return
+        const saved = JSON.parse(env.localStorage.getItem(retryKey) || 'null')
+        const kept = saved?.owner === owner && Array.isArray(saved.rows) ? saved.rows.filter(row => storedRow(row, now)) : []
+        for (const row of rows) {
+          const { user_id, ...rest } = row
+          if (storedRow(rest, now)) kept.push(rest)
+        }
+        let list = kept.slice(-retryLimit), text
+        while ((text = JSON.stringify({ owner, rows: list })).length > 262144 && list.length) list = list.slice(1)
+        env.localStorage.setItem(retryKey, text)
+      } catch { /* A full store must never block the app. */ }
+    }
+    function resendFailed(s) {
+      let saved
+      try {
+        saved = JSON.parse(env.localStorage.getItem(retryKey) || 'null')
+        if (!saved) return
+        env.localStorage.removeItem(retryKey)
+      } catch { return }
+      const owner = retryOwner(s), now = Date.now()
+      if (!owner || saved.owner !== owner || !Array.isArray(saved.rows) || !current(s)) return
+      const rows = saved.rows.slice(-retryLimit).filter(row => storedRow(row, now))
+        .map(row => s.uid === guest ? row : { ...row, user_id: s.email })
+      for (let i = 0; i < rows.length; i += batchLimit) void post(s, rows.slice(i, i + batchLimit))
     }
     // ---- Official Browser SDK autocapture ----------------------------------
     // One SDK instance per analytics session, entirely in memory, with its own
@@ -1233,18 +1368,63 @@ const ProductUsage = (() => {
     }
     // The SDK reports a tap some time after it happened. Note the screen at
     // the tap itself. A screen change is only detected in a later frame.
-    function noteInput() {
+    // Copy the page draws: no box under display:none or a closed details,
+    // nothing under visibility:hidden. A box-less display:contents wrapper
+    // still draws its text, so the text itself is measured.
+    function rendered(node, parent) {
+      const style = env.getComputedStyle?.(parent)
+      if (style?.visibility === 'hidden' || style?.visibility === 'collapse') return false
+      const range = env.document.createRange?.()
+      if (!range) return true
+      range.selectNodeContents(node)
+      return range.getClientRects().length > 0
+    }
+    // Text a replay would show: skip private and replay-hidden descendants,
+    // hidden and decorative nodes. No replay bundle means no text.
+    function controlText(el) {
+      const hidden = env.ProductReplay?.hidden
+      if (typeof hidden !== 'function' || hidden(el) || !publicElement(el)) return
+      let text = ''
+      try {
+        const walker = env.document.createTreeWalker(el, 4)
+        for (let node = walker.nextNode(); node && text.length <= 1024; node = walker.nextNode()) {
+          const parent = node.parentElement
+          if (!parent || hidden(parent) || !publicElement(parent) ||
+              parent.closest('svg,script,style,template,[hidden],[aria-hidden="true"]') || !rendered(node, parent)) continue
+          text += ' ' + node.data
+        }
+      } catch { return }
+      text = text.replace(/\s+/g, ' ').trim()
+      return publicCopy(text) ? text : undefined
+    }
+    function noteInput(e) {
       // A page that is used again did not unload after all.
       unloading = false
       const s = session
       if (!s?.views?.length || autocapture?.session !== s) return
       const inputs = s.inputs ||= []
-      inputs.push({ at: Date.now(), view: s.views[s.views.length - 1] })
+      const input = { at: Date.now(), view: s.views[s.views.length - 1], kind: e?.type }
+      const el = e?.type === 'click' && typeof e.target?.closest === 'function' ? e.target.closest(interactive) : null
+      if (el && trackable('click', el)) {
+        input.tag = el.tagName.toLowerCase()
+        input.text = controlText(el)
+      }
+      inputs.push(input)
       if (inputs.length > 32) inputs.shift()
     }
-    function lastInput(s, time) {
+    function lastInput(s, time, kind) {
       const inputs = s.inputs || []
-      for (let i = inputs.length - 1; i >= 0; i--) if (inputs[i].at <= time) return inputs[i]
+      for (let i = inputs.length - 1; i >= 0; i--) {
+        if (inputs[i].at <= time && (!kind || inputs[i].kind === kind)) return inputs[i]
+      }
+    }
+    // The copy of the control this click was made on: the latest tap before
+    // the SDK event, on an element of the same tag, used once.
+    function clickText(s, props, time) {
+      const input = lastInput(s, time, 'click')
+      if (!input?.text || input.used || input.tag !== props?.[A + 'Element Tag']) return
+      input.used = true
+      return input.text
     }
     // Returns [screen view, event time]. A click or change keeps the time of
     // the tap itself, so it stays before the screen that it opened.
@@ -1261,8 +1441,9 @@ const ProductUsage = (() => {
     // rebuilt by standardFields or the exposure check, field for field.
     function approvedExtra(entry, s, expected) {
       const { event_type: name, event_properties: props, user_id, device_id, session_id, time,
-        insert_id, event_id, app_version, library, ...unknown } = entry
+        insert_id, event_id, app_version, library, platform, ip, user_agent, language, ...unknown } = entry
       if (!count(event_id) || event_id < 1 || event_id !== s.sequence || Object.keys(unknown).length || !uuid(insert_id) ||
+          !validDevice(platform, ip, user_agent, language) ||
           !uuid(device_id) || device_id !== s.device || !count(session_id) || session_id !== s.id || !count(time) ||
           time < session_id || (s.uid === guest ? user_id !== undefined : !s.email || user_id !== s.email) ||
           app_version !== product.version || (library !== undefined && !/^amplitude-ts\/\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(library)) ||
@@ -1287,7 +1468,7 @@ const ProductUsage = (() => {
       if (link) props[replayID] = link
       const entry = { user_id: s.email, device_id: s.device, session_id: s.id, event_type: name, event_id: ++s.sequence,
         time: Math.max(Math.round(time), s.id), insert_id: uuid(insertId) ? insertId : (env.crypto || globalThis.crypto).randomUUID(),
-        event_properties: props, app_version: product.version }
+        event_properties: props, app_version: product.version, ...deviceFields() }
       if (library) entry.library = library
       if (!approvedExtra(entry, s, fields)) return false
       return name === A + 'Viewport Content Updated' ? impression(s, entry) : post(s, [entry])
@@ -1317,7 +1498,9 @@ const ProductUsage = (() => {
         const reported = Number.isSafeInteger(event.time) && event.time >= s.id && event.time <= now ? event.time : now
         const [view, time] = eventView(s, name, event.event_properties, reported)
         if (!view) return
-        const fields = standardFields(name, event.event_properties, standardContext(s, view))
+        const ctx = standardContext(s, view)
+        if (name === A + 'Element Clicked') ctx.text = clickText(s, event.event_properties, reported)
+        const fields = standardFields(name, event.event_properties, ctx)
         if (!fields) return
         if (name === A + 'Element Clicked' || name === A + 'Element Changed') s.last = now
         void deliverExtra(s, name, fields, time, event.insert_id,
@@ -1442,11 +1625,13 @@ const ProductUsage = (() => {
       }
       return variant.value
     }
-    // ---- Anonymous first-visit notice ---------------------------------------
-    // Before a guest decides, the notice steps are counted under a random ID
-    // created in memory for this page only. No user ID, device detail, stored
-    // ID or later participation is linked to it. A browser that declined or
-    // withdrew, and every member, is never measured here.
+    // ---- Participation notice -----------------------------------------------
+    // A first-visit guest's notice steps leave at once under a random ID made
+    // in memory for this page, without a user ID, device details or location.
+    // Participation continues that ID and session (third notice); a refusal
+    // leaves it unstored. A member, or a browser that declined or withdrew,
+    // keeps the steps in memory: they leave only with participation, under
+    // the identity it confirms, and a refusal drops them.
     const noticeChoices = ['all', 'terms', 'stats', 'replay', 'engage', 'marketing', 'link', 'age', 'overseas']
     const noticeOptions = {
       pilot_notice_viewed: {},
@@ -1455,16 +1640,33 @@ const ProductUsage = (() => {
       pilot_notice_decided: { decision: ['accepted', 'declined'] },
       pilot_notice_exited: { page_state: ['hidden', 'cached', 'unloaded'] },
     }
+    const heldLimit = 64
     function declinedHere() {
       try { return !!env.localStorage.getItem(declined(here)) } catch { return true }
     }
+    // The accepted notice that the participant's next session may continue.
+    function carried(uid) {
+      const n = notice
+      return n?.accepted && !n.adopted && !n.discarded && n.uid === uid ? n : null
+    }
+    function discardNotice(n) {
+      n.discarded = true
+      n.held = []
+      stopNoticeReplay(n)
+    }
     function noticeLive(n, final) {
-      return !!n && n === notice && !n.closed && configured && !participationIssue() && online() &&
-        account() === guest && !declinedHere() && (final || (permission(guest) !== pilot &&
-          !!n.dialog.open && n.dialog.isConnected !== false && !env.document.hidden))
+      return !!n && n === notice && !n.closed && !n.discarded && configured && !participationIssue() && online() &&
+        account() === n.uid && (n.mode !== 'anonymous' || !declinedHere()) && (final || (permission(n.uid) !== pilot &&
+          !!n.dialog.open && n.dialog.isConnected !== false && !env.document?.hidden))
     }
     const noticePage = n => standardFields(pageViewed, {}, { tokens: new Set(), actions, page: root + 'pilot_notice',
       pageView: n.pageView, title: service + ' · pilot_notice', origin: 'https://crazydann.github.io', path })
+    function noticeFields(name, fields, n) {
+      if (name === pageViewed) return JSON.stringify(fields) === JSON.stringify(noticePage(n))
+      const options = noticeOptions[name]
+      return !!options && Object.keys(fields).length === Object.keys(options).length &&
+        Object.entries(fields).every(([k, v]) => Object.hasOwn(options, k) && options[k].includes(v))
+    }
     function approvedNotice(entry, n) {
       const { event_type: name, event_properties: props, device_id, session_id, time, insert_id, event_id,
         app_version, ...unknown } = entry
@@ -1476,20 +1678,61 @@ const ProductUsage = (() => {
       if (productName !== service || schema_version !== 1 || !['browser', 'standalone'].includes(display_mode) ||
           screen_id !== 'pilot_notice' || !['sms_link', 'unmarked'].includes(entry_type) ||
           visitor_type !== 'anonymous' || identity_scope !== 'anonymous') return false
-      if (name === pageViewed) return JSON.stringify(fields) === JSON.stringify(noticePage(n))
-      const options = noticeOptions[name]
-      return !!options && Object.keys(fields).length === Object.keys(options).length &&
-        Object.entries(fields).every(([k, v]) => Object.hasOwn(options, k) && options[k].includes(v))
+      return noticeFields(name, fields, n)
+    }
+    // Notice steps that a participation's first session sends under its own
+    // confirmed identity, in their original order and time.
+    function approvedHeld(entry, s, n) {
+      const { event_type: name, event_properties: props, user_id, device_id, session_id, time, insert_id, event_id,
+        app_version, platform, ip, user_agent, language, ...unknown } = entry
+      if (Object.keys(unknown).length || device_id !== s.device || device_id !== n.device || session_id !== s.id ||
+          session_id !== n.id || !count(event_id) || event_id < 1 || event_id > s.sequence || !count(time) ||
+          time < session_id || time > Date.now() || !uuid(insert_id) || app_version !== product.version ||
+          !validDevice(platform, ip, user_agent, language) ||
+          (s.uid === guest ? user_id !== undefined : !s.email || user_id !== s.email)) return false
+      const { service: productName, schema_version, display_mode, screen_id, entry_type, visitor_type,
+        identity_scope, ...fields } = props
+      if (productName !== service || schema_version !== 1 || !['browser', 'standalone'].includes(display_mode) ||
+          screen_id !== 'pilot_notice' || entry_type !== s.entry || visitor_type !== (s.uid === guest ? 'guest' : 'member') ||
+          identity_scope !== visitor_type + (s.link ? '_linked' : '_app')) return false
+      return noticeFields(name, fields, n)
+    }
+    function sendHeld(s) {
+      const list = s.held, n = s.notice
+      s.held = null
+      if (!list?.length || !n || !current(s)) return
+      const display_mode = standalone() ? 'standalone' : 'browser'
+      const visitor_type = s.uid === guest ? 'guest' : 'member'
+      const rows = []
+      for (const step of list) {
+        const entry = { user_id: s.email, device_id: s.device, session_id: s.id, event_type: step.name,
+          event_id: step.event_id, time: step.time, insert_id: step.insert_id, app_version: product.version,
+          ...deviceFields(), event_properties: { service, schema_version: 1, display_mode, screen_id: 'pilot_notice',
+            entry_type: s.entry, visitor_type, identity_scope: visitor_type + (s.link ? '_linked' : '_app'), ...step.options } }
+        if (entry.user_id === undefined) delete entry.user_id
+        if (!approvedHeld(entry, s, n)) return
+        rows.push(entry)
+      }
+      // The same batch size as exposures, in their original order.
+      for (let i = 0; i < rows.length; i += batchLimit) void post(s, rows.slice(i, i + batchLimit))
     }
     function noticeSend(name, options = {}, final = false) {
       const n = notice
       if (!noticeLive(n, final)) return false
+      const time = Math.max(Date.now(), n.id)
+      if (n.mode === 'deferred') {
+        if (n.held.length >= heldLimit) return false
+        n.held.push({ name, options: { ...options }, time, event_id: ++n.sequence,
+          insert_id: (env.crypto || globalThis.crypto).randomUUID() })
+        n.last = time
+        return true
+      }
       const props = { service, schema_version: 1, display_mode: standalone() ? 'standalone' : 'browser',
         screen_id: 'pilot_notice', entry_type: n.entry, visitor_type: 'anonymous', identity_scope: 'anonymous', ...options }
       const entry = { device_id: n.device, session_id: n.id, event_type: name, event_id: ++n.sequence,
-        time: Math.max(Date.now(), n.id), insert_id: (env.crypto || globalThis.crypto).randomUUID(),
+        time, insert_id: (env.crypto || globalThis.crypto).randomUUID(),
         event_properties: props, app_version: product.version }
-      n.last = entry.time
+      n.last = time
       if (!approvedNotice(entry, n)) return false
       // Never aborted by the participation that the decision itself starts.
       return post(n, [entry], undefined, false, m => m === notice && noticeLive(m, final))
@@ -1518,19 +1761,59 @@ const ProductUsage = (() => {
       notice.hidden = notice.gone = false
       noticeShown()
     }
+    // A first-visit guest's notice is recorded in memory only. The recorder
+    // uploads nothing until participation continues this exact session, and
+    // a refusal or an unrelated session discards it.
+    let noticeReplay
+    async function syncNoticeReplay(n) {
+      if (n.mode !== 'anonymous' || noticeReplay?.n === n || pageExited || env.opener || region !== 'US' ||
+          !safePage() || !env.document || !noticeLive(n)) return
+      const token = { n }
+      noticeReplay = token
+      // An invite or query route never appears in a replay. Once the page
+      // leaves its clean route, nothing of this recording is uploaded.
+      const allowed = () => {
+        if (!safePage()) token.unsafe = true
+        return !token.unsafe && noticeReplay === token && notice === n && !n.discarded && online() && (n.adopted
+          ? session?.notice === n && current(session) && !!(permission(guest) & REPLAY)
+          : account() === guest && !declinedHere())
+      }
+      try {
+        const sdk = await (loading ??= loadModule('replay.js', 'ProductReplay').catch(e => { loading = null; throw e }))
+        if (allowed()) await sdk.start({ projectKey, deviceId: n.device, sessionId: n.id, allowed, hold: true,
+          screen: () => null, snapshotSent() {} })
+      } catch { /* The notice works without a recording. */ }
+    }
+    function stopNoticeReplay(n) {
+      if (noticeReplay?.n !== n) return
+      noticeReplay = null
+      if (!n.adopted) {
+        try { env.ProductReplay?.stop({ deviceId: n.device, sessionId: n.id }) } catch {}
+      }
+    }
+    // The held packets may already show the new route: discard them all.
+    function noticeRoute() {
+      const token = noticeReplay
+      if (!token || safePage()) return
+      token.unsafe = true
+      stopNoticeReplay(token.n)
+    }
     const noticeApi = Object.freeze({
       start(dialog) {
-        if (!dialog || !configured || participationIssue() || account() !== guest || declinedHere() ||
-            permission(guest) === pilot) return
+        const uid = account()
+        if (!dialog || !configured || participationIssue() || !uid || permission(uid) === pilot) return
         const webCrypto = env.crypto || globalThis.crypto
-        if (!notice || notice.decided) {
-          const loc = env.location
-          notice = { device: webCrypto.randomUUID(), id: Date.now(), sequence: 0, pageView: webCrypto.randomUUID(),
+        if (!notice || notice.decided || notice.discarded || notice.uid !== uid) {
+          if (notice && !notice.adopted && !notice.discarded) discardNotice(notice)
+          const loc = env.location, id = Date.now()
+          notice = { uid, mode: uid === guest && !declinedHere() ? 'anonymous' : 'deferred', held: [],
+            device: webCrypto.randomUUID(), id, last: id, sequence: 0, pageView: webCrypto.randomUUID(),
             // Read the public launch route without consuming it.
             entry: loc.search === '?via=sms' && !loc.hash && [path, path + 'index.html'].includes(loc.pathname) ? 'sms_link' : 'unmarked' }
         } else if (notice.dialog === dialog && !notice.closed) return
         Object.assign(notice, { dialog, closed: false, seen: false, hidden: false, gone: false })
         noticeShown()
+        void syncNoticeReplay(notice)
       },
       choice(id, checked) {
         if (noticeChoices.includes(id) && typeof checked === 'boolean') noticeSend('pilot_notice_choice_changed', { choice_id: id, checked })
@@ -1543,8 +1826,17 @@ const ProductUsage = (() => {
         if (!n || n.closed || !['accepted', 'declined'].includes(decision)) return
         noticeSend('pilot_notice_decided', { decision }, true)
         n.closed = n.decided = true
+        if (decision === 'accepted') n.accepted = true
+        else discardNotice(n)
       },
-      stop() { if (notice) notice.closed = true },
+      stop() {
+        const n = notice
+        if (!n) return
+        n.closed = true
+        // A member's participation may still await the server. Anything else
+        // that did not continue this notice's session drops it here.
+        if (!n.adopted && (!n.accepted || n.uid === guest)) discardNotice(n)
+      },
     })
     let pilotView, surveySource
     const record = (name, detail) => deliver(name, detail)
@@ -1644,7 +1936,7 @@ const ProductUsage = (() => {
           // A tap and its result can share a millisecond and arrive in reverse
           // network order. Assign their order before batching or retrying.
           event_type: name, event_id: ++s.sequence, time, insert_id: webCrypto.randomUUID(), event_properties: props,
-          app_version: product.version,
+          app_version: product.version, ...deviceFields(),
         }
         if (!approved(entry, s, native) || revision !== version || !current(s)) return false
         if (!native && impressions.has(name)) return impression(s, entry)
@@ -1757,9 +2049,11 @@ const ProductUsage = (() => {
         if (!s.active) {
           s.active = true
           if (!s.restored) {
+            sendHeld(s)
             void usage.record('service_opened')
             void usage.record('session_started')
             if (standalone()) void usage.record('standalone_opened')
+            resendFailed(s)
           }
           if (env.document) {
             views = product.views?.observe(env, product, () => current(s) && Date.now() - s.last < 1800000,
@@ -1876,7 +2170,7 @@ const ProductUsage = (() => {
         opened = previous
       })
       env.addEventListener('online', () => { forgetVerification(); lastSync = null; activate() })
-      env.addEventListener('hashchange', activate)
+      env.addEventListener('hashchange', () => { noticeRoute(); activate() })
       // The replay SDK flushes on pagehide. On revocation/reset we abort it immediately.
       function reportError() { void usage.record('client_error_observed') }
       env.addEventListener('error', reportError)

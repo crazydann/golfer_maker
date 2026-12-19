@@ -102,8 +102,8 @@ test('guest authentication outcomes do not cross withdrawal or a replaced grant'
   backend.login = () => new Promise((_, reject) => { fail = reject })
   await view.open()
   const auth = view.actions.memberLogin()
-  const previous = JSON.parse(store.get('portfolio.guest.v4'))
-  store.set('portfolio.guest.v4', JSON.stringify({ ...previous, time: previous.time - 1,
+  const previous = JSON.parse(store.get('portfolio.guest.v5'))
+  store.set('portfolio.guest.v5', JSON.stringify({ ...previous, time: previous.time - 1,
     until: { golf: previous.until.golf - 1 } }))
   assert.ok(usage.consent())
   fail(Error('offline'))
@@ -162,7 +162,7 @@ test('offline owners need a current local member decision without enabling any s
   assert.equal(attempt(), false, 'a guest grant does not cover the owner')
   assert.match(popup.html, /memberRetry/)
   assert.match(popup.html, /memberLogout/)
-  const receipt = { golf: 15, baro: 0, link: false, version: '20261217-pilot-v2', time: Date.now(),
+  const receipt = { golf: 15, baro: 0, link: false, version: '20261219-pilot-v3', time: Date.now(),
     projects: { golf: 'US:' + portfolio.config.projectKey }, revision: 1, age: true, overseas: true }
   store.set('portfolio.choice.v3.other', JSON.stringify(receipt))
   for (const change of [{ golf: 0 }, { overseas: false }, { version: 'old' }, { since: { golf: 1 } }]) {

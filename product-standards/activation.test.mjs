@@ -128,7 +128,25 @@ test('30 min inactivity starts a new session without recounting a page load', as
   await Promise.resolve()
   assert.deepEqual(calls.map(c => c.event_type), ['service_opened', 'session_started', 'session_started'])
   assert.equal(calls[2].session_id, now)
-  assert.notEqual(calls[0].device_id, calls[2].device_id)
+  // A guest keeps one device ID per app for the whole participation.
+  assert.equal(calls[0].device_id, calls[2].device_id)
+})
+
+test('a member session after 30 idle minutes gets a new random device ID', async t => {
+  const { client, calls, login } = fixture()
+  let now = 1700000000000
+  t.mock.method(Date, 'now', () => now)
+  login()
+  assert.ok(client.setConsent(true))
+  client.activate()
+  await Promise.resolve()
+  now += 1800000
+  client.activate()
+  await Promise.resolve()
+  const starts = calls.filter(c => c.event_type === 'session_started')
+  assert.equal(starts.length, 2)
+  assert.ok(starts.every(c => c.user_id === email))
+  assert.notEqual(starts[0].device_id, starts[1].device_id)
 })
 
 test('a manual event after 30 idle minutes starts its session before the first action', async t => {

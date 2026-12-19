@@ -992,7 +992,7 @@ def check_member_outcomes(browser):
         const time = Date.now()
         const receipt = {golf:15, baro:0, link:false, revision:1, time, since:{golf:time, baro:0}}
         localStorage.setItem('portfolio.choice.v3.demo', JSON.stringify({...receipt,
-            projects:{golf:'US:' + GolfPortfolio.config.projectKey}, version:'20261217-pilot-v2', age:true, overseas:true}))
+            projects:{golf:'US:' + GolfPortfolio.config.projectKey}, version:'20261219-pilot-v3', age:true, overseas:true}))
         client.bindConsentCloud(() => ({
             readConsent: () => new Promise(resolve => {window.confirmReceipt = () => resolve(receipt)}),
         }))

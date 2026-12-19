@@ -83,8 +83,9 @@ test('incomplete or outdated receipts never grant permission', async () => {
   assert.equal(sent.length, 0)
 })
 
-test('prior acceptance and refusal cannot authorize the new member email ID', async () => {
-  for (const [version, grant] of [['20261216', 0], ['20261216', 7], ['20261216-pilot-v1', 0], ['20261216-pilot-v1', 15]]) {
+test('prior acceptance and refusal cannot authorize the third notice', async () => {
+  for (const [version, grant] of [['20261216', 0], ['20261216', 7], ['20261216-pilot-v1', 0], ['20261216-pilot-v1', 15],
+    ['20261217-pilot-v2', 0], ['20261217-pilot-v2', 15]]) {
     const allowed = !!grant
     const local = memory()
     local.setItem(key, JSON.stringify({
@@ -156,7 +157,7 @@ test('a legacy cloud revision is replaced only by a new pilot decision', async (
     assert.ok(form.save(selection, !!golf))
     await settle()
     assert.deepEqual(writes, [{ head: 4, selection }])
-    assert.equal(JSON.parse(local.getItem(key)).version, '20261217-pilot-v2')
+    assert.equal(JSON.parse(local.getItem(key)).version, '20261219-pilot-v3')
     assert.ok(!local.getItem(key).includes(email))
     assert.equal(await user.record('test_action'), !!golf)
     if (golf) assert.equal(sent.at(-1).user_id, email)

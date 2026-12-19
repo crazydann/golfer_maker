@@ -253,7 +253,7 @@ const Clubhouse = (() => {
     // A stat increase can move a very wide miss outside the available scale.
     const comparable = reference != null && Club.errorAt(target, reference / 1000) === last
     const priorBest = trip ? (trip.duo ? card?.team : card?.solo) : today?.best
-    const scale = `<div data-amp-block class="${trip ? 'shot-scale' : 'field-scale'}" style="--spot:${center * 100}%;--size:${(width * 100 * limit) / 3}%">
+    const scale = `<div class="${trip ? 'shot-scale' : 'field-scale'}" style="--spot:${center * 100}%;--size:${(width * 100 * limit) / 3}%">
       <div class="target-zone"></div>
       ${comparable ? `<span class="last-shot" style="left:${reference / 10}%" aria-hidden="true"></span>` : ''}
       <i class="needle"></i>
@@ -261,8 +261,8 @@ const Clubhouse = (() => {
     </div>`
     const shorter = `<button id="near-less" aria-label="10 cm 짧게">${icon('minus', 21)}</button>`
     const longer = `<button id="near-more" aria-label="10 cm 길게">${icon('plus', 21)}</button>`
-    const readout = '<div id="near-read" data-private aria-atomic="true"><b></b><small></small></div>'
-    const lastLabel = comparable ? `<span class="last-label" data-private>직전 ${signed(last)}</span>` : ''
+    const readout = '<div id="near-read" aria-atomic="true"><b></b><small></small></div>'
+    const lastLabel = comparable ? `<span class="last-label">직전 ${signed(last)}</span>` : ''
     let view
     if (trip) {
       const heading = trip.duo ? '서진과 합계 ' + resort.goal + ' m 이내' : '핀에서 3 m 안에 붙이기'
@@ -281,12 +281,12 @@ const Clubhouse = (() => {
           </div>
           <button class="primary" id="near-hit">샷 하기 ${icon('arrow', 22)}</button>
           <div class="near-controls">
-            ${lastLabel || `<span data-private>내 최고 · ${priorBest == null ? '도전 전' : metres(priorBest)}</span>`}
+            ${lastLabel || `<span>내 최고 · ${priorBest == null ? '도전 전' : metres(priorBest)}</span>`}
             <button id="near-mode"></button>
           </div>
           <button class="trip-back" data-do="travel" data-n="${hole}" data-day="${Number(trip.duo)}">${icon('left', 18)} 초대장으로</button>
         </div>
-        <div class="near-result" data-amp-block role="status" hidden></div>
+        <div class="near-result" role="status" hidden></div>
       </section>`,
       )
     } else {
@@ -295,7 +295,7 @@ const Clubhouse = (() => {
         <summary aria-label="점수와 보상">${icon('info', 20)}</summary>
         <div>
           <b>${g.holes[hole].name} · 핀에서 3 m 안에 붙이기</b>
-          ${priorBest == null ? '' : `<p data-private>오늘 최고 ${metres(priorBest)}${next ? ` · ${next.goal} m 이내 +${next.prize} G` : ''}</p>`}
+          ${priorBest == null ? '' : `<p>오늘 최고 ${metres(priorBest)}${next ? ` · ${next.goal} m 이내 +${next.prize} G` : ''}</p>`}
           <p>핀에 가까울수록 좋아요. 정확도가 오르면 초록 구간이 넓어져요.</p>
           <p>기본 20 G · 8 m 이내 40 G · 3 m 이내 60 G · 1 m 이내 80 G · 0.1 m 이내 홀인원 100 G</p>
           <p>한국 시간 하루 최고 보상까지 차액만 받아요. 여러 번 쳐도 일정과 체력은 그대로예요.</p>
@@ -316,7 +316,7 @@ const Clubhouse = (() => {
           <div class="field-dial">${shorter}${scale}${longer}</div>
           <button class="field-button" id="near-hit" data-task="near" data-task-day="${day}" disabled>샷 하기</button>
         </div>
-        <div class="near-result field-result field-bottom" data-amp-block role="status" hidden></div>`,
+        <div class="near-result field-result field-bottom" role="status" hidden></div>`,
       )
       view.get('.field-skip').id = 'near-skip'
       const guide = view.get('.near-guide')
@@ -655,7 +655,7 @@ const Clubhouse = (() => {
     const cup = ClubCup.season(group, now)
     const { current } = ClubCup.cooperation(group, now)
     const roundLink = ({ entry }, i) => `<button class="cup-link" data-do="clubRound" data-n="${i}">
-      <span class="amp-private">${dayLabel(entry)} · 제${group.rounds.length - i}경기
+      <span>${dayLabel(entry)} · 제${group.rounds.length - i}경기
       ${i ? '' : '<small>최근 베스트볼 · 스킨스 복기</small>'}</span>
       ${icon('chevron', 18)}</button>`
     const board = rows => rows.length ? `<div class="cup-standings"><ol class="cup-board amp-private">${rows.map(row =>
@@ -668,7 +668,7 @@ const Clubhouse = (() => {
         <h3>${group.members.map(label).join(' · ')}</h3></div>
       <button class="cup-link cup-coop" data-do="clubMission">
         ${icon('pair', 24)}<span><b>이번 주 협동 · ${current.name}</b>
-        <small class="amp-private">${missionStatus(current)} · 기여도와 팀 칭호 보기</small></span>${icon('chevron', 17)}
+        <small>${missionStatus(current)} · 기여도와 팀 칭호 보기</small></span>${icon('chevron', 17)}
       </button>
       ${roundLink(group.rounds[0], 0)}
       <h4>이번 주 정기전</h4><small>월요일부터 일요일까지 개인별 최고 3홀 성적</small>
@@ -713,7 +713,7 @@ const Clubhouse = (() => {
       </div>
       <small>모두 1점 이상 기여하고 합계가 목표에 닿으면 매주 메달 한 개를 받아요. 전원이 3홀을 마친 경기만 합산해요.</small>
       <h4>우리 팀 칭호</h4>
-      <div class="cup-honors amp-private">
+      <div class="cup-honors">
         <ol class="cup-badges" aria-label="칭호에 필요한 메달 수">
           ${honors.map(h => `<li class="${completed.length >= h.weeks ? 'earned' : ''}"
             aria-label="${h.weeks}개 · ${h.name} ${completed.length >= h.weeks ? '달성' : '도전 중'}">
@@ -743,7 +743,7 @@ const Clubhouse = (() => {
     const title = teams.length === 1 ? '우리 팀' : teams[0].total === teams[1].total ? '무승부'
       : teamNames[teams[0].total < teams[1].total ? 0 : 1] + ' 승리'
     show('라운드 복기', `<section id="clubhouse"><div id="club-round">
-      <div class="friend-cover amp-private" data-course="0"><small>${dayLabel(match.entry)} · ${seats.length}인 베스트볼</small>
+      <div class="friend-cover" data-course="0"><small>${dayLabel(match.entry)} · ${seats.length}인 베스트볼</small>
       <h3>${title}</h3></div>
       <p>각 홀에서 팀의 가장 좋은 스코어만 더해요.</p>
       <div class="cup-honors amp-private">

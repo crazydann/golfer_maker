@@ -340,7 +340,7 @@ def check(page, temp, ref):
         assert page.locator("meta[name=upgrade-probe]").get_attribute("content") == new
     assert saved(page) == before, "Offline reload changed the save"
     cached = page.evaluate("async key => (await (await caches.open(key)).keys()).map(r => r.url)", key)
-    for url in page.eval_on_selector_all("script[src], link[rel=stylesheet]", "els => els.map(e => e.src || e.href)"):
+    for url in page.eval_on_selector_all("script[src]:not(#amplitude-web-experiment), link[rel=stylesheet]", "els => els.map(e => e.src || e.href)"):
         assert url in cached, ("Missing offline asset", url)
     assert site + "assets/audio.js" in cached and page.evaluate("mixer === CourseAudio && !!mixer")
     if friendly_rules:

@@ -916,7 +916,8 @@ def golf_member_welcome(browser):
     page.locator("#popup[open] .member-welcome").wait_for()
     assert not page.evaluate("usage.deliveryReady()") and not receiver.calls
     page.evaluate("window.confirmReceipt()")
-    until(page, lambda: receiver.properties("membership_activated") and receiver.properties("member_card_viewed"),
+    until(page, lambda: receiver.properties("signup_completed") and receiver.properties("membership_activated")
+          and receiver.properties("member_card_viewed"),
           "Missing verified welcome")
     page.reload()
     until(page, lambda: len(receiver.properties("service_opened")) >= 2, "Member did not resume")
@@ -924,6 +925,7 @@ def golf_member_welcome(browser):
     until(page, lambda: page.evaluate("!!MemberView.profile() && !MemberView.updating()"),
           "Member profile did not finish loading")
     assert not page.locator("#popup[open] .member-welcome").count()
+    assert len(receiver.properties("signup_completed")) == 1
     assert len(receiver.properties("membership_activated")) == len(receiver.properties("member_card_viewed")) == 1
     assert not receiver.properties("membership_created") and not receiver.errors, receiver.errors
     context.close()

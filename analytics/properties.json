@@ -25,7 +25,7 @@
     "metric_id": ["first_screen"],
     "duration_band": ["under_1s", "1_to_3s", "3_to_10s", "10s_plus"],
     "replay_state": ["ready", "starting", "restricted", "unavailable", "off"],
-    "page_state": ["cached", "unloaded"],
+    "page_state": ["cached", "unloaded", "hidden"],
     "setting_id": ["large_text", "auto_swing"],
     "option_id": ["on", "off"],
     "decision": ["accepted", "dismissed", "failed"],
@@ -215,7 +215,7 @@
     "visible_ms"
   ],
   "protocol": {
-    "app_version": "69.0",
+    "app_version": "70.0",
     "event_id": "positive_sequence_in_session",
     "user_id": "verified_member_email_after_consent_omitted_for_guest",
     "session_id": "epoch_ms",

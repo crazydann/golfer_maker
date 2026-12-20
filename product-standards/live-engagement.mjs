@@ -28,6 +28,9 @@ async function check(filename, label, path, inspect) {
     service + ' ' + label + ' ' + detail)
 }
 await Promise.all([
+  check('project.js', 'Project tag', 'script/' + key + '.js', source => ({
+    project: source.includes(key), tag: source.includes('WebExperiment'),
+  })),
   check('web.js', 'Web Experiment', 'script/' + key + '.experiment.js', source => ({
     tag: source.includes('WebExperiment'), project: source.includes(key),
     consent: source.includes('setConsentStatus'), integration: source.includes('experimentIntegration'),

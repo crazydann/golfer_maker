@@ -130,12 +130,12 @@ def check(page):
 def check_training(page, receiver):
     from capture import until
 
-    def impressions(action):
-        return [p for p in receiver.properties("control_viewed")
-                if p["action_id"] == "do:" + action and p["control_state"] == "enabled"]
+    def controls(action, event="control_viewed"):
+        return [p["control_state"] for p in receiver.properties(event) if p["action_id"] == "do:" + action]
 
     page.tap("#schedule [data-do=training]")
     page.tap("#training [data-do=trainStart]")
+    until(page, lambda: controls("trainClaim") == ["disabled"], "Missing initial locked reward")
     # Place a solid cover within the open dialog before the lesson unlocks.
     skill = page.evaluate("""() => {
         const { index, end } = Training.read(state, Date.now()).jobs[0]
@@ -150,17 +150,20 @@ def check_training(page, receiver):
     }""")
     page.locator("#training [data-do=trainClaim]:enabled").wait_for()
     page.wait_for_timeout(250)
-    assert not receiver.properties("training_ready_seen") and not impressions("trainClaim")
+    assert not receiver.properties("training_ready_seen") and controls("trainClaim") == ["disabled"]
     page.evaluate("document.querySelector('#cover').remove()")
-    until(page, lambda: receiver.properties("training_ready_seen") and impressions("trainClaim"),
+    until(page, lambda: receiver.properties("training_ready_seen"),
           "Removing the cover should expose the pending reward")
     # Starting a different job clones the save. It must not turn the original
     # completed lesson into a different pending reward.
     page.tap(f"#training [data-do=skillPick][data-n='{(skill + 1) % 5}']")
-    until(page, lambda: len(impressions("trainStart")) == 2, "Missing second training opportunity")
     page.tap("#training [data-do=trainStart]")
     page.tap(f"#training [data-do=skillPick][data-n='{skill}']")
-    until(page, lambda: len(impressions("trainClaim")) == 2, "Missing return to a completed lesson")
+    page.locator("#training [data-do=trainClaim]:enabled").wait_for()
+    until(page, lambda: controls("trainStart", "control_activated") == ["enabled", "enabled"],
+          "Missing second training start")
+    assert controls("trainStart") == ["enabled"]
+    assert controls("trainClaim") == ["disabled"]
     assert len(receiver.properties("training_ready_seen")) == 1
     page.tap("#popup .dialog-head [data-do=close]")
 

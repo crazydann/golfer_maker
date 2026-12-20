@@ -276,7 +276,48 @@ test('HTTP V2 retries only transient failures with stable event order and dedupl
   }
 })
 
-test('simultaneous impressions are bounded, ordered, scoped and never delivered after withdrawal', async () => {
+for (const member of [false, true]) {
+  test('one control impression per session, screen and action · ' + (member ? 'member' : 'guest'), async t => {
+    const { client, login, env, calls } = fixture()
+    let now = 1700000000000, other = false
+    t.mock.method(Date, 'now', () => now)
+    if (member) login()
+    assert.ok(client.setConsent(true))
+    client.activate()
+    await Promise.resolve()
+    env.document = {
+      querySelector: selector => other && selector === (golf ? '#creator:not([hidden])' : '#play:not([hidden])') ? {} : null,
+      getElementById: () => null,
+    }
+    const action_id = golf ? 'do:step' : 'data:start'
+    const report = (extra = {}) => client.record('control_viewed', { action_id, control_state: 'enabled', ...extra })
+    const viewed = () => calls.filter(e => e.event_type === 'control_viewed')
+    assert.equal(await report({ action_id: 'unreviewed:contact' }), false)
+    const batch = await Promise.all(Array.from({ length: 35 }, () => report()))
+    assert.equal(batch.filter(Boolean).length, 1)
+    assert.equal(await report({ surface: 'screen', control_state: 'disabled' }), false)
+    assert.equal(await report({ action_id: golf ? 'do:home' : 'route:exercises' }), true)
+    other = true
+    assert.equal(await report(), true)
+    other = false
+    assert.equal(await report(), false)
+    assert.deepEqual(viewed().map(e => e.event_properties.screen_id), ['home', 'home', golf ? 'creator' : 'workout'])
+    assert.equal(viewed()[0].event_properties.control_state, 'enabled')
+    for (let i = 0; i < 2; i++) assert.ok(await client.record('control_activated', action_id))
+    assert.equal(calls.filter(e => e.event_type === 'control_activated').length, 2)
+    assert.deepEqual(calls.map(e => e.event_id), calls.map((_, i) => i + 1))
+    now += 1800000
+    delete env.document
+    client.activate()
+    await Promise.resolve()
+    env.document = { querySelector: () => null, getElementById: () => null }
+    assert.equal(await report(), true)
+    assert.equal(viewed().length, 4)
+    assert.notEqual(viewed()[0].session_id, viewed()[3].session_id)
+  })
+}
+
+test('simultaneous content impressions are bounded, ordered, scoped and never delivered after withdrawal', async () => {
   const { client, env } = fixture()
   const batches = []
   env.document = { querySelector: () => null, getElementById: () => null }
@@ -285,9 +326,7 @@ test('simultaneous impressions are bounded, ordered, scoped and never delivered 
     return { ok: true }
   }
   assert.ok(client.setConsent(true))
-  const report = () => client.record('control_viewed', { action_id: golf ? 'do:step' : 'data:start', surface: 'home_primary',
-    has_dot: true, control_state: 'enabled', season_origin: 'restored', intro_state: 'incomplete' })
-  assert.equal(await client.record('control_viewed', { action_id: 'unreviewed:contact' }), false)
+  const report = () => client.record('content_viewed', { section_id: 'today' })
   const results = await Promise.all(Array.from({ length: 35 }, report))
   assert.ok(results.every(Boolean))
   assert.deepEqual(batches.map(group => group.length), [16, 16, 3])

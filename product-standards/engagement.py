@@ -18,6 +18,7 @@ sys.dont_write_bytecode = True
 from capture import CONFIG, ENDPOINT, GOLF, MEMBER, ORIGIN, PRIVATE, SCOPE, SERVICE, ConsentForm, Receiver, check_key, until
 
 SDK_DIR = os.environ.get("AMPLITUDE_SDK_DIR")
+HEAD = re.compile(r"https://cdn\.amplitude\.com/script/([a-f0-9]{32})\.js")
 WEB = re.compile(r"https://cdn\.amplitude\.com/script/([a-f0-9]{32})\.experiment\.js")
 GUIDES = "https://cdn.amplitude.com/engagement-browser/prod/index.min.js.gz"
 IMPRESSION = "$impression"
@@ -170,6 +171,10 @@ def exercise(browser, receiver):
     receiver.phase = "guest pilot"
     page.goto(ORIGIN + SCOPE)
     page.evaluate("document.fonts.ready")
+    tag = page.locator('head > script#amplitude-web-experiment')
+    assert tag.count() == 1 and tag.get_attribute("type") == "text/plain"
+    check_key(HEAD.fullmatch(tag.get_attribute("src")).group(1))
+    assert not page.evaluate("Boolean(window.webExperiment)")
     ui.check_unselected()
     ui.decline()
     ui.back()
@@ -200,6 +205,10 @@ def exercise(browser, receiver):
     receiver.phase = "safe screen SDK load"
     until(page, lambda: len(receiver.scripts) >= 2, "Missing SDK scripts")
     assert sorted(receiver.scripts) == ["gs", "web"]
+    assert tag.count() == 1 and tag.get_attribute("type") is None
+    check_key(WEB.fullmatch(tag.get_attribute("src")).group(1))
+    assert tag.get_attribute("referrerpolicy") == "no-referrer"
+    assert page.locator('head script[src*="cdn.amplitude.com/script/"]').count() == 1
     receiver.phase = "Web Experiment grant"
     page.wait_for_function("() => window.webExperiment?.isRunning === true")
     receiver.phase = "Guides & Surveys boot"
@@ -221,6 +230,12 @@ def exercise(browser, receiver):
         assert viewed["screen_id"] == impression["screen_id"] == "home"
         assert impression["flag_key"] == "cta" and impression["variant"] == "B" and "metadata" not in impression
         assert viewed["[Guides-Surveys] Key"] == "tutorial" and "[Guides-Surveys] Page" not in viewed
+        receiver.phase = "return to the same participating session from the back-forward cache"
+        page.evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted:true}))")
+        assert page.evaluate("Object.keys(engagementTest.getUser()).length === 0")
+        page.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}))")
+        page.wait_for_function("() => !!engagementTest.getUser().device_id")
+        assert page.evaluate("engagementTest.webUser.device_id === engagementTest.getUser().device_id")
         receiver.phase = "idempotent activation"
         page.evaluate("""() => {
             window.dispatchEvent(new Event('pageshow'))
@@ -232,6 +247,8 @@ def exercise(browser, receiver):
         assert not page.evaluate("names => engagementTest.forwarded.some(x => names.includes(x))", [IMPRESSION, VIEW])
         assert len(receiver.properties(IMPRESSION)) == 1
     assert sorted(receiver.scripts) == ["gs", "web"] and not receiver.errors
+    assert page.locator('head script[src*="cdn.amplitude.com/script/"]').count() == 1
+    assert not page.evaluate("Boolean(window.amplitude?.init)")
     receiver.phase = "revoke engagement"
     ui.open_settings()
     ui.check_settings()

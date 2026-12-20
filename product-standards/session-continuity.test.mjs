@@ -79,6 +79,8 @@ async function open(t, firstFailure = false, setupCloud) {
 for (const frozen of [false, true]) {
   test('61s hidden, timers ' + (frozen ? 'suspended' : 'running') + ' restores only after fresh verification', async t => {
     const { client, cloud, events, all, visibility, advance, action, recorders } = await open(t)
+    const report = () => client.record('control_viewed', golf ? 'do:step' : 'data:start')
+    assert.ok(await report())
     visibility(true)
     await advance(61000, frozen)
     assert.equal(client.deliveryReady(), false)
@@ -91,6 +93,8 @@ for (const frozen of [false, true]) {
     release(cloud.head)
     await settle()
     assert.ok(await action())
+    assert.equal(await report(), false)
+    assert.equal(all('control_viewed').length, 1)
     assert.equal(all('service_opened').length, 1)
     assert.equal(all('session_started').length, 1)
     assert.equal(all('session_resumed').length, 1)

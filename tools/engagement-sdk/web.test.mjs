@@ -18,7 +18,11 @@ function page(visible = true, uid = userId) {
   const scripts = [], consent = [], emits = [], triggers = []
   const state = { visible, rendering: false, applies: 0 }
   env.document = {
-    head: { appendChild: script => scripts.push(script) },
+    head: {},
+    getElementById(id) {
+      return { id, src: 'https://cdn.amplitude.com/script/' + projectKey + '.js', type: 'text/plain',
+        parentNode: this.head, replaceWith: next => scripts.push(next) }
+    },
     createElement(tag) { assert.equal(tag, 'script'); return { remove() { this.removed = true } } },
   }
   const options = {
@@ -122,6 +126,27 @@ test('pause reverts and prevents automatic changes, resume uses the same instanc
   assert.deepEqual(consent, ['granted'])
   assert.deepEqual(triggers, [])
   web.stop()
+})
+
+test('back-forward cache suspends the assignment until the controller validates the original session', () => {
+  const { env, scripts, web, load, state, consent, controller } = page()
+  load()
+  env.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: true }))
+  assert.deepEqual(env.experimentIntegration.getUser(), {})
+  assert.equal(state.rendering, false)
+  state.visible = false
+  web.resume()
+  assert.deepEqual(env.experimentIntegration.getUser(), {})
+  state.visible = true
+  web.resume()
+  assert.deepEqual(env.experimentIntegration.getUser(), { user_id: userId, device_id: deviceId })
+  assert.equal(scripts.length, 1)
+  assert.deepEqual(consent, ['granted'])
+  env.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: true }))
+  controller.abort()
+  web.resume()
+  assert.deepEqual(consent, ['granted', 'denied'])
+  assert.deepEqual(env.experimentIntegration.getUser(), {})
 })
 
 for (const end of ['offline', 'pagehide', 'abort']) {

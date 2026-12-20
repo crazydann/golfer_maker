@@ -472,13 +472,15 @@ const ProductUsage = (() => {
       // continuity data, never a usable authorization or missed actions.
       if (session) {
         const { email, link, scope, device, id, entry, last, sequence, background,
-          screen, depth, pageView, pageSent, screenAt, startedAt, flagExposures, autocaptureOff, snapshotSent, snapshotReported, retryAfter } = session
+          screen, depth, pageView, pageSent, screenAt, startedAt, flagExposures, controlViews,
+          autocaptureOff, snapshotSent, snapshotReported, retryAfter } = session
         const local = read(uid)
         const retain = session.active && uid === session.uid && uid === verified?.uid &&
           email && email === memberEmail(uid) && permission(uid) === pilot &&
           !local?.dirty && local?.revision === verified.revision && local.time === verified.time
         const prior = retain && { uid, email, link, scope, device, id, entry, last, sequence, background,
-          screen, depth, pageView, pageSent, screenAt, startedAt, flagExposures, autocaptureOff, snapshotSent, snapshotReported, retryAfter }
+          screen, depth, pageView, pageSent, screenAt, startedAt, flagExposures, controlViews,
+          autocaptureOff, snapshotSent, snapshotReported, retryAfter }
         reset()
         if (prior) {
           checkpoint = { prior, revision: verified.revision, time: verified.time }
@@ -519,6 +521,9 @@ const ProductUsage = (() => {
       const view = {
         here, guest: uid === guest, paired, golf: level(r, 'golf', uid), baro: level(r, 'baro', uid),
         link: linked(uid), pending: level(r, here, uid) !== pilot, time: r?.since?.[here] ?? r?.time,
+        // Reconciling a companion-only receipt can also emit consentchange.
+        // It carries no local accept/refuse decision for this membership.
+        companionOnly: uid !== guest && !!r?.projects?.[other] && !r.projects[here],
         stoppedOnSync: !!(r?.revision && r.age && !r.golf && !r.baro),
         cloud: !!r?.revision && !r.dirty, delivered: lastResponse?.uid === uid ? lastResponse.ok : null,
         // How the sender treats this notice's steps. The dialog explains it.
@@ -920,7 +925,7 @@ const ProductUsage = (() => {
     // login, invitation, settings, camera, records or recording screens.
     const publicScreen = id => ['home', 'daily', 'weekly', 'exercises'].includes(id)
     function guideAllowed(uid) {
-      return region === 'US' && (permission(uid) & ENGAGE) !== 0 &&
+      return !pageExited && region === 'US' && (permission(uid) & ENGAGE) !== 0 &&
         !env.opener && !env.document.hidden && safePage() &&
         !env.document.querySelector('#consent-center[open]') && publicScreen(screen(env.document))
     }
@@ -1111,8 +1116,8 @@ const ProductUsage = (() => {
           // Use a distinct object so old promises can never become current.
           // A silent recheck alone does not restart the inactivity clock.
           session = prior
-          // Preserve the current virtual page only. No previous inputs,
-          // buffered requests or SDK instances survive re-verification.
+          // Keep the current virtual page and session-level exposure keys.
+          // No inputs, buffered requests or SDKs survive re-verification.
           if (prior.screen && prior.pageView) {
             session.views = [{ screen: prior.screen, pageView: prior.pageView, at: prior.screenAt }]
           }
@@ -2132,6 +2137,15 @@ const ProductUsage = (() => {
         const link = replayProperty(s)
         if (link) props[replayID] = link
         if ((name === 'replay_started' || name === 'replay_snapshot_sent') && (!link || pageExited)) return false
+        // Visibility and fast taps may race, and several slots may share one
+        // action. Count only the first state on each screen in this session.
+        // Both keys come from the product allowlists. No DOM data is retained.
+        if (name === 'control_viewed') {
+          const seen = s.controlViews ??= new Set()
+          const key = props.screen_id + '/' + props.action_id
+          if (seen.has(key)) return false
+          seen.add(key)
+        }
         const entry = {
           user_id: s.email, device_id: s.device, session_id: s.id,
           // A tap and its result can share a millisecond and arrive in reverse
@@ -2321,16 +2335,24 @@ const ProductUsage = (() => {
       if (!configured || !win.document || clickDocuments.has(win.document)) return
       clickDocuments.add(win.document)
       const embedded = win !== env
-      let press, forwarded, releasedTouch
+      let press, forwarded, touchAt
       const send = (el, method) => {
         if (!embedded || ready()) reportClick(el, method, embedded)
       }
-      const pointer = e => ['mouse', 'touch', 'pen'].includes(e.pointerType) ? e.pointerType : 'other'
+      // A coarse screen can also have a mouse. Trust its actual pointer
+      // stream, but not an isolated compatibility click claiming "mouse".
+      const methodFor = (e, direct, touched) => {
+        if (direct === 'pen' || e.pointerType === 'pen') return 'pen'
+        if (direct === 'touch' || e.pointerType === 'touch' || touched || e.sourceCapabilities?.firesTouchEvents) return 'touch'
+        if (direct === 'mouse') return 'mouse'
+        if (win.matchMedia?.('(pointer: coarse)')?.matches) return 'touch'
+        return e.pointerType === 'mouse' ? 'mouse' : 'other'
+      }
       win.addEventListener('pointerdown', e => {
         if (!e.isTrusted) return
-        releasedTouch = null
+        touchAt = null
         forwarded = null
-        press = { id: e.pointerId, method: pointer(e) }
+        press = { id: e.pointerId, method: methodFor(e, e.pointerType), at: e.timeStamp }
         if (!embedded) swingPress = press
         // Native disabled buttons usually suppress click. Count the completed
         // tap, not a scroll, a cancelled gesture or a press released elsewhere.
@@ -2338,24 +2360,25 @@ const ProductUsage = (() => {
         const button = e.target?.closest?.(':disabled')
         if (button) Object.assign(press, { button, x: e.clientX, y: e.clientY })
       }, true)
-      win.addEventListener('pointercancel', e => {
-        if (e.isTrusted && e.pointerId === press?.id) {
-          if (press === swingPress) swingPress = null
-          press = null
-          releasedTouch = null
-        }
-      }, true)
+      function cancelPress(e) {
+        if (!e.isTrusted || (e.type === 'pointercancel' && e.pointerId !== press?.id)) return
+        if (press === swingPress) swingPress = null
+        press = null
+        touchAt = null
+      }
+      win.addEventListener('pointercancel', cancelPress, true)
+      win.addEventListener('touchcancel', cancelPress, true)
       // Some mobile engines expose the compatibility click as a mouse event.
       // Touch events only supply input provenance. They never count as clicks.
-      win.addEventListener('touchend', e => {
-        if (e.isTrusted && !e.touches.length && e.changedTouches.length === 1) releasedTouch = e.timeStamp
+      win.addEventListener('touchstart', e => {
+        if (e.isTrusted) touchAt = e.touches.length === 1 ? e.timeStamp : null
       }, { capture: true, passive: true })
-      win.addEventListener('touchcancel', e => {
-        if (e.isTrusted) releasedTouch = null
-      }, true)
+      win.addEventListener('touchend', e => {
+        if (e.isTrusted && !e.touches.length && e.changedTouches.length === 1) touchAt = e.timeStamp
+      }, { capture: true, passive: true })
       win.addEventListener('pointerup', e => {
         if (!e.isTrusted || !press || e.pointerId !== press.id) return
-        press.released = e.timeStamp
+        press.at = e.timeStamp
         if (!press.button || press.counted) return
         const { button, x, y, method } = press
         if (button.matches(':disabled') && button.contains(e.target) && Math.hypot(e.clientX - x, e.clientY - y) <= 12) {
@@ -2369,8 +2392,8 @@ const ProductUsage = (() => {
         const target = e.target === win.document ? win.document.documentElement : e.target
         if (!target?.closest) return
         const previous = press
-        const touch = releasedTouch
-        releasedTouch = null
+        const touch = touchAt
+        touchAt = null
         press = null
         // Activating a label dispatches another trusted click on its control
         // in the same task. A second physical tap always starts a new press.
@@ -2381,14 +2404,10 @@ const ProductUsage = (() => {
           forwarded = label.control
           win.setTimeout(() => { forwarded = null }, 0)
         }
-        const recent = time => Number.isFinite(time) && e.timeStamp >= time && e.timeStamp - time < 1000
-        const direct = recent(previous?.released) && previous.method
         if (e.type === 'auxclick') return send(target, 'auxiliary')
         if (e.detail === 0) return send(target, 'keyboard')
-        if (direct === 'pen' || direct === 'touch') return send(target, direct)
-        if (e.pointerType === 'pen') return send(target, 'pen')
-        if (recent(touch) || e.sourceCapabilities?.firesTouchEvents) return send(target, 'touch')
-        send(target, e.pointerType ? pointer(e) : direct || 'mouse')
+        const recent = time => Number.isFinite(time) && e.timeStamp >= time && e.timeStamp - time < 700
+        send(target, methodFor(e, recent(previous?.at) && previous.method, recent(touch)))
       }
       win.addEventListener('click', capture, true)
       win.addEventListener('auxclick', capture, true)
@@ -2507,18 +2526,26 @@ const ProductUsage = (() => {
       function finishView(e) {
         const s = session
         views?.stop()
-        if (!s?.active || !current(s) || Date.now() - s.last >= 1800000) return
+        if (!s?.active || s.exited || !current(s) || Date.now() - s.last >= 1800000) return
         const status = { replay_state: replayState(s) }
         if (e.type === 'pagehide') {
-          if (s.exited) return
           s.exited = true
+          // Golf already flushed an exit at the first hidden signal, if any.
+          // Still mark the view closed so the next paint waits for pageshow.
+          if (here === 'golf' && s.background) return
           if (e.persisted) s.background = true
           status.page_state = e.persisted ? 'cached' : 'unloaded'
-          void usage.record('page_exited', status)
-        } else if (!s.background && !s.exited) {
+        } else {
+          if (s.background) return
           s.background = true
           void usage.record('session_backgrounded', status)
+          if (here !== 'golf') return
+          // Mobile browsers may freeze here without dispatching pagehide.
+          // Report a reversible exit until the next foreground activation.
+          status.page_state = 'hidden'
         }
+        // HTTP V2 sends this row individually with its reserved keepalive budget.
+        void usage.record('page_exited', status)
       }
       // The SDK sends its page-end exposure batch from its own beforeunload
       // listener, added after this one. Mark the page first.
@@ -2532,7 +2559,10 @@ const ProductUsage = (() => {
         // pending loads and configuration requests before they can start a
         // recording or publish a late outcome for the page we just left.
         if (replay && !replay.ready) stopReplay()
-        stopEngagement()
+        if (e.persisted && experience?.sdk) {
+          cancelGuideView()
+          experience.sdk.visible(false)
+        } else stopEngagement()
       })
       function resumeView() {
         pageExited = false

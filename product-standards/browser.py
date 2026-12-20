@@ -172,6 +172,25 @@ def exercise_clicks(browser, guest):
         else:
             context.route("https://api.lab.amplitude.com/sdk/v2/vardata*", stop_sdk)
         page = context.new_page()
+        # Model a trusted Safari compatibility click with only some of the
+        # preceding input events available. Vary event time without sleeping.
+        page.add_init_script("""{
+            const media = window.matchMedia.bind(window)
+            window.matchMedia = q => window.clickProbe && q === '(pointer: coarse)'
+                ? {matches: window.clickProbe.coarse} : media(q)
+            for (const name of ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'click']) {
+                window.addEventListener(name, e => {
+                    const probe = window.clickProbe
+                    if (!probe) return
+                    if (name !== 'click' && name !== probe.keep) return e.stopImmediatePropagation()
+                    Object.defineProperty(e, 'timeStamp', {value: name === 'click' ? 1000 + probe.age : 1000})
+                    if (name === 'click') {
+                        Object.defineProperty(e, 'pointerType', {value: probe.kind})
+                        Object.defineProperty(e, 'sourceCapabilities', {value: null})
+                    }
+                }, true)
+            }
+        }""")
         page.set_default_timeout(15000)
         page.on("pageerror", lambda error: receiver.errors.append(str(error)))
         page.goto(ORIGIN + SCOPE)
@@ -240,6 +259,20 @@ def exercise_clicks(browser, guest):
         for selector in ("form button", "input[type=password]", "label[for=pin]", "[data-private]", "[contenteditable]",
                          "[autocomplete=one-time-code]", "[autocomplete=cc-number]", ".amp-private button"):
             probe.locator(selector).tap()
+
+        for keep, age, coarse, kind, method in [
+            ("touchstart", 699, False, "mouse", "touch"),
+            ("touchstart", 700, False, "mouse", "mouse"),
+            ("pointerdown", 699, False, "mouse", "touch"),
+            ("pointerdown", 700, False, "", "other"),
+            (None, 0, True, "mouse", "touch"),
+            (None, 0, True, "", "touch"),
+            (None, 0, False, "", "other"),
+        ]:
+            page.evaluate("probe => window.clickProbe = probe", dict(keep=keep, age=age, coarse=coarse, kind=kind))
+            probe.locator("#dynamic span").tap()
+            expected.append((screen, "button", method, state, None))
+        page.evaluate("delete window.clickProbe")
 
         # Preserve the real pointer stream but give the final trusted click
         # a compatibility mouse type, with and without a usable pointer type

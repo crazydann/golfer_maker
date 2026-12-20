@@ -79,7 +79,7 @@ const GolfPortfolio = (() => {
     typeof GolfViews !== 'undefined' ? GolfViews : null
   const replayStates = ['ready', 'starting', 'restricted', 'unavailable', 'off']
   const product = {
-    version: '69.0',
+    version: '70.0',
     views,
     service: 'golfer-maker', path: '/golfer_maker/',
     // Official Browser SDK autocapture and reviewed feature flag keys.
@@ -101,7 +101,7 @@ const GolfPortfolio = (() => {
       opportunity_selected: views?.placements,
       content_viewed: { section_id: views?.sections || [] },
       session_backgrounded: { replay_state: replayStates },
-      page_exited: { replay_state: replayStates, page_state: ['cached', 'unloaded'] },
+      page_exited: { replay_state: replayStates, page_state: ['cached', 'unloaded', 'hidden'] },
       replay_unavailable: { replay_state: ['restricted', 'unavailable'] },
       setting_changed: { setting_id: ['large_text', 'auto_swing'], option_id: ['on', 'off'] },
       install_prompt_resolved: { decision: ['accepted', 'dismissed', 'failed'] },
@@ -192,7 +192,7 @@ const GolfPortfolio = (() => {
       tour_shot_played tour_read_opened tour_putt_played tour_hole_completed
       tour_review_viewed tour_trajectory_replayed tour_training_opened tour_dna_viewed
       match_setup_viewed match_plan_submitted match_result_viewed membership_offer_viewed membership_offer_opened
-      membership_created membership_activated
+      membership_created signup_completed membership_activated
       relay_started relay_shot_saved relay_completed relay_loan_created relay_link_accepted relay_save_failed
       relay_lobby_viewed relay_link_rejected relay_link_declined
       daily_challenge_started daily_challenge_completed decisive_shot_played club_notes_viewed

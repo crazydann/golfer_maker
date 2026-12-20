@@ -10,6 +10,10 @@ const empty = () => ({})
 const discard = () => true
 
 export function startWeb({ allowed, signal, projectKey, userId, deviceId, service, emit, screen, window: env = window }) {
+  // A non-JavaScript type lets the HTML declare the exact project without
+  // executing CDN code on a private page or before the session is approved.
+  const tag = env.document.getElementById('amplitude-web-experiment')
+  const src = 'https://cdn.amplitude.com/script/' + projectKey + '.js'
   let script, client, timer, stopped = false, paused = true, ready = false
   let retry = false, retried = false
   const seen = new Map(), pending = pendingTriggers(screen), requests = new Set()
@@ -70,12 +74,19 @@ export function startWeb({ allowed, signal, projectKey, userId, deviceId, servic
     try { client?.revertVariants() } catch {}
   }
 
+  // A cached document may be restored only for the same participating
+  // session. The controller calls resume after checking ownership again.
+  function pageHide(event) {
+    if (event.persisted) pause()
+    else stop()
+  }
+
   function stop() {
     if (stopped) return
     stopped = true
     pause()
     signal.removeEventListener('abort', stop)
-    env.removeEventListener('pagehide', stop)
+    env.removeEventListener('pagehide', pageHide)
     env.removeEventListener('offline', stop)
     if (!script) return
     script.onload = script.onerror = null
@@ -143,11 +154,15 @@ export function startWeb({ allowed, signal, projectKey, userId, deviceId, servic
   function download() {
     if (!active() || env.webExperiment) return
     retry = false
-    script?.remove()
+    const previous = script || tag
     script = env.document.createElement('script')
     script.async = true
     script.referrerPolicy = 'no-referrer'
-    script.src = 'https://cdn.amplitude.com/script/' + projectKey + '.experiment.js'
+    script.id = tag.id
+    // The general tag also injects an Analytics loader, even with the
+    // existing Browser SDK. Use the same project's Web Experiment-only
+    // endpoint so there is only one Analytics, Replay and identity owner.
+    script.src = tag.src.replace(/\.js$/, '.experiment.js')
     script.onload = grant
     script.onerror = () => {
       if (retried || env.webExperiment || stopped) return stop()
@@ -155,7 +170,7 @@ export function startWeb({ allowed, signal, projectKey, userId, deviceId, servic
       retry = retried = true
       if (active()) timer = setTimeout(download, 1000)
     }
-    try { env.document.head.appendChild(script) } catch { stop() }
+    try { previous.replaceWith(script) } catch { stop() }
   }
 
   function resume() {
@@ -171,7 +186,8 @@ export function startWeb({ allowed, signal, projectKey, userId, deviceId, servic
       else if (env.webExperiment) grant()
       return
     }
-    if (env.webExperiment || env.experimentIntegration || !/^[a-f0-9]{32}$/.test(projectKey)) return stop()
+    if (env.webExperiment || env.experimentIntegration || !/^[a-f0-9]{32}$/.test(projectKey) ||
+        tag?.parentNode !== env.document.head || tag.type !== 'text/plain' || tag.src !== src) return stop()
     // Only after opt-in. Start denied even on the CDN path to close the
     // download/revocation race and discard prior visitors' browser assignments.
     env.experimentConfig = {
@@ -189,7 +205,7 @@ export function startWeb({ allowed, signal, projectKey, userId, deviceId, servic
   }
 
   signal.addEventListener('abort', stop, { once: true })
-  env.addEventListener('pagehide', stop, { once: true })
+  env.addEventListener('pagehide', pageHide)
   env.addEventListener('offline', stop, { once: true })
   if (signal.aborted) stop()
   else resume()

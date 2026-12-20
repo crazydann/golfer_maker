@@ -81,6 +81,10 @@ def check(page, receiver, visitor):
     expect("control_viewed", **primary, action_id="do:near", season_origin="new", intro_state="incomplete")
     expect("content_viewed", screen_id="home", section_id="today")
     expect("control_viewed", action_id="do:home", surface="navigation")
+    # Schedule and lesson are already visible on the home card. Moving an
+    # action to the primary slot cannot create a second view in this session.
+    for action in ("do:step", "do:lesson"):
+        expect("control_viewed", screen_id="home", action_id=action, surface="home_other")
     assert not matches("content_viewed", section_id="more")
     assert not matches("control_viewed", action_id="do:tour")
     page.locator(".club-links [data-do=tour]").scroll_into_view_if_needed()
@@ -100,18 +104,21 @@ def check(page, receiver, visitor):
     assert main.get_attribute("data-do") == "step"
     assert not matches("control_viewed", **primary, action_id="do:step")
     close.tap()
-    expect("control_viewed", **primary, action_id="do:step", season_origin="new")
+    expect("screen_viewed", 2, screen_id="home")
+    assert len(matches("control_viewed", screen_id="home", action_id="do:step")) == 1
 
     page.reload()
     expect("replay_started", 2)
     step = dict(primary, action_id="do:step", has_dot=True, season_origin="restored", intro_state="incomplete")
     expect("control_viewed", **step)
+    expect("control_viewed", 2, screen_id="home", action_id="do:lesson", surface="home_other")
     exits = len(receiver.properties("screen_exited"))
     page.evaluate("schedule()")
     main.tap()
     expect("schedule_slot_completed")
     expect("intro_mission_completed", 2)
-    expect("control_viewed", **primary, action_id="do:lesson")
+    assert main.get_attribute("data-do") == "lesson"
+    assert len(matches("control_viewed", screen_id="home", action_id="do:lesson")) == 2
     assert len(receiver.properties("screen_exited")) == exits, "Schedule success stays on home"
     assert len(matches("control_viewed", **step)) == 1, "A redraw is not a second exposure"
     for event in ("control_activated", "opportunity_selected"):
@@ -149,6 +156,7 @@ def check(page, receiver, visitor):
     previous = len(receiver.properties("session_backgrounded"))
     page.evaluate(RETURN)
     expect("session_backgrounded", previous + 1)
+    expect("page_exited", screen_id="story", page_state="hidden", replay_state="ready")
     expect("session_resumed")
     cached = not receiver.guest
     page.evaluate("persisted => window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted}))", cached)
@@ -168,6 +176,9 @@ def check(page, receiver, visitor):
     assert [p.get("entry_context") for p in receiver.properties("service_opened")] == ["pilot_start", None, None]
     keys = [(e['device_id'], e['session_id'], e['event_id']) for e in receiver.events]
     assert len(keys) == len(set(keys)), 'Duplicate session event sequence'
+    controls = [(e['device_id'], e['session_id'], e['event_properties']['screen_id'], e['event_properties']['action_id'])
+                for e in receiver.events if e['event_type'] == 'control_viewed']
+    assert len(controls) == len(set(controls)), 'Duplicate control view per screen and session'
     if receiver.heatmaps:
         for view in ("near", "home"):
             url = ORIGIN + SCOPE + ("" if view == "home" else view)

@@ -39,7 +39,10 @@ function fixture(t, member = false) {
       setItem: (key, value) => values.set(key, value),
       removeItem: key => values.delete(key),
     },
-    fetch: async (_, req) => { sent.push(...JSON.parse(req.body).events); return { ok: true } },
+    fetch: async (_, req) => {
+      for (const row of JSON.parse(req.body).events) sent.push({ ...row, keepalive: req.keepalive })
+      return { ok: true }
+    },
   })
   const client = portfolio.create({ projectKey: 'test-only-' + service, region: 'US' },
     () => uid, env, () => !uid, () => 'verified+member@example.test')
@@ -68,7 +71,7 @@ function fixture(t, member = false) {
     return settle()
   }
   const events = type => sent.filter(e => e.event_type === type)
-  const hide = () => env.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: true }))
+  const hide = (persisted = true) => env.dispatchEvent(Object.assign(new Event('pagehide'), { persisted }))
   const show = () => env.dispatchEvent(new Event('pageshow'))
   return { client, scripts, starts, loaded, advance, events, hide, show, document: env.document }
 }
@@ -91,6 +94,56 @@ test('a late Replay script cannot start a recorder in a hidden tab', async t => 
 })
 
 for (const member of [false, true]) {
+  test(service + ' · one exit per visible interval · ' + (member ? 'member' : 'guest'), async t => {
+    const { client, document, events, hide, show } = fixture(t, member)
+    const visible = yes => {
+      document.hidden = !yes
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+    const exits = () => events('page_exited').map(row => row.event_properties.page_state)
+    await settle()
+    // On mobile the browser can disappear without ever delivering pagehide.
+    visible(false)
+    visible(false)
+    await settle()
+    assert.deepEqual(exits(), golf ? ['hidden'] : [])
+    assert.equal(events('session_backgrounded').length, 1)
+    hide()
+    hide()
+    await settle()
+    assert.deepEqual(exits(), golf ? ['hidden'] : ['cached'])
+    visible(true)
+    show()
+    await settle()
+    // The opposite order must work on a cached navigation as well.
+    hide()
+    visible(false)
+    await settle()
+    assert.deepEqual(exits(), [golf ? 'hidden' : 'cached', 'cached'])
+    assert.equal(events('session_backgrounded').length, 1)
+    show()
+    visible(true)
+    await settle()
+    assert.equal(events('session_resumed').length, 2)
+    assert.equal(events('session_started').length, 1)
+    visible(false)
+    visible(true)
+    await settle()
+    assert.equal(events('session_resumed').length, 3)
+    assert.equal(events('session_backgrounded').length, 2)
+    hide(false)
+    await settle()
+    assert.deepEqual(exits(), golf ? ['hidden', 'cached', 'hidden', 'unloaded'] : ['cached', 'cached', 'unloaded'])
+    const signals = [...events('session_backgrounded'), ...events('page_exited')]
+    assert.ok(signals.every(row => row.keepalive && row.session_id === events('session_started')[0].session_id))
+    assert.ok(events('session_backgrounded').every(row => !('page_state' in row.event_properties)))
+    show()
+    visible(false)
+    client.setConsent(false)
+    await settle()
+    assert.equal(events('page_exited').length + events('session_backgrounded').length, signals.length)
+  })
+
   test(service + ' · loading replay exits and resumes once · ' + (member ? 'member' : 'guest'), async t => {
     const { client, starts, loaded, events, hide, show } = fixture(t, member)
     hide()

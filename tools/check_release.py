@@ -176,7 +176,7 @@ def check(browser):
             if clip.suffix in {".wav", ".mp3"}:
                 url = urljoin(SITE, clip.relative_to(ROOT).as_posix())
                 assert url in hashes, ("Missing offline audio", url)
-        for url in page.eval_on_selector_all("script[src], link[rel=stylesheet]", "els => els.map(e => e.src || e.href)"):
+        for url in page.eval_on_selector_all("script[src]:not(#amplitude-web-experiment), link[rel=stylesheet]", "els => els.map(e => e.src || e.href)"):
             assert url in hashes, ("Missing offline dependency", url)
         if SITE == "https://crazydann.github.io/golfer_maker/":
             review_guest_consent(page)

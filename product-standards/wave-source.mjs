@@ -64,7 +64,7 @@ export function waveSource() {
     click: [['screen_viewed','ui_clicked'],
       '같은 세션의 같은 화면 방문 중 공개 영역을 한 번이라도 누른 비율이다. click_target과 click_method로 나누고 배경과 비활성 요소를 포함한다. 등록된 조작 실행과 성공은 별도로 확인한다.'],
     action: [['control_viewed','control_activated'],
-      '같은 세션과 화면 방문에서 활성 버튼의 action_id와 surface를 맞춘다. 반복된 목록은 행을 식별할 수 없어 세션 기준으로 비교한다.'],
+      '같은 세션에서 screen_id와 action_id를 맞춘다. 첫 노출 뒤 위치와 상태가 바뀔 수 있으므로 surface와 control_state를 조인 조건으로 쓰지 않는다. 노출 후 한 번 이상 조작한 세션 비율로 비교한다.'],
     account_attempt: [['auth_screen_viewed','auth_started'],
       '참여 중인 게스트의 로그인 안내에서 시도까지 같은 세션만 센다. 외부 브라우저 전환과 회원 세션은 연결하지 않는다.'],
     repeat: [[golf ? 'practice_day_credited' : 'workout_completed'],
@@ -116,9 +116,13 @@ export function waveSource() {
     account_observations: [
       {event:'auth_finished', visitor_type:'guest', outcome:['failed','cancelled'], meaning:'게스트 상태에서 확인한 실패와 취소'},
       {event:'auth_finished', visitor_type:'member', outcome:['succeeded'], meaning:'서버에서 참여를 확인한 기존 회원의 직접 로그인 성공'},
+      {event:'signup_completed', visitor_type:'member', meaning:'서비스 신규 가입과 참여가 확인됨. 기존 회원 로그인 및 재방문 제외'},
       {event:'membership_activated', visitor_type:'member', meaning:'앱별 신규 회원 활성화 조건 도달'},
     ],
     interpretation: [
+      '골퍼 메이커 70.0과 바로얼라인 8.32부터 control_viewed는 세션·screen_id·action_id당 최초 1회다. surface, control_state, has_dot은 최초 노출 상태만 나타낸다. 가입 완료는 signup_completed로 측정하며 membership_activated와 합산하지 않는다.',
+      '골퍼 메이커 70.0부터 page_exited는 숨김과 pagehide 중 첫 신호로 센다. hidden에는 다른 앱으로 잠시 이동한 경우도 포함되므로 종료 확정으로 보지 않는다. 바로얼라인에서는 기존 pagehide 기준을 유지한다.',
+      '골퍼 메이커 70.0과 바로얼라인 8.32부터 ui_clicked의 click_method에 700ms 이내 입력과 주 입력 장치 종류를 사용한다. 사용자 기종이나 터치 비율의 변화를 이전 버전과 구분한다.',
       '골퍼 메이커 69.0과 바로얼라인 8.31부터 호환용 마우스 클릭보다 직전 손가락과 펜 입력을 우선한다. click_method의 변화를 버전별로 나누고, 브라우저만으로 실제 입력 장치를 추정하지 않는다.',
       '같은 버전에서 replay_started 이후 첫 전체 화면 전송 실패로 replay_unavailable이 올 수 있다. 세션별 replay_snapshot_sent와 복구 여부를 확인하고 실제 재생까지 따로 검증한다.',
       '골퍼 메이커 68.0과 바로얼라인 8.30부터 참여 후 공개 영역의 클릭 수는 ui_clicked로 센다. 등록된 조작에만 action_id가 있다. control_activated나 [Amplitude] Element Clicked와 합산하지 않는다. 공식 클릭은 autocapture_state=ready인 구간에서만 대조한다. 참여 전 안내의 pilot_notice_clicked는 분리한다.',

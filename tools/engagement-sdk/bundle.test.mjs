@@ -19,12 +19,16 @@ function fixture(t, fetch = assert.fail) {
     appendChild(tag) { scripts.push(tag); tag.parentNode = head },
     removeChild(tag) { tag.remove() },
   }
+  const declaration = {
+    id: 'amplitude-web-experiment', src: 'https://cdn.amplitude.com/script/' + projectKey + '.js',
+    type: 'text/plain', parentNode: head, replaceWith(tag) { head.appendChild(tag) },
+  }
   const document = {
     head, body: { append(node) { roots.push(node) } },
     getElementsByTagName(tag) { assert.equal(tag, 'head'); return [head] },
-    getElementById(id) { return [...roots, ...scripts].find(tag => tag.id === id && !tag.removed) },
+    getElementById(id) { return [...roots, ...scripts, declaration].find(tag => tag.id === id && !tag.removed) },
     createElement() {
-      return Object.assign(new EventTarget(), { remove() { this.removed = true; this.parentNode = null } })
+      return Object.assign(new EventTarget(), { replaceWith(tag) { this.remove(); head.appendChild(tag) }, remove() { this.removed = true; this.parentNode = null } })
     },
   }
   const window = Object.assign(new EventTarget(), { document })
@@ -38,7 +42,7 @@ function fixture(t, fetch = assert.fail) {
   })
   const request = window.engagement._configuration.transport.handleHttpRequest
   const guides = () => document.getElementById('engagement-sdk-bundle')
-  const web = () => scripts.find(tag => !tag.id && !tag.removed)
+  const web = () => scripts.find(tag => tag.id === declaration.id && !tag.removed)
   const fail = tag => { tag.onerror?.(); tag.dispatchEvent(new Event('error')) }
   function loadGuides(failBoot = false) {
     window.engagement = {

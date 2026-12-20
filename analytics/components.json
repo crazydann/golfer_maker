@@ -662,6 +662,10 @@
         "count": 1,
         "exclude": "공통 리스너 자체는 제외. 보조 클릭은 ui_clicked의 click_method=auxiliary로 구분하고 안내에서는 대상 분류만 기록"
       },
+      "listener:touchstart": {
+        "count": 1,
+        "exclude": "입력 종류 판별용. 시작 시각과 좌표는 전송하지 않고 실제 클릭에서만 ui_clicked를 기록"
+      },
       "listener:touchend": {
         "count": 1,
         "exclude": "터치 종료는 별도 이벤트로 보내지 않음. 호환 클릭의 ui_clicked 입력 방식 판정에만 쓰며 좌표와 대상 정보는 제외"

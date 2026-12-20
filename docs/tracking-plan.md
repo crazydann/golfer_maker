@@ -1,11 +1,19 @@
 # 골퍼 메이커 분석 계약
 
+## v70.0 세션별 조작 노출과 가입 완료
+
+- `index.html`의 `head`에 프로젝트별 `https://cdn.amplitude.com/script/{키}.js`를 선언한다. 통합 태그는 Analytics 스크립트를 추가로 요청하므로 `text/plain`으로 선언해 프로젝트를 지정한다. 허용 화면에서 프로젝트 일치와 참여 상태를 확인한 뒤 같은 자리에 해당 키의 Web Experiment 전용 `.experiment.js`만 실행한다. 이 방식은 기존 분석·리플레이의 중복 시작을 막는다. 철회·계정 전환 뒤에는 이전 배정을 재사용하지 않는다. 다시 시작하려면 새 문서가 필요하다.
+- `control_viewed`는 세션 안에서 `screen_id`와 `action_id` 조합별 최초 1회다. 같은 화면으로 돌아오거나 버튼 위치·상태가 바뀌어도 새로 세지 않는다. 위치와 상태는 첫 노출 기준이다. `content_viewed`, `control_activated`, `ui_clicked`는 개별 노출·실행·클릭 기준을 유지한다.
+- `ui_clicked.click_method`는 700ms 이내 입력과 주 포인터 특성을 함께 사용한다. 브라우저가 클릭만 제공하면 추정값이므로 실기기와 실제 입력 장치를 동일시하지 않는다.
+- 신규 회원으로 가입하고 같은 가입 절차에서 30분 안에 서버가 해당 앱의 참여를 확인하면 `signup_completed`를 기록한다. 계정 생성 시도, 기존 회원 로그인, 재접속은 제외한다. `membership_activated`와 중복될 수 있어 합산하지 않는다.
+- `page_exited`는 숨김과 pagehide 중 먼저 오는 신호에 전송한다. `page_state=hidden`은 앱 전환도 포함한다. 복귀 전에는 중복 전송하지 않으며 강제 종료 시 도착을 보장하지 않는다.
+
 ## v69.0 모바일 클릭과 전송 복구
 
 - 유효한 참여 중 발생한 `ui_clicked`를 `app_version=69.0`에서 확인한다. 손가락·펜을 놓자마자 호환용 마우스 클릭이 오면 직전 입력 방식을 우선한다. 터치 종료만으로 클릭을 만들지 않는다. 이전 버전은 터치가 `mouse`로 분류될 수 있으므로 버전별 입력 방식의 비율을 구분한다.
 - 같은 회원으로 앱을 다시 열면 일시 실패한 전송을 즉시 지우지 않는다. 서버에서 기존 참여가 확인되고 계정·인증한 이메일·참여 범위와 동의 기록이 일치할 때만 원래 발생 시각과 `insert_id`를 유지해 다시 보낸다. 새 로그인, 철회, 소유자 변경, 7일 경과 시 해당 기록을 사용하지 않는다.
 - 리플레이의 첫 전체 화면을 전송하는 동안 뒤따르는 화면 변경분을 메모리에서 기다리게 한다. 전송에 실패해 재시도까지 소진하면 해당 녹화를 중단하고, 같은 참여가 유효한 페이지에서 `replay_unavailable`로 알린다. 같은 세션에 시작과 실패, 복구 성공이 모두 있을 수 있다. 시작 뒤에 `replay_snapshot_sent`가 있는지, 실제로 재생되는지 차례대로 확인한다.
-- 신규 서비스 회원 활성화는 `membership_activated`, 기존 참여 회원의 직접 로그인 성공은 `auth_finished`의 `outcome=succeeded`다. `signup_completed`는 이 앱의 이벤트 목록에 없다.
+- 신규 서비스 회원 활성화는 `membership_activated`, 기존 참여 회원의 직접 로그인 성공은 `auth_finished`의 `outcome=succeeded`다. 이 버전은 `signup_completed`를 보내지 않는다. v70.0부터 추가했다.
 
 ## v68 클릭 집계
 
@@ -110,7 +118,7 @@ Amplitude의 **Event Segmentation**에서 `app_version=68.0`을 선택하고 **`
 
 ## 이벤트 관리
 
-`analytics/events.json`에서 실제 호출과 허용 목록을 갖춘 앱 이벤트(`status=defined`)는 244개다. 공식 SDK 표준 이벤트 11종, 참여 안내 7종, 기능 플래그는 같은 파일의 `automatic`에 따로 정의하며 244개에 포함하지 않는다. 배포와 실제 수신은 따로 확인한다. `planned` 32개는 검토 중인 앱 이벤트 후보로 이 테스트의 수집 범위에서 제외한다. 실험과 가이드·설문은 SDK 기본 이름을 사용하고 설문 응답의 HTTP 결과만 별도로 측정한다. 화면에 없던 광고의 노출이나 권한 없는 계정 동작을 집계하지 않는다. `proposedProperties`는 후보이고 허용 속성은 `analytics/properties.json`에 정의한다.
+`analytics/events.json`에서 실제 호출과 허용 목록을 갖춘 앱 이벤트(`status=defined`)는 245개다. 공식 SDK 표준 이벤트 11종, 참여 안내 7종, 기능 플래그는 같은 파일의 `automatic`에 따로 정의하며 245개에 포함하지 않는다. 배포와 실제 수신은 따로 확인한다. `planned` 32개는 검토 중인 앱 이벤트 후보로 이 테스트의 수집 범위에서 제외한다. 실험과 가이드·설문은 SDK 기본 이름을 사용하고 설문 응답의 HTTP 결과만 별도로 측정한다. 화면에 없던 광고의 노출이나 권한 없는 계정 동작을 집계하지 않는다. `proposedProperties`는 후보이고 허용 속성은 `analytics/properties.json`에 정의한다.
 
 - `service_opened`는 페이지에서 처음으로 전송에 동의한 상태가 확인된 시점이다. `session_started`는 새 페이지와 30분 이상 활동이 없던 뒤 첫 활동에 기록한다. v66부터 비회원의 임시 기기 ID는 앱별 참여 기간(최대 30일) 내내 유지되고, 연결한 비회원의 공통 기기 ID도 여러 세션에 나타날 수 있다. 회원 유지율, 비회원 세션 수, 비회원 임시 기기 수를 분리한다.
 - `screen_viewed`와 `screen_exited`는 화면이 실제 전환될 때 기록한다. 같은 화면의 재렌더링을 반복 집계하지 않는다. `control_activated`는 사용자가 조작한 사실만 기록한다. 시간이 지났어도 받지 않은 훈련과 실제 수령을 구분한다.
@@ -184,7 +192,7 @@ v66 전후를 비교할 때는 비회원 기기 ID 유지, 세션 앞부분의 �
 
 ### v64 첫 화면과 리플레이 전송 확인
 
-Wave에서 `app_version=68.0`의 최근 7일을 선택한다. 프로젝트 안에서 `device_id`와 `session_id`가 같은 이벤트를 한 세션으로 묶고 `visitor_type`별로 나눈다. `session_started`가 있는 세션을 분모로 삼아 아래 각 신호가 확인된 세션 수와 비율을 구한다. 긴 비활동 후 다시 시작한 세션까지 보려면 `service_opened`가 없는 경우도 포함한다.
+Wave에서 `app_version=70.0`의 최근 7일을 선택한다. 프로젝트 안에서 `device_id`와 `session_id`가 같은 이벤트를 한 세션으로 묶고 `visitor_type`별로 나눈다. `session_started`가 있는 세션을 분모로 삼아 아래 각 신호가 확인된 세션 수와 비율을 구한다. 긴 비활동 후 다시 시작한 세션까지 보려면 `service_opened`가 없는 경우도 포함한다.
 
 | 확인할 항목 | 판정 기준 |
 |---|---|
@@ -196,7 +204,7 @@ Wave에서 `app_version=68.0`의 최근 7일을 선택한다. 프로젝트 안�
 
 **노출과 스크롤**
 
-- `content_viewed`는 [등록한 구역](../analytics/properties.json)의 `section_id` 90종으로 나눈다. 같은 동작이 여러 줄에 반복되면 `control_viewed`도 실제로 보인 자리마다 센다. 자리 번호와 문구는 보내지 않는다. 이전 버전과 비교할 때는 노출 건수와 노출이 한 번 이상 있었던 세션 수를 나눠 본다.
+- `content_viewed`는 [등록한 구역](../analytics/properties.json)의 `section_id` 90종으로 나눈다. v70.0부터 같은 동작이 여러 줄에 반복돼도 `control_viewed`는 같은 세션과 화면에서 한 번만 센다. 자리 번호와 문구는 보내지 않는다. 이전 버전과 비교할 때는 노출 건수와 노출이 한 번 이상 있었던 세션 수를 나눠 본다.
 - `scroll_depth_reached`의 `depth_pct`는 전면 화면의 스크롤 가능 거리에서 도달한 25·50·75·100% 구간이다. 한 번에 이동해도 통과한 구간마다 한 번 기록하고 화면 전환 시 초기화한다. 스크롤할 필요가 없는 화면과 깊이 신호가 없는 세션을 이탈로 분류하지 않는다. 히트맵 좌표와 별개로 집계한다.
 - 훈련 단계(`training_progress`), 친구 목록(`friends_list`), 전체 골퍼 카드(`golfer_card`), 경기 상태(`online_status`)를 따로 본다. 미니게임과 프로숍은 `club_job_control_viewed`에서 `club_job_action`까지 같은 `job_control`로 비교한다. 비활성 노출도 포함하므로 이를 모두 실행 기회로 보지 않는다.
 - 18홀 참가비 부족 안내가 절반 이상 보이면 `interaction_blocked`다. 멤버십 초기화나 계정 조회 실패가 열린 창에 표시되면 `operation_failed`다. 두 신호 모두 인증 실패와 구별한다.
@@ -220,16 +228,16 @@ v64에서 공개 퀴즈와 여행 니어핀을 구분해 25개 화면의 히트�
 
 ### v60 Wave 판독 기준
 
-`mk-demo-golfer-maker`에서 `app_version=68.0`을 선택하고 같은 기간에 관측한 세션을 `visitor_type=guest`와 `member`로 나눠 본다. 각 단계의 세션 수와 분모를 함께 적는다. 참여 안내 단계(`screen_id=pilot_notice`)는 첫 화면과 첫 조작 계산에서 뺀다. 회원가입 전후를 연결하거나 게스트 기기 수로 사람 수를 추정하지 않는다.
+`mk-demo-golfer-maker`에서 `app_version=70.0`을 선택하고 같은 기간에 관측한 세션을 `visitor_type=guest`와 `member`로 나눠 본다. 각 단계의 세션 수와 분모를 함께 적는다. 참여 안내 단계(`screen_id=pilot_notice`)는 첫 화면과 첫 조작 계산에서 뺀다. 회원가입 전후를 연결하거나 게스트 기기 수로 사람 수를 추정하지 않는다.
 
 |질문|판독 기준|
 |---|---|
-|무엇이 보였나|앱 이벤트의 `screen_id`는 확인된 화면이다. `screen_viewed`만으로 홈 대표 버튼 노출을 추정하지 않는다. `content_viewed`는 `section_id`로 정한 구역이나 목록 항목, `control_viewed`는 조작 요소의 노출이다. 요소 면적의 절반 이상이 화면에 들어왔을 때 기록한다. 버튼은 노출 검사 전에 실제 조작으로 확인된 경우에도 센다. 같은 화면이 전면에 있는 동안 같은 위치와 상태의 같은 동작은 한 번만 센다. 다른 화면에서 돌아오거나 백그라운드에서 복귀하면 다시 측정한다.|
+|무엇이 보였나|앱 이벤트의 `screen_id`는 확인된 화면이다. `screen_viewed`만으로 홈 대표 버튼 노출을 추정하지 않는다. `content_viewed`는 `section_id`로 정한 구역이나 목록 항목, `control_viewed`는 조작 요소의 노출이다. 요소 면적의 절반 이상이 화면에 들어왔을 때 기록한다. 버튼은 노출 검사 전에 실제 조작으로 확인된 경우에도 센다. 같은 세션과 화면의 같은 동작은 한 번만 센다. 다른 화면이나 백그라운드에서 돌아와도 중복을 제외한다.|
 |전체 클릭 수는 얼마인가|[`ui_clicked`](#v68-클릭-집계)를 대상과 입력 방식별로 본다. `disabled`는 조작 성공에서 뺀다.|
-|어떤 버튼을 조작했나|`control_activated`는 실제 조작이다. `control_viewed`와 `screen_id`, `action_id`, `surface`를 맞춘다. 위치는 홈 대표 버튼(`home_primary`), 홈 카드의 다른 버튼(`home_other`), 내비게이션(`navigation`), 창(`dialog`), 일반 화면(`screen`)으로 구분한다. `control_state=disabled`는 비활성 노출이다.|
+|어떤 버튼을 조작했나|`control_activated`는 실제 조작이다. `control_viewed`와 같은 세션 내 `screen_id`, `action_id`를 맞춘다. `surface`는 최초 노출과 실행 시점에 다를 수 있다. 위치는 홈 대표 버튼(`home_primary`), 홈 카드의 다른 버튼(`home_other`), 내비게이션(`navigation`), 창(`dialog`), 일반 화면(`screen`)으로 구분한다. `control_state=disabled`는 비활성 노출이다.|
 |빨간 점을 눌렀나|`has_dot`은 빨간 점 표시 여부다. `opportunity_selected`는 빨간 점이 있는 메뉴를 열어도 발생한다. `control_activated`와 더하지 않는다. 빨간 점 없는 여행 추천(`do:storyPlay`)의 실행은 조작과 후속 화면으로 확인한다. v59까지 비어 있던 속성은 추정하지 않는다.|
 |무엇을 완료했나|일정 확인(`do:step`) 직후 `schedule_slot_completed`가 있으면 홈에 그대로 있어도 일정 한 칸을 완료했다. 성공 기록이 없으면 저장 실패와 Replay를 확인하고 원인이 불명확하면 미확인으로 남긴다.|
-|언제 나갔나|`session_backgrounded`는 화면이 숨겨진 시점, `session_resumed`는 같은 세션 복귀, `page_exited`는 브라우저가 페이지를 떠나는 신호를 보낸 시점이다. `page_state=cached`는 복귀할 수 있다. `unloaded`에도 새로고침이 포함될 수 있다. 두 이탈 신호를 더하지 않는다. 강제 종료나 통신 중단으로 마지막 신호가 없을 수 있다.|
+|언제 나갔나|`session_backgrounded`는 숨김, `session_resumed`는 같은 세션 복귀다. `page_exited`는 보이는 동안 한 번, 먼저 도착한 숨김(`hidden`) 또는 페이지 이탈(`cached` 또는 `unloaded`)로 구분한다. 화면 복귀 후에는 다시 셀 수 있다. 두 신호를 합산하지 않는다.|
 
 홈에서 구역별로 `section_id`를 나눈다. 오늘의 활동(`today`), 골퍼(`golfer`), 활동 목록(`activities`), 함께하기(`play_together`), 클럽 활동·연습(`practice`), 더보기(`more`)다. 구역 노출을 그 안에 있는 모든 버튼의 노출이나 내용을 읽었다는 뜻으로 해석하지 않는다.
 
@@ -287,7 +295,7 @@ HTTP V2 최상위 `event_id`는 현재 세션 안에서 1부터 증가한다. �
 
 홈 화면 앱과 브라우저의 재접속은 동의 후 `service_opened`의 `app_version`과 `display_mode`로 구분해 본다. 자동 갱신으로 새 페이지가 열리면 실행이 한 번 더 집계될 수 있다. 같은 페이지에 복귀한 `session_resumed`와 합산해 고유 방문 수로 해석하지 않는다. 설치 확인과 다운로드 완료는 브라우저 QA에서 검증한다.
 
-앱 이벤트와 Web Experiment, Guides & Surveys 신호, SDK 표준 이벤트, 참여 안내와 `$exposure`의 HTTP V2 이벤트 최상위에 `app_version=68.0`을 넣는다. 참여 후 이벤트에는 `platform`, `ip`, `user_agent`, `language`도 넣는다. 기존 분석 참여 조건을 유지한다. 공개 골퍼 등록은 회원이 직접 결정하며 분석 참여와 분리한다. 릴리스 값은 가이드 대상 조건으로 보내지 않으며 과거 누락값을 추정하지 않는다.
+앱 이벤트와 Web Experiment, Guides & Surveys 신호, SDK 표준 이벤트, 참여 안내와 `$exposure`의 HTTP V2 이벤트 최상위에 `app_version=70.0`을 넣는다. 참여 후 이벤트에는 `platform`, `ip`, `user_agent`, `language`도 넣는다. 기존 분석 참여 조건을 유지한다. 공개 골퍼 등록은 회원이 직접 결정하며 분석 참여와 분리한다. 릴리스 값은 가이드 대상 조건으로 보내지 않으며 과거 누락값을 추정하지 않는다.
 
 전송 직전에 동의와 계정, 세션, 온라인 상태를 다시 확인하고 신호별로 허용한 필드명과 형식, 값만 통과시킨다. 리플레이 연결에는 현재 세션에서 확인된 SDK 값만 허용한다. 합성 시험 요청은 `insert_id`로 대조한다. 영구 일련번호를 저장하지 않는다. 전송하지 못한 이벤트는 같은 참여의 다음 세션에만 다시 보내고 다른 계정이나 다른 참여 기간에 넘기지 않는다.
 

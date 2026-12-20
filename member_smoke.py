@@ -953,11 +953,12 @@ def check_member_activation(browser):
         page.wait_for_function("() => signals.filter(e=>e.event_type==='member_card_viewed').length===" + str(1 if leave else 2))
         assert page.evaluate("signals.filter(e=>e.event_type.startsWith('membership_')).map(e=>e.event_type)") == (
             [] if leave or returning else ["membership_activated"])
+        assert page.evaluate("signals.filter(e=>e.event_type==='signup_completed').length") == (0 if returning else 1)
         assert page.evaluate("signals.every(e=>e.user_id==='demo@example.test')")
         assert not page.evaluate("signals.some(e=>e.event_type==='auth_finished')"), 'No backfill after new consent'
         assert not errors, errors
         page.close()
-    print("PASS initial member activation only on the same visible, permitted card", flush=True)
+    print("PASS verified signup once even after card dismissal, activation only on the visible card", flush=True)
 
 
 def check_member_outcomes(browser):

@@ -336,6 +336,24 @@ const MemberView = (() => {
   }
 
   function authFinished(outcome) { usage.record('auth_finished', { outcome }) }
+  // A new member can dismiss the card before the participation receipt
+  // arrives. Count signup separately from the actual card impression.
+  let pendingSignup
+  function clearSignup() { pendingSignup = null }
+  function confirmSignup(event) {
+    if (!pendingSignup) return
+    const { uid, started } = pendingSignup
+    const elapsed = Date.now() - started
+    if (locked || member?.uid !== uid || prefers() !== uid || !service.sameAccount(uid) ||
+        elapsed < 0 || elapsed >= 1800000 || usage.isGuest()) return clearSignup()
+    if (!usage.consent()) {
+      if (event?.type === 'consentchange' && !usage.choice()?.companionOnly) clearSignup()
+      return
+    }
+    if (document.hidden || !usage.deliveryReady()) return
+    clearSignup()
+    usage.record('signup_completed')
+  }
   // Login success here means an explicit sign-in has opened an existing,
   // participating membership. It is never a delayed guest conversion.
   function confirmLogin(profile) {
@@ -767,14 +785,15 @@ const MemberView = (() => {
     }
   }
   // A new account may start with an empty season.
-  // Resume only the welcome UI in this tab, never an upload or publication.
+  // Continue only the fresh signup flow in this tab, never a save upload or publication.
   const welcomeKey = 'gm-welcome'
   function resumeWelcome(uid) {
     try {
       const pending = JSON.parse(sessionStorage.getItem(welcomeKey))
       sessionStorage.removeItem(welcomeKey)
-      return pending?.uid === uid && Date.now() >= pending.at && Date.now() - pending.at < 120000
-    } catch { return false }
+      if (pending?.uid === uid && Number.isSafeInteger(pending.at) && Date.now() >= pending.at &&
+          Date.now() - pending.at < 120000) return pending.at
+    } catch {}
   }
   async function activate(profile, interactive, { created = false, listNickname = false, season = null, login = false, restoredMember }) {
     if (locked || profile.uid !== user || !service.sameAccount(user) ||
@@ -803,7 +822,10 @@ const MemberView = (() => {
     }
     member = profile
     connected = false
+    const welcome = resumeWelcome(profile.uid)
+    if (created || welcome) pendingSignup = { uid: profile.uid, started: welcome || Date.now() }
     usage.activate()
+    confirmSignup()
     if (login) confirmLogin(profile)
     requireParticipation()
     // Do not attribute enrollment to a guest or replay after a later opt-in.
@@ -813,7 +835,6 @@ const MemberView = (() => {
     // Registration and the optional listing are separate operations. Never
     // hold up the membership card or cloud restoration for a directory write.
     GolferDirectory.activate(profile.uid, created, listNickname)
-    const welcome = resumeWelcome(profile.uid)
     await reconcile(interactive, created)
     if (locked) return
     if (welcome) {
@@ -1085,6 +1106,10 @@ const MemberView = (() => {
     hideAndReload()
   }
   function listen() {
+    window.addEventListener('consentchange', confirmSignup)
+    window.addEventListener('offline', clearSignup)
+    window.addEventListener('pagehide', clearSignup)
+    document.addEventListener('visibilitychange', confirmSignup)
     window.addEventListener('consentchange', requireParticipation)
     window.addEventListener('pageshow', requireParticipation)
     document.addEventListener('visibilitychange', requireParticipation)

@@ -1,7 +1,7 @@
 // Only handle this game's files. Other projects on the same Pages origin are independent.
 const root = self.registration.scope
 const prefix = 'golfer-maker:' + root + ':'
-const version = 71
+const version = 72
 const cacheName = prefix + version
 const shell = [
   './',
@@ -225,6 +225,13 @@ async function load(request, key) {
 self.addEventListener('fetch', (event) => {
   const request = event.request
   if (request.method !== 'GET') return
+  // Offline standalone launches cannot load the remote tag. Do not persist
+  // an assignment or a stub. The bridge can retry online after consent.
+  if (request.destination === 'script' && self.navigator?.onLine === false &&
+      request.url === 'https://cdn.amplitude.com/script/da419d99c2ebd6c415ee694048de5b20.experiment.js') {
+    event.respondWith(new Response('', { headers: { 'Content-Type': 'application/javascript', 'Cache-Control': 'no-store' } }))
+    return
+  }
   const url = new URL(request.url)
   url.search = ''
   const key = url.href === root + 'index.html' ? root : url.href

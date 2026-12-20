@@ -921,16 +921,67 @@ const ProductUsage = (() => {
       if (active?.sdk && env.experimentIntegration) webRetired = true
       active?.controller.abort()
     }
-    // An opt-in never expands the eligible URLs or gives a campaign access to the
-    // login, invitation, settings, camera, records or recording screens.
-    const publicScreen = id => ['home', 'daily', 'weekly', 'exercises'].includes(id)
-    function guideAllowed(uid) {
-      return !pageExited && region === 'US' && (permission(uid) & ENGAGE) !== 0 &&
-        !env.opener && !env.document.hidden && safePage() &&
-        !env.document.querySelector('#consent-center[open]') && publicScreen(screen(env.document))
+    // Web Experiment may run on registered gameplay screens. Guides & Surveys
+    // keep their original audience and never boot in the editor or preview.
+    const guideScreen = id => ['home', 'daily', 'weekly', 'exercises'].includes(id)
+    const privateScreens = new Set(['account', 'membership', 'settings', 'email_login', 'email_signup',
+      'email_recovery', 'external_browser_help', 'signup_guide', 'signup_guide_external', 'creator',
+      'golf_publication', 'stats', 'dialog'])
+    const webScreen = id => screens.has(id) && !privateScreens.has(id)
+    const webSignal = name => name === '$exposure' || name === '$impression'
+    // Support future variants without accepting arbitrary invitation, account
+    // or tracking parameters as flags. The SDK treats every other key as one.
+    function previewQuery(search) {
+      if (!search?.startsWith('?PREVIEW=true&')) return false
+      const prefix = here === 'golf' ? 'gm_' : 'ba_'
+      return search.slice('?PREVIEW=true&'.length).split('&').every(pair => {
+        const [flag, variant, extra] = pair.split('=')
+        return extra === undefined && flag.startsWith(prefix) && experimentKey(flag) && experimentKey(variant)
+      })
     }
-    function eligible(s) {
-      return current(s) && Date.now() - s.last < 1800000 && guideAllowed(s.uid)
+    function openChannel(win) {
+      try { return !!win.opener && !win.opener.closed } catch { return false }
+    }
+    function deviceFrame() {
+      try {
+        return env.frameElement?.id === 'amp-device-iframe' && env.parent !== env &&
+          env.parent.location.origin === env.location.origin && openChannel(env.parent)
+      } catch { return false }
+    }
+    // The official SDK removes its query parameters with replaceState. Only
+    // remember an approved tool launch for this document. Never retain a URL.
+    function toolLaunch() {
+      const location = env?.location
+      if (!configured || ![path, path + 'index.html'].includes(location.pathname) || !product.safePage?.(location)) return
+      if (location.search === '?VISUAL_EDITOR=true' && (openChannel(env) || deviceFrame())) return 'editor'
+      if (!location.search && deviceFrame()) return 'device'
+      if (previewQuery(location.search)) return 'preview'
+    }
+    const tool = toolLaunch()
+    function webPage() {
+      if (!tool) return !env.opener && safePage()
+      if (env.location.search) return toolLaunch() === tool
+      return safePage() && (tool === 'preview' || openChannel(env) || deviceFrame())
+    }
+    function protectedArea(doc, id) {
+      if (doc.querySelector('#consent-center[open]') || doc.querySelector(
+        '#participation-recovery[open],#popup[open] #golf-operator[open],#sheet:not([hidden]) #accountPanel,' +
+        '#play:not([hidden]) #camBox:not([hidden]),#sheet:not([hidden]) #checkVideo,' +
+        ':is(input[type="password"],input[autocomplete^="cc-" i],input[autocomplete="one-time-code" i])' +
+        ':not(dialog:not([open]) *,[hidden] *)')) return true
+      // A generic Baro sheet may contain a camera check or a private result.
+      return id === 'sheet' && !doc.querySelector('#sheetBody .lrn,#sheetBody .rtitle')
+    }
+    function campaignAllowed(uid, guides) {
+      const doc = env.document
+      if (pageExited || region !== 'US' || !(permission(uid) & ENGAGE) || doc.hidden ||
+          (guides && tool) || !webPage()) return false
+      const id = screen(doc)
+      return (guides ? guideScreen(id) : webScreen(id)) && !protectedArea(doc, id)
+    }
+    const guideAllowed = uid => campaignAllowed(uid, true)
+    function eligible(s, guides = false) {
+      return current(s) && Date.now() - s.last < 1800000 && campaignAllowed(s.uid, guides)
     }
     // An offer may wait for a dialog to close, never for a new session.
     // Expose only an opaque in-memory token to compare at those two moments.
@@ -964,6 +1015,7 @@ const ProductUsage = (() => {
       experience = active
       const allowed = () => experience === active && eligible(s) &&
         (!active.marketing || !!(permission(s.uid) & MARKETING))
+      const guidesAllowed = () => allowed() && guideAllowed(s.uid)
       try {
         const [sdk, id] = await Promise.all([
           engagementScript ??= loadModule('engage.js', 'ProductEngagement'),
@@ -974,11 +1026,11 @@ const ProductUsage = (() => {
           return
         }
         active.sdk = sdk.start({
-          service, projectKey, deviceId: s.device, userId: id, sessionId: s.id, allowed,
+          service, projectKey, deviceId: s.device, userId: id, sessionId: s.id, allowed, guidesAllowed,
           onReady: observeView,
           screen: () => allowed() ? screen(env.document) : null,
           surveyDelivery(outcome) {
-            if (!allowed() || !['succeeded', 'failed'].includes(outcome)) return
+            if (!guidesAllowed() || !['succeeded', 'failed'].includes(outcome)) return
             // The public record API cannot synthesize an SDK receipt.
             surveySource = active
             try { void usage.record('survey_response_delivery', { outcome }) }
@@ -989,8 +1041,8 @@ const ProductUsage = (() => {
         })
         // An event from the initial paint may predate SDK loading. Forward the
         // current screen only to local triggers, without sending HTTP V2 twice.
-        if (publicScreen(s.screen) && allowed() && screen(env.document) === s.screen) active.sdk.forward({ event_type: 'screen_viewed',
-          event_properties: { service, screen_id: s.screen } })
+        if (webScreen(s.screen) && allowed() && screen(env.document) === s.screen) active.sdk.forward({ event_type: 'screen_viewed',
+          event_properties: { service, screen_id: s.screen } }, guidesAllowed())
       } catch {
         if (experience === active) {
           stopEngagement()
@@ -1186,7 +1238,9 @@ const ProductUsage = (() => {
           (link !== undefined && link !== s.device + '/' + s.id)) return false
       if (native) {
         const { screen_id, ...signal } = fields
-        return publicScreen(screen_id) && screens.has(screen_id) && validSDK(name, signal)
+        if (!validSDK(name, signal) || !screens.has(screen_id)) return false
+        // Feature Experiment owns its own keys and exposure queue.
+        return webSignal(name) ? webScreen(screen_id) && !product.flags?.has(signal.flag_key) : guideScreen(screen_id)
       }
       if (!events.has(name)) return false
       if (controls.has(name) && !actions.has(fields.action_id)) return false
@@ -1255,7 +1309,7 @@ const ProductUsage = (() => {
         for (let n = 0; n < 2; n++) {
           if (!live(s) || request.signal.aborted) break
           if (n && (env.document?.hidden || s.exited || Date.now() - s.last >= 1800000)) break
-          if (n && parent && (!retrySDK || !eligible(s) ||
+          if (n && parent && (!retrySDK || !eligible(s, !webSignal(rows[0].event_type)) ||
               screen(env.document) !== rows[0].event_properties.screen_id)) return false
           let response
           try { response = await plainFetch(endpoints[region], options) } catch { /* transient network error */ }
@@ -2042,7 +2096,7 @@ const ProductUsage = (() => {
         const uid = account(), opening = name === 'service_opened'
         const survey = name === 'survey_response_delivery'
         const source = survey && surveySource
-        if (survey && (!source || source !== experience || !eligible(source.session))) return false
+        if (survey && (!source || source !== experience || !eligible(source.session, true))) return false
         const promotion = name === product.marketingEvent
         if (promotion && (!pilotView || session !== pilotView || !(permission(uid) & MARKETING))) return false
         if (!online() || (opening && opened === uid)) return false
@@ -2099,7 +2153,7 @@ const ProductUsage = (() => {
         if (name === 'control_activated' || name === 'ui_clicked') options.autocapture_state = autocaptureState(s)
         if (name === 'ui_clicked' && (!options.click_target || !options.click_method)) return false
         if (native) {
-          if (experience !== native.active || !eligible(s)) return false
+          if (experience !== native.active || !eligible(s, !webSignal(name))) return false
           props.screen_id = screen(env.document)
         } else {
           const id = name === 'screen_exited' ? s.screen : env.document && screen?.(env.document)
@@ -2109,17 +2163,18 @@ const ProductUsage = (() => {
         // Capture the source before a tap or an identity lookup can move the UI.
         // In particular, screen_exited refers to the old screen, not the new DOM.
         const destination = !native && !survey && name !== 'ui_clicked' && !passive.has(name) && experience?.sdk && eligible(s) &&
-          (!props.screen_id || publicScreen(props.screen_id)) ? experience : null
+          (!props.screen_id || webScreen(props.screen_id)) ? experience : null
+        const toGuides = destination && guideAllowed(s.uid) && (!props.screen_id || guideScreen(props.screen_id))
         const webCrypto = env.crypto || globalThis.crypto
         // Let synchronous logout, account changes and withdrawal cancel an
         // event before it leaves the page, then validate the live identity.
         await Promise.resolve()
         if (revision !== version || !current(s)) return false
-        if (promotion && (!destination || destination !== experience || !eligible(s) ||
+        if (promotion && (!toGuides || destination !== experience || !eligible(s, true) ||
             !(permission(uid) & MARKETING) || screen(env.document) !== s.screen)) return false
-        if (survey && (experience !== source || source.session !== s || !eligible(s))) return false
+        if (survey && (experience !== source || source.session !== s || !eligible(s, true))) return false
         if (native) {
-          if (experience !== native.active || !eligible(s) || props.screen_id !== screen(env.document)) return false
+          if (experience !== native.active || !eligible(s, !webSignal(name)) || props.screen_id !== screen(env.document)) return false
           Object.assign(props, sdk)
         } else if (destination && destination === experience && eligible(s)) {
           // Never echo an SDK event, a private screen or a Replay identifier.
@@ -2127,7 +2182,7 @@ const ProductUsage = (() => {
           // for HTTP V2 analysis only, not a change to campaign targeting.
           const trigger = { ...props }
           if (!['screen_viewed', 'screen_exited', 'control_activated'].includes(name)) delete trigger.screen_id
-          destination.sdk.forward({ event_type: name, event_properties: trigger })
+          destination.sdk.forward({ event_type: name, event_properties: trigger }, toGuides && guideAllowed(s.uid))
         }
         // Keep the classification local to the HTTP V2 event, out of targeting.
         Object.assign(props, options)
@@ -2229,7 +2284,7 @@ const ProductUsage = (() => {
         void syncEngagement(s)
         const view = s.guideView
         if (view) {
-          if (id !== view.id || !eligible(s) || !(permission(s.uid) & MARKETING) ||
+          if (id !== view.id || !eligible(s, true) || !(permission(s.uid) & MARKETING) ||
               experience?.session !== s) s.guideView = null
           else if (experience.sdk?.ready) {
             s.guideView = null
@@ -2530,16 +2585,14 @@ const ProductUsage = (() => {
         const status = { replay_state: replayState(s) }
         if (e.type === 'pagehide') {
           s.exited = true
-          // Golf already flushed an exit at the first hidden signal, if any.
-          // Still mark the view closed so the next paint waits for pageshow.
-          if (here === 'golf' && s.background) return
+          // Hidden already sent an exit, but keep the view closed until pageshow.
+          if (s.background) return
           if (e.persisted) s.background = true
           status.page_state = e.persisted ? 'cached' : 'unloaded'
         } else {
           if (s.background) return
           s.background = true
           void usage.record('session_backgrounded', status)
-          if (here !== 'golf') return
           // Mobile browsers may freeze here without dispatching pagehide.
           // Report a reversible exit until the next foreground activation.
           status.page_state = 'hidden'

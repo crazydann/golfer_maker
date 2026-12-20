@@ -56,7 +56,9 @@ function start(options) {
   const { signal, allowed, emit, userId, deviceId, sessionId, projectKey } = options
   let web, guides, booting = false, live = true, ready = false, retried = false, exhausted = false, timer
   const pending = pendingTriggers(options.screen)
-  const active = () => owner === options && !signal.aborted && live && allowed()
+  const current = () => owner === guideOptions && !signal.aborted && allowed()
+  const active = () => current() && live && (options.guidesAllowed?.() ?? true)
+  const guideOptions = { ...options, allowed: active }
   function track(event) {
     if (!active()) return
     const clean = guideEvent(event)
@@ -78,7 +80,7 @@ function start(options) {
         user: { device_id: deviceId, user_id: userId, getSessionId: () => sessionId },
         integrations: [{ track }],
       })
-      if (owner !== options || signal.aborted) return
+      if (owner !== guideOptions || signal.aborted) return
       // A previous stop can leave the runtime disabled. Only re-enable after
       // binding this owner's integrations, never while old boot args exist.
       if (active()) optional(() => sdk.enable?.())
@@ -97,23 +99,25 @@ function start(options) {
     } finally { booting = false }
   }
   function visible(show) {
-    if (live === show || owner !== options) return
+    if (owner !== guideOptions) return
+    // Experiments can follow public app screens independently of guides.
+    optional(() => show ? web?.resume() : web?.pause())
+    show = show && (options.guidesAllowed?.() ?? true)
+    if (live === show) return
     live = show
     const mount = document.getElementById(mountId)
     if (mount) mount.hidden = !show
     if (show) {
-      optional(() => web?.resume())
       optional(() => guides?.enable?.())
       void boot()
     } else {
       clearTimeout(timer)
       pending.clear()
-      optional(() => web?.pause())
       optional(() => guides?.disable?.())
     }
   }
   function stop() {
-    if (owner !== options) return
+    if (owner !== guideOptions) return
     owner = null
     clearTimeout(timer)
     pending.clear()
@@ -128,19 +132,20 @@ function start(options) {
     optional(() => localStorage.removeItem('amplitude.engagement.eus.' + projectKey.slice(0, 6) + '.' + suffix))
   }
   if (!allowed() || signal.aborted || owner) throw Error('Unavailable session')
-  owner = options
+  owner = guideOptions
+  live = options.guidesAllowed?.() ?? true
   signal.addEventListener('abort', stop, { once: true })
   const mount = document.getElementById(mountId)
-  if (mount) mount.hidden = false
+  if (mount) mount.hidden = !live
   optional(() => { web = startWeb(options) })
   void boot()
   return {
     get ready() { return ready },
     visible,
-    forward(event) {
-      if (!active()) return
+    forward(event, sendToGuides = true) {
+      if (!current()) return
       optional(() => web?.forward(event))
-      forwardGuide(event)
+      if (sendToGuides) forwardGuide(event)
     },
   }
 }

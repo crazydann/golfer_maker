@@ -20,7 +20,8 @@ test('페이지와 서비스 워커, 분석 버전이 같은 출시판을 가리
   const worker = read('sw.js').match(/const version = (\d+)/)[1]
   const page = read('pwa.js').match(/version: (\d+), probe:/)[1]
   assert.equal(page, worker)
-  assert.equal(protocol.app_version, worker + '.0')
+  assert.equal(protocol.app_version, portfolio.version)
+  assert.deepEqual([portfolio.version, worker], ['70.1', '71'])
 })
 
 function setup() {

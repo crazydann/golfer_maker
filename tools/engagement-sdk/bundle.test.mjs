@@ -20,8 +20,8 @@ function fixture(t, fetch = assert.fail) {
     removeChild(tag) { tag.remove() },
   }
   const declaration = {
-    id: 'amplitude-web-experiment', src: 'https://cdn.amplitude.com/script/' + projectKey + '.js',
-    type: 'text/plain', parentNode: head, replaceWith(tag) { head.appendChild(tag) },
+    id: 'amplitude-web-experiment', src: 'https://cdn.amplitude.com/script/' + projectKey + '.experiment.js',
+    type: '', parentNode: head, replaceWith(tag) { head.appendChild(tag) },
   }
   const document = {
     head, body: { append(node) { roots.push(node) } },
@@ -32,10 +32,11 @@ function fixture(t, fetch = assert.fail) {
     },
   }
   const window = Object.assign(new EventTarget(), { document })
+  window.experimentConfig = { instanceName: 'baro-align', consentOptions: { consentRequired: true, consentStatus: 'denied' } }
   runInNewContext(source, { window, document, setTimeout, clearTimeout, console, Response, Headers,
     AbortSignal, atob, btoa, fetch })
   const bridge = window.ProductEngagement.start({
-    signal: consent.signal, allowed: () => state.screen !== 'private', screen: () => state.screen,
+    signal: consent.signal, guidesAllowed: () => ['home', 'exercises'].includes(state.screen), allowed: () => state.screen !== 'private', screen: () => state.screen,
     projectKey, service: 'baro-align', deviceId, sessionId: 1,
     surveyDelivery(...args) { state.receipts.push(args) },
     onReady() { state.ready++ },
@@ -70,21 +71,20 @@ function fixture(t, fetch = assert.fail) {
   return { state, roots, scripts, consent, request, webEvents, guideEvents, bridge, forward, guides, web, fail, loadGuides, loadWeb }
 }
 
-test('one retry per failed CDN script keeps only current-screen triggers and a single private mount', async t => {
+test('one Web download after offline launch and one guide retry keeps only current-screen triggers and a single private mount', async t => {
   const f = fixture(t)
   f.forward('screen_viewed')
   f.forward('control_activated')
   f.fail(f.guides())
-  f.fail(f.web())
   await setImmediate()
   f.state.screen = 'exercises'
   f.forward('screen_exited', 'home')
   f.forward('screen_viewed')
   t.mock.timers.tick(1000)
-  assert.equal(f.scripts.length, 4)
+  assert.equal(f.scripts.length, 3)
   assert.equal(f.roots.length, 1)
   assert.equal(f.roots[0].className, 'amp-private')
-  assert.deepEqual(f.scripts.slice(2).map(s => s.src).sort(), f.scripts.slice(0, 2).map(s => s.src).sort())
+  assert.equal(f.scripts[2].src, f.scripts.find(s => s.removed).src)
   f.loadGuides()
   f.loadWeb()
   await setImmediate()
@@ -143,11 +143,10 @@ for (const reason of ['private', 'withdrawal', 'limit']) {
     else {
       t.mock.timers.tick(1000)
       f.fail(f.guides())
-      f.fail(f.web())
       await setImmediate()
     }
     t.mock.timers.tick(5000)
-    assert.equal(f.scripts.length, reason === 'limit' ? 4 : 2)
+    assert.equal(f.scripts.length, reason === 'limit' ? 3 : 2)
     assert.equal(f.state.boots, 0)
     assert.equal(f.state.grants, 0)
     f.consent.abort()
@@ -176,4 +175,23 @@ test('the installed G&S transport reports only current, approved response attemp
   assert.equal((await answer(0)).status, 403)
   assert.deepEqual(f.state.receipts, [['succeeded'], ['failed']])
   assert.deepEqual(statuses, [])
+})
+
+test('a workout is open to Web only, then a public return restores guides once', async t => {
+  const f = fixture(t)
+  f.loadGuides()
+  f.loadWeb()
+  await setImmediate()
+  f.state.screen = 'workout'
+  f.bridge.visible(true)
+  f.forward('screen_viewed')
+  f.state.screen = 'home'
+  f.bridge.visible(true)
+  f.bridge.forward({ event_type: 'screen_exited', event_properties: { screen_id: 'workout' } }, false)
+  f.forward('screen_viewed')
+  assert.deepEqual(f.webEvents, [['screen_viewed', 'workout'], ['screen_exited', 'workout'], ['screen_viewed', 'home']])
+  assert.deepEqual(f.guideEvents, [['screen_viewed', 'home']])
+  assert.equal(f.state.grants, 1)
+  assert.equal(f.state.boots, 1)
+  f.consent.abort()
 })

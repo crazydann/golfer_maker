@@ -15,6 +15,11 @@ import time
 
 from playwright.sync_api import sync_playwright
 
+if __package__:
+    from .guest_fixture import isolate_amplitude
+else:
+    from guest_fixture import isolate_amplitude
+
 ROOT = Path(__file__).resolve().parents[1]
 SCOPE = "golfer_maker"
 
@@ -444,5 +449,6 @@ if __name__ == "__main__":
         browser = pw.chromium.launch(executable_path=shutil.which("chromium"))
         page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True,
                                 has_touch=True, reduced_motion="reduce")
+        isolate_amplitude(page)
         check(page, Path(temp), args.from_ref)
         browser.close()

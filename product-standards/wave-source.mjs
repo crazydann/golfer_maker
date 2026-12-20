@@ -121,7 +121,7 @@ export function waveSource() {
     ],
     interpretation: [
       '골퍼 메이커 70.0과 바로얼라인 8.32부터 control_viewed는 세션·screen_id·action_id당 최초 1회다. surface, control_state, has_dot은 최초 노출 상태만 나타낸다. 가입 완료는 signup_completed로 측정하며 membership_activated와 합산하지 않는다.',
-      '골퍼 메이커 70.0부터 page_exited는 숨김과 pagehide 중 첫 신호로 센다. hidden에는 다른 앱으로 잠시 이동한 경우도 포함되므로 종료 확정으로 보지 않는다. 바로얼라인에서는 기존 pagehide 기준을 유지한다.',
+      '골퍼 메이커 70.0과 바로얼라인 8.33부터 page_exited는 숨김과 pagehide 중 첫 신호로 센다. hidden에는 다른 앱으로 잠시 이동한 경우도 포함되므로 종료 확정으로 보지 않는다. 바로얼라인 8.32까지는 pagehide만 집계한다.',
       '골퍼 메이커 70.0과 바로얼라인 8.32부터 ui_clicked의 click_method에 700ms 이내 입력과 주 입력 장치 종류를 사용한다. 사용자 기종이나 터치 비율의 변화를 이전 버전과 구분한다.',
       '골퍼 메이커 69.0과 바로얼라인 8.31부터 호환용 마우스 클릭보다 직전 손가락과 펜 입력을 우선한다. click_method의 변화를 버전별로 나누고, 브라우저만으로 실제 입력 장치를 추정하지 않는다.',
       '같은 버전에서 replay_started 이후 첫 전체 화면 전송 실패로 replay_unavailable이 올 수 있다. 세션별 replay_snapshot_sent와 복구 여부를 확인하고 실제 재생까지 따로 검증한다.',

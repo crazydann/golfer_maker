@@ -18,35 +18,44 @@ sys.dont_write_bytecode = True
 from capture import CONFIG, ENDPOINT, GOLF, MEMBER, ORIGIN, PRIVATE, SCOPE, SERVICE, ConsentForm, Receiver, check_key, until
 
 SDK_DIR = os.environ.get("AMPLITUDE_SDK_DIR")
-HEAD = re.compile(r"https://cdn\.amplitude\.com/script/([a-f0-9]{32})\.js")
 WEB = re.compile(r"https://cdn\.amplitude\.com/script/([a-f0-9]{32})\.experiment\.js")
 GUIDES = "https://cdn.amplitude.com/engagement-browser/prod/index.min.js.gz"
 IMPRESSION = "$impression"
+EXPOSURE = "$exposure"
 VIEW = "[Guides-Surveys] Guide Viewed"
 # The doubles retain the callbacks deliberately. A delayed callback must not track
 # a previous user's events once the consent scope or current page changes.
 WEB_DOUBLE = """
 (() => {
-  const { getUser, track } = window.experimentIntegration
   const qa = window.engagementTest
   qa.initial = window.experimentConfig?.consentOptions?.consentStatus
   window.webExperiment = {
+    isStub: true,
     isRunning: false,
     setConsentStatus(status) {
       qa.status = status
       this.isRunning = status === 'granted'
       if (this.isRunning) {
+        // Like the official deferred client, read the integration on grant.
+        const { getUser, track } = window.experimentIntegration
+        this.isStub = false
         qa.starts++
         qa.webUser = getUser()
         qa.getUser = getUser
         qa.impression = (variant = 'B') => track({eventType:'$impression', eventProperties:{
           flag_key:'cta', variant, metadata:{url:'SensitiveMarker391'}
         }})
+        qa.exposure = (variant = 'B') => track({eventType:'$exposure', eventProperties:{
+          flag_key:'qa_treatment', variant, metadata:{url:'SensitiveMarker391'}
+        }})
       }
     },
     revertVariants() { qa.reverts++ },
     applyVariants() {},
-    trackEvent(name, props) { qa.forwarded.push(name); qa.views.push(props.screen_id) }
+    trackEvent(name, props) {
+      qa.forwarded.push(name)
+      qa.webViews?.push(props.screen_id)
+    }
   }
 })()
 """
@@ -93,7 +102,6 @@ class EngagementReceiver(Receiver):
         super().__init__(guest=guest)
         self.scripts = []
         self.resources = []
-        self.documents = 0
         self.phase = "browser startup"
 
     def diagnostics(self):
@@ -114,8 +122,6 @@ class EngagementReceiver(Receiver):
     def serve(self, route):
         req = route.request
         url = urlsplit(req.url)
-        if req.resource_type == "document":
-            self.documents += 1
         if req.url.startswith((ORIGIN + SCOPE, CONFIG)) or req.url == ENDPOINT:
             return super().intercept(route)
         assert PRIVATE not in unquote(req.url) + json.dumps(req.headers)
@@ -127,6 +133,7 @@ class EngagementReceiver(Receiver):
         if match or req.url == GUIDES:
             assert req.method == "GET" and req.resource_type == "script"
             if match:
+                assert "referer" not in req.headers
                 check_key(match.group(1))
             name = "web" if match else "gs"
             self.scripts.append(name)
@@ -143,9 +150,10 @@ class EngagementReceiver(Receiver):
                 assert "user_id" not in user and user["device_id"] == self.events[0]["device_id"]
             self.resources.append(resource)
             return route.fulfill(json=GS_DATA[resource], headers=headers)
-        if req.method == "GET" and url.hostname == "flag.lab.amplitude.com" and url.path == "/sdk/v2/flags":
+        if req.method == "GET" and req.url == "https://flag.lab.amplitude.com/sdk/v2/flags?delivery_method=web":
+            self.resources.append("web_flags")
             return route.fulfill(json=[], headers=headers)
-        if url.hostname == "api.lab.amplitude.com":
+        if url.hostname in {"api.lab.amplitude.com", "flag.lab.amplitude.com"}:
             # The v65 flag client evaluates remotely. The capture receiver checks its contract.
             return super().intercept(route)
         self.errors.append("Unexpected network request")
@@ -159,7 +167,9 @@ def exercise(browser, receiver):
     context.route_web_socket("**/*", lambda socket: socket.close())
     page = context.new_page()
     page.on("pageerror", lambda _: receiver.errors.append("Browser script error"))
-    page.add_init_script("window.engagementTest = {starts:0, reverts:0, boots:0, stops:0, forwarded:[], views:[]}")
+    page.on("console", lambda msg: receiver.errors.append("Content Security Policy violation")
+            if msg.type == "error" and "content security policy" in msg.text.lower() else None)
+    page.add_init_script("window.engagementTest = {starts:0, reverts:0, boots:0, stops:0, forwarded:[], views:[], webViews:[]}")
     if GOLF:
         page.add_init_script("localStorage.setItem('golfer-maker-large-text', 'on')")
     ui = ConsentForm(page)
@@ -172,9 +182,15 @@ def exercise(browser, receiver):
     page.goto(ORIGIN + SCOPE)
     page.evaluate("document.fonts.ready")
     tag = page.locator('head > script#amplitude-web-experiment')
-    assert tag.count() == 1 and tag.get_attribute("type") == "text/plain"
-    check_key(HEAD.fullmatch(tag.get_attribute("src")).group(1))
-    assert not page.evaluate("Boolean(window.webExperiment)")
+    assert tag.count() == 1 and all(tag.get_attribute(attr) is None for attr in ("type", "async", "defer"))
+    check_key(WEB.fullmatch(tag.get_attribute("src")).group(1))
+    assert tag.get_attribute("referrerpolicy") == "no-referrer"
+    assert page.evaluate("""service => window.experimentConfig?.instanceName === service &&
+        experimentConfig.consentOptions?.consentRequired === true &&
+        experimentConfig.consentOptions.consentStatus === "denied" &&
+        window.webExperiment?.isStub === true && !webExperiment.isRunning &&
+        typeof webExperiment.setConsentStatus === "function" """, SERVICE)
+    assert receiver.scripts == ["web"] and not receiver.errors
     ui.check_unselected()
     ui.decline()
     ui.back()
@@ -182,7 +198,8 @@ def exercise(browser, receiver):
     ui.marketing.tap()
     assert ui.step("accept").is_disabled()
     page.wait_for_timeout(300)
-    assert not receiver.scripts and not receiver.resources and not receiver.calls
+    assert receiver.scripts == ["web"] and not receiver.resources and not receiver.calls
+    assert page.evaluate("webExperiment.isStub === true && !webExperiment.isRunning")
     if GOLF:
         assert not page.locator("#popup[open] #signup-guide").count()
     ui.marketing.tap()
@@ -194,20 +211,19 @@ def exercise(browser, receiver):
         from capture import dismiss_signup_guide
         receiver.phase = "guest signup guide"
         until(page, lambda: receiver.properties("signup_guide_viewed"), "Missing guest guide view")
-        assert not receiver.scripts and not receiver.resources, "Engagement started on the signup guide"
+        assert receiver.scripts == ["web"] and not receiver.resources, "Engagement started on the signup guide"
+        assert page.evaluate("webExperiment.isStub === true && !webExperiment.isRunning")
         dismiss_signup_guide(page)
         until(page, lambda: receiver.properties("signup_guide_dismissed"), "Missing guest guide dismissal")
         assert len(receiver.properties("signup_guide_viewed")) == len(receiver.properties("signup_guide_dismissed")) == 1
         assert not receiver.properties("signup_guide_started")
         page.wait_for_timeout(300)
-        assert not receiver.scripts and not receiver.resources, "Engagement started on a private screen"
+        assert receiver.scripts == ["web"] and not receiver.resources, "Engagement started on a private screen"
+        assert page.evaluate("webExperiment.isStub === true && !webExperiment.isRunning")
         page.locator('[data-do="begin"]').tap()
     receiver.phase = "safe screen SDK load"
     until(page, lambda: len(receiver.scripts) >= 2, "Missing SDK scripts")
     assert sorted(receiver.scripts) == ["gs", "web"]
-    assert tag.count() == 1 and tag.get_attribute("type") is None
-    check_key(WEB.fullmatch(tag.get_attribute("src")).group(1))
-    assert tag.get_attribute("referrerpolicy") == "no-referrer"
     assert page.locator('head script[src*="cdn.amplitude.com/script/"]').count() == 1
     receiver.phase = "Web Experiment grant"
     page.wait_for_function("() => window.webExperiment?.isRunning === true")
@@ -223,12 +239,16 @@ def exercise(browser, receiver):
         receiver.phase = "native event privacy"
         assert page.evaluate("engagementTest.impression()") is True
         assert page.evaluate("engagementTest.impression()") is True  # identical exposure
+        assert page.evaluate("engagementTest.exposure()") is True
+        assert page.evaluate("engagementTest.exposure()") is True
         page.evaluate("engagementTest.guide()")
-        until(page, lambda: receiver.properties(IMPRESSION) and receiver.properties(VIEW), "Missing native events")
+        until(page, lambda: all(receiver.properties(e) for e in (IMPRESSION, EXPOSURE, VIEW)), "Missing native events")
         impression, = receiver.properties(IMPRESSION)
+        exposure, = receiver.properties(EXPOSURE)
         viewed, = receiver.properties(VIEW)
-        assert viewed["screen_id"] == impression["screen_id"] == "home"
+        assert viewed["screen_id"] == impression["screen_id"] == exposure["screen_id"] == "home"
         assert impression["flag_key"] == "cta" and impression["variant"] == "B" and "metadata" not in impression
+        assert exposure["flag_key"] == "qa_treatment" and exposure["variant"] == "B" and "metadata" not in exposure
         assert viewed["[Guides-Surveys] Key"] == "tutorial" and "[Guides-Surveys] Page" not in viewed
         receiver.phase = "return to the same participating session from the back-forward cache"
         page.evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted:true}))")
@@ -244,39 +264,60 @@ def exercise(browser, receiver):
         page.wait_for_timeout(250)
         assert page.evaluate("engagementTest.boots === 1 && engagementTest.starts === 1")
         assert page.evaluate("engagementTest.forwarded.filter(x => x === 'screen_viewed').length === 2")
-        assert not page.evaluate("names => engagementTest.forwarded.some(x => names.includes(x))", [IMPRESSION, VIEW])
-        assert len(receiver.properties(IMPRESSION)) == 1
+        assert not page.evaluate("names => engagementTest.forwarded.some(x => names.includes(x))", [IMPRESSION, EXPOSURE, VIEW])
+        assert len(receiver.properties(IMPRESSION)) == len(receiver.properties(EXPOSURE)) == 1
     assert sorted(receiver.scripts) == ["gs", "web"] and not receiver.errors
     assert page.locator('head script[src*="cdn.amplitude.com/script/"]').count() == 1
     assert not page.evaluate("Boolean(window.amplitude?.init)")
+    receiver.phase = "Analytics singleton"
+    views = "[Amplitude] Page Viewed"
+    clicks = "[Amplitude] Element Clicked"
+    until(page, lambda: any(p["screen_id"] == "home" for p in receiver.properties(views)), "No home page view")
+    # Probe a real tap without changing the view while both SDKs are active.
+    page.evaluate("""() => {
+        const probe = document.createElement('button')
+        probe.id = 'qa-engagement-click'
+        probe.textContent = 'QA'
+        probe.style.cssText = 'position:fixed;top:10px;left:10px;z-index:2147483647'
+        document.body.append(probe)
+    }""")
+    before = len(receiver.properties(clicks))
+    page.tap("#qa-engagement-click")
+    until(page, lambda: len(receiver.properties(clicks)) > before, "No auto-captured tap")
+    page.wait_for_timeout(300)
+    assert len(receiver.properties(clicks)) == before + 1
+    assert sum(p["screen_id"] == "home" for p in receiver.properties(views)) == 1
+    page.evaluate("document.getElementById('qa-engagement-click').remove()")
     receiver.phase = "revoke engagement"
     ui.open_settings()
     ui.check_settings()
     if not SDK_DIR:
         # Test retained callbacks before withdrawal, on the protected settings screen.
-        page.evaluate("engagementTest.impression('C'); engagementTest.guide()")
+        page.evaluate("engagementTest.impression('C'); engagementTest.exposure('C'); engagementTest.guide()")
         page.wait_for_timeout(150)
-        assert len(receiver.properties(IMPRESSION)) == len(receiver.properties(VIEW)) == 1
+        assert len(receiver.properties(IMPRESSION)) == len(receiver.properties(EXPOSURE)) == len(receiver.properties(VIEW)) == 1
         receiver.phase = "return from private view"
         ui.finish("close")
         home()
         page.wait_for_timeout(350)
         assert page.evaluate("engagementTest.views.filter(Boolean).every(v => ['home','daily','weekly','exercises'].includes(v))")
+        assert page.evaluate("""engagementTest.webViews.includes('home') && !engagementTest.webViews.some(v =>
+            ['account','membership','settings','email_login','creator','signup_guide','pilot_notice'].includes(v))""")
         ui.open_settings()
         ui.check_settings()
     receiver.phase = "engagement withdrawal"
     ui.decline()
     page.wait_for_timeout(300)
-    if receiver.documents == 1:
+    if receiver.page_loads == 1:
         sent = len(receiver.calls)
         ui.back()
         if not SDK_DIR:
             assert page.evaluate("""engagementTest.status === 'denied' && engagementTest.stops > 0
                                   && engagementTest.reverts > 0""")
             assert page.evaluate("Object.keys(engagementTest.getUser()).length === 0")
-            page.evaluate("engagementTest.impression('D'); engagementTest.guide()")
+            page.evaluate("engagementTest.impression('D'); engagementTest.exposure('D'); engagementTest.guide()")
             page.wait_for_timeout(250)
-            assert len(receiver.properties(IMPRESSION)) == len(receiver.properties(VIEW)) == 1
+            assert len(receiver.properties(IMPRESSION)) == len(receiver.properties(EXPOSURE)) == len(receiver.properties(VIEW)) == 1
             assert len(receiver.calls) == sent
             receiver.phase = "rejoin without reviving old assignments"
             ui.save()
@@ -296,10 +337,11 @@ def exercise(browser, receiver):
         page.wait_for_timeout(250)
         assert len(receiver.calls) == sent
     else:
-        # Reloading disposes all callbacks. The page must not restart the SDKs.
+        # Reloading disposes all callbacks. The head tag returns to its denied stub.
         page.wait_for_load_state()
         ui.check_unselected()
-    assert sorted(receiver.scripts) == ["gs", "web"] and not receiver.errors
+        assert page.evaluate("webExperiment.isStub === true && !webExperiment.isRunning")
+    assert sorted(receiver.scripts) == ["gs"] + ["web"] * receiver.page_loads and not receiver.errors
     context.close()
 
 
@@ -360,6 +402,10 @@ if __name__ == "__main__":
                                           args=["--host-resolver-rules=MAP * ~NOTFOUND"])
             try:
                 exercise(chromium, receiver)
+                if SDK_DIR:
+                    from editor import check_editor
+                    receiver.phase = "Visual Editor and preview browser checks"
+                    check_editor(chromium, EngagementReceiver)
                 if GOLF and not SDK_DIR:
                     receiver = EngagementReceiver(guest=False)
                     training_return(chromium, receiver)

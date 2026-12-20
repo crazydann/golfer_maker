@@ -202,7 +202,7 @@ export function validate({events, properties, components, actual, baseline, chan
       'caddie',
     ],
     replay_state: ['ready', 'starting', 'restricted', 'unavailable', 'off'],
-    page_state: golf ? ['cached', 'unloaded', 'hidden'] : ['cached', 'unloaded'],
+    page_state: ['cached', 'unloaded', 'hidden'],
     depth_pct: [25, 50, 75, 100], metric_id: ['first_screen'],
     duration_band: ['under_1s', '1_to_3s', '3_to_10s', '10s_plus'],
     setting_id: golf ? ['large_text', 'auto_swing'] : ['sound', 'voice', 'camera', 'voice_source', 'tour_sound'],

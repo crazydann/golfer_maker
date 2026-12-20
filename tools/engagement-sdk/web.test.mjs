@@ -17,10 +17,12 @@ function page(visible = true, uid = userId) {
   const env = new EventTarget(), controller = new AbortController()
   const scripts = [], consent = [], emits = [], triggers = []
   const state = { visible, rendering: false, applies: 0 }
+  env.location = { href: 'https://example.test/golfer_maker/', replace(url) { state.redirect = url } }
+  env.experimentConfig = { instanceName: 'golfer-maker', consentOptions: { consentRequired: true, consentStatus: 'denied' } }
   env.document = {
     head: {},
     getElementById(id) {
-      return { id, src: 'https://cdn.amplitude.com/script/' + projectKey + '.js', type: 'text/plain',
+      return { id, src: 'https://cdn.amplitude.com/script/' + projectKey + '.experiment.js', type: '',
         parentNode: this.head, replaceWith: next => scripts.push(next) }
     },
     createElement(tag) { assert.equal(tag, 'script'); return { remove() { this.removed = true } } },
@@ -40,7 +42,8 @@ function page(visible = true, uid = userId) {
         return {
           hello: { payload: [{ action: 'mutate' }] },
           baseline: { payload: [] },
-          outbound: { payload: [{ action: 'redirect' }] },
+          internal: { payload: [{ action: 'redirect', data: { url: env.location.href + 'index.html' } }] },
+          outbound: { payload: [{ action: 'redirect', data: { url: 'https://example.test/baro-align/' } }] },
           custom: { payload: [{ action: 'mutate' }, { action: 'inject' }] },
         }
       },
@@ -56,7 +59,7 @@ function page(visible = true, uid = userId) {
   return { options, env, controller, scripts, consent, emits, triggers, web, load, state }
 }
 
-test('no script before consent or during a private screen, no late grant after abort', () => {
+test('a failed initial script is retried only with permission and cannot grant after abort', () => {
   const { state, scripts, web, env, controller, consent } = page(false)
   web.resume()
   assert.equal(scripts.length, 0)
@@ -71,7 +74,7 @@ test('no script before consent or during a private screen, no late grant after a
   controller.abort()
   env.webExperiment = { setConsentStatus(value) { consent.push(value) } }
   delayed()
-  assert.equal(scripts[0].removed, true)
+  assert.equal(scripts[0].onload, null)
   assert.deepEqual(consent, [])
   assert.deepEqual(env.experimentIntegration.getUser(), {})
 })
@@ -81,7 +84,10 @@ test('native impressions once per variation, no raw URL or other SDK metadata, n
   web.forward(target)
   const client = load()
   assert.equal(typeof client.redirect, 'function')
-  assert.deepEqual(Object.keys(client.getVariants()), ['hello', 'baseline'])
+  client.redirect(env.location.href + 'index.html')
+  assert.throws(() => client.redirect('https://example.test/baro-align/'))
+  assert.throws(() => client.redirect('https://other.test/'))
+  assert.deepEqual(Object.keys(client.getVariants()), ['hello', 'baseline', 'internal'])
   assert.deepEqual(consent, ['granted'])
   assert.deepEqual(env.experimentIntegration.getUser(), { user_id: userId, device_id: deviceId })
   const { track } = env.experimentIntegration
@@ -197,4 +203,50 @@ test('only Web flags GET with current identity is allowed, inflight responses ex
   await assert.rejects(inflight)
   await assert.rejects(request(url, 'GET', headers))
   web.stop()
+})
+
+test('the static denied singleton starts once and never inserts a second script', () => {
+  const { env, web, state, scripts, consent } = page(false)
+  const running = { isRunning: true, trackEvent() {}, setConsentStatus(status) { consent.push(status) } }
+  env.webExperiment = {
+    isStub: true,
+    setConsentStatus(status) {
+      consent.push(status)
+      assert.equal(typeof env.experimentIntegration.track, 'function')
+      env.webExperiment = running
+    },
+  }
+  assert.deepEqual(consent, [])
+  state.visible = true
+  web.resume()
+  web.pause()
+  web.resume()
+  assert.equal(scripts.length, 0)
+  assert.deepEqual(consent, ['granted'])
+  web.stop()
+  assert.deepEqual(consent, ['granted', 'denied'])
+})
+
+test('a delayed preview grant observes pause and withdrawal before applying', async () => {
+  const { env, web, state, scripts } = page(false)
+  env.webExperiment = { isStub: true, setConsentStatus() {} }
+  state.visible = true
+  web.resume()
+  web.pause()
+  env.webExperiment = { isRunning: true, previewVariants() { state.applies++ }, revertVariants() {} }
+  await env.webExperiment.previewVariants()
+  assert.equal(state.applies, 0)
+  web.resume()
+  await env.webExperiment.previewVariants()
+  assert.equal(state.applies, 1)
+  env.webExperiment.isPreviewMode = true
+  env.webExperiment.previewFlags = { label: 'A' }
+  web.pause()
+  web.resume()
+  web.resume()
+  assert.equal(state.applies, 2)
+  web.stop()
+  await env.webExperiment.previewVariants()
+  assert.equal(state.applies, 2)
+  assert.equal(scripts.length, 0)
 })

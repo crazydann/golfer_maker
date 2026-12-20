@@ -79,7 +79,7 @@ const GolfPortfolio = (() => {
     typeof GolfViews !== 'undefined' ? GolfViews : null
   const replayStates = ['ready', 'starting', 'restricted', 'unavailable', 'off']
   const product = {
-    version: '70.0',
+    version: '70.1',
     views,
     service: 'golfer-maker', path: '/golfer_maker/',
     // Official Browser SDK autocapture and reviewed feature flag keys.
@@ -312,6 +312,6 @@ const GolfPortfolio = (() => {
     const verifiedEmail = uid => MemberView.profile()?.uid === uid ? MemberView.api()?.verifiedEmail(uid) : null
     return create({ ...config, participationSessionKey: 'gm-session' }, currentMember, window, guestReady, verifiedEmail)
   }
-  return { start, create, clubJob, clubControlViewed, describe: el => views ? views.describe(el, product) : product.action(el), userId: client.userId, config }
+  return { version: product.version, start, create, clubJob, clubControlViewed, describe: el => views ? views.describe(el, product) : product.action(el), userId: client.userId, config }
 })()
 if (typeof module !== 'undefined') module.exports = GolfPortfolio

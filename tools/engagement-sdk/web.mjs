@@ -10,12 +10,12 @@ const empty = () => ({})
 const discard = () => true
 
 export function startWeb({ allowed, signal, projectKey, userId, deviceId, service, emit, screen, window: env = window }) {
-  // A non-JavaScript type lets the HTML declare the exact project without
-  // executing CDN code on a private page or before the session is approved.
+  // The parser loads exactly one experiment-only SDK, initially denied.
+  // The SDK defers client creation and evaluation until the first grant.
   const tag = env.document.getElementById('amplitude-web-experiment')
-  const src = 'https://cdn.amplitude.com/script/' + projectKey + '.js'
+  const src = 'https://cdn.amplitude.com/script/' + projectKey + '.experiment.js'
   let script, client, timer, stopped = false, paused = true, ready = false
-  let retry = false, retried = false
+  let owner = false, granted = false, view
   const seen = new Map(), pending = pendingTriggers(screen), requests = new Set()
   const active = () => !stopped && !paused && !signal.aborted && allowed()
   const identity = () => active() ? { device_id: deviceId, ...(userId && { user_id: userId }) } : {}
@@ -88,13 +88,12 @@ export function startWeb({ allowed, signal, projectKey, userId, deviceId, servic
     signal.removeEventListener('abort', stop)
     env.removeEventListener('pagehide', pageHide)
     env.removeEventListener('offline', stop)
-    if (!script) return
-    script.onload = script.onerror = null
-    script.remove()
+    if (!owner) return
+    if (script) script.onload = script.onerror = null
     seen.clear()
     // Native denial erases the project's cookie, local storage and session
     // caches. Do not clear sibling apps' keys on the shared github.io origin.
-    try { env.webExperiment?.setConsentStatus('denied') } catch {}
+    if (granted) try { env.webExperiment?.setConsentStatus('denied') } catch {}
     if (env.experimentIntegration) {
       env.experimentIntegration.getUser = empty
       env.experimentIntegration.track = discard
@@ -108,9 +107,49 @@ export function startWeb({ allowed, signal, projectKey, userId, deviceId, servic
     } else pending.add({ event_type, event_properties })
   }
 
-  function waitForStart(attempts = 100) {
+  // A redirect may stay in the current app. A second product hosted on
+  // the same Pages origin must never inherit this experiment's parameters.
+  function destination(url) {
+    try {
+      const base = new URL('.', env.location.href)
+      const target = new URL(url)
+      if (target.protocol === 'https:' && target.origin === base.origin &&
+          !target.username && !target.password && target.pathname.startsWith(base.pathname) &&
+          !/%2f|%5c/i.test(target.pathname)) return target.href
+    } catch {}
+  }
+
+  function bind(instance) {
+    if (!instance || instance.isStub || client) return
+    client = instance
+    // Guard even redirects scheduled just before a view change.
+    client.setRedirectHandler?.(url => {
+      const href = active() && destination(url)
+      if (!href) throw Error('Unavailable redirect')
+      env.location.replace(href)
+    })
+    if (client.getVariants) {
+      const variants = client.getVariants.bind(client)
+      client.getVariants = () => Object.fromEntries(Object.entries(variants()).filter(([, variant]) =>
+        !Array.isArray(variant?.payload) || variant.payload.every(action =>
+          action?.action === 'mutate' || (action?.action === 'redirect' && destination(action.data?.url)))))
+    }
+    // SDK triggers can outlive the original visit. Do not apply variations
+    // on a protected view or restore them after withdrawal.
+    for (const method of ['applyVariants', 'previewVariants']) {
+      const run = client[method]?.bind(client)
+      if (run) client[method] = async options => {
+        if (!active()) return
+        try { await run(options) } catch {}
+        if (!active()) client.revertVariants()
+      }
+    }
+  }
+
+  function waitForStart(attempts = 300) {
     if (!active()) return
-    if (client.isRunning === false) {
+    bind(env.webExperiment)
+    if (!client || client.isRunning === false) {
       if (!attempts) return stop()
       timer = setTimeout(() => waitForStart(attempts - 1), 50)
       return
@@ -120,88 +159,82 @@ export function startWeb({ allowed, signal, projectKey, userId, deviceId, servic
   }
 
   function grant() {
-    if (!active()) return
+    if (!active() || granted) return
     try {
-      // The denied stub is replaced synchronously on first grant. Startup
-      // continues asynchronously, including evaluation of remote flags.
-      env.webExperiment.setConsentStatus('granted')
-      client = env.webExperiment
-      client.setRedirectHandler?.(() => {})
-      // This integration supports visual changes on the current page only.
-      // Exclude redirect and custom injection campaigns before the SDK can
-      // set navigation cookies, load campaign code or count an impression.
-      if (client.getVariants) {
-        const variants = client.getVariants.bind(client)
-        client.getVariants = () => Object.fromEntries(Object.entries(variants()).filter(([, variant]) =>
-          !Array.isArray(variant?.payload) || variant.payload.every(action => action?.action === 'mutate')))
-      }
-      // SDK page triggers can outlive a view or even a revocation. Also guard
-      // automatic applications, including those finishing after a pause.
-      for (const method of ['applyVariants', 'previewVariants']) {
-        const run = client[method]?.bind(client)
-        if (run) client[method] = async options => {
-          if (!active()) return
-          try { await run(options) } catch {}
-          if (!active()) client.revertVariants()
+      const stub = env.webExperiment
+      if (!stub || stub.isRunning || typeof stub.setConsentStatus !== 'function') return stop()
+      granted = true
+      stub.setConsentStatus('granted')
+      // Preview fetches the latest configuration before replacing the stub.
+      // Attach the same safeguards before that client's start() runs, even
+      // if the user moved to another screen while the request was in flight.
+      if (env.webExperiment?.isStub) {
+        const prop = Object.getOwnPropertyDescriptor(env, 'webExperiment')
+        if (prop?.configurable && prop.writable) {
+          Object.defineProperty(env, 'webExperiment', {
+            configurable: true, enumerable: prop.enumerable, get: () => stub,
+            set(value) {
+              Object.defineProperty(env, 'webExperiment', { ...prop, value })
+              bind(value)
+            },
+          })
         }
       }
       waitForStart()
     } catch { stop() }
   }
 
-  // Only repeat a failed script download. A partially installed singleton
-  // must never be granted a second assignment or another identity.
-  function download() {
-    if (!active() || env.webExperiment) return
-    retry = false
-    const previous = script || tag
+  // A missing singleton after the synchronous head tag means its download
+  // failed (e.g. offline PWA launch). Retry only this SDK, once, after opt-in.
+  function retry() {
+    if (env.webExperiment || script || !active()) return
     script = env.document.createElement('script')
-    script.async = true
     script.referrerPolicy = 'no-referrer'
     script.id = tag.id
-    // The general tag also injects an Analytics loader, even with the
-    // existing Browser SDK. Use the same project's Web Experiment-only
-    // endpoint so there is only one Analytics, Replay and identity owner.
-    script.src = tag.src.replace(/\.js$/, '.experiment.js')
+    script.src = src
     script.onload = grant
-    script.onerror = () => {
-      if (retried || env.webExperiment || stopped) return stop()
-      script.onload = script.onerror = null
-      retry = retried = true
-      if (active()) timer = setTimeout(download, 1000)
-    }
-    try { previous.replaceWith(script) } catch { stop() }
+    script.onerror = stop
+    try { tag.replaceWith(script) } catch { stop() }
   }
 
   function resume() {
-    if (!paused || stopped || signal.aborted || !allowed()) return
+    if (stopped || signal.aborted || !allowed()) return
+    const current = screen?.()
+    if (!paused && current === view) return
+    view = current
     paused = false
-    if (client) {
-      if (!ready) waitForStart()
-      if (ready) void client.applyVariants?.()
+    if (granted) {
+      if (ready) {
+        void client.applyVariants?.()
+        // applyVariants deliberately skips preview overrides. Restore these
+        // separately after revertVariants on a protected screen or page hide.
+        if (client.isPreviewMode && client.previewFlags) {
+          void client.previewVariants?.({ keyToVariant: client.previewFlags })
+        }
+      } else {
+        clearTimeout(timer)
+        waitForStart()
+      }
       return
     }
-    if (script) {
-      if (retry) download()
-      else if (env.webExperiment) grant()
-      return
+    if (!owner) {
+      const config = env.experimentConfig
+      if (env.experimentIntegration || !/^[a-f0-9]{32}$/.test(projectKey) ||
+          tag?.parentNode !== env.document.head || tag.type || tag.src !== src ||
+          config?.instanceName !== service || !config.consentOptions?.consentRequired ||
+          config.consentOptions.consentStatus !== 'denied') return stop()
+      owner = true
+      Object.assign(config, {
+        redirectConfig: { encodeRedirectInCookie: false, encodeRedirectInUrl: false },
+        httpClient: { request },
+        userProvider: { getUser: () => ({
+          cookie: undefined, referring_url: undefined, landing_url: undefined, url_param: undefined,
+        }) },
+      })
+      env.experimentIntegration = { type: 'integration', getUser: identity, track }
     }
-    if (env.webExperiment || env.experimentIntegration || !/^[a-f0-9]{32}$/.test(projectKey) ||
-        tag?.parentNode !== env.document.head || tag.type !== 'text/plain' || tag.src !== src) return stop()
-    // Only after opt-in. Start denied even on the CDN path to close the
-    // download/revocation race and discard prior visitors' browser assignments.
-    env.experimentConfig = {
-      instanceName: service,
-      consentOptions: { consentRequired: true, consentStatus: 'denied' },
-      redirectConfig: { encodeRedirectInCookie: false, encodeRedirectInUrl: false },
-      useDefaultNavigationHandler: false,
-      httpClient: { request },
-      userProvider: { getUser: () => ({
-        cookie: undefined, referring_url: undefined, landing_url: undefined, url_param: undefined,
-      }) },
-    }
-    env.experimentIntegration = { type: 'integration', getUser: identity, track }
-    download()
+    if (env.webExperiment) grant()
+    else retry()
   }
 
   signal.addEventListener('abort', stop, { once: true })

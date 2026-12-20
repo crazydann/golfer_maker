@@ -17,7 +17,6 @@ def check(browser):
     )
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
-    page.route("**/*.amplitude.com/**", lambda route: route.abort())
     page.set_default_timeout(10000)
     page.add_init_script("""
         window.now = Date.parse('2026-12-14T09:00:00+09:00')

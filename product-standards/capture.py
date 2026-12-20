@@ -191,6 +191,7 @@ class Receiver:
         self.additions = set()
         self.changes = set()
         self.calls = []
+        self.experiment_loads = 0
         self.errors = []
         # Anonymous notice requests and flag evaluations are kept apart from
         # participation traffic, so "no calls" still means no participation data.
@@ -250,23 +251,31 @@ class Receiver:
         payload = json.loads(data) if data else None
         anonymous = request.url == ENDPOINT and all(
             e["event_properties"].get("identity_scope") == "anonymous" for e in payload["events"])
-        (self.notice_calls if anonymous else self.calls).append(url.hostname)
         wire = unquote(request.url) + json.dumps(request.headers) + json.dumps(payload)
         assert not any(value in wire for value in (PRIVATE, MEMBER, CARD, WORKOUT_TIME, "SyntheticGolfer391")), \
             "Sensitive fixture data or source UID in request"
         # The only reviewed occurrence is the top-level member HTTP V2 user_id.
         expected = len(payload["events"]) if request.url == ENDPOINT and not self.guest and not anonymous else 0
         assert unquote(wire).count(EMAIL) == expected, "Unexpected member email outside Analytics user_id"
+        # The denied head bundle can be fetched before participation. Only
+        # this exact static script is separate from participation requests.
+        tag = re.fullmatch(r"https://cdn\.amplitude\.com/script/([a-f0-9]{32})\.experiment\.js", request.url)
+        if tag:
+            check_key(tag.group(1))
+            assert request.resource_type == "script" and request.method == "GET" and not data
+            assert "referer" not in request.headers
+            self.experiment_loads += 1
+            return route.fulfill(content_type="text/javascript", headers=headers, body="""
+                window.webExperiment = {
+                    isStub: true, trackEvent() {},
+                    setConsentStatus(status) { this.isStub = status !== 'granted' }
+                }
+            """)
+        (self.notice_calls if anonymous else self.calls).append(url.hostname)
         result = {}
-        if url.hostname == "cdn.amplitude.com":
-            # All pilot purposes start together. Keep external SDK scripts inert
-            # in this replay test and check their full life cycle in engagement.py.
+        if request.url == "https://cdn.amplitude.com/engagement-browser/prod/index.min.js.gz":
+            # engagement.py exercises the complete SDK lifecycle.
             assert request.resource_type == "script" and request.method == "GET"
-            match = re.fullmatch(r"/script/([a-f0-9]{32})\.experiment\.js", url.path)
-            if match:
-                check_key(match.group(1))
-            else:
-                assert url.path == "/engagement-browser/prod/index.min.js.gz"
             return route.fulfill(body="/* isolated */", content_type="text/javascript", headers=headers)
         if request.url.startswith(CONFIG):
             assert request.method == "GET"
@@ -667,6 +676,9 @@ def exercise(browser):
         page.locator('.induction-tools' if GOLF else '#settingsPanel').wait_for(state="hidden")
 
     add_probe(page)
+    assert receiver.experiment_loads == 1
+    assert page.evaluate("""experimentConfig.consentOptions.consentRequired === true &&
+        experimentConfig.consentOptions.consentStatus === 'denied' && webExperiment.isStub === true""")
     assert not receiver.calls, "Network traffic before consent"
     ui.save()
     assert page.evaluate("app => __client.choice()[app] === 15 && !__client.choice().link", APP)
@@ -729,6 +741,7 @@ def exercise(browser):
     assert not page.evaluate("__client.record('service_opened')")
     page.wait_for_timeout(200)
     assert len(receiver.calls) == count, "Traffic after logout"
+    assert receiver.experiment_loads == 1, "Unexpected second Web Experiment script"
     assert not receiver.errors, receiver.errors
     context.close()
     print(SERVICE, "verified consent, isolated HTTP V2, screen transitions, taps, masked replay, private URL and logout")

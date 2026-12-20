@@ -2,6 +2,7 @@
 
 import re
 from collections import Counter
+from pathlib import Path
 from urllib.parse import urlsplit
 
 
@@ -61,9 +62,29 @@ def event_counts(page):
     return Counter(args[0] for args in page.evaluate("window.signals"))
 
 
+def isolate_amplitude(page):
+    """Serve only the approved head script locally, keeping all SDKs inert."""
+    config = (Path(__file__).resolve().parents[1] / "assets/portfolio.js").read_text()
+    key = re.search(r"projectKey: '([a-f0-9]{32})', region: 'US'", config)[1]
+
+    def experiment(route):
+        request = route.request
+        assert request.method == "GET" and request.resource_type == "script"
+        assert "referer" not in request.headers
+        return route.fulfill(content_type="text/javascript", body="""
+            window.webExperiment = {
+                isStub: true, trackEvent() {},
+                setConsentStatus(status) { this.isStub = status !== 'granted' }
+            }
+        """)
+
+    page.route("**/*.amplitude.com/**", lambda route: route.abort())
+    page.route(f"https://cdn.amplitude.com/script/{key}.experiment.js", experiment)
+
+
 def isolate_analytics(page):
     """Use the real consent dialog while keeping test traffic in this browser."""
-    page.route("**/*.amplitude.com/**", lambda route: route.abort())
+    isolate_amplitude(page)
     page.add_init_script("""
         // The app can be controlled by its service worker after a PWA reload.
         // Stub the SDKs and stop external fetches before they reach the worker.
@@ -98,7 +119,7 @@ def isolate_analytics(page):
 def guest_page(browser, **options):
     """Isolate gameplay from participation without granting any permissions."""
     page = browser.new_page(**options)
-    page.route("**/*.amplitude.com/**", lambda route: route.abort())
+    isolate_amplitude(page)
     page.add_init_script("""
         if (window === window.top && location.origin === 'https://crazydann.github.io' &&
             ['/golfer_maker/', '/golfer_maker/index.html'].includes(location.pathname)) {

@@ -776,10 +776,10 @@ const MemberView = (() => {
       return pending?.uid === uid && Date.now() >= pending.at && Date.now() - pending.at < 120000
     } catch { return false }
   }
-  async function activate(profile, interactive, { created = false, listNickname = false, season = null, login = false }) {
+  async function activate(profile, interactive, { created = false, listNickname = false, season = null, login = false, restoredMember }) {
     if (locked || profile.uid !== user || !service.sameAccount(user) ||
         prefers() !== owner || staleSeason()) return hideAndReload()
-    if (!member || member.uid !== profile.uid) usage.clearGuest()
+    if (!member || member.uid !== profile.uid) usage.clearGuest({ restoredMember })
     if (!owner) {
       try {
         // Login alone never moves a device's guest season. The preview
@@ -832,9 +832,9 @@ const MemberView = (() => {
     OnlineSync.refresh(true)
     if (connected && !creating) Arena.refresh(null, true)
   }
-  async function fetchAccount({ send = false, season = null, login = false } = {}) {
+  async function fetchAccount({ send = false, season = null, login = false, restoredMember } = {}) {
     if (user && !member) {
-      usage.clearGuest()
+      usage.clearGuest({ restoredMember })
       paintUsage()
       // Authentication may finish after the player dismissed the form.
       if (!onScreen()) requireParticipation()
@@ -854,7 +854,7 @@ const MemberView = (() => {
       if (onScreen()) editor(false, season)
       return
     }
-    await activate(profile, !!onScreen(), { season, login })
+    await activate(profile, !!onScreen(), { season, login, restoredMember })
   }
   function initialize() {
     if (task) return task
@@ -870,7 +870,7 @@ const MemberView = (() => {
       service = await import('./members-api.js')
       user = await service.ready()
       if (owner && owner !== user) return hideAndReload()
-      if (user) await fetchAccount()
+      if (user) await fetchAccount({ restoredMember: owner === user && prefers() === user ? user : undefined })
       else if (onScreen()) signedOut()
     })().catch(e => {
       if (onScreen()) {

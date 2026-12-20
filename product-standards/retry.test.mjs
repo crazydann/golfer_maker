@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import test from 'node:test'
@@ -335,4 +337,85 @@ test('experiment, guide and survey SDK signals never wait for a later page', asy
   await settle()
   for (const id of app) assert.equal(b.delivered().filter(e => e.insert_id === id).length, 1)
   for (const signal of signals) assert.equal(b.delivered().some(e => e.insert_id === signal.insert_id), false, signal.event_type)
+})
+
+
+// Execute the actual app boot hooks. A bare client.activate() bypasses
+// clearGuest() in the account adapters where a silent restore used to lose rows.
+async function restorePage(b, backend) {
+  const { env } = b.page(backend.current().uid)
+  const window = Object.assign(new EventTarget(), { ConsentCenter: { pending: () => false } })
+  const document = Object.assign(new EventTarget(), { querySelector: () => null, querySelectorAll: () => [] })
+  const context = { window, document, backend, localStorage: env.localStorage, navigator: env.navigator }
+  const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8')
+  if (golf) {
+    let view
+    const usage = portfolio.create(project, () => view?.profile()?.uid, env, () => false, backend.verifiedEmail)
+    const code = read('assets/member-view.js').replaceAll("import('./members-api.js')", 'backend')
+    view = runInNewContext(code + '\nMemberView', {
+      ...context, usage, popup: new EventTarget(), $: id => id === 'save-status' ? {} : null,
+      OnlineSync: { configured: () => true, memberKey: () => 'rooms', useAccount() {}, migrateSeats() {} },
+      CloudSeason: { recover: () => false }, FriendlyView: { useAccount() {} }, SocialView: { start() {} },
+      GolferDirectory: { paintOffer() {}, activate() {} }, staleSeason: () => false,
+      guestSeason: 'season', saveKey: 'season', creating: false, state: {}, sessionStorage: env.sessionStorage,
+    })
+    usage.bindConsentCloud(() => backend)
+    await view.prepare(() => view.listen())
+  } else {
+    b.map.set('baro.auth.present', '1')
+    window.BaroConfig = { firebase: { appId: 'test', apiKey: 'test' }, amplitude: project }
+    const fakeSdk = { connect(_, observe) {
+      backend.ready = Promise.resolve().then(() => observe(backend.current()))
+      return backend
+    } }
+    const BaroPortfolio = { create: (config, current, _, guest, verified) =>
+      portfolio.create(config, current, env, guest, verified) }
+    const code = read('vendor/account/account.js').replace("import('./firebase.js')", 'fakeSdk')
+    runInNewContext(code, { ...context, fakeSdk, BaroPortfolio, matchMedia: () => ({}) })
+    window.BaroAccount.create({ select() {} }).start()
+  }
+  await b.drain()
+}
+
+test('restoring a member retries the original event only after fresh consent on the same grant', async t => {
+  let now = 1700000000000
+  t.mock.method(Date, 'now', () => now)
+  for (const mode of ['restore', 'withdraw', 'deleted', 'changed-email', 'account', 'login', 'expired']) {
+    const b = browser()
+    const uid = mode === 'account' ? 'otherTestMember' : member
+    const backend = {
+      localAccount: async () => uid, sameAccount: id => id === uid,
+      verifiedEmail: () => mode === 'changed-email' ? 'changed@example.test' : email,
+      ready: async () => uid, getProfile: async () => ({ uid }), readSave: () => new Promise(() => {}),
+      current: () => ({ uid, verified: true }), enrolled: async () => true,
+      readConsent: async () => backend.head,
+      async saveConsent(head, grant, since) { return this.head = { ...grant, since, revision: head + 1, time: now } },
+    }
+    const first = b.page(member)
+    first.client.bindConsentCloud(() => backend)
+    b.status = 200
+    assert.ok(first.client.choice().save({ golf: golf ? 15 : 0, baro: golf ? 0 : 15, link: false }, true))
+    await b.drain()
+    b.status = 503
+    assert.equal(await first.send(), false)
+    await b.drain()
+    const [row] = b.stored().rows
+    assert.ok(row && !('user_id' in row))
+    now += mode === 'expired' ? 7 * 86400000 : 60000
+    b.status = 200
+    const start = b.bodies.length
+    let confirm
+    backend.readConsent = () => new Promise(resolve => { confirm = resolve })
+    if (mode === 'login') b.page(member).client.clearGuest()
+    if (mode === 'account') b.map.set('portfolio.choice.v3.' + uid, b.map.get('portfolio.choice.v3.' + member))
+    await restorePage(b, backend)
+    assert.equal(typeof confirm, 'function', mode)
+    assert.equal(b.bodies.length, start, mode)
+    confirm(mode === 'withdraw' ? { golf: 0, baro: 0, link: false, revision: 2 } : mode === 'deleted' ? null : backend.head)
+    await b.drain()
+    await b.drain()
+    const resent = b.delivered().filter(e => e.insert_id === row.insert_id)
+    assert.deepEqual(resent, mode === 'restore' ? [{ ...row, user_id: email }] : [], mode)
+    assert.equal(b.stored(), null, mode)
+  }
 })

@@ -5,6 +5,7 @@ import { cleanInteraction, pageFor } from './heatmaps.js'
 import { cleanPacket, configResponse, heldPolicy, layouts, privacyConfig, sameAsHeld, textHidden } from './privacy.js'
 
 const property = '[Amplitude] Session Replay ID'
+const skippedHeader = 'X-Session-Replay-Event-Skipped'
 const network = { credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error', cache: 'no-store' }
 let current
 // The project's masking settings as last read on this page. Until one is
@@ -17,7 +18,7 @@ function stop(match) {
   if (!run || (match && (run.deviceId !== match.deviceId || run.sessionId !== match.sessionId))) return
   current = null
   run.controller.abort()
-  run.pendingInteractions = null
+  run.pendingInteractions = run.pendingFrames = null
   try { run.sdk.shutdown() } catch { /* Pending init might not have a recorder yet. */ }
   try {
     localStorage.removeItem(run.startKey)
@@ -54,8 +55,8 @@ async function uploadHeld(run, item) {
     if (attempt) await new Promise(resolve => setTimeout(resolve, 350))
     if (current !== run || !run.live()) return false
     let response
-    try { response = await run.upload(item.url, item.headers, item.clean, false) } catch { continue }
-    if (response.ok) return true
+    try { response = await run.upload(item.url, item.headers, item.clean, item.keepalive && !attempt) } catch { continue }
+    if (response.ok) return !response.headers.get(skippedHeader)
     if (response.status < 500 && response.status !== 429) return false
   }
   return false
@@ -109,12 +110,12 @@ async function adopt(run, scope) {
 
 // hold: record in memory only. Nothing is uploaded until a session adopts
 // this recording, and stopping it discards everything held.
-async function start({ projectKey, deviceId, sessionId, allowed, screen, snapshotSent, hold = false }) {
+async function start({ projectKey, deviceId, sessionId, allowed, screen, snapshotSent, snapshotFailed, hold = false }) {
   const prior = current
   let known
   if (!hold && prior?.held && prior.deviceId === deviceId && prior.sessionId === sessionId &&
       !prior.controller.signal.aborted) {
-    const adopted = await adopt(prior, { allowed, screen, snapshotSent })
+    const adopted = await adopt(prior, { allowed, screen, snapshotSent, snapshotFailed })
     if (typeof adopted === 'boolean') return adopted
     known = adopted.policy
   }
@@ -125,7 +126,7 @@ async function start({ projectKey, deviceId, sessionId, allowed, screen, snapsho
   const keyPrefix = projectKey.slice(0, 10)
   const startKey = 'AMP_SR_START_' + keyPrefix + '_' + sessionId
   const configKey = 'AMP_remote_config_' + keyPrefix
-  const scope = { allowed, screen, snapshotSent }
+  const scope = { allowed, screen, snapshotSent, snapshotFailed }
   function live() {
     try { return !signal.aborted && navigator.onLine && !window.opener && scope.allowed() === true }
     catch { return false }
@@ -191,6 +192,13 @@ async function start({ projectKey, deviceId, sessionId, allowed, screen, snapsho
     else sdk.leavePage?.()
   }, { signal })
 
+  function failSnapshot() {
+    if (current !== run || run.sent) return
+    const notify = live()
+    stop()
+    if (notify) scope.snapshotFailed?.()
+  }
+
   async function handleSendEvents({ url, headers, body, keepalive }, scroll = false) {
     const interaction = url === interactions
     if (!live() || (!interaction && url !== recordings)) return new Response(null, { status: 403 })
@@ -229,16 +237,56 @@ async function start({ projectKey, deviceId, sessionId, allowed, screen, snapsho
     // Restoring the public stylesheet can take a previously small snapshot
     // over the browser's keepalive limit. Check the final payload size.
     if (keepalive && new Blob([clean]).size > 60 * 1024) keepalive = false
-    const response = await upload(url, safeHeaders, clean, keepalive)
-    // The receiver accepted a full snapshot, not just a scroll or a mutation.
-    // A late response may never attach to a subsequent visitor or recorder.
-    if (response.ok && packet.snapshot && !run.sent && run === current && live()) {
+    if (interaction || run.sent) return upload(url, safeHeaders, clean, keepalive)
+    // A background flush can overtake the first full snapshot or its retry.
+    // Keep only sanitized changes from this recorder until there is a base.
+    if (!packet.snapshot) {
+      const pending = run.pendingFrames ??= []
+      run.heldBytes += clean.length
+      if (pending.length >= 64 || run.heldBytes > 4 * 1024 * 1024) {
+        failSnapshot()
+        return new Response(null, { status: 403 })
+      }
+      pending.push({ url, headers: safeHeaders, clean, keepalive })
+      return new Response(null, { status: 204 })
+    }
+    // The SDK's 10s timeout stops awaiting a custom transport without
+    // cancelling its fetch. Abort the actual request before that deadline.
+    const attempt = new AbortController()
+    const cancel = () => attempt.abort()
+    const deadline = setTimeout(cancel, 9000)
+    signal.addEventListener('abort', cancel)
+    let response
+    try { response = await upload(url, safeHeaders, clean, keepalive, attempt.signal) }
+    catch (error) {
+      // A full keepalive budget triggers the SDK's normal fetch fallback.
+      if (keepalive && error?.name === 'TypeError') throw error
+      response = new Response(null, { status: 503 })
+    }
+    finally {
+      clearTimeout(deadline)
+      signal.removeEventListener('abort', cancel)
+    }
+    if (current !== run || !live() || run.sent) return response
+    if (response.ok && !response.headers.get(skippedHeader)) {
       run.sent = true
       try { scope.snapshotSent?.() } catch { /* Observability must not trigger a second upload. */ }
+      for (const batch of run.pendingFrames || []) void uploadHeld(run, batch)
+      run.pendingFrames = null
+    } else {
+      // Let SDK 1.55.6 split multi-event WAF failures and own transient
+      // retries. Its memory store has no later recovery once both fail.
+      const status = response.status
+      if (status === 413 && JSON.parse(body).events.length > 1 &&
+          /payload.*exceed/i.test(await response.clone().text().catch(() => ''))) {
+        run.retrying = false
+      } else if (!run.retrying && (status >= 500 || [408, 429, 499].includes(status))) {
+        run.retrying = true
+      } else failSnapshot()
     }
     return response
   }
-  async function upload(url, headers, clean, keepalive) {
+  async function upload(url, headers, clean, keepalive, requestSignal = signal) {
     let payload = clean
     if (clean.length > 4096 && !keepalive && typeof CompressionStream === 'function') {
       const compressed = new Blob([clean]).stream().pipeThrough(new CompressionStream('gzip'))
@@ -246,7 +294,15 @@ async function start({ projectKey, deviceId, sessionId, allowed, screen, snapsho
       headers.set('Content-Encoding', 'gzip')
     }
     if (!live()) return new Response(null, { status: 403 })
-    return fetch(url, { ...network, signal, method: 'POST', headers, body: payload, keepalive })
+    const response = await fetch(url, { ...network, signal: requestSignal, method: 'POST', headers, body: payload, keepalive })
+    // The SDK can receive an HTTP 200 with a session stop directive. The
+    // wrapper must honor it too, including for held and delayed uploads.
+    const skip = response.headers.get(skippedHeader)
+    if ((skip === '4004' || skip === '4005') && current === run && live()) {
+      stop()
+      scope.snapshotFailed?.(true)
+    }
+    return response
   }
   run.upload = upload
   run.policy = async () => {

@@ -47,8 +47,8 @@ function fixture(t, member = false) {
   client.activate()
   function loaded() {
     env.ProductReplay = {
-      start: ({ deviceId, sessionId, allowed, snapshotSent }) => new Promise(resolve => {
-        starts.push({ allowed, snapshotSent, provisional() { link = deviceId + '/' + sessionId }, finish(ok = true) {
+      start: ({ deviceId, sessionId, allowed, snapshotSent, snapshotFailed }) => new Promise(resolve => {
+        starts.push({ allowed, snapshotSent, snapshotFailed, provisional() { link = deviceId + '/' + sessionId }, finish(ok = true) {
           if (ok && allowed()) link = deviceId + '/' + sessionId
           resolve(ok)
         } })
@@ -198,4 +198,19 @@ test('an SDK ID is provisional until remote eligibility is confirmed', async t =
   await settle()
   assert.equal(events('replay_started').length, 0)
   assert.equal(events('replay_unavailable').length, 1)
+})
+
+test('a server stop blocks same-session retries even after navigation or cooldown', async t => {
+  const { starts, loaded, events, advance, hide, show } = fixture(t)
+  await loaded()
+  starts[0].finish()
+  await settle()
+  starts[0].snapshotFailed(true)
+  await advance(61000)
+  hide()
+  show()
+  await settle()
+  assert.equal(starts.length, 1)
+  assert.equal(events('replay_unavailable').length, 1)
+  assert.equal(events('replay_snapshot_sent').length, 0)
 })

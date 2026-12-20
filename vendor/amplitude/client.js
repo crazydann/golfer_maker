@@ -472,13 +472,13 @@ const ProductUsage = (() => {
       // continuity data, never a usable authorization or missed actions.
       if (session) {
         const { email, link, scope, device, id, entry, last, sequence, background,
-          screen, depth, pageView, pageSent, screenAt, startedAt, flagExposures, autocaptureOff, snapshotSent, snapshotReported } = session
+          screen, depth, pageView, pageSent, screenAt, startedAt, flagExposures, autocaptureOff, snapshotSent, snapshotReported, retryAfter } = session
         const local = read(uid)
         const retain = session.active && uid === session.uid && uid === verified?.uid &&
           email && email === memberEmail(uid) && permission(uid) === pilot &&
           !local?.dirty && local?.revision === verified.revision && local.time === verified.time
         const prior = retain && { uid, email, link, scope, device, id, entry, last, sequence, background,
-          screen, depth, pageView, pageSent, screenAt, startedAt, flagExposures, autocaptureOff, snapshotSent, snapshotReported }
+          screen, depth, pageView, pageSent, screenAt, startedAt, flagExposures, autocaptureOff, snapshotSent, snapshotReported, retryAfter }
         reset()
         if (prior) {
           checkpoint = { prior, revision: verified.revision, time: verified.time }
@@ -712,7 +712,7 @@ const ProductUsage = (() => {
       env.sessionStorage.removeItem(service + '.analytics.v3.visit')
       env.sessionStorage.removeItem(service + '.analytics.v2.visit')
     }
-    function clearGuest() {
+    function clearGuest({ restoredMember } = {}) {
       env.document?.querySelector?.('#consent-center[open]')?.close()
       deferredNotice?.disconnect()
       deferredNotice = null
@@ -722,7 +722,7 @@ const ProductUsage = (() => {
       env.clearTimeout?.(expiryTimer)
       try { env.localStorage.removeItem(key(guest)) } catch { blocked.add(guest) }
       try { removeLegacyGuest(true) } catch {}
-      forgetFailed()
+      forgetFailed(restoredMember)
       if (notice?.uid === guest && !notice.adopted) discardNotice(notice)
     }
     // A local terms dialog never needs analytics, even on invitation links.
@@ -794,6 +794,7 @@ const ProductUsage = (() => {
         if (remote && (!Number.isSafeInteger(head) || head < 1 || head < local.revision)) return
         if (!remote && local.revision) {
           reset()
+          if (local[here]) forgetFailed()
           persist(uid, null, true)
           scheduleNotice()
           announce()
@@ -841,6 +842,7 @@ const ProductUsage = (() => {
         for (const app of ['golf', 'baro']) updated[app] &= remote[app]
         updated.link = !!(updated.link && remote.link && updated.golf && updated.baro)
         const changed = updated[here] !== local[here] || updated.link !== local.link
+        if (local[here] && !updated[here]) forgetFailed()
         if (changed && (session || !updated[here])) reset()
         if (JSON.stringify(local) !== JSON.stringify(updated) && !persist(uid, updated)) return
         const localEnd = (updated.since?.[here] ?? updated.time) + memberLifetime
@@ -1038,7 +1040,8 @@ const ProductUsage = (() => {
         const readScreen = () => env.document.querySelector('#consent-center[open]') ? null :
           (product.heatmapScreen || screen)(env.document)
         // A first-visit guest's notice recording continues in this session.
-        const ready = await sdk.start({ projectKey, deviceId: s.device, sessionId: s.id, allowed, screen: readScreen, snapshotSent })
+        const ready = await sdk.start({ projectKey, deviceId: s.device, sessionId: s.id, allowed, screen: readScreen,
+          snapshotSent, snapshotFailed: failed })
         if (s.notice && noticeReplay?.n === s.notice) noticeReplay = null
         token.ready = !!ready && allowed()
         if (token.ready && replayProperty(s)) {
@@ -1053,15 +1056,21 @@ const ProductUsage = (() => {
           return
         }
       } catch { /* Optional SDK or configuration unavailable. */ }
-      if (token === replay) {
+      failed()
+      function failed(disabled = false) {
+        if (token !== replay) return
+        const report = !pageExited && eligible()
         stopReplay()
-        if (!eligible()) return
+        // Preserve a server stop across foreground and identity rechecks.
+        if (disabled) s.retryAfter = Infinity
+        if (!report) return
+        missingReplay(s, 'unavailable')
+        if (disabled) return
         // A local bundle fetch can fail before the SDK even attempts remote
         // eligibility. Retry it promptly once, keeping the remote cooldown.
         const reload = !sdk && !s.retriedLoad
         const delay = reload ? 1000 : 60000
         s.retryAfter = Date.now() + delay
-        missingReplay(s, 'unavailable')
         if ((reload || !s.retried) && env.setTimeout) {
           if (reload) s.retriedLoad = true
           else s.retried = true
@@ -1305,8 +1314,17 @@ const ProductUsage = (() => {
       // address nor the UID is written to the queue or sent as a property.
       return userId(s.uid, env.crypto || globalThis.crypto, 'retry:v2:' + owner + ':' + s.email)
     }
-    function forgetFailed() {
+    function forgetFailed(restoredMember) {
       retryEpoch++
+      // A silent restoration may leave a member batch waiting. Only
+      // resendFailed can claim it after fresh consent and an exact owner match.
+      if (restoredMember && usage.localParticipation(restoredMember) && !read(restoredMember)?.dirty) {
+        try {
+          const saved = JSON.parse(env.localStorage.getItem(retryKey))
+          if (/^[a-f0-9]{64}$/.test(saved?.owner) && Array.isArray(saved.rows) &&
+              saved.rows.every(row => row?.event_properties?.visitor_type === 'member')) return
+        } catch {}
+      }
       try { env.localStorage.removeItem(retryKey) } catch {}
     }
     function storedRow(row, now, s) {
@@ -2303,13 +2321,14 @@ const ProductUsage = (() => {
       if (!configured || !win.document || clickDocuments.has(win.document)) return
       clickDocuments.add(win.document)
       const embedded = win !== env
-      let press, forwarded
+      let press, forwarded, releasedTouch
       const send = (el, method) => {
         if (!embedded || ready()) reportClick(el, method, embedded)
       }
       const pointer = e => ['mouse', 'touch', 'pen'].includes(e.pointerType) ? e.pointerType : 'other'
       win.addEventListener('pointerdown', e => {
         if (!e.isTrusted) return
+        releasedTouch = null
         forwarded = null
         press = { id: e.pointerId, method: pointer(e) }
         if (!embedded) swingPress = press
@@ -2323,10 +2342,21 @@ const ProductUsage = (() => {
         if (e.isTrusted && e.pointerId === press?.id) {
           if (press === swingPress) swingPress = null
           press = null
+          releasedTouch = null
         }
       }, true)
+      // Some mobile engines expose the compatibility click as a mouse event.
+      // Touch events only supply input provenance. They never count as clicks.
+      win.addEventListener('touchend', e => {
+        if (e.isTrusted && !e.touches.length && e.changedTouches.length === 1) releasedTouch = e.timeStamp
+      }, { capture: true, passive: true })
+      win.addEventListener('touchcancel', e => {
+        if (e.isTrusted) releasedTouch = null
+      }, true)
       win.addEventListener('pointerup', e => {
-        if (!e.isTrusted || !press?.button || e.pointerId !== press.id || press.counted) return
+        if (!e.isTrusted || !press || e.pointerId !== press.id) return
+        press.released = e.timeStamp
+        if (!press.button || press.counted) return
         const { button, x, y, method } = press
         if (button.matches(':disabled') && button.contains(e.target) && Math.hypot(e.clientX - x, e.clientY - y) <= 12) {
           press.counted = true
@@ -2339,6 +2369,8 @@ const ProductUsage = (() => {
         const target = e.target === win.document ? win.document.documentElement : e.target
         if (!target?.closest) return
         const previous = press
+        const touch = releasedTouch
+        releasedTouch = null
         press = null
         // Activating a label dispatches another trusted click on its control
         // in the same task. A second physical tap always starts a new press.
@@ -2349,9 +2381,14 @@ const ProductUsage = (() => {
           forwarded = label.control
           win.setTimeout(() => { forwarded = null }, 0)
         }
-        const method = e.type === 'auxclick' ? 'auxiliary' : e.detail === 0 ? 'keyboard' :
-          e.pointerType ? pointer(e) : previous?.method || 'mouse'
-        send(target, method)
+        const recent = time => Number.isFinite(time) && e.timeStamp >= time && e.timeStamp - time < 1000
+        const direct = recent(previous?.released) && previous.method
+        if (e.type === 'auxclick') return send(target, 'auxiliary')
+        if (e.detail === 0) return send(target, 'keyboard')
+        if (direct === 'pen' || direct === 'touch') return send(target, direct)
+        if (e.pointerType === 'pen') return send(target, 'pen')
+        if (recent(touch) || e.sourceCapabilities?.firesTouchEvents) return send(target, 'touch')
+        send(target, e.pointerType ? pointer(e) : direct || 'mouse')
       }
       win.addEventListener('click', capture, true)
       win.addEventListener('auxclick', capture, true)

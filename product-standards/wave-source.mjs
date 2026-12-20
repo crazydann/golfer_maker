@@ -119,6 +119,8 @@ export function waveSource() {
       {event:'membership_activated', visitor_type:'member', meaning:'앱별 신규 회원 활성화 조건 도달'},
     ],
     interpretation: [
+      '골퍼 메이커 69.0과 바로얼라인 8.31부터 호환용 마우스 클릭보다 직전 손가락과 펜 입력을 우선한다. click_method의 변화를 버전별로 나누고, 브라우저만으로 실제 입력 장치를 추정하지 않는다.',
+      '같은 버전에서 replay_started 이후 첫 전체 화면 전송 실패로 replay_unavailable이 올 수 있다. 세션별 replay_snapshot_sent와 복구 여부를 확인하고 실제 재생까지 따로 검증한다.',
       '골퍼 메이커 68.0과 바로얼라인 8.30부터 참여 후 공개 영역의 클릭 수는 ui_clicked로 센다. 등록된 조작에만 action_id가 있다. control_activated나 [Amplitude] Element Clicked와 합산하지 않는다. 공식 클릭은 autocapture_state=ready인 구간에서만 대조한다. 참여 전 안내의 pilot_notice_clicked는 분리한다.',
       '골퍼 메이커 67.0과 바로얼라인 8.29부터 control_activated의 autocapture_state를 구분한다. loading은 SDK나 플래그 확인 중, ready는 준비 완료, off는 중지 또는 사용 불가다. 전체 조작은 자체 이벤트에서 보고 공식 클릭과의 비교는 ready 구간에서만 한다. 두 신호를 합산하지 않는다.',
       '이 버전부터 첫 화면과 첫 전체 화면 수신 시간은 참여 시작 이후만 측정한다. 안내를 읽는 시간이 포함된 이전 버전과 섞지 않는다. Replay ID와 replay_started는 실제 재생 성공의 근거로 쓰지 않는다.',

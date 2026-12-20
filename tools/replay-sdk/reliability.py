@@ -18,6 +18,9 @@ class SnapshotReceiver(Receiver):
         super().__init__(guest=True, capture_guest=True, production=held)
         self.failures = failures
         self.snapshots = []
+        self.disabled = False
+        self.pause_retry = False
+        self.waiting = []
 
     def intercept(self, route):
         request = route.request
@@ -28,12 +31,68 @@ class SnapshotReceiver(Receiver):
             for raw in json.loads(data)["events"]:
                 if json.loads(raw)["type"] == 2:
                     self.snapshots.append(sha256(data).digest())
+                    if self.disabled:
+                        header = "X-Session-Replay-Event-Skipped"
+                        route.fulfill(status=200, headers={"Access-Control-Allow-Origin": ORIGIN,
+                                                          "Access-Control-Expose-Headers": header, header: "4005"})
+                        return
+                    if self.pause_retry and len(self.snapshots) == 2:
+                        self.waiting.append(route)
+                        return
                     if len(self.snapshots) <= self.failures:
-                        # Only fail the full snapshot. Other batches still go
-                        # through the same privacy checks and local receiver.
                         route.fulfill(status=503, headers={"Access-Control-Allow-Origin": ORIGIN})
                         return
         super().intercept(route)
+
+
+def ordinary_retry(browser, recover):
+    """A retry in flight must hold both normal batches and hidden-tab flushes."""
+    with browser.new_context(service_workers="block", viewport={"width": 390, "height": 844},
+                             has_touch=True, is_mobile=True, reduced_motion="reduce") as context:
+        receiver = SnapshotReceiver()
+        receiver.pause_retry = True
+        context.route("**/*", receiver.intercept)
+        context.route_web_socket("**/*", lambda socket: socket.close())
+        page = context.new_page()
+        page.on("pageerror", lambda error: receiver.errors.append(str(error)))
+        page.goto(ORIGIN + SCOPE)
+        add_probe(page)
+        ConsentForm(page).save()
+        until(page, lambda: receiver.waiting and receiver.properties("replay_started"), "No ordinary retry")
+        assert len(receiver.snapshots) == 2 and receiver.snapshots[0] == receiver.snapshots[1]
+        page.evaluate("""() => {
+            const node = document.createElement('span')
+            node.textContent = 'DuringSnapshotRetry'
+            document.body.append(node)
+        }""")
+        # Let the MutationObserver see the change before the hide flush.
+        page.evaluate("""() => {
+            Object.defineProperty(document, 'hidden', {configurable: true, value: true})
+            Object.defineProperty(document, 'visibilityState', {configurable: true, value: 'hidden'})
+            document.dispatchEvent(new Event('visibilitychange'))
+        }""")
+        page.wait_for_timeout(700)
+        assert not receiver.frames and not receiver.properties("replay_snapshot_sent")
+        request, = receiver.waiting
+        if recover:
+            Receiver.intercept(receiver, request)
+            until(page, lambda: "DuringSnapshotRetry" in receiver.additions, "Buffered change lost")
+            until(page, lambda: receiver.properties("replay_snapshot_sent"), "No snapshot acceptance")
+            assert PUBLIC_LABEL in receiver.snapshot and not receiver.properties("replay_unavailable")
+            assert next(t for _, t in receiver.frames if t in (2, 3)) == 2
+        else:
+            request.fulfill(status=503, headers={"Access-Control-Allow-Origin": ORIGIN})
+            until(page, lambda: receiver.properties("replay_unavailable"), "Missing terminal failure")
+            page.evaluate("""() => {
+                document.body.append(document.createTextNode('AfterSnapshotFailure'))
+                window.dispatchEvent(new Event('blur'))
+            }""")
+            page.wait_for_timeout(800)
+            assert not receiver.frames and not receiver.properties("replay_snapshot_sent")
+            assert page.evaluate("Object.keys(ProductReplay.properties()).length") == 0
+            assert len(receiver.properties("replay_unavailable")) == 1
+        assert len(receiver.snapshots) == 2 and not receiver.errors, receiver.errors
+        print("PASS ordinary snapshot", "recovered" if recover else "exhausted")
 
 
 def exercise(browser, withdraw):
@@ -134,6 +193,7 @@ def held_notice(browser, outcome):
     with browser.new_context(service_workers="block", viewport={"width": 390, "height": 844},
                              has_touch=True, is_mobile=True, reduced_motion="reduce") as context:
         receiver = SnapshotReceiver(held=True, failures=2 if outcome == "exhausted" else 1)
+        receiver.disabled = outcome == "disabled"
         waiting = []
 
         def intercept(route):
@@ -153,7 +213,7 @@ def held_notice(browser, outcome):
         assert not waiting and not receiver.snapshots and not receiver.interactions
         form.finish("accept")
         until(page, lambda: waiting and receiver.properties("service_opened"), "Missing policy after joining")
-        if outcome != "exhausted":
+        if outcome not in ("exhausted", "disabled"):
             # Switch views before policy, without uploading any coordinates.
             dismiss_signup_guide(page)
             if GOLF:
@@ -187,7 +247,7 @@ def held_notice(browser, outcome):
         else:
             until(page, lambda: receiver.properties("replay_unavailable"), "No recording failure signal")
             page.wait_for_timeout(800)
-            assert len(receiver.snapshots) == (0 if outcome == "denied" else 2)
+            assert len(receiver.snapshots) == {"denied": 0, "disabled": 1, "exhausted": 2}[outcome]
             assert not receiver.interactions and not receiver.frames and not receiver.properties("replay_started")
             assert not any(REPLAY_ID in e["event_properties"] for e in receiver.events)
         assert not receiver.errors, receiver.errors
@@ -199,7 +259,9 @@ if __name__ == "__main__":
         browser = pw.chromium.launch(executable_path=which("google-chrome") or which("chromium"),
                                      args=["--host-resolver-rules=MAP * ~NOTFOUND"])
         try:
-            for outcome in ["recovered", "denied", "exhausted"]:
+            for recover in [False, True]:
+                ordinary_retry(browser, recover)
+            for outcome in ["recovered", "denied", "exhausted", "disabled"]:
                 held_notice(browser, outcome)
             for withdrawal in [False, True]:
                 exercise(browser, withdrawal)

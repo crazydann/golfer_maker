@@ -653,6 +653,10 @@ for (const stopped of [false, true]) {
     await settle()
     await paint()
     if (stopped) {
+      // Deriving the flag identity uses the worker pool, which can finish
+      // after the first paint. Wait for the actual lookup before counting.
+      await until(() => lookups >= 2)
+      await settle()
       assert.equal(lookups, 2)
       assert.equal(events('$exposure').length, 1)
       assert.equal(events('session_resumed').length, 1)

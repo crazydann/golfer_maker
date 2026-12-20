@@ -241,6 +241,28 @@ def exercise_clicks(browser, guest):
                          "[autocomplete=one-time-code]", "[autocomplete=cc-number]", ".amp-private button"):
             probe.locator(selector).tap()
 
+        # Preserve the real pointer stream but give the final trusted click
+        # a compatibility mouse type, with and without a usable pointer type
+        # at press time. The next real mouse click must still be a mouse.
+        page.evaluate("""() => {
+            const proto = PointerEvent.prototype
+            const original = Object.getOwnPropertyDescriptor(proto, 'pointerType')
+            window.restorePointer = () => {
+                Object.defineProperty(proto, 'pointerType', original)
+                delete proto.sourceCapabilities
+            }
+            Object.defineProperty(proto, 'sourceCapabilities', {configurable: true, value: null})
+            Object.defineProperty(proto, 'pointerType', {configurable: true, get() {
+                if (this.type === 'click') return 'mouse'
+                return window.noPointerType ? '' : original.get.call(this)
+            }})
+            window.noPointerType = true
+        }""")
+        probe.locator("#dynamic span").tap()
+        page.evaluate("window.noPointerType = false")
+        probe.locator("#dynamic span").tap()
+        expected.extend([(screen, "button", "touch", state, None)] * 2)
+
         # Playwright exposes pen input through Chromium's protocol.
         tab = probe.locator("[role=tab]").bounding_box()
         cdp = context.new_cdp_session(page)
@@ -248,6 +270,7 @@ def exercise_clicks(browser, guest):
             cdp.send("Input.dispatchMouseEvent", {"type": event, "pointerType": "pen", "button": "left",
                                                   "clickCount": 1, "x": tab["x"] + 10, "y": tab["y"] + 10})
         cdp.detach()
+        page.evaluate("window.restorePointer()")
         probe.locator("#dynamic span").dblclick()
         probe.locator("#dynamic").press("Enter")
         probe.locator("#dynamic").click(button="middle")

@@ -92,8 +92,10 @@ def review_guest_consent(page):
     assert accept.is_disabled() and decline.is_enabled()
     page.keyboard.press("Escape")
     assert dialog.is_visible() and not dialog.locator("[data-consent=close]").count()
+    page.evaluate("window.qaClicks = []")
     decline.tap()
     paused()
+    assert page.evaluate("window.qaClicks") == ["decline"]
     assert page.evaluate("localStorage.getItem('gm.signup-guide.v1') === null")
     back.tap()
     participate()
@@ -103,11 +105,15 @@ def review_guest_consent(page):
     page.keyboard.press("Escape")
     guide.wait_for(state="hidden")
     assert page.evaluate("usage.consent() && localStorage.getItem('gm.signup-guide.v1') === '1'")
+    page.evaluate("window.qaClicks = []")
     page.tap('[data-do=settings]')
     page.tap('#popup [data-do=usageInfo]')
     dialog.wait_for()
     dialog.locator('[data-consent=close]').tap()
     dialog.wait_for(state="hidden")
+    # The entry and close controls of participation settings are private.
+    assert page.evaluate("window.qaClicks") == ["do:settings"], "Missing, duplicate or private app click"
+    page.evaluate("delete window.qaClicks")
     assert page.evaluate("usage.marketingEnabled()")
     page.tap('#popup [data-do=usageInfo]')
     decline.tap()

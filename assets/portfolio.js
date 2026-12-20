@@ -79,7 +79,7 @@ const GolfPortfolio = (() => {
     typeof GolfViews !== 'undefined' ? GolfViews : null
   const replayStates = ['ready', 'starting', 'restricted', 'unavailable', 'off']
   const product = {
-    version: '67.0',
+    version: '68.0',
     views,
     service: 'golfer-maker', path: '/golfer_maker/',
     // Official Browser SDK autocapture and reviewed feature flag keys.
@@ -93,6 +93,11 @@ const GolfPortfolio = (() => {
       service_opened: { entry_context: ['pilot_start'] },
       control_viewed: views?.placements,
       control_activated: { ...views?.placements, autocapture_state: ['loading', 'ready', 'off'] },
+      ui_clicked: {
+        click_target: ['button', 'link', 'summary', 'input', 'select', 'label', 'canvas', 'media', 'background', 'other', 'disabled'],
+        click_method: ['mouse', 'touch', 'pen', 'keyboard', 'other', 'auxiliary'],
+        autocapture_state: ['loading', 'ready', 'off'],
+      },
       opportunity_selected: views?.placements,
       content_viewed: { section_id: views?.sections || [] },
       session_backgrounded: { replay_state: replayStates },
@@ -148,7 +153,7 @@ const GolfPortfolio = (() => {
       },
     },
     events: new Set(`service_opened replay_started session_started
-      control_viewed content_viewed scroll_depth_reached performance_measured replay_snapshot_sent survey_response_delivery session_backgrounded page_exited replay_unavailable
+      control_viewed ui_clicked content_viewed scroll_depth_reached performance_measured replay_snapshot_sent survey_response_delivery session_backgrounded page_exited replay_unavailable
       player_stats_viewed activity_previewed
       friend_pin_changed friend_pin_save_failed friend_filter_selected friend_comparison_viewed
       golfer_directory_loaded golfer_directory_empty golfer_directory_failed duel_roster_listed duel_roster_failed golfer_history_listed golfer_history_failed visitor_page_loaded visitor_page_failed golfer_search_applied golfer_sort_changed
@@ -250,8 +255,12 @@ const GolfPortfolio = (() => {
       return 'home'
     },
     action(el) {
-      if (el.closest('#membership,#member-intro,#golf-operator')) return
-      if (el.dataset.do === 'member' && !el.closest('#arena-hub,#ghost-hub,#golf-directory,#lounge-rivals')) return
+      if (el.closest('#membership,#golf-operator')) return
+      // The entry button also appears in the player dialog after .bio.
+      // Login navigation reuses this ID inside #membership and stays private.
+      if (el.closest('#member-intro')) return el.dataset.do === 'member' ? 'do:member' : undefined
+      if (el.dataset.do === 'member' && !el.closest('.preferences,#arena-hub,#ghost-hub,#golf-directory,#lounge-rivals') &&
+          !el.matches('.bio ~ button')) return
       if (el.dataset.do) return 'do:' + el.dataset.do
       if (el.id === 'shot-left' || el.id === 'shot-right') return 'data:aim'
       if (el.id && product.actions.has('id:' + el.id)) return 'id:' + el.id

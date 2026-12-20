@@ -71,6 +71,7 @@
     {"name": "screen_viewed", "status": "defined", "group": "공통", "trigger": "화면이나 모달이 전면에 표시됨", "proposedProperties": ["screen_id", "previous_screen", "surface"], "guard": "탭 전환·모달 재개 구분. 초 단위 재렌더 제외"},
     {"name": "control_viewed", "status": "defined", "group": "공통", "trigger": "전면에서 허용된 조작 요소가 절반 이상 보이거나 실제 조작으로 노출을 확인", "properties": ["surface", "has_dot", "control_state", "season_origin", "intro_state"], "proposedProperties": [], "guard": "같은 화면·위치·상태에서 반복 항목은 자리별 최초 1회. 자리 번호·문구·개별 기록 제외"},
     {"name": "control_activated", "status": "defined", "group": "공통", "trigger": "사용자가 허용된 버튼·탭·조절 기능을 실제로 실행", "properties": ["surface", "has_dot", "control_state", "season_origin", "intro_state", "autocapture_state"], "proposedProperties": ["entry_point"], "guard": "화면과 동작 ID로 노출과 대조. 자동 수집 준비 상태는 조작 시점에 판정. 입력값과 버튼 문구를 제외하고 성공 여부는 별도 확인"},
+    {"name": "ui_clicked", "status": "defined", "group": "공통", "trigger": "참여 중인 게스트나 회원이 전면 앱 화면의 공개 영역을 누름. 배경과 비활성 요소도 포함", "properties": ["click_target", "click_method", "autocapture_state"], "proposedProperties": [], "guard": "클릭 시점의 대상 분류·입력 방식·SDK 상태만 남기며 등록된 조작에만 action_id 추가. 보호 영역·문구·입력값·주소·좌표 제외. control_activated나 [Amplitude] Element Clicked와 합산하지 않고 실행과 결과는 따로 확인"},
     {"name": "audio_preferences_changed", "status": "defined", "group": "공통", "trigger": "사용자가 바꾼 전체 소리, 배경음악 또는 효과음 설정을 기기에 저장함", "properties": ["audio_channel", "audio_level"], "proposedProperties": [], "guard": "저장 성공당 한 건. 같은 값 재선택, 자동 재생과 복원은 제외"},
     {"name": "audio_preferences_failed", "status": "defined", "group": "공통", "trigger": "사용자가 바꾼 소리 설정을 기기에 저장하지 못함", "proposedProperties": [], "guard": "저장 실패당 한 건. 소리 설정값과 오류 원문은 제외"},
     {"name": "setting_changed", "status": "defined", "group": "공통", "trigger": "큰 글씨 또는 대회 스윙 자동 재생 설정 저장 성공", "properties": ["setting_id", "option_id"], "proposedProperties": [], "guard": "앱에서 선택한 설정만 허용. 운영체제 접근성 설정 제외"},
@@ -299,6 +300,14 @@
           "[Amplitude] Page Title"
         ],
         "guard": "screen_id=pilot_notice로 참여 세션의 화면 보기와 구분. 바로 보낸 단계는 visitor_type=anonymous, 참여 후 보낸 단계는 guest 또는 member"
+      },
+      {
+        "name": "pilot_notice_clicked",
+        "trigger": "참여 결정 전 안내에서 확인란·버튼·링크·상세 안내 또는 배경을 누름",
+        "properties": [
+          "notice_target"
+        ],
+        "guard": "안내 단계의 익명·보류 조건에 따라 대상 분류만 기록. 문구·주소·좌표·참여 설정·철회·삭제 요청 제외. 확인란 변경, 비활성 버튼 누름과 결정은 별도 이벤트로 확인하며 합산하지 않음"
       },
       {
         "name": "pilot_notice_choice_changed",

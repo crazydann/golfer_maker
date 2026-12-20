@@ -16,13 +16,16 @@ Portfolio mk-demo-portfolio(GM&BA)
    Replay 가림, G&S와 Web Experiment 사용 가능 여부를 읽어서 정리해 줘.
    계정 설정, 연결 관계, 보존 정책, 기존 공유 대시보드와 게시된 실험은 변경하지 마.
    비공개 초안이 없을 때만 생성하고, 같은 이름이 있으면 차이만 알려 줘.
-   배포 버전은 HTTP V2 최상위 app_version으로 확인해 줘. 바로는 8.26, 골퍼는 64.0이야.
+   배포 버전은 HTTP V2 최상위 app_version으로 확인해 줘. 바로는 8.30, 골퍼는 68.0이야.
    릴리스 화면에 자동 표시되는지도 확인하되 과거 데이터에 버전을 채우거나 별도 키를 만들지 마.
 
 2. 각 앱 프로젝트에 ‘시범서비스 주간 회고’ 대시보드 초안을 만들어 줘.
    최근 마친 월요일~일요일 4주를 한국 시간으로 보고 직전 두 주를 비교해 줘.
    리허설 그룹, 초대 테스터 그룹을 분리하고 구별할 근거가 없으면 해당 뷰는 보류해 줘.
    service_opened와 핵심 행동을 별도 차트로 만들고, 관측한 회원 수와 활동일 수를 구분해 줘.
+   새 버전의 참여 후 클릭은 ui_clicked만 세고 화면·대상 종류·입력 방식으로 나눠 줘.
+   action_id가 없는 클릭도 포함해 줘. control_activated와 [Amplitude] Element Clicked를 더하지 마.
+   참여 안내 클릭은 pilot_notice_clicked를 notice_target별로 따로 보여 줘.
    client_error_observed와 저장 오류를 버전별로 보고 불확실한 종료를 오류로 계산하지 마.
    자동 업데이트로 페이지가 다시 열린 경우도 service_opened에 포함될 수 있어.
 
@@ -75,7 +78,7 @@ Portfolio mk-demo-portfolio(GM&BA)
 
 **Wave에 보낼 홈 진단 질문**
 
-> 골퍼 메이커 v64.0 배포 후 데이터가 있는 최근 7일을 한국 시간으로 보고 실제 관측 기간을 밝혀 줘. `visitor_type`별로 `season_origin=restored`인 홈에서 `surface=home_primary`, `control_state=enabled`인 첫 `control_viewed`가 있는 세션을 세어 줘. 같은 세션에서 같은 위치와 `action_id`의 `control_activated`가 있었는지, 이후 해당 행동의 성공·실패·취소가 확인되는지 보여 줘. 일정 확인은 화면 전환 없이 `schedule_slot_completed`가 발생할 수 있어. 각 단계의 분모와 건수, Replay 근거와 미확인 구간을 분리하고, 표본이 작으면 원인 추정을 보류해 줘. 개인 식별 정보와 리플레이 링크는 빼 줘.
+> 골퍼 메이커 v68.0 배포 후 데이터가 있는 최근 7일을 한국 시간으로 보고 실제 관측 기간을 밝혀 줘. `visitor_type`별로 `season_origin=restored`인 홈에서 `surface=home_primary`, `control_state=enabled`인 첫 `control_viewed`가 있는 세션을 세어 줘. 같은 세션에서 같은 위치와 `action_id`의 `control_activated`가 있었는지, 이후 해당 행동의 성공·실패·취소가 확인되는지 보여 줘. 일정 확인은 화면 전환 없이 `schedule_slot_completed`가 발생할 수 있어. 각 단계의 분모와 건수, Replay 근거와 미확인 구간을 분리하고, 표본이 작으면 원인 추정을 보류해 줘. 개인 식별 정보와 리플레이 링크는 빼 줘.
 
 [개인 훈련 안내](training-guide.md)의 문구 실험은 가이드와 별도 기간에 `gm_training_copy_v1` 키로 준비한다. 같은 훈련 버튼의 제목만 바꾼다. 노출 이후 훈련 열기 및 시작과 화면 오류를 확인한다. 앱에 내장된 바로얼라인 이어하기 문구 비교는 기기 내 탐색으로 분리한다.
 

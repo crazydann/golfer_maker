@@ -72,6 +72,40 @@ test('Wave limits property values to the per-event adapter contract', () => {
   }
 })
 
+test('Wave distinguishes optional registered actions from required click classifications and notice targets', () => {
+  const source = waveSource()
+  const click = source.events.find(e => e.name === 'ui_clicked')
+  assert.deepEqual(click.required_fields, ['click_target', 'click_method', 'autocapture_state'])
+  assert.deepEqual(click.optional_fields, ['action_id'])
+  assert.deepEqual(click.fields, [...click.optional_fields, ...click.required_fields])
+  for (const field of click.required_fields) assert.deepEqual(click.options[field], source.event_properties[field])
+  assert.deepEqual(source.funnels.click, ['screen_viewed','ui_clicked'])
+  assert.deepEqual(source.funnels.action, ['control_viewed','control_activated'])
+  const notice = source.anonymous_notice.events.find(e => e.name === 'pilot_notice_clicked')
+  assert.deepEqual(notice.properties, ['notice_target'])
+  assert.deepEqual(notice.options, { notice_target: require('../analytics/properties.json').automatic.notice.notice_target })
+  assert.ok(!('notice_target' in source.event_properties))
+  assert.match(source.anonymous_notice.scope, /pilot_notice_clicked/)
+  assert.ok(source.interpretation.some(line => line.includes('ui_clicked') &&
+    line.includes('control_activated') && line.includes('[Amplitude] Element Clicked')))
+})
+
+test('Wave rejects unreviewed click classifications in either scope', () => {
+  const { defined, automatic } = require('../analytics/properties.json')
+  defined.click_method.push('unknown')
+  try {
+    assert.throws(waveSource, /release adapter for ui_clicked/)
+  } finally {
+    defined.click_method.pop()
+  }
+  automatic.notice.notice_target.push('unknown')
+  try {
+    assert.throws(waveSource, /pilot_notice_clicked/)
+  } finally {
+    automatic.notice.notice_target.pop()
+  }
+})
+
 test('Wave separates participation boundaries, activation, visible actions and SDK signals', () => {
   const s = waveSource()
   assert.deepEqual(Object.keys(s.funnels), Object.keys(s.funnel_scope))

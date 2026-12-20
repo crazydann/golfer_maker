@@ -120,7 +120,7 @@ def exercise_signup_guide(browser, key, event, external):
         page.locator("#popup[open] #signup-guide " + selector(key)).tap()
         start = key == "do:memberGuideStart"
         destination = "auth_screen_viewed" if start else "creator_viewed"
-        until(page, lambda: props("control_activated") and props(event) and props(destination), key)
+        until(page, lambda: props("ui_clicked") and props("control_activated") and props(event) and props(destination), key)
         assert len(props("signup_guide_viewed")) == len(props(event)) == 1
         assert not props("signup_guide_dismissed" if start else "signup_guide_started")
         assert not props("auth_started"), "Opening the membership screen is not authentication"
@@ -142,10 +142,147 @@ def exercise_signup_guide(browser, key, event, external):
                 assert {p["action_id"] for p in props("control_viewed")
                         if p["screen_id"].startswith("email_")} == {"do:close"}
         assert [(p["screen_id"], p["action_id"]) for p in props("control_activated")] == [(screen, key)]
+        assert [(p["screen_id"], p.get("action_id")) for p in props("ui_clicked")] == [(screen, key)], \
+            "Authentication form taps must stay private"
         assert not receiver.errors, receiver.errors
         print("Verified HTTP V2", screen, key, "→", event)
     finally:
         context.close()
+
+
+def exercise_clicks(browser, guest):
+    """Count physical clicks at HTTP V2, including taps the official SDK cannot observe."""
+    from capture import COMMON, GOLF, MEMBER, ORIGIN, SCOPE, ConsentForm, Receiver, dismiss_signup_guide, until
+    with browser.new_context(service_workers="block", viewport={"width": 390, "height": 844},
+                             has_touch=True, is_mobile=True, reduced_motion="reduce") as context:
+        receiver = Receiver(guest=guest, capture_guest=True)
+        props = receiver.properties
+        waiting = []
+
+        def stop_sdk(route):
+            if route.request.method != "GET":
+                return receiver.intercept(route)
+            flag = {"key": "on", "value": "on", "metadata": {"default": False}}
+            route.fulfill(json={"pilot-autocapture-stop": flag}, headers={"Access-Control-Allow-Origin": ORIGIN})
+
+        context.route("**/*", receiver.intercept)
+        context.route_web_socket("**/*", lambda socket: socket.close())
+        if guest:
+            context.route("**/vendor/amplitude/analytics.js", lambda route: waiting.append(route))
+        else:
+            context.route("https://api.lab.amplitude.com/sdk/v2/vardata*", stop_sdk)
+        page = context.new_page()
+        page.set_default_timeout(15000)
+        page.on("pageerror", lambda error: receiver.errors.append(str(error)))
+        page.goto(ORIGIN + SCOPE)
+        if not guest:
+            page.evaluate("""([uid,golf]) => {
+                window.__member = uid
+                if (golf) localStorage.setItem('gm-session', uid)
+                __client.activate()
+            }""", [MEMBER, GOLF])
+        ConsentForm(page).save()
+        until(page, lambda: props("screen_viewed") and (waiting if guest else props("$exposure")),
+              "Missing first screen, script request or stop decision")
+        state = "loading" if guest else "off"
+        assert not props("ui_clicked"), "Notice clicks entered the participation stream"
+
+        # The first navigation must keep its source screen and registered key, even on a slow load.
+        expected = []
+        if GOLF:
+            if guest:
+                dismiss_signup_guide(page)
+                expected.append(("signup_guide", "button", "touch", "loading", "do:memberGuideLater"))
+            page.tap("[data-do=begin]")
+            expected.append(("creator", "button", "touch", state, "do:begin"))
+            screen = "home"
+        else:
+            page.tap("#tabs [data-r=exercises]")
+            expected.append(("home", "link", "touch", state, "route:exercises"))
+            screen = "exercises"
+        until(page, lambda: any(p["screen_id"] == screen for p in props("screen_viewed")), "No " + screen)
+
+        # Insert unregistered controls after startup. Golf registers every summary.
+        page.evaluate("""() => {
+            const box = document.createElement('div')
+            box.id = 'click-probe'
+            box.style.cssText = 'position:fixed;top:6px;left:6px;z-index:2147483647;display:grid;grid-template-columns:repeat(4,88px);gap:4px'
+            box.innerHTML = `
+              <h2>Heading</h2><button id="dynamic" data-analytics-id="unregistered"><span>Dynamic</span></button>
+              <label for="forward">Toggle</label><input id="forward" type="checkbox" value="NeverSendThisValue">
+              <button disabled>Disabled</button><button aria-disabled="true">Inactive</button>
+              <details><summary>More</summary></details><div role="button">Role</div>
+              <canvas></canvas><video></video><select size="2"><option>One</option><option>Two</option></select>
+              <form><button type="button">Login</button></form><input id="pin" type="password">
+              <label for="pin">Password</label><div role="tab">Tab</div>
+              <button data-private>Private</button><div contenteditable>Editable</div>
+              <input autocomplete="one-time-code"><input autocomplete="cc-number">
+              <div class="amp-private"><button>Account</button></div>`
+            for (const el of box.children) el.style.cssText = 'width:88px;height:50px;margin:0;padding:0;pointer-events:auto'
+            box.addEventListener('auxclick', e => e.preventDefault())
+            document.body.append(box)
+        }""")
+        probe = page.locator("#click-probe")
+        probe.locator("h2").tap()
+        expected.append((screen, "background", "touch", state, None))
+        until(page, lambda: len(props("ui_clicked")) >= len(expected), "Missing clicks without SDK")
+        assert not props("[Amplitude] Element Clicked")
+        if guest:
+            receiver.intercept(waiting.pop())
+            until(page, lambda: props("[Amplitude] Page Viewed"), "SDK did not resume")
+            state = "ready"
+
+        # Script dispatch, protected regions and sensitive fields must add zero clicks.
+        probe.locator("#dynamic").evaluate("""el => {
+            el.click()
+            el.dispatchEvent(new MouseEvent('auxclick', {bubbles:true, button:1}))
+        }""")
+        for selector in ("form button", "input[type=password]", "label[for=pin]", "[data-private]", "[contenteditable]",
+                         "[autocomplete=one-time-code]", "[autocomplete=cc-number]", ".amp-private button"):
+            probe.locator(selector).tap()
+
+        # Playwright exposes pen input through Chromium's protocol.
+        tab = probe.locator("[role=tab]").bounding_box()
+        cdp = context.new_cdp_session(page)
+        for event in ("mousePressed", "mouseReleased"):
+            cdp.send("Input.dispatchMouseEvent", {"type": event, "pointerType": "pen", "button": "left",
+                                                  "clickCount": 1, "x": tab["x"] + 10, "y": tab["y"] + 10})
+        cdp.detach()
+        probe.locator("#dynamic span").dblclick()
+        probe.locator("#dynamic").press("Enter")
+        probe.locator("#dynamic").click(button="middle")
+        probe.locator("label[for=forward]").tap()
+        assert probe.locator("#forward").is_checked(), "The browser should forward label activation"
+        probe.locator("#forward").click()
+        probe.locator("button:disabled").click(force=True)
+        probe.locator("button[aria-disabled]").tap(force=True)
+        for selector in ("summary", "[role=button]", "canvas", "video", "select"):
+            probe.locator(selector).click()
+        for target, method in [
+            ("other", "pen"), ("button", "mouse"), ("button", "mouse"), ("button", "keyboard"), ("button", "auxiliary"),
+            ("label", "touch"), ("input", "mouse"), ("disabled", "mouse"), ("disabled", "touch"),
+            ("summary", "mouse"), ("button", "mouse"), ("canvas", "mouse"), ("media", "mouse"), ("select", "mouse")
+        ]:
+            action = "summary" if GOLF and target == "summary" else None
+            expected.append((screen, target, method, state, action))
+        # HTTP arrival order is independent of the physical click order.
+        until(page, lambda: len(props("ui_clicked")) >= len(expected) and
+              any(p["click_target"] == "select" for p in props("ui_clicked")), "Incomplete click sequence")
+        clicks = sorted((e for e in receiver.events if e["event_type"] == "ui_clicked"), key=lambda e: e["event_id"])
+        assert len({e["event_id"] for e in clicks}) == len(clicks) and not receiver.resent
+        actual = []
+        for event in clicks:
+            p = event["event_properties"]
+            assert p["visitor_type"] == ("guest" if guest else "member")
+            assert set(p) - COMMON - {"action_id"} == {"click_target", "click_method", "autocapture_state"}
+            assert "action_id" not in p or p["action_id"]
+            actual.append((p["screen_id"], p["click_target"], p["click_method"], p["autocapture_state"], p.get("action_id")))
+        assert actual == expected, (actual, expected)
+        assert sorted(p["action_id"] for p in props("control_activated")) == sorted(a for *_, a in expected if a)
+        if not guest:
+            assert not props("[Amplitude] Element Clicked")
+        assert not receiver.errors, receiver.errors
+        print("Verified HTTP V2 ui_clicked", receiver.scope, len(clicks), "clicks", sorted({p[3] for p in actual}))
 
 
 def capture_bindings(browser, bindings):
@@ -411,13 +548,19 @@ def exercise_directory(page, receiver):
     data = json.dumps(receiver.events, ensure_ascii=False)
     assert not any(secret in data for secret in ("샘플23", "샘플999", "SyntheticGolfer391", "SensitiveMarker391"))
     assert not receiver.errors, receiver.errors
-    # Visitor history and playable profiles are independent. The raw rows
-    # and historical counts must never become event properties.
+    # A successful save reopens the directory and loads its own visitor page.
+    # Wait for that request before measuring the next fixture, even when the
+    # two HTTP requests arrive in the opposite order.
+    published = next(e["event_id"] for e in receiver.events if e["event_type"] == "golfer_profile_published")
+    until(page, lambda: any(e["event_type"] == "visitor_page_loaded" and e["event_id"] > published
+                            for e in receiver.events), "Missing visit page after saving profile")
     visits = len(props("visitor_page_loaded"))
     page.evaluate(stage, "directory:visits")
     until(page, lambda: len(props("visitor_page_loaded")) == visits + 1, "Missing visit page")
     page.locator("[data-do=golfVisitsMore]").tap()
     until(page, lambda: len(props("visitor_page_loaded")) == visits + 2, "Missing visit page turn")
+    assert sum(p.get("action_id") == "do:golfVisitsMore" for p in props("ui_clicked")) == 1
+    assert page.locator("#golf-visit-list li").count() == 13
     page.evaluate(stage, "directory:visits-failed")
     until(page, lambda: props("visitor_page_failed"), "Missing visitor failure")
     assert len(props("visitor_page_failed")) == 1
@@ -467,6 +610,10 @@ def exercise_club_jobs(page, receiver, bindings):
         frame.locator(".receipt").wait_for()
 
     tap("do:sound")
+    until(page, lambda: any(p["screen_id"] == "club_jobs" for p in props("ui_clicked")), "Missing iframe tap")
+    # The iframe's sound control must not inherit the parent's settings action of the same name.
+    assert [(p["click_target"], p["click_method"], p.get("action_id")) for p in props("ui_clicked")
+            if p["screen_id"] == "club_jobs"] == [("button", "touch", None)]
     tap("do:start", item=0)
     tap("analytics:picker-stop", "picker_add")
     tap("analytics:picker-undo", "picker_undo")
@@ -771,6 +918,8 @@ def main():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=which("google-chrome") or which("chromium"))
         try:
+            for guest in (True, False):
+                exercise_clicks(browser, guest)
             if service == "baro-align":
                 exercise(browser, "data:start", {"event": "workout_completed"}, check_start=True)
             captures = [(key, entry) for key, entry in bindings if "screen" in entry]

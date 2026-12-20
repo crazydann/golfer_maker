@@ -3,10 +3,11 @@
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { pageFor } from '../tools/replay-sdk/heatmaps.js'
+import { reviewedNoticeClick } from './check.mjs'
 
 const require = createRequire(import.meta.url)
 const registry = require('../analytics/events.json')
-const { defined, protocol } = require('../analytics/properties.json')
+const { defined, protocol, automatic } = require('../analytics/properties.json')
 const golf = registry.service === 'golfer-maker'
 
 function readAdapter() {
@@ -27,11 +28,30 @@ export function waveSource() {
   const screens = [...product.screens].sort()
   const maps = golf ? screens : [...screens, 'routine', 'exercise_demo', 'workout_controls']
   const heatmaps = Object.fromEntries(maps.map(view => [view, pageFor(view)]).filter(([,url]) => url !== 'about:blank'))
-  const events = registry.events.filter(e => e.status === 'defined').map(({ name, group, trigger, guard }) => {
+  const events = registry.events.filter(e => e.status === 'defined').map(({ name, group, trigger, guard, properties = [] }) => {
     const options = product.eventOptions[name] || {}
     const fields = Object.keys(options)
+    if (properties.length !== fields.length || fields.some(key => !properties.includes(key) ||
+        !Array.isArray(defined[key]) || !options[key].length || !options[key].every(value => defined[key].includes(value)) ||
+        (name === 'ui_clicked' && JSON.stringify(options[key]) !== JSON.stringify(defined[key])))) {
+      throw Error('Wave properties do not match the release adapter for ' + name)
+    }
+    if (name === 'ui_clicked') {
+      return { name, group, trigger, guard, fields: ['action_id', ...fields], options,
+        required_fields: fields, optional_fields: ['action_id'] }
+    }
     if (['control_viewed','control_activated','opportunity_selected'].includes(name)) fields.unshift('action_id')
     return { name, group, trigger, guard, fields, options }
+  })
+  if (!reviewedNoticeClick(registry.automatic.notice, automatic.notice)) throw Error('Unreviewed pilot_notice_clicked contract')
+  const notice = registry.automatic.notice.map(({ name, trigger, properties, guard }) => {
+    if (name === '[Amplitude] Page Viewed') return { name, trigger, properties, guard }
+    const options = Object.fromEntries(properties.map(key => {
+      const values = automatic.notice[key]
+      if (!Array.isArray(values) || !values.length) throw Error('Missing notice options for ' + name + '.' + key)
+      return [key, values]
+    }))
+    return { name, trigger, properties, guard, options }
   })
   // Keep ordered steps distinct from observations that cannot share a session.
   if (product.version !== protocol.app_version || events.length !== product.events.size ||
@@ -41,6 +61,8 @@ export function waveSource() {
       '같은 프로젝트·참여 범위·기기·세션에서 시작한 세션을 분모로 삼는다. 녹화 시작과 첫 전체 화면 전송은 같은 세션의 Replay ID가 일치해야 한다. 시작 신호가 빠진 전송 확인은 따로 센다.'],
     screen: [['screen_viewed','content_viewed'],
       '같은 화면 방문에서 section_id별로 센다. 구역 노출로 안쪽 버튼의 노출을 추정하지 않는다.'],
+    click: [['screen_viewed','ui_clicked'],
+      '같은 세션의 같은 화면 방문 중 공개 영역을 한 번이라도 누른 비율이다. click_target과 click_method로 나누고 배경과 비활성 요소를 포함한다. 등록된 조작 실행과 성공은 별도로 확인한다.'],
     action: [['control_viewed','control_activated'],
       '같은 세션과 화면 방문에서 활성 버튼의 action_id와 surface를 맞춘다. 반복된 목록은 행을 식별할 수 없어 세션 기준으로 비교한다.'],
     account_attempt: [['auth_screen_viewed','auth_started'],
@@ -85,9 +107,9 @@ export function waveSource() {
     // A decline can be the very first press. Only immediate anonymous steps
     // include both outcomes. Deferred steps are available only after joining.
     anonymous_notice: {
-      events: registry.automatic.notice.map(({ name, trigger, properties, guard }) => ({ name, trigger, properties, guard })),
+      events: notice,
       funnel: ['pilot_notice_viewed', 'pilot_notice_decided'],
-      scope: 'screen_id=pilot_notice와 visitor_type=anonymous인 안내 노출 중 같은 device_id·session_id에서 결정을 누른 비율이다. pilot_notice_choice_changed와 pilot_notice_blocked_tap은 선택 단계다. 항목 변경 없는 즉시 거절도 포함한다. 저장 실패로 여러 결정을 누른 경우 event_id 순서상 마지막 결정으로 집계한다.',
+      scope: 'screen_id=pilot_notice와 visitor_type=anonymous인 안내 노출 중 같은 device_id·session_id에서 결정을 누른 비율이다. pilot_notice_clicked의 notice_target은 누른 대상이다. pilot_notice_choice_changed·pilot_notice_blocked_tap·pilot_notice_decided와 합산하지 않는다. 항목 변경 없는 즉시 거절도 포함한다. 저장 실패로 여러 결정을 누른 경우 event_id 순서상 마지막 결정으로 집계한다.',
     },
     funnels: Object.fromEntries(Object.entries(paths).map(([key,[events]]) => [key, events])),
     funnel_scope: Object.fromEntries(Object.entries(paths).map(([key,[,scope]]) => [key, scope])),
@@ -97,6 +119,7 @@ export function waveSource() {
       {event:'membership_activated', visitor_type:'member', meaning:'앱별 신규 회원 활성화 조건 도달'},
     ],
     interpretation: [
+      '골퍼 메이커 68.0과 바로얼라인 8.30부터 참여 후 공개 영역의 클릭 수는 ui_clicked로 센다. 등록된 조작에만 action_id가 있다. control_activated나 [Amplitude] Element Clicked와 합산하지 않는다. 공식 클릭은 autocapture_state=ready인 구간에서만 대조한다. 참여 전 안내의 pilot_notice_clicked는 분리한다.',
       '골퍼 메이커 67.0과 바로얼라인 8.29부터 control_activated의 autocapture_state를 구분한다. loading은 SDK나 플래그 확인 중, ready는 준비 완료, off는 중지 또는 사용 불가다. 전체 조작은 자체 이벤트에서 보고 공식 클릭과의 비교는 ready 구간에서만 한다. 두 신호를 합산하지 않는다.',
       '이 버전부터 첫 화면과 첫 전체 화면 수신 시간은 참여 시작 이후만 측정한다. 안내를 읽는 시간이 포함된 이전 버전과 섞지 않는다. Replay ID와 replay_started는 실제 재생 성공의 근거로 쓰지 않는다.',
       '각 이벤트의 options가 개별 속성의 허용값이다. 공통 목록 전체를 모든 이벤트에 적용하지 않는다. action_id와 screen_id는 actions와 screens를 확인한다.',

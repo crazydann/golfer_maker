@@ -49,12 +49,15 @@ for (const [region, host, visitor] of destinations.flatMap(target =>
     }
     const defined = events.filter(e => e.status === 'defined').map(e => e.name)
     assert.ok(defined.includes('service_opened'))
+    const click = region === 'US' ? { click_target: 'button', click_method: 'touch', action_id } :
+      { click_target: 'background', click_method: 'mouse' }
     // Replay and transition states use capture.py. Marketing eligibility
     // requires a live guide bridge and cannot use the public record API.
     const restricted = new Set(['replay_started', 'replay_snapshot_sent', 'screen_exited', 'survey_response_delivery'])
     restricted.add(golf ? 'pilot_training_home_viewed' : 'pilot_first_login_home_viewed')
     for (const name of restricted) assert.ok(defined.includes(name), name)
     for (const name of defined) assert.equal(await client.record(name), false, name)
+    assert.equal(await client.record('ui_clicked', click), false)
     assert.equal(client.setConsent(true), true)
     assert.equal(await client.record('first_login_home_viewed'), false)
     const ids = new Set()
@@ -70,6 +73,7 @@ for (const [region, host, visitor] of destinations.flatMap(target =>
       const toggle = { setting_id: golf ? 'large_text' : 'voice', option_id: 'on' }
       const outcome = name === 'auth_finished' ? 'cancelled' : 'succeeded'
       const privateData = { ...toggle, job_control: 'tap_work', depth_pct: 50, metric_id: 'first_screen', duration_band: 'under_1s',
+        notice_target: 'accept', click_target: 'link', click_method: 'auxiliary', text: 'private-label',
         decision: 'dismissed', intent: 'email_login', outcome, ...setup, adjustment_reversed: true, x: 49, y: 23, power: 4, ...audio, ...room, uid, email: 'private@example.test', ...location, ...match, ...result, ...tour,
         aim: 5, score: 3, specialty: 1, nickname: 'private-member', seed: 1024,
         opponent: uid, wins: 12, rank: 3, balance: 940, payout: 20, stamina: 80,
@@ -84,6 +88,7 @@ for (const [region, host, visitor] of destinations.flatMap(target =>
       const placement = golf ? { surface: 'home_primary', has_dot: true, control_state: 'enabled',
         season_origin: 'restored', intro_state: 'incomplete' } : { surface: 'home_primary', control_state: 'enabled' }
       const detail = control ? { action_id, ...placement } :
+        name === 'ui_clicked' ? click :
         name === 'page_exited' ? { page_state: 'cached', replay_state: 'restricted' } :
         name === 'session_backgrounded' || name === 'replay_unavailable' ? { replay_state: 'restricted' } :
         name === 'content_viewed' ? { section_id: 'today' } : {}
@@ -132,15 +137,22 @@ for (const [region, host, visitor] of destinations.flatMap(target =>
           ...(golf && name === 'tour_putt_played' && { putt_mode: tour.putt_mode }),
           ...(golf && ['tour_comparison_viewed', 'arena_settled', 'ghost_settled'].includes(name) && { result_band: result.result_band }),
           screen_id, ...detail,
-          ...(name === 'control_activated' && { autocapture_state: 'off' }) },
+          ...(['control_activated', 'ui_clicked'].includes(name) && { autocapture_state: 'off' }) },
       }] })
     }
+    for (const detail of [{ click_target: 'button' }, { click_method: 'keyboard' },
+      { ...click, click_target: 'private-label' }, { ...click, click_method: 'private-method' },
+      { ...click, action_id: 'private-action' }, { ...click, click_target: ['button'] }]) {
+      assert.equal(await client.record('ui_clicked', detail), false)
+    }
+    assert.equal(await client.record('pilot_notice_clicked', { notice_target: 'accept' }), false)
     for (const { name, status } of events) {
       if (status !== 'defined') assert.equal(await client.record(name), false, name)
     }
     assert.ok(!JSON.stringify([...values]).includes(userId), 'No email in the active analytics grant')
     assert.equal(await client.record('unknown_event'), false)
     assert.equal(client.setConsent(false), true)
+    assert.equal(await client.record('ui_clicked', click), false)
     for (const name of defined) assert.equal(await client.record(name), false, name)
     assert.equal(ids.size, defined.length - restricted.size)
     assert.equal(calls.length, defined.length - restricted.size)

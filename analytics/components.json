@@ -655,8 +655,24 @@
     },
     "vendor/amplitude/client.js": {
       "listener:click": {
-        "count": 2,
-        "exclude": "공통 위임 리스너와 SDK 클릭의 화면·시각을 맞추는 입력 기록 리스너. 리스너 자체는 조작이 아님. control_activated와 [Amplitude] Element Clicked는 capture.py로 확인"
+        "count": 3,
+        "exclude": "리스너 실행 횟수는 제외. 공개 영역의 ui_clicked, 등록된 조작의 control_activated와 SDK의 [Amplitude] Element Clicked를 따로 검증. 참여 전 안내에서는 pilot_notice_clicked만 사용"
+      },
+      "listener:auxclick": {
+        "count": 1,
+        "exclude": "공통 리스너 자체는 제외. 보조 클릭은 ui_clicked의 click_method=auxiliary로 구분하고 안내에서는 대상 분류만 기록"
+      },
+      "listener:pointerdown": {
+        "count": 1,
+        "exclude": "누르기 시작은 클릭으로 세지 않음. 입력 방식과 비활성 요소의 탭 판정에만 쓰며 포인터 ID와 좌표는 제외"
+      },
+      "listener:pointercancel": {
+        "count": 1,
+        "exclude": "취소한 제스처를 클릭에서 제외하기 위한 처리"
+      },
+      "listener:pointerup": {
+        "count": 1,
+        "exclude": "포인터를 놓은 위치는 제외. 비활성 요소에서 끝난 탭만 클릭으로 한 번 기록하고 브라우저의 추가 클릭은 제외"
       },
       "listener:change": {
         "count": 2,
@@ -722,27 +738,27 @@
     "vendor/amplitude/consent.js": {
       "data:choice": {
         "count": 2,
-        "exclude": "참여 목적별 체크와 일괄 선택은 첫 방문 비회원에 한해 앱 이벤트가 아닌 익명 안내 측정 pilot_notice_choice_changed로 항목과 선택 여부만 남김"
+        "exclude": "앱 조작에서 제외. 참여 안내에서만 pilot_notice_clicked로 누른 대상을, pilot_notice_choice_changed로 항목과 선택 여부를 확인"
       },
       "data:consent": {
         "count": 5,
-        "exclude": "약관·연령·국외 이전 확인은 첫 방문 비회원에 한해 익명 안내 측정으로 항목과 선택 여부만 남기고 참여 설정의 다른 조작은 제외"
+        "exclude": "앱 조작에서 제외. 약관·연령·국외 이전 확인과 참여·거절 버튼은 참여 전 pilot_notice_clicked로만 누른 대상을 확인. 참여 설정과 철회 제외"
       },
       "handler:change": {
         "count": 1,
-        "exclude": "확인란 변경은 첫 방문 비회원의 익명 안내 측정으로만 남기며 입력값과 회원 선택은 보내지 않음"
+        "exclude": "앱 입력에서 제외. 안내 확인란 변경은 pilot_notice_choice_changed로 기록. 첫 방문 비회원은 익명으로, 회원과 거절·철회 기록이 있는 브라우저는 참여 후에만 전송"
       },
       "handler:click": {
         "count": 4,
-        "exclude": "참여·거절은 첫 방문 비회원의 익명 안내 측정 pilot_notice_decided로만 남기고 철회, 다시 보기와 닫기는 전송하지 않음"
+        "exclude": "참여·거절은 앱 조작에서 제외. 안내에서 누른 대상은 pilot_notice_clicked, 결정은 pilot_notice_decided로 확인. 철회와 다시 보기·닫기 제외"
       },
       "unkeyed:a": {
         "count": 2,
-        "exclude": "약관 열람과 개인정보 문의, 기존 분석 기록 삭제 요청 메일 열기는 전송하지 않음"
+        "exclude": "앱 링크 조작에서 제외. 안내에서 약관·처리방침·가상 광고 설명은 policy, 국외 이전은 transfer로만 pilot_notice_clicked에 기록. 주소와 문의·삭제 요청은 제외"
       },
       "unkeyed:summary": {
         "count": 1,
-        "exclude": "전송 항목과 철회 방법을 펼쳐 읽은 사실은 제외"
+        "exclude": "앱 조작에서 제외. 참여 전 상세 안내를 누르면 pilot_notice_clicked에 details만 기록하며 실제로 읽었는지 추정하지 않음"
       },
       "handler:cancel": {
         "count": 1,
@@ -754,7 +770,7 @@
       },
       "listener:pointerdown": {
         "count": 1,
-        "exclude": "비활성 참여 버튼을 누르면 미선택 항목 수만 익명 안내 측정 pilot_notice_blocked_tap에 남기고 위치와 항목은 제외"
+        "exclude": "포인터와 좌표는 제외. 비활성 참여 버튼을 누르면 pilot_notice_clicked의 accept와 pilot_notice_blocked_tap의 미선택 수로 확인. 결정과 구분"
       }
     },
     "vendor/amplitude/privacy.html": {

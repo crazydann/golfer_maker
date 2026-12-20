@@ -4,9 +4,9 @@
 
 ## 판단에 앞서 확인할 항목
 
-- 골퍼 메이커 67.0과 바로얼라인 8.29를 이전 버전과 분리한다. 앱별로 `autocapture_state=ready`인 조작, 로딩 중 조작과 중지 구간을 나눈다. 플래그의 실제 평가와 첫 화면 노출 전에 실험 노출을 추정하지 않는다. 사라진 자동 클릭과 지연 중인 클릭은 자체 조작·완료 이벤트로 대조한다.
+- 골퍼 메이커 68.0과 바로얼라인 8.30부터 참여 후 전체 클릭 수는 `ui_clicked` 한 종류로 센다. `screen_id`, `click_target`, `click_method`별로 나누고 `action_id`가 없는 클릭도 포함한다. `disabled`는 비활성 상태의 시도다. 버튼을 누를 때 노출이 확인되면 `ui_clicked` 뒤에 `control_viewed`가 올 수 있다. 배경 클릭이나 조작 ID 누락만으로 오작동을 단정하지 않는다.
+- 골퍼 메이커 67.0과 바로얼라인 8.29부터 조작 당시의 SDK 상태가 기록된다. 앱별로 `autocapture_state=ready`인 조작, 로딩 중 조작과 중지 구간을 나눈다. 플래그의 실제 평가와 첫 화면 노출 전에 실험 노출을 추정하지 않는다. SDK 자동 클릭은 준비가 끝난 구간에서만 대조한다.
 - 안내 직후 거절에는 선택 변경이 없을 수 있다. 같은 안내의 마지막 결정과 실제 참여 진입을 나눈다. 저장 실패 후 재선택을 중복 인원으로 세지 않는다. 첫 화면과 첫 전체 화면 전송의 시간 구간에는 참여 안내를 읽은 시간이 빠진다. 시작 세션별 첫 30분의 전체 화면 전송과 실제 재생을 따로 확인한다.
-
 - 골퍼 메이커 64.0과 바로얼라인 8.26부터 전경 전송 방식과 노출 단위가 달라졌다. 두 버전을 전후로 섞지 않는다. 전체 건수와 한 번이라도 본 세션 수를 함께 제시한다. 노출 없이 클릭만 있는 화면부터 점검한다.
 - 골퍼 메이커 65.0과 바로얼라인 8.27부터 공식 SDK의 `[Amplitude]` 표준 이벤트가 함께 들어온다. 같은 탭이 `[Amplitude] Element Clicked`와 `control_activated`에 동시에 기록될 수 있으므로 합산하지 않는다. 등록된 조작이 없는 클릭, 반복·무반응·오류 클릭, 실패한 요청과 화면 지연을 찾는 데 쓰고 결과는 기존 완료 이벤트로 확인한다.
 - 골퍼 메이커 66.0과 바로얼라인 8.28부터 게스트의 임시 기기 ID가 앱별로 최대 30일 유지된다. 참여 후 이벤트에 기기·브라우저·언어와 IP 기반 위치가, `[Amplitude] Element Clicked`에 공개 버튼 문구가 붙는다. 일시 오류로 보내지 못한 이벤트는 다음 세션에 원래 시각으로 늦게 도착할 수 있다. 기기 수와 재방문율은 이전 버전과 직접 비교하지 않는다.
@@ -33,9 +33,10 @@ Korea-demo 조직 373414의 두 프로젝트는 각자 데이터를 수집한다
 
 |항목|확인할 자료|잘못된 해석을 피하는 기준|
 |---|---|---|
-|참여 결정 전|pilot_notice_viewed → pilot_notice_choice_changed·pilot_notice_blocked_tap → pilot_notice_decided, pilot_notice_exited|측정된 안내 열림 중 결정·이탈 비율로만 본다. 같은 사람의 재방문을 구분할 수 없다. 66.0·8.28부터 처음 방문한 게스트는 참여하면 같은 세션의 `service_opened`(`entry_context=pilot_start`)로 이어진다. 회원과 거절·철회한 브라우저의 안내는 참여한 경우에만 남으므로 결정 비율에서 뺀다.|
+|참여 결정 전|pilot_notice_viewed → pilot_notice_clicked·pilot_notice_choice_changed·pilot_notice_blocked_tap → pilot_notice_decided, pilot_notice_exited|측정된 안내 열림 중 결정·이탈 비율로만 본다. 같은 사람의 재방문을 구분할 수 없다. 66.0·8.28부터 처음 방문한 게스트는 참여하면 같은 세션의 `service_opened`(`entry_context=pilot_start`)로 이어진다. 회원과 거절·철회한 브라우저의 안내는 참여한 경우에만 남으므로 결정 비율에서 뺀다.|
 |첫 실행|service_opened, session_started, performance_measured|entry_context가 pilot_start인 진입과 재실행을 나눈다. 참여 전 방문이나 문자 발송 건수를 추산하지 않는다.|
 |가시 노출|screen_viewed, content_viewed, control_viewed, scroll_depth_reached|section_id, screen_id, action_id, surface, control_state를 구분한다. 비활성 버튼은 별도로 센다.|
+|참여 후 클릭|screen_viewed → ui_clicked|화면 방문 중 한 번 이상 클릭한 비율과 전체 클릭 수를 나눈다. SDK 준비 중과 중지 상태도 포함한다. 같은 클릭에 대한 `control_activated`, `[Amplitude] Element Clicked`는 더하지 않는다. 참여 안내의 `pilot_notice_clicked`는 `notice_target`별로 따로 센다.|
 |조작과 결과|control_activated와 기능별 성공·취소·실패|같은 세션·화면·위치에서 노출 뒤 조작이 있었는지 본다. 누른 횟수를 완료 수로 쓰지 않는다.|
 |자동 수집|[Amplitude] Page Viewed, Element Clicked, Element Changed, Viewport Content Updated, Rage Click, Dead Click, Error Click, Thrashed Cursor, Web Vitals, Network Request, Main Thread Block|`control_activated`·`screen_viewed`와 합산하지 않는다. Page URL은 화면별 가상 주소다. 마찰 신호는 리플레이와 완료 이벤트로 원인을 확인한다. 기능 플래그 `pilot-autocapture-stop`이 켜진 세션에는 없다.|
 |리플레이|session_started → replay_started → replay_snapshot_sent|같은 프로젝트의 같은 세션에서 한 번씩 센다. 마지막 신호는 전체 화면이 포함된 전송이 2xx 응답을 받은 경우다. 실제 재생을 표본으로 확인한다. 66.0·8.28부터 처음 방문한 게스트 세션의 리플레이 앞부분에 참여 안내 화면이 있을 수 있다.|
@@ -50,6 +51,8 @@ Korea-demo 조직 373414의 두 프로젝트는 각자 데이터를 수집한다
 ## Wave에 전달할 검토 문안
 
 > 한국 시간 기준으로 배포 직후 24시간과 최근 완료된 7일을 직전 동기간과 비교해 주세요. 실제로 조회 가능한 소스와 누락된 소스를 먼저 밝히고 프로젝트, 앱 버전, 회원 여부, 브라우저와 홈 화면 실행을 분리해 주세요. 이벤트 수신과 리플레이 시작·첫 전체 화면 전송·실제 재생을 각각 확인해 주세요. 측정이 끊긴 구간은 측정 복구 과제로 분리해 주세요.
+>
+> 전체 클릭은 `ui_clicked`만 세고, `click_target=disabled` 또는 `background`를 반복해서 누른 세션에서 이후 조작과 완료가 있었는지 보여 주세요. 안내 클릭은 따로 보고, 선택 변경·차단·결정과 더하지 마세요.
 >
 > 노출 대비 조작과 조작 대비 실제 성공을 나눠 가장 큰 이탈 한 곳을 찾으세요. 골퍼 메이커는 첫 미션, 훈련 시작과 수령, 연습일 인정, 바로얼라인은 루틴 미리 보기, 운동 시작, 전체 완료와 부분 저장을 구분합니다. 노출이 적은 문제와 사용자가 보고도 진행하지 못한 문제를 나누세요. 관측한 분모와 변화량, 같은 화면의 히트맵, 재생 가능한 세션의 행동 패턴, 설문·실험 결과를 대조하세요. 관측할 수 없는 값은 미확인으로 표시하세요.
 >

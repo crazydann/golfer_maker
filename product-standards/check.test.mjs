@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
 import test from 'node:test'
 import { inventory, validate } from './check.mjs'
 
 const service = 'golfer-maker'
-function fixture(extra = '') {
+function fixture(extra = '', files = {}) {
   const source = '<button data-do="confirm">확인</button>;' + "usage.record('demo_done')" + extra
   const existing = {'app.js':{'do:confirm':1}}
   return {
-    actual: inventory({'app.js': source}),
+    actual: inventory({'app.js': source, ...files}),
     events: {service, project: 'mk-demo-golfer-maker', events: [
       {name:'demo_done', status:'defined', proposedProperties:['mode'], trigger:'성공이 확인됨', guard:'취소 시 제외'}
     ]},
@@ -44,6 +45,35 @@ test('a duplicate signal or sender outside the adapter fails', () => {
     'usage.record(variable)', "amplitude.track('raw')", "usage.record('demo_done', { email })"]) {
     assert.ok(validate(fixture(extra)).length, extra)
   }
+})
+
+test('public clicks use the reviewed client call and notice clicks allow only their own target', () => {
+  const file = 'vendor/amplitude/client.js'
+  const call = "usage.record('ui_clicked', click)"
+  const f = fixture('', { [file]: call })
+  const require = createRequire(import.meta.url)
+  const registry = structuredClone(require('../analytics/events.json'))
+  const properties = structuredClone(require('../analytics/properties.json'))
+  const click = registry.events.find(e => e.name === 'ui_clicked')
+  f.events.events.push(click)
+  f.events.automatic = registry.automatic
+  f.properties.automatic = properties.automatic
+  for (const field of click.properties) f.properties.defined[field] = properties.defined[field]
+  assert.deepEqual(validate(f), [])
+  assert.ok(inventory({ 'app.js': call }).problems.length)
+  for (const bad of [call + call, "usage.record('ui_clicked')", "usage.record('ui_clicked', { text })"]) {
+    assert.ok(inventory({ [file]: bad }).problems.length)
+  }
+  for (const key of ['click_target', 'click_method', 'autocapture_state']) {
+    f.properties.defined[key].push('unknown')
+    assert.match(validate(f).join(), /property contract/)
+    f.properties.defined[key].pop()
+  }
+  f.properties.automatic.notice.notice_target.push('delete')
+  assert.match(validate(f).join(), /pilot_notice_clicked/)
+  f.properties.automatic.notice.notice_target.pop()
+  registry.automatic.notice.find(e => e.name === 'pilot_notice_clicked').properties.push('click_method')
+  assert.match(validate(f).join(), /pilot_notice_clicked/)
 })
 
 test('match metadata is restricted to a single reviewed call and its fixed property types', () => {

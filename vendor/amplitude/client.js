@@ -1176,9 +1176,10 @@ const ProductUsage = (() => {
       }
       if (!events.has(name)) return false
       if (controls.has(name) && !actions.has(fields.action_id)) return false
+      if (name === 'ui_clicked' && (!fields.click_target || !fields.click_method || !fields.autocapture_state)) return false
       for (const [key, value] of Object.entries(fields)) {
         if (key === 'screen_id' && screens.has(value)) continue
-        if (controls.has(name) && key === 'action_id' && actions.has(value)) continue
+        if ((controls.has(name) || name === 'ui_clicked') && key === 'action_id' && actions.has(value)) continue
         const options = product.eventOptions?.[name]
         if (!options || !Object.hasOwn(options, key) || !options[key].includes(value)) return false
       }
@@ -1221,7 +1222,7 @@ const ProductUsage = (() => {
         // with the page unless it is keepalive. It uses the same pool when it
         // fits, else tries normally.
         if (!leaving && (unloading || env.document?.hidden ||
-            ['service_opened', 'session_started', 'control_activated', 'club_job_action'].includes(type))) {
+            ['service_opened', 'session_started', 'control_activated', 'club_job_action', 'ui_clicked', 'pilot_notice_clicked'].includes(type))) {
           const size = new TextEncoder().encode(body).byteLength
           if (priorityBytes + size <= 2048) {
             priorityBytes += size
@@ -1745,6 +1746,7 @@ const ProductUsage = (() => {
     const noticeChoices = ['all', 'terms', 'stats', 'replay', 'engage', 'marketing', 'link', 'age', 'overseas']
     const noticeOptions = {
       pilot_notice_viewed: {},
+      pilot_notice_clicked: { notice_target: [...noticeChoices, 'accept', 'decline', 'details', 'policy', 'transfer', 'background', 'other'] },
       pilot_notice_choice_changed: { choice_id: noticeChoices, checked: [true, false] },
       pilot_notice_blocked_tap: { missing_count: [1, 2, 3, 4, 5, 6, 7, 8] },
       pilot_notice_decided: { decision: ['accepted', 'declined'] },
@@ -1861,6 +1863,30 @@ const ProductUsage = (() => {
       n.seen = true
       noticeSend('pilot_notice_viewed')
       noticeSend(pageViewed, noticePage(n))
+    }
+    // This dialog also hosts settings, withdrawal and deletion requests. Never
+    // pass any of it to ordinary click tracking. Only the pending form counts.
+    function noticeClick(target) {
+      const dialog = target?.closest?.('#consent-center')
+      if (!dialog) return !!env.document?.querySelector?.('#consent-center[open]')
+      if (dialog !== notice?.dialog || notice.closed || notice.discarded || !dialog.hasAttribute('data-first-visit') ||
+          target.closest('form,[contenteditable],input:not([type=checkbox]),textarea,select,[data-private],.amp-private:not(#consent-center),.cc-delete')) return true
+      let notice_target = target === dialog ? 'background' : 'other'
+      const item = target.closest('a,summary,button,label,input')
+      const box = item?.control || item
+      if (item?.matches('a')) notice_target = item.closest('.cc-transfer') ? 'transfer' : 'policy'
+      else if (item?.matches('summary')) notice_target = 'details'
+      else if (item?.matches('button[data-consent=accept]')) notice_target = 'accept'
+      else if (item?.matches('button[data-consent=decline]')) notice_target = 'decline'
+      else if (box?.matches('input[type=checkbox]')) {
+        const id = box.dataset.choice || box.dataset.consent
+        if (!noticeChoices.includes(id)) return true
+        notice_target = id
+      }
+      renewNotice()
+      noticeShown()
+      noticeSend('pilot_notice_clicked', { notice_target })
+      return true
     }
     function noticeExit(e) {
       const n = notice
@@ -2033,7 +2059,7 @@ const ProductUsage = (() => {
           pilotStart = null
         }
         const props = { service, schema_version: 1, display_mode: standalone() ? 'standalone' : 'browser' }
-        if (!native && controls.has(name)) {
+        if (!native && (controls.has(name) || (name === 'ui_clicked' && detail?.action_id !== undefined))) {
           const id = typeof detail === 'string' ? detail : detail?.action_id
           if (!actions.has(id)) return false
           props.action_id = id
@@ -2047,7 +2073,8 @@ const ProductUsage = (() => {
             if (allowed.includes(value)) options[key] = value
           }
         }
-        if (name === 'control_activated') options.autocapture_state = autocaptureState(s)
+        if (name === 'control_activated' || name === 'ui_clicked') options.autocapture_state = autocaptureState(s)
+        if (name === 'ui_clicked' && (!options.click_target || !options.click_method)) return false
         if (native) {
           if (experience !== native.active || !eligible(s)) return false
           props.screen_id = screen(env.document)
@@ -2058,7 +2085,7 @@ const ProductUsage = (() => {
         }
         // Capture the source before a tap or an identity lookup can move the UI.
         // In particular, screen_exited refers to the old screen, not the new DOM.
-        const destination = !native && !survey && !passive.has(name) && experience?.sdk && eligible(s) &&
+        const destination = !native && !survey && name !== 'ui_clicked' && !passive.has(name) && experience?.sdk && eligible(s) &&
           (!props.screen_id || publicScreen(props.screen_id)) ? experience : null
         const webCrypto = env.crypto || globalThis.crypto
         // Let synchronous logout, account changes and withdrawal cancel an
@@ -2237,10 +2264,106 @@ const ProductUsage = (() => {
         if (env.document) { observeView(); void syncReplay(s); void syncAutocapture(s); void syncFlags(s) }
       } catch { reset() }
     }
+    // One row per browser click, independent of the SDK and of whether the
+    // button has a business action. Never serialize DOM identifiers or text.
+    const actionControls = 'button,a,summary,input,select,[role=button],.gstage[data-g],#gIntro[data-g]'
+    const clickControls = interactive + ',[role=link],[role=tab],[role=radio],[role=checkbox],canvas,video,audio'
+    const sensitive = '[autocomplete^="cc-" i],[autocomplete*=" cc-" i],[autocomplete~="one-time-code" i],' +
+      '[autocomplete~="current-password" i],[autocomplete~="new-password" i],input[type=password],input[type=hidden]'
+    function reportClick(target, method, embedded) {
+      if (!target?.closest || env.document.hidden || pageExited) return
+      if (noticeClick(target) || !online() || !permission(account())) return
+      // Use the same owner as interaction(). A card illustration can have
+      // data attributes of its own; a background can also carry a route.
+      const owner = !embedded && (product.views?.target?.({ type: 'click', target }) || target.closest(actionControls))
+      const element = owner || target.closest(clickControls) || target
+      const control = element.matches('label') ? element.control : null
+      // Only the public entry button in the protected introduction is eligible.
+      // Keep SDK text, replay masks and account screens independent of this.
+      const intro = !embedded && element.matches('#member-intro [data-do=member]') &&
+        !element.closest('form,[contenteditable],.amp-private,[data-private],#membership,#accountPanel,#golf-operator')
+      if ((!intro && !publicElement(target)) || target.closest(sensitive) ||
+          (control && (!publicElement(control) || control.matches(sensitive)))) return
+      let kind = 'background'
+      if (element.matches(':disabled,[aria-disabled=true]') || control?.disabled) kind = 'disabled'
+      else if (element.matches('a,[role=link]')) kind = 'link'
+      else if (element.matches('button,[role=button]')) kind = 'button'
+      else if (element.matches('input,textarea')) kind = 'input'
+      else if (element.matches('video,audio')) kind = 'media'
+      else if (element.matches('summary,select,label,canvas')) kind = element.localName
+      else if (element.matches(clickControls)) kind = 'other'
+      const click = { click_target: kind, click_method: method }
+      const id = owner && action?.(owner)
+      if (actions.has(id)) click.action_id = id
+      void usage.record('ui_clicked', click)
+    }
+    const clickDocuments = new WeakSet()
+    let swingPress
+    function listenClicks(win, ready) {
+      if (!configured || !win.document || clickDocuments.has(win.document)) return
+      clickDocuments.add(win.document)
+      const embedded = win !== env
+      let press, forwarded
+      const send = (el, method) => {
+        if (!embedded || ready()) reportClick(el, method, embedded)
+      }
+      const pointer = e => ['mouse', 'touch', 'pen'].includes(e.pointerType) ? e.pointerType : 'other'
+      win.addEventListener('pointerdown', e => {
+        if (!e.isTrusted) return
+        forwarded = null
+        press = { id: e.pointerId, method: pointer(e) }
+        if (!embedded) swingPress = press
+        // Native disabled buttons usually suppress click. Count the completed
+        // tap, not a scroll, a cancelled gesture or a press released elsewhere.
+        if (e.button !== 0) return
+        const button = e.target?.closest?.(':disabled')
+        if (button) Object.assign(press, { button, x: e.clientX, y: e.clientY })
+      }, true)
+      win.addEventListener('pointercancel', e => {
+        if (e.isTrusted && e.pointerId === press?.id) {
+          if (press === swingPress) swingPress = null
+          press = null
+        }
+      }, true)
+      win.addEventListener('pointerup', e => {
+        if (!e.isTrusted || !press?.button || e.pointerId !== press.id || press.counted) return
+        const { button, x, y, method } = press
+        if (button.matches(':disabled') && button.contains(e.target) && Math.hypot(e.clientX - x, e.clientY - y) <= 12) {
+          press.counted = true
+          send(button, method)
+        }
+        delete press.button
+      }, true)
+      function capture(e) {
+        if (!e.isTrusted) return
+        const target = e.target === win.document ? win.document.documentElement : e.target
+        if (!target?.closest) return
+        const previous = press
+        press = null
+        // Activating a label dispatches another trusted click on its control
+        // in the same task. A second physical tap always starts a new press.
+        if (target === forwarded) { forwarded = null; return }
+        if (previous?.counted && e.detail > 0) return
+        const label = target.closest('label')
+        if (label?.control && !target.closest('a,input,select,textarea,button')) {
+          forwarded = label.control
+          win.setTimeout(() => { forwarded = null }, 0)
+        }
+        const method = e.type === 'auxclick' ? 'auxiliary' : e.detail === 0 ? 'keyboard' :
+          e.pointerType ? pointer(e) : previous?.method || 'mouse'
+        send(target, method)
+      }
+      win.addEventListener('click', capture, true)
+      win.addEventListener('auxclick', capture, true)
+    }
+    function observeClubClicks(frame, ready) {
+      if (service === 'golfer-maker' && frame?.id === 'club-jobs' && frame.isConnected &&
+          frame.ownerDocument === env.document && typeof ready === 'function') listenClicks(frame.contentWindow, ready)
+    }
     function interaction(e, target) {
       if (!e.isTrusted || !permission(account()) || !online()) return
       if (!target && product.views?.ignoreClick?.(e)) return
-      const el = target || product.views?.target?.(e) || e.target.closest?.('button,a,summary,input,select,[role=button],.gstage[data-g],#gIntro[data-g]')
+      const el = target || product.views?.target?.(e) || e.target.closest?.(actionControls)
       if (!el || el.disabled || el.closest('.amp-private,form,[data-private]')) return
       if ((e.type === 'change') !== el.matches('input,select')) return
       const control = product.views ? product.views.describe(el, product) : action(el)
@@ -2251,11 +2374,19 @@ const ProductUsage = (() => {
     }
     function pointerActivation(e, el) {
       if (e?.isTrusted && e.type === 'pointerdown' && el?.isConnected && el.ownerDocument === env.document &&
-          e.target?.closest?.('#gSwing') === el) interaction(e, el)
+          e.target?.closest?.('#gSwing') === el) {
+        // The tour commits on down and can replace the button before click.
+        if (swingPress && swingPress.id === e.pointerId) {
+          swingPress.counted = true
+          reportClick(el, swingPress.method, false)
+        }
+        interaction(e, el)
+      }
     }
     function keyboardActivation(e, el) {
       if (e?.type !== 'keydown' || !e.isTrusted || !el?.isConnected || el.ownerDocument !== env.document ||
           e.target?.closest?.('form,input,textarea,select,[contenteditable],.amp-private,[data-private]')) return
+      reportClick(el, 'keyboard', false)
       interaction(e, el)
     }
     const consent = () => !!permission(account())
@@ -2268,10 +2399,11 @@ const ProductUsage = (() => {
       engagementEnabled: () => !!(permission(account()) & ENGAGE), setEngagement,
       marketingEnabled: () => !!(permission(account()) & MARKETING),
       experimentNeedsReload: () => webRetired && !!(permission(account()) & ENGAGE),
-      choice, bindConsentCloud, setConsent, setReplay, activate, clearGuest, record, keyboardActivation, pointerActivation, onMemberGuideView, memberGuideSession,
+      choice, bindConsentCloud, setConsent, setReplay, activate, clearGuest, record, keyboardActivation, pointerActivation, observeClubClicks, onMemberGuideView, memberGuideSession,
       notice: noticeApi, flag: flagValue,
       reset() { forgetVerification(); lastSync = null; reset() } }
     if (configured && env.document) {
+      listenClicks(env)
       env.document.addEventListener('click', interaction, true)
       env.document.addEventListener('change', interaction, true)
       env.document.addEventListener('click', noteInput, true)

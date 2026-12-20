@@ -424,7 +424,7 @@ class Receiver:
         route.fulfill(json=result, headers=headers)
 
     def check_notice(self, event, fields):
-        """A first-visit notice step: random page ID, no user ID, no link to participation."""
+        """A first-visit notice step uses a random page ID and no user ID."""
         assert self.guest, "Notice counted for a member"
         assert set(event) == fields and event["app_version"] == APP_VERSION
         assert event["session_id"] > 0 and type(event["event_id"]) is int and event["event_id"] > 0
@@ -535,6 +535,7 @@ class ConsentForm:
         assert ("최대 30일" in details) == ("로그인 이메일" not in text)
         anonymous, deferred = self.step("anonymous"), self.step("deferred")
         assert anonymous.count() + deferred.count() == 1
+        assert "누른 곳의 종류" in (anonymous if anonymous.count() else deferred).inner_text()
         if anonymous.count():
             assert "저장하지 않는 임시 번호로 보내요" in anonymous.inner_text()
             assert "같은 번호로 이 화면부터 이어서 기록" in anonymous.inner_text()
@@ -967,7 +968,7 @@ def guest_entry(browser, query="", standalone=False):
     ui.check_unselected()
     assert not receiver.calls and page.url == base + query
     if private:
-        # This browser refused before. Its notice is never counted.
+        # This browser refused before. Notice steps must wait for participation.
         assert not receiver.notices and not receiver.notice_calls, "Notice counted after a refusal"
     else:
         until(page, lambda: receiver.notice_types() >= NOTICE_SEEN, "Missing anonymous notice")
@@ -1021,8 +1022,14 @@ def guest_entry(browser, query="", standalone=False):
     assert opened["device_id"] == choice["devices"][APP]
     if private:
         # A declined browser held its notice steps and sends them with this session.
-        until(page, lambda: {"pilot_notice_viewed", "pilot_notice_decided"} <= {e["event_type"] for e in receiver.held},
+        expected = ["all", "age", "overseas"]
+        for target in ["terms", "stats", "replay", "engage", "marketing", "link", "age", "overseas"]:
+            expected.extend([target, target])
+        expected.append("accept")
+        until(page, lambda: len(notice_clicks(receiver.held)) >= len(expected) and
+              {"pilot_notice_viewed", "pilot_notice_decided"} <= {e["event_type"] for e in receiver.held},
               "Missing held notice steps")
+        assert notice_clicks(receiver.held) == expected
         assert {(e["device_id"], e["session_id"]) for e in receiver.held} == {(opened["device_id"], opened["session_id"])}
     else:
         # The notice and the first session are one device, one session, one numbering.
@@ -1176,6 +1183,9 @@ def guest_controls(browser, legacy):
 
     expires = choice()["until"][PEER]
     ui.decline()
+    until(page, lambda: notice_clicks(receiver.notices) and "pilot_notice_decided" in receiver.notice_types(),
+          "Missing declined decision")
+    assert notice_clicks(receiver.notices) == ["decline"], "Refusal or deletion request counted incorrectly"
     assert not receiver.calls, "Traffic after refusing or opening a deletion draft"
     assert choice()[PEER] == 15 and not choice()["link"]
     ui.back()
@@ -1283,6 +1293,58 @@ def transport_burst(browser, guest):
         print("PASS burst", "guest" if guest else "member", len(attempted), "unique events,", size, "bytes")
 
 
+def notice_clicks(steps):
+    return [e["event_properties"]["notice_target"] for e in sorted(steps, key=lambda e: e["event_id"])
+            if e["event_type"] == "pilot_notice_clicked"]
+
+
+def check_notice_clicks(ui, receiver):
+    """Both paths must preserve one classified click per user gesture, before its outcome."""
+    page, dialog = ui.page, ui.dialog
+    # Exercise native link clicks without opening a separate browser tab.
+    dialog.evaluate("""el => {
+        for (const type of ['click', 'auxclick'])
+            el.addEventListener(type, e => { if (e.target.closest('a')) e.preventDefault() })
+    }""")
+    title = dialog.locator("#cc-title")
+    title.evaluate("el => { el.click(); el.setAttribute('data-private', '') }")
+    title.tap()  # Neither the programmatic click nor this private tap may count.
+    title.evaluate("el => el.removeAttribute('data-private')")
+    title.tap()
+    page.touchscreen.tap(2, 2)
+    ui.step("accept").tap(force=True)  # A disabled native button has no click event.
+    dialog.locator('a[href$="#terms"]').first.click(button="middle")
+    dialog.locator('a[href$="#privacy"]').first.tap()
+    dialog.locator('a[href$="#marketing"]').tap()
+    dialog.locator("summary").tap()
+    dialog.locator('a[href$="#transfer"]').tap()
+    dialog.locator("summary").press("Enter")
+    dialog.locator(".cc-all small").tap()  # The label forwards a second trusted click.
+    assert ui.all.is_checked()
+    for item in ui.required:
+        item.tap()
+    ui.prepare()
+    expected = ["other", "background", "accept", "policy", "policy", "policy", "details", "transfer", "details",
+                "all", "terms", "stats", "replay", "engage", "marketing", "link", "all", "age", "overseas"]
+    if receiver.guest:
+        until(page, lambda: len(notice_clicks(receiver.notices)) >= len(expected) and
+              any(e["event_properties"].get("choice_id") == "overseas" for e in receiver.notices),
+              "Missing anonymous notice choices")
+        assert notice_clicks(receiver.notices) == expected, notice_clicks(receiver.notices)
+    else:
+        assert not receiver.notices and not receiver.notice_calls, "Anonymous notice traffic for a member"
+    assert not receiver.calls, "Premature participation traffic"
+    ui.finish("accept")
+    steps = receiver.notices if receiver.guest else receiver.held
+    until(page, lambda: len(notice_clicks(steps)) > len(expected) and
+          any(e["event_type"] == "pilot_notice_decided" for e in steps), "Missing notice click or decision")
+    assert notice_clicks(steps) == expected + ["accept"], notice_clicks(steps)
+    assert [e["event_properties"]["missing_count"] for e in steps if e["event_type"] == "pilot_notice_blocked_tap"] == [8]
+    ordered = sorted(steps, key=lambda e: e["event_id"])
+    assert [e["event_type"] for e in ordered[-2:]] == ["pilot_notice_clicked", "pilot_notice_decided"]
+    assert not receiver.properties("ui_clicked"), "Notice clicks leaked into ordinary app analytics"
+
+
 def sdk_autocapture(browser, guest):
     """Official SDK plugins run in memory and reach HTTP V2 only through the reviewed sender."""
     with browser.new_context(service_workers="block", viewport={"width": 390, "height": 844},
@@ -1307,7 +1369,7 @@ def sdk_autocapture(browser, guest):
         else:
             page.wait_for_timeout(400)
             assert not receiver.notices and not receiver.notice_calls, "Notice counted for a member"
-        ui.save()
+        check_notice_clicks(ui, receiver)
 
         def standard(name):
             return [e for e in receiver.events if e["event_type"] == "[Amplitude] " + name]
@@ -1390,7 +1452,12 @@ def sdk_autocapture(browser, guest):
             page.locator('#popup[open] .dialog-head [data-do="close"]').tap()
         ui.open_settings()
         page.wait_for_timeout(700)
+        before = len(receiver.properties("ui_clicked")), len(receiver.notices), len(receiver.held)
+        ui.dialog.locator("summary").tap()
         ui.finish("close")
+        page.wait_for_timeout(150)
+        assert before == (len(receiver.properties("ui_clicked")), len(receiver.notices), len(receiver.held)), \
+            "Participation settings must stay private"
         ui.leave_settings()
         page.wait_for_timeout(400)
         zones = len(standard("Viewport Content Updated"))

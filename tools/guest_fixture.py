@@ -78,6 +78,16 @@ def isolate_analytics(page):
             const original = window.fetch.bind(window)
             window.fetch = async (resource, options) => {
                 const url = new URL(resource?.url || resource, location.href)
+                // Published QA opts in to inspecting click payloads only.
+                // Resolve locally, so even the live PWA never sends test taps.
+                if (window.qaClicks && url.href === 'https://api2.amplitude.com/2/httpapi' &&
+                    options?.method === 'POST') {
+                    for (const { event_type, event_properties: p } of JSON.parse(options.body).events) {
+                        if (event_type === 'pilot_notice_clicked') window.qaClicks.push(p.notice_target)
+                        if (event_type === 'ui_clicked') window.qaClicks.push(p.action_id || p.click_target)
+                    }
+                    return new Response('{}', {status: 200})
+                }
                 if (url.origin !== location.origin) throw Error('External request blocked by QA')
                 return original(resource, options)
             }

@@ -23,6 +23,7 @@ const payloads = {
     replay_snapshot_sent: '{ duration_band: duration(s) }',
     performance_measured: "{ metric_id: 'first_screen', duration_band: duration(s) }",
     control_viewed: 'control', control_activated: 'control', content_viewed: 'section',
+    ui_clicked: 'click',
     session_backgrounded: 'status', page_exited: 'status', replay_unavailable: '{ replay_state: reason }',
   },
   'assets/portfolio.js': {
@@ -81,6 +82,17 @@ const payloads = {
 
 const needsPayload = new Set(Object.values(payloads).flatMap(calls => Object.keys(calls)))
 
+// Notice taps have a separate, much smaller contract even if sent after joining.
+// Check the same values before publishing the offline Wave reference.
+export function reviewedNoticeClick(notice = [], options) {
+  const clicks = notice.filter(e => e.name === 'pilot_notice_clicked')
+  const targets = ['terms', 'stats', 'replay', 'engage', 'marketing', 'link', 'age', 'overseas', 'all',
+    'accept', 'decline', 'details', 'policy', 'transfer', 'background', 'other']
+  return clicks.length === 1 && narrative(clicks[0].trigger) && narrative(clicks[0].guard) &&
+    JSON.stringify(clicks[0].properties) === '["notice_target"]' &&
+    JSON.stringify(options?.notice_target) === JSON.stringify(targets)
+}
+
 // Source counts are for detecting changes, never estimates of users or interactions.
 export function inventory(files) {
   const controls = {}, calls = new Map(), problems = []
@@ -124,6 +136,7 @@ export function validate({events, properties, components, actual, baseline, chan
     setting_changed: ['setting_id', 'option_id'],
     auth_started: ['intent'], auth_finished: ['outcome'], password_reset_requested: ['outcome'],
     control_viewed: placement, control_activated: [...placement, 'autocapture_state'],
+    ui_clicked: ['click_target', 'click_method', 'autocapture_state'],
     content_viewed: ['section_id'], replay_unavailable: ['replay_state'],
     session_backgrounded: ['replay_state'], page_exited: ['replay_state', 'page_state'],
   }
@@ -151,6 +164,8 @@ export function validate({events, properties, components, actual, baseline, chan
     entry_context: ['pilot_start'],
     surface: ['home_primary', 'home_other', 'navigation', 'dialog', 'screen'],
     autocapture_state: ['loading', 'ready', 'off'],
+    click_target: ['button', 'link', 'summary', 'input', 'select', 'label', 'canvas', 'media', 'background', 'other', 'disabled'],
+    click_method: ['mouse', 'touch', 'pen', 'keyboard', 'other', 'auxiliary'],
     has_dot: [false, true], control_state: ['enabled', 'disabled'],
     season_origin: ['restored', 'new'], intro_state: ['complete', 'incomplete'],
     section_id: golf ? [
@@ -255,6 +270,13 @@ export function validate({events, properties, components, actual, baseline, chan
   }
   for (const name of actual.calls.keys()) check(active.has(name), 'Undeclared delivery: ' + name)
 
+  if (active.has('ui_clicked') || events.automatic || properties.automatic) {
+    const notice = events.automatic?.notice ?? []
+    check(active.has('ui_clicked') && !names.has('pilot_notice_clicked') &&
+      !notice.some(e => e.name === 'ui_clicked'), 'Keep ui_clicked and pilot_notice_clicked in their own scopes')
+    check(reviewedNoticeClick(notice, properties.automatic?.notice), 'Unreviewed pilot_notice_clicked contract')
+  }
+
   const {existing, reviewed} = components
   const all = new Set([...Object.keys(existing), ...Object.keys(reviewed), ...Object.keys(actual.controls)])
   for (const path of all) {
@@ -315,4 +337,4 @@ function run(args) {
   if (errors.length) throw Error(errors.length + ' analytics checks failed')
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) run(process.argv.slice(2))
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) run(process.argv.slice(2))

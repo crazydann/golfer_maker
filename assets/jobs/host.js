@@ -55,9 +55,13 @@ window.ClubJobs = (() => {
       }
       return true
     }
-    const viewReady = () => !frame.hidden && !document.hidden && frame.isConnected &&
+    const activeFrame = () => !frame.hidden && !document.hidden && frame.isConnected &&
       frame.contentWindow === child && popup.open && permitted() && state === owner &&
-      state.clubJobs === previous && state.money === balance && usage.deliveryReady()
+      state.clubJobs === previous && state.money === balance
+    const viewReady = () => activeFrame() && usage.deliveryReady()
+    // Clicks in the game belong to a separate document. Observe only this
+    // same-origin frame, while its save and participation are still current.
+    usage.observeClubClicks?.(frame, activeFrame)
     return {
       viewReady,
       tab: frame.dataset.tab,

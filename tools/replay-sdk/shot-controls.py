@@ -78,6 +78,44 @@ def exercise(page, receiver, scenario, taps, readouts, protected, actions, chang
     print("Verified readable shot controls, hidden parts and HTTP events", scenario)
 
 
+def verify_member_entries(page, receiver):
+    # Only the public buttons can be reported, even though "other login
+    # methods" inside the account dialog also uses data-do=member.
+    for screen, selector in (("creator", "#member-intro"), ("settings", ".preferences"), ("player", "#popup .content")):
+        if screen == "settings":
+            page.tap("#tools [data-do=settings]")
+        if screen == "player":
+            page.tap("#creator [data-do=begin]")
+            page.tap("#profile [data-do=player]")
+
+        def entries(event):
+            return [p for p in receiver.properties(event) if p.get("action_id") == "do:member" and p["screen_id"] == screen]
+
+        entry = page.locator(selector + " [data-do=member]")
+        entry.scroll_into_view_if_needed()
+        until(page, lambda: entries("control_viewed"), "Missing visible member entry on " + screen)
+        entry.tap()
+        page.locator("#membership [data-do=memberEmail]").wait_for()
+        until(page, lambda: entries("ui_clicked") and entries("control_activated"), "Missing member click on " + screen)
+        for event in ("control_viewed", "control_activated", "ui_clicked"):
+            assert len(entries(event)) == 1, entries(event)
+        assert entries("ui_clicked")[0]["click_target"] == "button"
+        if screen == "creator":
+            page.tap("#membership [data-do=memberEmail]")
+            page.tap("#auth-email")
+            page.tap("#membership [data-do=member]")
+            page.locator("#membership [data-do=memberEmail]").wait_for()
+            until(page, lambda: len(receiver.properties("auth_screen_viewed")) == 2, "Missing return to login")
+            for event in ("control_activated", "ui_clicked"):
+                assert not any(p["screen_id"] in ("email_login", "membership") for p in receiver.properties(event))
+            assert not any(p.get("action_id") == "do:member" and p["screen_id"] == "email_login"
+                           for p in receiver.properties("control_viewed"))
+        page.tap("#popup .dialog-head [data-do=close]")
+    assert not receiver.properties("auth_started")
+    assert not receiver.errors, receiver.errors
+    print("Verified creator, settings and player member entries and protected login controls")
+
+
 def verify_local_handlers(page, receiver, guest):
     # These controls run their own handlers instead of going through data-do.
     visitor = "guest" if guest else "member"
@@ -88,7 +126,7 @@ def verify_local_handlers(page, receiver, guest):
         button.dataset.do = key
         return !GolfPortfolio.describe(button)
     })""")
-    # Only public benefit offers can use do:member, never a bare button.
+    # Only known public entry points can use do:member, never a bare button.
     assert set(omitted) == {
         "onlineCloseInvites", "usageInfo", "member", "memberLogin", "memberEmail",
         "emailJoin", "emailReset", "emailSubmit", "emailResend", "emailVerify",
@@ -115,11 +153,13 @@ def verify_local_handlers(page, receiver, guest):
     print("Verified local swing and appearance handlers", visitor)
 
 
-def check(browser, *, guest=True, studio=False):
+def check(browser, *, guest=True, studio=False, entries=False):
     context = browser.new_context(service_workers="block", viewport={"width": 390, "height": 844},
                                   has_touch=True, is_mobile=True, reduced_motion="reduce")
     receiver = Receiver(guest=guest, capture_guest=True, remote_light=True)
     context.route("**/*", receiver.intercept)
+    if entries:
+        context.route("**/assets/members-api.js", lambda route: route.fulfill(path=ROOT / "analytics/stages/members-api.js"))
     context.route_web_socket("**/*", lambda socket: socket.close())
     page = context.new_page()
     page.set_default_timeout(10000)
@@ -137,6 +177,10 @@ def check(browser, *, guest=True, studio=False):
         until(page, lambda: receiver.properties("signup_guide_dismissed"), "Missing guest guide dismissal")
     until(page, lambda: receiver.properties("creator_viewed"), "Missing creator view")
     until(page, lambda: any(t == 2 for _, t in receiver.frames), "Missing initial Replay snapshot")
+    if entries:
+        verify_member_entries(page, receiver)
+        context.close()
+        return
     # The studio has a public playback slider. Isolate its Replay frames from
     # the shot checks below, which assert that no slider value was exposed.
     if studio:
@@ -168,6 +212,7 @@ def check(browser, *, guest=True, studio=False):
 if __name__ == "__main__":
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=which("google-chrome") or which("chromium"))
+        check(browser, entries=True)
         check(browser)
         check(browser, studio=True)
         check(browser, studio=True, guest=False)

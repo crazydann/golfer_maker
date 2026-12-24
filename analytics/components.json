@@ -807,7 +807,7 @@
         "exclude": "약관 문서 안의 이동은 제외"
       },
       "route:transfer": {
-        "count": 1,
+        "count": 2,
         "exclude": "국외 이전 안내 열람은 제외"
       },
       "unkeyed:a": {

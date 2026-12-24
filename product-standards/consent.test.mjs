@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { setImmediate as settle } from 'node:timers/promises'
 
@@ -38,6 +39,20 @@ function setup(localStorage = memory(), here = 'golf', api, projectKey = here) {
   user.bindConsentCloud(() => api === undefined ? ledgers.get(localStorage) : api)
   return { user, events, sent, env, change: value => { uid = value } }
 }
+
+test('pilot purpose and terms explain tracking, with the US recipient identified in the transfer notice', () => {
+  const html = readFileSync(new URL('../vendor/amplitude/privacy.html', import.meta.url), 'utf8')
+  const intro = html.match(/<header>([\s\S]*?)<\/header>/)[1]
+  const terms = html.match(/<section id="terms"[^>]*>([\s\S]*?)<\/section>/)[1]
+  for (const section of [intro, terms]) {
+    assert.match(section, /사용자 행동을 추적/)
+    assert.doesNotMatch(section, /amplitude/i)
+  }
+  const transfer = html.match(/<section id="transfer"[^>]*>([\s\S]*?)<\/section>/)[1]
+  assert.match(transfer, /미국/)
+  assert.match(transfer, /Amplitude, Inc\./)
+  assert.match(transfer, /privacy@amplitude\.com/)
+})
 
 test('new actions in the approved scope reuse the choice without widening it', async () => {
   const local = memory()

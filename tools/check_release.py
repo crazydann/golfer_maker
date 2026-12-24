@@ -83,7 +83,9 @@ def review_guest_consent(page):
     assert dialog.locator(".cc-wrap").evaluate("el => el.scrollWidth <= el.clientWidth")
     assert "시범 서비스 테스트 참여" in dialog.inner_text()
     intro = dialog.locator("#cc-intro").inner_text()
-    assert "Amplitude" in intro and "가상 서비스" in intro and "실제 이용 행동" in intro
+    assert "사용자 행동을 추적" in intro and "시범 서비스" in intro and "Amplitude" not in intro
+    transfer = dialog.locator(".cc-transfer").inner_text()
+    assert all(item in transfer for item in ("미국", "Amplitude, Inc.", "privacy@amplitude.com"))
     ad_test = dialog.locator('label:has([data-choice="marketing"])').inner_text()
     assert "가상 광고·팝업 반응 테스트" in ad_test
     assert "실제 구매나 마케팅 수신 신청은 없어요" in ad_test

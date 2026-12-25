@@ -74,6 +74,7 @@ def verify(browser, app, day):
         kind, rows = pending[resp.request]
         if resp.status != 200:
             rejected[kind,resp.status] += 1
+            pending.pop(resp.request)
             return
         try:
             obj = resp.json()
@@ -84,20 +85,30 @@ def verify(browser, app, day):
             committed[kind].update(rows)
         except Exception:
             errors.append('incomplete commit receipt')
+        finally:
+            pending.pop(resp.request)
 
     ctx.route(ENDPOINT, lambda route: route.continue_())
     ctx.on('request',request)
     ctx.on('response',receipt)
     page.set_default_timeout(25000)
 
-    def ready():
+    def settle(key, expected):
+        for _ in range(80):
+            if not pending and committed['counters'][key] >= expected and sent['guestCounters'][key] >= expected:
+                return
+            page.wait_for_timeout(250)
+        raise RuntimeError(f'Unconfirmed {key}: outstanding={len(pending)}, errors={len(errors)}, rejected={len(rejected)}')
+
+    def ready(opens):
         page.locator('[data-do=trialShot]' if golf else '#trialQuick').first.wait_for()
         assert not page.locator('#consent-center[open],#signup-guide').count()
         assert not page.evaluate('window.ProductReplay || localStorage.getItem("portfolio.guest.v5")')
         page.wait_for_timeout(8200)
+        settle('event_page_open', opens)
 
     page.goto(base,wait_until='domcontentloaded')
-    ready()
+    ready(1)
     entry = committed['counters'].copy()
     for key in ['event_first_open','event_page_open','event_screen_viewed','event_control_viewed','event_content_viewed']:
         assert entry[key] > 0, key
@@ -112,12 +123,15 @@ def verify(browser, app, day):
     # Controlled lifecycle signal, without killing the CDP listener for its receipt.
     page.evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide'))")
     page.wait_for_timeout(3200)
+    settle('event_page_exited', 1)
     page.reload(wait_until='domcontentloaded')
-    ready()
+    ready(2)
     ctx.close()
     total = committed['counters']
-    if errors or total != sent['counters'] or sent['guestCounters'] != total:
-        raise RuntimeError('Counter stream mismatch or unexpected SDK call')
+    if errors:
+        raise RuntimeError(errors[0])
+    if total != sent['counters'] or sent['guestCounters'] != total:
+        raise RuntimeError('Counter stream mismatch')
     assert total['event_first_open'] == 1 and total['event_page_open'] == 2
     assert total['event_ui_clicked'] == len(steps) and total['event_page_exited'] == 1
     outcome = 'event_shot_played' if golf else 'event_trial_completed'

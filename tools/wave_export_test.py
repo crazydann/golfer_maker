@@ -20,7 +20,11 @@ class ExportTest(unittest.TestCase):
             self.assertEqual(rows, wave.build(app, DAY, totals))
             self.assertEqual(len(rows), 2)
             self.assertEqual(len({row['device_id'] for row in rows}), 1)
-            self.assertNotEqual(rows[0]['insert_id'], wave.build(app, DAY, totals, qa=True)[0]['insert_id'])
+            test_row = wave.build(app, DAY, totals, qa=True)[0]
+            self.assertNotEqual(rows[0]['insert_id'], test_row['insert_id'])
+            self.assertEqual(test_row['event_properties']['traffic_class'],'qa')
+            self.assertEqual(datetime.fromtimestamp(test_row['time']/1000, wave.source.KST),
+                             datetime(2024,10,4,tzinfo=wave.source.KST))
             for row in rows:
                 self.assertEqual(set(row), {'device_id','insert_id','event_type','time','session_id','event_properties'})
                 self.assertEqual(row['event_type'], 'guest_daily_metric')

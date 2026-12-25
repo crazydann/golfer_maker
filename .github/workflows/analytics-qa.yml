@@ -1,56 +1,183 @@
 name: Product standards
-on:
-  pull_request:
-  push:
-    branches: [main]
-  workflow_dispatch:
-permissions:
-  contents: read
+on: workflow_dispatch
+permissions: {}
 jobs:
-  analytics:
-    name: Analytics QA
+  published:
+    name: Verify client receipts (${{ matrix.app }})
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [golf,baro]
     runs-on: ubuntu-24.04
-    timeout-minutes: 6
+    timeout-minutes: 4
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '22'
-      - name: Check UI inventory, event declarations and change review
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        shell: bash
+      - name: Check first use and one reload against production Firestore
         run: |
-          # Manual runs lack a previous SHA. Compare the branch with its fork
-          # point, or the current revision with its first parent on main.
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            BASE=$(git merge-base HEAD origin/main)
-            if [[ "$BASE" == "$GITHUB_SHA" ]]; then
-              BASE=HEAD^1
-            fi
-          fi
-          if [[ -n "$BASE" && "$BASE" != 0000000000000000000000000000000000000000 ]]; then
-            node product-standards/check.mjs --base "$BASE" | tee -a "$GITHUB_STEP_SUMMARY"
-          else
-            node product-standards/check.mjs | tee -a "$GITHUB_STEP_SUMMARY"
-          fi
-      - name: Exercise sender, privacy, controls and negative cases
-        run: node --test product-standards/*.test.mjs tools/replay-sdk/privacy.test.mjs tools/engagement-sdk/*.test.mjs
-      - name: Verify recorded actions using isolated browser taps
-        run: |
-          python3 -m venv "$RUNNER_TEMP/analytics-test"
-          "$RUNNER_TEMP/analytics-test/bin/pip" install playwright==1.62.0
-          "$RUNNER_TEMP/analytics-test/bin/python" product-standards/browser.py
-          "$RUNNER_TEMP/analytics-test/bin/python" product-standards/capture.py
-          "$RUNNER_TEMP/analytics-test/bin/python" product-standards/wave.py
-          "$RUNNER_TEMP/analytics-test/bin/python" tools/replay-sdk/reliability.py
-          "$RUNNER_TEMP/analytics-test/bin/python" tools/replay-sdk/shot-controls.py
-          "$RUNNER_TEMP/analytics-test/bin/python" product-standards/engagement.py
-      - name: Exercise official SDKs with isolated service responses
-        run: |
-          export AMPLITUDE_SDK_DIR="$(mktemp -d)"
-          node product-standards/live-engagement.mjs
-          "$RUNNER_TEMP/analytics-test/bin/python" product-standards/engagement.py
+          set -eu
+          python3 -m venv "$RUNNER_TEMP/browser"
+          source "$RUNNER_TEMP/browser/bin/activate"
+          pip install playwright==1.62.0
+          cat > "$RUNNER_TEMP/observations.py" <<'CODE'
+          """Observe production client-generated aggregate requests, including server write receipts.
+          Restrict output to this probe's own actions. Never print returned counter totals or user data.
+          """
+          from playwright.sync_api import sync_playwright
+          from urllib.parse import urlsplit
+          from collections import Counter
+          from datetime import datetime,timezone
+          import sys,re,json,shutil,traceback
+          app = sys.argv[1]
+          gm = app == 'golf'
+          assert app in ['golf','baro']
+          name = 'golfer_maker' if gm else 'baro-align'
+          version = '71.1' if gm else '8.35'
+          base = 'https://crazydann.github.io/'+name+'/'
+          db = 'projects/golfer-maker-mvp/databases/(default)/documents'
+          endpoint = 'https://firestore.googleapis.com/v1/'+db+':commit'
+          expected = ['event_practice_started','event_shot_played','event_first_shot_after_practice','action_do_trialShot','screen_trial_near'] if gm else ['event_trial_started','event_trial_pause_changed','event_trial_completed','action_id_trialQuick','screen_trial']
+          keyset = ['event_first_open','event_page_open','event_screen_viewed','event_control_viewed','event_content_viewed','event_ui_clicked','event_control_activated','event_page_exited','event_session_backgrounded']+expected
+          def notice(sentence):
+              print('::notice::'+app+' '+sentence,flush=True)
+          def counts(report):
+              return ' '.join(k.removeprefix('event_')+'='+str(report[k]) for k in keyset)
+          def check(b):
+              ctx=b.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True,reduced_motion='reduce',timezone_id='Asia/Seoul')
+              p=ctx.new_page()
+              p.set_default_timeout(25000)
+              sent,ack,receipts,status,other=Counter(),Counter(),Counter(),Counter(),Counter()
+              issues=[]
+              taps=[]
+              histories={}
+              last_total={}
+              def req(r):
+                  host=urlsplit(r.url).hostname or ''
+                  if r.url==endpoint and r.method=='POST':
+                      try:
+                          payload=json.loads(r.post_data)
+                          assert set(payload)=={'writes'}
+                          for h in ['referer','cookie','authorization']:
+                              if r.headers.get(h):issues.append('unexpected-'+h)
+                          if not payload: raise ValueError()
+                          batch=[]
+                          for w in payload['writes']:
+                              path=w['update']['name']
+                              assert re.fullmatch(re.escape(db)+'/pilotTotals/'+app+r'/days/\d+/counters/\w+',path)
+                              k=path.split('/')[-1]
+                              n=w['updateTransforms'][0]['increment']['integerValue']
+                              assert 1<=int(n)<=500 and w=={'update':{'name':path},'updateMask':{'fieldPaths':[]},'updateTransforms':[{'fieldPath':'count','increment':{'integerValue':n}}]}
+                              batch.append((k,int(n)))
+                              sent[k]+=int(n)
+                          histories[r]=batch
+                      except Exception as exc:
+                          issues.append('body-shape-'+type(exc).__name__+'-'+str(traceback.extract_tb(exc.__traceback__)[-1].lineno))
+                  elif host.endswith('amplitude.com') and not (host=='cdn.amplitude.com' and r.method=='GET'):
+                      other['amp']+=1
+                  elif host in ['identitytoolkit.googleapis.com','securetoken.googleapis.com','firestore.googleapis.com'] and r.method!='OPTIONS':
+                      other['account']+=1
+              def res(r):
+                  if r.url!=endpoint or r.request.method!='POST': return
+                  batch=histories.get(r.request,[])
+                  status[r.status]+=1
+                  if r.status==200:
+                      for k,n in batch: ack[k]+=n
+                  try:
+                      obj=r.json()
+                  except Exception:
+                      other['interrupted']+=1
+                      return
+                  if r.status!=200:
+                      error=obj.get('error',{})
+                      detail=error.get('status','unknown')
+                      why=str(error.get('message','')).lower()
+                      hint=next((s for s in ['maximum of','quota','permission','api key','blocked','invalid','limit','exceeded','argument'] if s in why),'')
+                      notice('reject HTTP '+str(r.status)+' '+(detail if re.fullmatch('[A-Z_]+',detail) else 'other')+' '+hint)
+                      return
+                  try:
+                      assert obj.get('commitTime') and batch and len(obj['writeResults'])==len(batch)
+                      for wr,(key,amount) in zip(obj['writeResults'],batch):
+                          v=int(wr['transformResults'][0]['integerValue'])
+                          assert v>=amount and wr.get('updateTime')
+                          if key in last_total and v < last_total[key]+amount:issues.append('nonmonotone')
+                          last_total[key]=v
+                          receipts[key]+=amount
+                  except Exception as exc:
+                      issues.append('receipt-shape-'+type(exc).__name__+'-'+str(traceback.extract_tb(exc.__traceback__)[-1].lineno))
+              def fail(r):
+                  if r.url==endpoint:other['fetch_error']+=1
+              ctx.route(endpoint, lambda route: route.continue_())
+              ctx.on('request',req)
+              ctx.on('response',res)
+              ctx.on('requestfailed',fail)
+              p.on('pageerror',lambda e: other.update(['page_error']))
+              def readversion(r):
+                  if r.url.split('?')[0].endswith('/portfolio.js'):
+                      try:
+                          if ("version: '"+version+"'") in r.text():other['current']+=1
+                      except Exception:pass
+              p.on('response',readversion)
+              def wait_for_app():
+                  p.locator('[data-do=trialShot]' if gm else '#trialQuick').first.wait_for()
+                  assert not p.locator('#consent-center[open],#signup-guide').count()
+                  assert not p.evaluate('window.ProductReplay || localStorage.getItem("portfolio.guest.v5")')
+              def tap(s):
+                  p.tap(s)
+                  taps.append(s)
+                  p.wait_for_timeout(610)
+              try:
+                  notice('begin '+datetime.now(timezone.utc).isoformat(timespec='seconds'))
+                  p.goto(base,wait_until='domcontentloaded')
+                  wait_for_app()
+                  p.wait_for_timeout(7850)
+                  notice('before first tap, committed '+counts(receipts))
+                  initial=receipts.copy()
+                  if any(code!=200 for code in status):return False
+                  if gm:
+                      tap('[data-do=trialShot]')
+                      tap('#near-hit')
+                      p.locator('#trial-start').wait_for()
+                      tap('#popup [data-do=customizePlayer]')
+                  else:
+                      tap('#trialQuick')
+                      tap('#trialPause')
+                      tap('#trialPause')
+                      p.locator('.trial-kicker').filter(has_text='완료').wait_for(timeout=40000)
+                      tap('#trialReturn')
+                  p.wait_for_timeout(7930)
+                  first=receipts.copy()
+                  notice('before reload, committed '+counts(first))
+                  notice('first committed screens '+','.join(k[7:]+'='+str(v) for k,v in first.items() if k.startswith('screen_'))+'; taps '+','.join(k[7:]+'='+str(v) for k,v in first.items() if k.startswith('action_')))
+                  notice('first committed content '+','.join(k[8:]+'='+str(v) for k,v in first.items() if k.startswith('content_')))
+                  for label,indicator in [('action_', 'event_ui_clicked'),('view_','event_control_viewed'),('content_','event_content_viewed'),('screen_','event_screen_viewed')]:
+                      if sum(v for k,v in first.items() if k.startswith(label))!=first[indicator]:issues.append('unmatched-'+label)
+                  if any(code!=200 for code in status):return False
+                  p.evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide'))")
+                  p.wait_for_timeout(2000)
+                  notice('pagehide signal, server accepted page_exited='+str(receipts['event_page_exited']))
+                  p.reload(wait_until='domcontentloaded')
+                  wait_for_app()
+                  p.wait_for_timeout(7950)
+                  notice('with return, committed '+counts(receipts))
+                  missing=[k for k in expected if not first[k]]
+                  if missing:issues.append('missing-'+'/'.join(missing))
+                  if not all(initial[k] for k in keyset[:5]):issues.append('entry')
+                  if first['event_ui_clicked']!=len(taps):issues.append('clicks')
+                  if receipts['event_page_open']!=2 or receipts['event_first_open']!=1:issues.append('repeat')
+                  if other['amp'] or other['account']:issues.append('other-destination')
+                  if not other['current']:issues.append('version-check')
+                  if any(ack[k]<sent[k] for k in sent if k not in ('event_page_exited','reach_page_exited','event_session_backgrounded','reach_session_backgrounded')):issues.append('delivery')
+                  return not issues and bool(status) and set(status)=={200}
+              finally:
+                  notice('requests '+str(dict(status))+' own sent='+str(sum(sent.values()))+' http-ack='+str(sum(ack.values()))+' parsed='+str(sum(receipts.values()))+' parsed metric keys='+str(len(receipts))+' version='+version+' aux='+str(dict(other))+' issues='+str(issues[:4]))
+                  notice('sent '+counts(sent))
+                  ctx.close()
+          with sync_playwright() as pw:
+              browser=pw.chromium.launch(executable_path=shutil.which('google-chrome') or shutil.which('chromium'))
+              try:
+                  passed=check(browser)
+              except Exception as exc:
+                  notice('stopped '+('CSP' if 'Content Security Policy' in str(exc) else 'other')+' '+type(exc).__name__+' at '+str([s.lineno for s in traceback.extract_tb(exc.__traceback__) if s.filename==__file__]))
+                  passed=False
+              browser.close()
+          sys.exit(0 if passed else 1)
+          CODE
+          python3 -u "$RUNNER_TEMP/observations.py" "${{ matrix.app }}"

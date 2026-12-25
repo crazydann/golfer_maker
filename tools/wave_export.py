@@ -68,9 +68,8 @@ def build(app, day, totals, *, qa=False):
         raise ValueError("Expected a calendar date")
     kind = "qa" if qa else "production"
     allowed = source.permitted(app)
-    # Noon is a reporting convention. Neither the arrival nor the last tap
-    # time is disclosed. Even QA uses a whole-day time and non-personal ID.
-    stamp = int(datetime(day.year, day.month, day.day, 12, tzinfo=source.KST).timestamp() * 1000)
+    # Fixed day markers, never a visit timestamp. QA may run before noon.
+    stamp = int(datetime(day.year, day.month, day.day, 0 if qa else 12, tzinfo=source.KST).timestamp() * 1000)
     events = []
     for key, value in sorted(totals.items()):
         if not allowed.fullmatch(key) or type(value) is not int or not 1 <= value <= 2**53 - 1:

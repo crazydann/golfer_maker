@@ -39,11 +39,24 @@ def check(browser):
             assert isinstance(name, str), signal
             if name == "shot_setup_changed":
                 assert details == [None], signal
-            elif name == "opportunity_selected":
+            elif name == "ui_clicked":
+                # On the published origin the guest counter also sees public
+                # clicks. Never accept free text or element attributes.
+                assert len(details) == 1, signal
+                click = details[0]
+                assert set(click) <= {"click_target", "click_method", "action_id"}, signal
+                assert click["click_method"] in {"mouse", "touch", "pen", "keyboard", "other"}, signal
+                assert click["click_target"] in {"button", "summary", "input", "label", "canvas", "select",
+                                                  "link", "media", "disabled", "background", "other"}, signal
+            elif name in {"opportunity_selected", "control_activated"}:
                 assert len(details) == 1, signal
                 control = details[0]
-                assert control["has_dot"] is True and control["control_state"] == "enabled", signal
-                assert control["action_id"].startswith(("do:", "task:", "id:")), signal
+                if name == "opportunity_selected":
+                    assert control["has_dot"] is True and control["control_state"] == "enabled", signal
+                    assert control["action_id"].startswith(("do:", "task:", "id:")), signal
+                else:
+                    assert isinstance(control["has_dot"], bool) and control["control_state"] in {"enabled", "disabled"}, signal
+                    assert control["action_id"].startswith(("do:", "task:", "id:", "data:")) or control["action_id"] == "summary", signal
                 assert set(control) <= {"action_id", "has_dot", "control_state", "surface",
                                         "season_origin", "intro_state"}, signal
             elif name in {"match_hole_played", "match_result_viewed"}:
@@ -68,6 +81,9 @@ def check(browser):
     page.locator("#golfer-name").fill("<bad>")
     tap("[data-do=begin]")
     expect(golfer_created=0)
+    if page.url.startswith("https://crazydann.github.io/"):
+        # An invalid draft can be clicked once without creating a golfer.
+        expect(ui_clicked=1, control_activated=1)
     page.locator("#golfer-name").fill("연습")
     tap("[data-do=older]")
     tap("[data-do=begin]")

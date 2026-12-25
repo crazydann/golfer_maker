@@ -23,9 +23,9 @@ service cloud.firestore {
     }
 
     // Shared daily counters for both apps. No document per person, session
-    // or event. Public increments are best-effort statistics: clients cannot
+    // or event. Public increments are best-effort statistics: regular clients cannot
     // get/list counters, but the transform response can echo a numeric total.
-    match /pilotTotals/{app}/days/{day}/counters/{metric} {
+    match /pilotTotals/{app}/days/{day}/{bucket}/{metric} {
       // BEGIN generated metrics (node tools/pilot-metrics.mjs --write)
       function golfMetric() {
         return metric.matches('^(event|reach)_(activity_previewed|age_over_three|arena_cancelled|arena_declined|arena_invited|arena_matched|arena_refunded|arena_reserved|arena_save_failed|arena_score_sent|arena_settled|arena_stats_hidden|arena_stats_shared)$')
@@ -84,7 +84,11 @@ service cloud.firestore {
           || metric.matches('^(content)_(lounge_options|more|near_controls|near_result|online_filters|online_intro|online_players|online_status|play_styles|play_together|player_builder|player_condition|player_drills|player_equipment|player_look)$')
           || metric.matches('^(content)_(player_preview|player_skills|player_start|player_traits|player_trial|practice|preferences|putt_controls|putt_result|records|relay_intro|retake_controls|review_advice|review_navigation|rival_options|schedule_tabs)$')
           || metric.matches('^(content)_(season_summary|shot_bag|shot_book|shot_controls|shot_result|signup_intro|signup_steps|sound_options|story_cover|story_goals|swing_controls|task_recommendation|task_upcoming|today|tour_adjustment|tour_course)$')
-          || metric.matches('^(content)_(tour_map|tour_options|tour_shot_options|tour_specialties|training_action|training_picker|training_progress|training_rhythm|training_roadmap|trip_options|weekly_focus|weekly_forecast|weekly_plan|weekly_result)$');
+          || metric.matches('^(content)_(tour_map|tour_options|tour_shot_options|tour_specialties|training_action|training_picker|training_progress|training_rhythm|training_roadmap|trip_options|weekly_focus|weekly_forecast|weekly_plan|weekly_result)$')
+          || metric.matches('^(jobtap|jobview)_(caddie_requested|cafe_add|cafe_remove|cafe_retry|cafe_serve|drive_aim|drive_hit|drive_next|drive_nudge|drive_power|drive_review|hole_aim|hole_club|hole_shot|picker_add|picker_remove|picker_start|picker_swap)$')
+          || metric.matches('^(jobtap|jobview)_(picker_undo|putt_hit|putt_length|putt_line|tap_accept|tap_again|tap_back|tap_buy|tap_cancel|tap_category|tap_effects|tap_equip|tap_exit|tap_finish|tap_fit|tap_golf|tap_item|tap_log|tap_preview|tap_purchase)$')
+          || metric.matches('^(jobtap|jobview)_(tap_rates|tap_select|tap_skin|tap_sound|tap_start|tap_store|tap_trial|tap_work|wedge_assist|wedge_polish|wedge_swipe|wedge_tap)$')
+          || metric.matches('^(jobarea)_(fit|golf|item|log|play|result|store|up|work)$');
       }
       function baroMetric() {
         return metric.matches('^(event|reach)_(age_over_three|auth_finished|auth_screen_viewed|auth_started|backup_cancelled|backup_failed|backup_finished|baro_tour_caddie_changed|baro_tour_club_upgraded|baro_tour_entered|baro_tour_map_aimed|baro_tour_outfit_changed)$')
@@ -115,12 +119,23 @@ service cloud.firestore {
 
       function dailyIncrement(previous) {
         let data = request.resource.data;
-        return day == string(int((request.time.toMillis() + 32400000) / 86400000))
+        return bucket in ['counters', 'guestCounters']
+          && day == string(int((request.time.toMillis() + 32400000) / 86400000))
           && data.keys().hasOnly(['count']) && data.count is int
           && data.count > previous && data.count <= previous + 500
           && ((app == 'golf' && golfMetric()) || (app == 'baro' && baroMetric()));
       }
 
+      // One dedicated technical reader, never an app member. Only the
+      // project operator (IAM) can bind/rotate it. No access to other totals.
+      function exportReader() {
+        let today = int((request.time.toMillis() + 32400000) / 86400000);
+        return bucket == 'guestCounters' && app in ['golf','baro']
+          && day.matches('^[0-9]{5}$') && int(day) <= today && int(day) >= today - 5
+          && request.auth != null && request.auth.token.firebase.sign_in_provider == 'anonymous'
+          && get(/databases/$(database)/documents/pilotOperators/wave).data.uid == request.auth.uid;
+      }
+      allow list: if exportReader();
       allow create: if dailyIncrement(0);
       allow update: if dailyIncrement(resource.data.count);
     }

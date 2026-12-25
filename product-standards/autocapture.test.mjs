@@ -424,7 +424,7 @@ test(`${service} · a first-visit notice continues as the participant's session 
   assert.equal(opened.session_id, notice[0].session_id)
   assert.ok(opened.event_id > 5)
   assert.equal(opened.event_properties.visitor_type, 'guest')
-  assert.equal(opened.ip, '$remote')
+  assert.ok(!Object.hasOwn(opened, 'ip'))
   assert.equal(opened.platform, 'Web')
   env.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: false }))
   await settle()

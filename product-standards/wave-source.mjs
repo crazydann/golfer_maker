@@ -87,6 +87,12 @@ export function waveSource() {
         '루틴 상세를 본 세션 중 같은 세션에서 이후 운동을 시작한 비율이다.'],
     }),
   }
+  const guestReport = {
+    service: registry.service,
+    fields: ['service', 'day_kst', 'metric_key', 'metric_group', 'metric_name', 'metric_count', 'traffic_class'],
+    production_filter: { traffic_class: 'production', service: registry.service },
+    dimensions: ['service', 'day_kst', 'metric_key'],
+  }
   return {
     source: 'release_contract_only', service: registry.service, project: registry.project,
     project_id: golf ? 934186 : 934187, app_version: protocol.app_version,
@@ -104,15 +110,23 @@ export function waveSource() {
       autocapture_excluded: registry.automatic.excluded_fields,
       flags: [...(product.flags || [])].sort(),
     },
-    // The emitter runs on the server. Keep daily summaries separate from
-    // browser events, user journeys, session funnels and recorded sessions.
+    // Server totals stay outside browser events, journeys, funnels and Replay.
+    server_live: {
+      ...guestReport,
+      event: 'guest_live_metric',
+      fields: [...guestReport.fields, 'as_of_kst'],
+      measure: 'MAX(metric_count)',
+      interpretation: [
+        '한국 시간 오늘의 비회원 누계다. 항목과 예시는 server_aggregate와 같다. traffic_class=production에서 서비스·day_kst·metric_key별 최댓값을 구한다.',
+        'as_of_kst는 집계 기준 시각(YYYY-MM-DDTHH:MM+09:00)이다. 같은 날 두 시점까지의 최댓값 차이로 증가량을 본다. 실행 지연이나 수신 공백을 0으로 처리하지 않는다.',
+        '당일 누계를 서로 더하거나 guest_daily_metric, 상세 참여 이벤트, 전체 합계와 더하지 않는다. 마감일은 guest_daily_metric으로 확인한다.',
+        '개인별 방문, 행동 시각, 순서, 재방문, 세션이나 전환 경로를 추론하지 않는다. 집계용 기기를 사용자 통계에서 제외한다.',
+      ],
+    },
     server_aggregate: {
+      ...guestReport,
       event: 'guest_daily_metric',
-      service: registry.service,
-      fields: ['service', 'day_kst', 'metric_key', 'metric_group', 'metric_name', 'metric_count', 'traffic_class'],
-      production_filter: { traffic_class: 'production', service: registry.service },
       measure: 'SUM(metric_count)',
-      dimensions: ['service', 'day_kst', 'metric_key'],
       groups: {
         event: '행동 발생 횟수',
         reach: '행동을 한 번 이상 기록한 탭 이용 구간 수',

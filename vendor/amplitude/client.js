@@ -14,11 +14,10 @@ const ProductUsage = (() => {
   const count = v => Number.isSafeInteger(v) && v >= 0
   const experimentKey = v => typeof v === 'string' && /^[a-zA-Z0-9_.:-]{1,128}$/.test(v)
   const uuid4 = v => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(v)
-  // Third notice: consented events describe the browser and ask Amplitude to
-  // derive an approximate location from the request IP. Never the notice.
+  // Do not request location lookup. An IP field fails the envelope allowlist.
   const userAgent = v => typeof v === 'string' && v.length <= 512 && /^[\x20-\x7e]+$/.test(v)
   const languageTag = v => typeof v === 'string' && /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8}){0,3}$/.test(v)
-  const validDevice = (platform, ip, agent, language) => platform === 'Web' && ip === '$remote' &&
+  const validDevice = (platform, agent, language) => platform === 'Web' &&
     (agent === undefined || userAgent(agent)) && (language === undefined || languageTag(language))
   const guideKey = v => typeof v === 'string' && /^[a-z0-9][a-z0-9_-]{0,79}$/.test(v)
   const prefix = '[Guides-Surveys] '
@@ -341,7 +340,7 @@ const ProductUsage = (() => {
     }
     function deviceFields() {
       const nav = env.navigator || {}
-      const out = { platform: 'Web', ip: '$remote' }
+      const out = { platform: 'Web' }
       if (userAgent(nav.userAgent)) out.user_agent = nav.userAgent
       if (languageTag(nav.language)) out.language = nav.language
       return out
@@ -1224,9 +1223,9 @@ const ProductUsage = (() => {
     // replay data have been added. Fail closed on an unreviewed field or type.
     function approved(entry, s, native) {
       const { event_type: name, event_properties: props, user_id, device_id, session_id, time,
-        insert_id, event_id, app_version, platform, ip, user_agent, language, ...unknown } = entry
+        insert_id, event_id, app_version, platform, user_agent, language, ...unknown } = entry
       if (!count(event_id) || event_id < 1 || event_id !== s.sequence || Object.keys(unknown).length || !uuid(insert_id) || !uuid(device_id) || device_id !== s.device ||
-          !validDevice(platform, ip, user_agent, language) ||
+          !validDevice(platform, user_agent, language) ||
           !count(session_id) || session_id !== s.id || !count(time) || time < session_id ||
           (s.uid === guest ? user_id !== undefined : !s.email || user_id !== s.email) ||
           (app_version !== undefined && (typeof app_version !== 'string' || !/^v?\d{1,6}(?:\.\d{1,6}){0,3}$/.test(app_version)))) return false
@@ -1384,18 +1383,26 @@ const ProductUsage = (() => {
       }
       try { env.localStorage.removeItem(retryKey) } catch {}
     }
+    // Prior releases queued the lookup directive. Retain the original event
+    // and insert_id, but never send or requeue the directive. Other IP values
+    // remain unknown fields and are rejected by storedRow.
+    function restoreRow(row) {
+      if (row?.ip !== '$remote') return row
+      const { ip, ...clean } = row
+      return clean
+    }
     function storedRow(row, now, s) {
       if (!row || typeof row !== 'object' || Array.isArray(row)) return false
       const { event_type: name, event_properties: props, device_id, session_id, time, insert_id, event_id,
-        app_version, library, platform, ip, user_agent, language, ...unknown } = row
+        app_version, library, platform, user_agent, language, ...unknown } = row
       // Experiment, guide and survey SDK signals ($exposure among them) are never kept.
       return !Object.keys(unknown).length && typeof name === 'string' && name.length >= 1 && name.length <= 128 &&
         !/^\$|^\[Guides-Surveys\] /.test(name) && uuid(device_id) && count(session_id) && count(time) &&
         time >= session_id && time <= now && now - time < retryAge && uuid(insert_id) && count(event_id) && event_id >= 1 &&
         (app_version === undefined || (typeof app_version === 'string' && app_version.length <= 32)) &&
         (library === undefined || /^amplitude-ts\/\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(library)) &&
-        validDevice(platform, ip, user_agent, language) && !!props && typeof props === 'object' &&
-        !Array.isArray(props) && props.service === service &&
+        validDevice(platform, user_agent, language) && !!props && typeof props === 'object' &&
+        !Array.isArray(props) && !Object.hasOwn(props, 'ip') && props.service === service &&
         props.visitor_type === (s.uid === guest ? 'guest' : 'member') &&
         props.identity_scope === props.visitor_type + (s.link ? '_linked' : '_app') &&
         (s.uid !== guest || device_id === s.device)
@@ -1406,7 +1413,7 @@ const ProductUsage = (() => {
         if (retryOwner(s) !== scope) return
         const now = Date.now()
         const saved = JSON.parse(env.localStorage.getItem(retryKey) || 'null')
-        const kept = saved?.owner === owner && Array.isArray(saved.rows) ? saved.rows.filter(row => storedRow(row, now, s)) : []
+        const kept = saved?.owner === owner && Array.isArray(saved.rows) ? saved.rows.map(restoreRow).filter(row => storedRow(row, now, s)) : []
         for (const row of rows) {
           const { user_id, ...rest } = row
           if (storedRow(rest, now, s)) kept.push(rest)
@@ -1432,7 +1439,7 @@ const ProductUsage = (() => {
         if (saved?.owner !== owner || !Array.isArray(saved.rows)) return
       } catch { return }
       const now = Date.now()
-      const rows = saved.rows.slice(-retryLimit).filter(row => storedRow(row, now, s))
+      const rows = saved.rows.slice(-retryLimit).map(restoreRow).filter(row => storedRow(row, now, s))
         .map(row => s.uid === guest ? row : { ...row, user_id: s.email })
       for (let i = 0; i < rows.length; i += batchLimit) void post(s, rows.slice(i, i + batchLimit))
     }
@@ -1562,9 +1569,9 @@ const ProductUsage = (() => {
     // rebuilt by standardFields or the exposure check, field for field.
     function approvedExtra(entry, s, expected) {
       const { event_type: name, event_properties: props, user_id, device_id, session_id, time,
-        insert_id, event_id, app_version, library, platform, ip, user_agent, language, ...unknown } = entry
+        insert_id, event_id, app_version, library, platform, user_agent, language, ...unknown } = entry
       if (!count(event_id) || event_id < 1 || event_id !== s.sequence || Object.keys(unknown).length || !uuid(insert_id) ||
-          !validDevice(platform, ip, user_agent, language) ||
+          !validDevice(platform, user_agent, language) ||
           !uuid(device_id) || device_id !== s.device || !count(session_id) || session_id !== s.id || !count(time) ||
           time < session_id || (s.uid === guest ? user_id !== undefined : !s.email || user_id !== s.email) ||
           app_version !== product.version || (library !== undefined && !/^amplitude-ts\/\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(library)) ||
@@ -1860,11 +1867,11 @@ const ProductUsage = (() => {
     // confirmed identity, in their original order and time.
     function approvedHeld(entry, s, n) {
       const { event_type: name, event_properties: props, user_id, device_id, session_id, time, insert_id, event_id,
-        app_version, platform, ip, user_agent, language, ...unknown } = entry
+        app_version, platform, user_agent, language, ...unknown } = entry
       if (Object.keys(unknown).length || device_id !== s.device || device_id !== n.device || session_id !== s.id ||
           session_id !== n.id || !count(event_id) || event_id < 1 || event_id > s.sequence || !count(time) ||
           time < session_id || time > Date.now() || !uuid(insert_id) || app_version !== product.version ||
-          !validDevice(platform, ip, user_agent, language) ||
+          !validDevice(platform, user_agent, language) ||
           (s.uid === guest ? user_id !== undefined : !s.email || user_id !== s.email)) return false
       const { service: productName, schema_version, display_mode, screen_id, entry_type, visitor_type,
         identity_scope, ...fields } = props

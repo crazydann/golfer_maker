@@ -62,7 +62,7 @@ def login(refresh):
     return result["id_token"]
 
 
-def build(app, day, totals, *, qa=False):
+def build(app, day, totals, *, qa=False, as_of=None):
     service, _ = PROJECTS[app]
     if type(day) is not date:
         raise ValueError("Expected a calendar date")
@@ -70,6 +70,13 @@ def build(app, day, totals, *, qa=False):
     allowed = source.permitted(app)
     # Fixed day markers, never a visit timestamp. QA may run before noon.
     stamp = int(datetime(day.year, day.month, day.day, 0 if qa else 12, tzinfo=source.KST).timestamp() * 1000)
+    if as_of is not None:
+        if type(as_of) is not datetime or as_of.utcoffset() is None:
+            raise ValueError("Expected an aware snapshot time")
+        as_of = as_of.astimezone(source.KST)
+        if as_of.date() != day or as_of.minute % 5 or as_of.second or as_of.microsecond:
+            raise ValueError("Expected a five-minute KST boundary for this day")
+        stamp = int(as_of.timestamp() * 1000)
     events = []
     for key, value in sorted(totals.items()):
         if not allowed.fullmatch(key) or type(value) is not int or not 1 <= value <= 2**53 - 1:
@@ -85,11 +92,18 @@ def build(app, day, totals, *, qa=False):
                 "metric_count": value,
             },
         })
+        if as_of is not None:
+            # Guest counters only increase. Changes get a new ID, retries and
+            # overlapping windows reuse the same ID. Daily totals stay separate.
+            event = events[-1]
+            event["event_type"] = "guest_live_metric"
+            event["insert_id"] = f"live-v1-{app}-{kind}-{day.isoformat()}-{key}-{value}"
+            event["event_properties"]["as_of_kst"] = as_of.isoformat(timespec="minutes")
     return events
 
 
-def deliver(app, day, totals, *, qa=False):
-    events = build(app, day, totals, qa=qa)
+def deliver(app, day, totals, *, qa=False, as_of=None):
+    events = build(app, day, totals, qa=qa, as_of=as_of)
     _, key = PROJECTS[app]
     ack = 0
     for start in range(0, len(events), BATCH):

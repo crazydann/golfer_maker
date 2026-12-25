@@ -104,7 +104,9 @@
   <section id="wave">
     <small>AMPLITUDE WAVE · 운영자 설정</small>
     <h2>두 앱의 비회원 합계 연결</h2>
-    <p>한국 시간으로 하루를 마감하고 다음 날 오전 1시 23분에 전송을 예약합니다. 별도 분석에 참여하지 않은 방문자도 기본 집계가 켜져 있으면 포함됩니다. 개인별 이동 경로나 계정 정보는 보내지 않습니다.</p>
+    <p>기본 집계가 켜져 있으면 첫 방문부터 공개 화면의 노출과 조작을 합산합니다. 개인별 이동 경로나 계정 정보는 보내지 않습니다. 두 앱의 당일 누계를 약 5분 간격으로 확인하고, 다음 날 오전 1시 23분에 전날 합계를 따로 전송하도록 예약합니다. 모두 한국 시간 기준입니다.</p>
+    <p><b>이미 연결했다면 다시 설정할 필요가 없습니다.</b> <a target="_blank" rel="noreferrer" href="https://github.com/crazydann/golfer_maker/actions/workflows/guest-live.yml">오늘의 누계 확인</a>에서 Run workflow → main을 선택해 직접 갱신할 수 있습니다. 예약 지연이나 읽기 한도 보호로 갱신이 늦어질 수 있습니다.</p>
+    <h3>처음 연결할 때</h3>
     <ol>
       <li>위 <a href="#rules">통합 규칙</a>을 백업과 비교한 뒤 게시하세요. 두 앱이 쓰는 <code>guestCounters</code>와 전용 읽기 권한이 추가됩니다.</li>
       <li><a target="_blank" rel="noreferrer" href="https://shell.cloud.google.com/cloudshell/editor?project=golfer-maker-mvp&amp;cloudshell_git_repo=https://github.com/crazydann/golfer_maker.git&amp;cloudshell_git_branch=main&amp;cloudshell_open_in_editor=tools/activate_wave.py">Google Cloud Shell</a>에서 최신 저장소를 열고 아래 명령을 실행하세요. 운영자 로그인과 Firebase 익명 인증이 필요합니다. 설정 명령은 집계 전용 계정 한 개를 만들고 이 계정에만 최근 비회원 합계 목록의 읽기를 허용합니다.</li>
@@ -113,7 +115,8 @@
     <p>개인용 터미널에서 <code>SHOW</code>를 입력하세요. 표시되는 값을 <a target="_blank" rel="noreferrer" href="https://github.com/crazydann/golfer_maker/settings/secrets/actions/new">GitHub Actions의 새 시크릿</a>에 <code>WAVE_READER_TOKEN</code>이라는 이름으로 저장하고 터미널에 <code>SAVED</code>를 입력하세요. 이 값을 채팅에 보내거나 화면을 공유하지 마세요.</p>
     <p>GitHub CLI에 로그인한 상태라면 <code>--manual</code>을 빼고 실행해 시크릿을 직접 저장할 수 있습니다. <a target="_blank" rel="noreferrer" href="https://github.com/crazydann/golfer_maker/actions/workflows/guest-wave.yml">자동 전송 확인</a>에서 Run workflow → check를 실행하면 전송 없이 권한을 검사합니다.</p>
     <details><summary>분석과 복구 방법</summary>
-      <p>Wave에서 <code>guest_daily_metric</code>의 <code>traffic_class=production</code>만 골라 <code>day_kst</code>와 <code>metric_key</code>별로 <code>metric_count</code>를 합산하세요. 회원 포함 전체 집계와 중복됩니다. QA 전송에는 <code>traffic_class=qa</code>가 붙습니다.</p>
+      <p>Wave에서 <code>traffic_class=production</code>만 골라 <code>service</code>, <code>day_kst</code>, <code>metric_key</code>별로 보세요. 오늘은 <code>guest_live_metric</code>의 <code>MAX(metric_count)</code>와 집계 시각 <code>as_of_kst</code>를 확인하세요. 마감일은 <code>guest_daily_metric</code>의 <code>SUM(metric_count)</code>를 사용하세요. 두 수치나 회원 포함 전체 합계를 서로 더하면 중복됩니다.</p>
+      <p>자동 전송의 Run workflow → qa는 두 앱의 시험 방문으로 누계와 일별 전송을 모두 검사합니다. 검증 행에는 <code>traffic_class=qa</code>가 붙습니다.</p>
       <p>규칙을 게시한 날부터 쌓인 비회원 수치는 export 모드로 최근 마감일 5일분까지 재전송할 수 있습니다. <a href="https://github.com/crazydann/golfer_maker/blob/main/docs/guest-wave.md" target="_blank" rel="noreferrer">검증 및 권한 관리 안내</a></p>
     </details>
   </section>

@@ -346,10 +346,10 @@ class Receiver:
                     continue
                 name = event["event_type"]
                 sdk = {"library"} if name in STANDARD and "library" in event else set()
-                # v66: device, browser and language from the browser, location from the IP.
+                # Reject IPs and requests to infer location, including retries and held rows.
                 assert set(event) - {"user_agent", "language"} == \
-                    (fields if self.guest else fields | {"user_id"}) | sdk | {"platform", "ip"}
-                assert event["platform"] == "Web" and event["ip"] == "$remote"
+                    (fields if self.guest else fields | {"user_id"}) | sdk | {"platform"}
+                assert event["platform"] == "Web" and "ip" not in event["event_properties"]
                 assert event.get("user_agent", "Mozilla/5.0").startswith("Mozilla/5.0") and len(event.get("user_agent", "")) <= 512
                 assert re.fullmatch(r"[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8}){0,3}", event.get("language", "en"))
                 if event["event_properties"].get("screen_id") == "pilot_notice":
@@ -565,10 +565,10 @@ class ConsentForm:
         assert self.step("age").is_visible() and self.step("overseas").is_visible()
         text = self.dialog.inner_text()
         assert all(item in text for item in ["시범 서비스", "미국", "Amplitude", "14세", "1년", "30일", "가상 광고", "팝업"])
-        # Third notice: public button text, device, browser, language and IP location; never typed text.
-        assert all(item in text for item in ["공개 버튼의 글자", "직접 입력한 글은 보내지 않아요", "접속 IP"])
+        # Third notice: public button text, device, browser, language and network disclosure; never typed text.
+        assert all(item in text for item in ["공개 버튼의 글자", "직접 입력한 글은 보내지 않아요", "분석 이벤트에 접속 IP는 넣지 않아요"])
         details = self.dialog.locator(".cc-transfer details").text_content()
-        assert all(item in details for item in ["기기 종류·운영체제·브라우저·언어", "IP를 함께 보관", "최대 7일"])
+        assert all(item in details for item in ["기기 종류·운영체제·브라우저·언어", "통신 과정에서 수신 서버가 접속 IP", "최대 7일"])
         # A guest's consent lasts up to 30 days in this browser. A member's follows the account.
         assert ("최대 30일" in details) == ("로그인 이메일" not in text)
         anonymous, deferred = self.step("anonymous"), self.step("deferred")

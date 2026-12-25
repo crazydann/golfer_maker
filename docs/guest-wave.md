@@ -1,6 +1,19 @@
-# 두 서비스의 비회원 일별 합계를 Wave에서 분석하기
+# 두 서비스의 비회원 행동과 노출을 Wave에서 확인하기
 
-골퍼 메이커 v71.2와 바로얼라인 v8.36이 비회원으로 이용하는 동안의 공개 행동과 노출 횟수를 기존 전체 집계와 분리한다. 배포 전에 회원과 섞여 있던 과거 수치는 비회원 수치로 복원할 수 없다. 분석에 동의한 비회원의 기존 상세 기록은 일부 겹치므로 합산하지 않는다.
+골퍼 메이커 v71.3과 바로얼라인 v8.37의 비회원 통계는 첫 실행부터 공개 화면에서 발생한 횟수를 보여 준다. 비회원 기본 집계에는 개인별 분석 SDK를 사용하지 않는다. **이미 일별 전송을 연결했다면 규칙을 다시 게시하거나 자격을 새로 만들 필요가 없다.** 두 앱 모두 골퍼 메이커 저장소의 작업으로 전송한다.
+
+|보고 싶은 기간|Amplitude 이벤트와 집계 방법|GitHub Actions|
+|---|---|---|
+|오늘 한국 시간 자정부터 최근 집계 시점까지|`guest_live_metric`의 `MAX(metric_count)`와 최근 `as_of_kst`|[당일 누계](https://github.com/crazydann/golfer_maker/actions/workflows/guest-live.yml)에서 약 5분마다 확인한다. 직접 갱신할 때만 Run workflow → main을 실행한다.|
+|마감한 한국 날짜|`guest_daily_metric`의 `SUM(metric_count)`|[일별 전송](https://github.com/crazydann/golfer_maker/actions/workflows/guest-wave.yml)은 매일 한국 시간 01시 23분에 전날 자료를 처리하도록 예약한다.|
+
+두 경우 모두 `traffic_class=production`만 남기고 `service`, `day_kst`, `metric_key`별로 계산한다. 오늘의 누계가 4회, 7회로 들어오면 오늘은 7회이고 두 시점 사이 증가량은 3회다. 같은 날 시점별 누계를 합산하거나 마감치에 더하지 않는다. 전체 사용자 통계와 상세 분석에 참여한 비회원의 이벤트도 일부 겹친다. 골퍼 메이커 v71.2와 바로얼라인 v8.36에서 분리하기 전 회원과 섞인 수치는 비회원 수치로 복원할 수 없다.
+
+## 갱신 주기와 비용 확인
+
+- `guest-live.yml`은 각 앱의 공개 안내문을 확인한 뒤 한국 시간 5분 단위로 끊은 시점의 비회원 지표 수와 합계를 먼저 읽는다. 변경이 없으면 전체 읽기를 줄이고 지표 종류가 많아지면 앱별로 갱신 간격을 늘린다. 주기적으로 전체 누계를 대조한다. 전송이 한 번 늦어져도 다음 누계에는 이미 저장된 증가분이 포함된다. 자정 직전까지의 최종 수치는 일별 자료를 사용한다.
+- `as_of_kst`는 집계 기준 시각(`YYYY-MM-DDTHH:MM+09:00`)이다. 이용자가 행동한 시각이나 수신 시각을 뜻하지 않는다. 같은 횟수를 다시 전송해도 같은 `insert_id`를 쓰므로 변동이 없는 지표에는 이전 시각이 남을 수 있다. GitHub 예약 실행 지연과 누락, 공개 저장소 장기 미사용에 따른 중지, 인증 만료, Firestore 할당량과 Amplitude 수신 지연도 확인한다. 공백을 0으로 채우지 않는다.
+- 당일 작업은 공개 원본 저장소의 main에서만 [GitHub 표준 Ubuntu 24.04 실행기](https://docs.github.com/en/billing/concepts/product-billing/github-actions)를 사용한다. 공개 저장소의 표준 실행 시간은 무료다. 별도 유료 실행기나 결과 파일 저장을 사용하지 않는다. [Firestore 무료 할당량](https://firebase.google.com/docs/firestore/quotas)은 두 앱과 온라인 기능이 함께 쓴다. Spark 요금제와 실제 사용량을 확인하고, 한도에 근접하면 당일 작업부터 중지한다. 수동 갱신도 읽기 횟수에 포함된다.
 
 ## 운영자가 한 번 연결할 때
 
@@ -8,20 +21,28 @@
 2. 기존 프로젝트의 익명 인증이 켜져 있는지 확인한다. [Cloud Shell](https://shell.cloud.google.com/cloudshell/editor?project=golfer-maker-mvp&cloudshell_git_repo=https://github.com/crazydann/golfer_maker.git&cloudshell_git_branch=main&cloudshell_open_in_editor=tools/activate_wave.py)에서 최신 저장소를 열고 프로젝트가 다르면 `gcloud config set project golfer-maker-mvp`를 실행한다.
 3. GitHub CLI가 저장소에 로그인된 상태라면 `python3 tools/activate_wave.py --activate`를 쓴다. GitHub CLI가 없다면 개인용 터미널에서 `python3 tools/activate_wave.py --activate --manual`을 실행한다. 이 명령은 조회 전용 익명 기술 계정 한 개와 운영자 전용 연결 문서 한 개를 만든다. 새 계정으로 비회원 합계 목록만 허용되고 일반 합계는 거부되는지 확인한다.
 4. 수동 방식에서는 터미널에 `SHOW`를 입력한다. 표시되는 전용 자격 한 줄을 [저장소의 Actions 시크릿](https://github.com/crazydann/golfer_maker/settings/secrets/actions/new)에 `WAVE_READER_TOKEN`으로 저장한 뒤 터미널에 `SAVED`를 입력한다. 채팅, 로그, 저장소, 화면 공유에 노출하지 않는다. 운영자 Google 토큰이나 서비스 계정 키는 GitHub에 올리지 않는다.
-5. [자동 전송](https://github.com/crazydann/golfer_maker/actions/workflows/guest-wave.yml)의 Run workflow에서 main과 check를 선택해 전송 없이 읽기 권한을 확인한다. 수동 export에서 마감일 수를 1~5로 지정할 수 있다. 스케줄은 한국 시간 매일 01시 23분에 직전 날짜를 처리한다. 실행 지연·누락, 공개 저장소의 장기 미사용에 의한 예약 중단, 인증 만료와 할당량을 살핀다. 규칙만 게시하고 전송을 연결하지 않은 동안에는 Firebase에만 비회원 합계가 쌓인다.
+5. [일별 전송](https://github.com/crazydann/golfer_maker/actions/workflows/guest-wave.yml)의 Run workflow에서 main과 check를 선택해 전송 없이 읽기 권한을 확인한다. 수동 export에서 마감일 수를 1~5로 지정할 수 있다. 규칙만 게시하고 전송을 연결하지 않은 동안에는 Firebase에만 비회원 합계가 쌓인다.
 
-`python3 tools/activate_wave.py --status`는 연결 문서만 확인한다. 자동 익명 계정 정리가 켜져 있거나 자격이 노출되면 `--activate --rotate`로 연결을 교체한다. 수동 방식은 `--manual`을 추가한다. 해제할 때는 예약을 중단하고 `--revoke`를 실행한 뒤 전용 GitHub 시크릿도 지운다. 해제한 기술 계정은 합계를 열람할 수 없다. 기술 계정은 이용자 행동 기록에 쓰지 않는다.
+`python3 tools/activate_wave.py --status`는 연결 문서만 확인한다. 자동 익명 계정 정리가 켜져 있거나 자격이 노출되면 `--activate --rotate`로 연결을 교체한다. 수동 방식은 `--manual`을 추가한다. 해제할 때는 당일과 일별 예약을 모두 중단하고 `--revoke`를 실행한 뒤 전용 GitHub 시크릿도 지운다. 해제한 기술 계정은 합계를 열람할 수 없다. 기술 계정은 이용자 행동 기록에 쓰지 않는다.
 
 ## 데이터와 복구
 
 - 앱 → Firestore에 앱, 한국 날짜, 등록된 키와 숫자 증가량만 기록한다. `guestCounters`가 비회원 전용이고 `counters`는 전체다. 화면·버튼·영역이 보이거나 실제 조작으로 확인된 경우에 노출로 센다. 민감한 입력, 로그인 정보, 스크롤 좌표와 동영상은 제외한다. 첫 실행은 브라우저 저장 공간별 표식이다. 설정에서 중지했거나 거절한 경우, GPC, 브라우저 강제 종료, 할당량과 통신 차단에 따른 누락이 가능하다. 비회원의 쓰기 횟수는 기존 집계만 있을 때의 최대 두 배 수준이다.
-- 전용 읽기 권한은 두 서비스의 당일과 직전 5일 비회원 합계 목록만 대상으로 한다. 서버 작업은 마감일만 전송한다. 현지 날짜와 키별 1행으로 묶고 시각은 한국 정오로 고정한다. Amplitude HTTP V2에 필요한 기술용 device_id는 앱별 하나로 고정한다. session_id는 -1이다. 운영자 계정이나 이용자 식별자, 이용자 IP, 이메일, 방문 주소, 사용자 에이전트, 인증값은 포함하지 않는다. 수집 서버에는 전송 서버의 연결 정보가 보일 수 있다.
-- 한 묶음마다 HTTP 200, code 200, events_ingested와 행 수가 일치해야 통과한다. 앱·날짜·지표·검증 구분으로 insert_id를 고정하고, 7일 중복 제거 기간 내 직전 5일만 재시도한다. 마감 후 수동으로 수치를 변경한 경우에는 재전송으로 덮어쓰지 못한다. 공개 작업 로그에는 운영 원자료를 출력하지 않는다.
-- Run workflow에서 qa는 두 공개 앱에 시험 방문을 한 번씩 만든다. 실제 Firestore 승인 증가량만 따로 검증용으로 전송한다. 시험 방문 자체도 공개 앱 집계에 포함된다. 비회원 규칙이 거부되면 시험 중인 비회원 브라우저에서 관찰한 기존 전체 경로의 승인 증가량으로만 QA 전송을 검증하며 작업은 미통과로 표시한다. 다른 사람의 합계를 읽거나 과거 합계를 추정하지 않는다.
+- 전용 읽기 권한은 두 서비스의 당일과 직전 5일 비회원 합계 목록만 대상으로 한다. 당일은 앱과 지표별 누계를 보낸다. 일별 작업은 마감일과 지표별 1행으로 묶고 시각은 한국 정오로 고정한다. Amplitude HTTP V2에 필요한 기술용 device_id는 앱별 하나로 고정한다. session_id는 -1이다. 운영자 계정이나 이용자 식별자, 이용자 IP, 이메일, 방문 주소, 사용자 에이전트, 인증값은 포함하지 않는다. 수집 서버에는 전송 서버의 연결 정보가 보일 수 있다.
+- 한 묶음마다 HTTP 200, code 200, events_ingested와 행 수가 일치해야 통과한다. 일별 전송은 앱·날짜·지표·검증 구분으로 insert_id를 고정하고, 7일 중복 제거 기간 내 직전 5일만 재시도한다. 당일 전송은 누적 횟수까지 구분한다. 마감 후 수동으로 수치를 변경한 경우에는 재전송으로 덮어쓰지 못한다. 공개 작업 로그에는 운영 원자료를 출력하지 않는다.
+- 일별 전송의 Run workflow → qa는 두 공개 앱에 시험 방문을 한 번씩 만든다. 실제 Firestore 승인 증가량만 두 이벤트로 구분해 `traffic_class=qa`로 전송한다. 두 프로젝트에서 두 이벤트의 수신을 각각 확인한다. 시험 방문 자체도 공개 앱 집계에 포함된다. 비회원 규칙이 거부되면 시험 중인 비회원 브라우저에서 관찰한 기존 전체 경로의 승인 증가량으로만 QA 전송을 검증하며 작업은 미통과로 표시한다. 다른 사람의 합계를 읽거나 과거 합계를 추정하지 않는다.
 - 전체 권한이 필요한 운영자용 `tools/pilot_totals.py`와 자동 작업의 메트릭 허용 목록이 일치한다. 앱에 항목을 추가하면 두 저장소를 나란히 두고 `node tools/pilot-metrics.mjs --write`를 실행하고 규칙을 먼저 게시한다. 집계 자동화에는 앱 사용자의 회원권이나 서버 관리 권한이 필요 없다.
+
+## 전송과 조회를 구분해서 확인하기
+
+1. 당일 작업 로그의 `guest check complete`는 확인을 마쳤다는 뜻이다. 전송한 경우에만 해당 앱에 `Amplitude HTTP 200`과 `events_ingested matched all batches`가 함께 표시된다.
+2. 골퍼 메이커 프로젝트 934186과 바로얼라인 프로젝트 934187에서 이벤트 이름, 앱 이름, 한국 날짜, 검증 구분과 지표를 대조한다. `traffic_class=qa`와 실제 누계 `production`을 분리한다. 시험 방문 자체는 공개 집계에도 포함된다.
+3. Wave에서 같은 필터와 집계식으로 찾는다. HTTP 수신 성공만으로 Wave의 접근 권한이나 조회 결과를 확정하지 않는다.
 
 ## Wave에 요청할 내용
 
+> 프로젝트 934186(golfer-maker), 934187(baro-align)에서 한국 시간 오늘의 guest_live_metric 중 traffic_class=production만 선택해 주세요. service, day_kst, metric_key별로 MAX(metric_count)와 최근 as_of_kst를 보여 주세요. 첫 실행, 화면 진입, 버튼·콘텐츠 노출, 조작과 기능별 결과를 나눠 주세요. 두 기준 시점 사이의 증가는 각 시점까지의 누계 최댓값 차이로 구하고, 한쪽이라도 확인할 수 없으면 미확인으로 표시해 주세요. 마감치와 상세 이벤트는 제외해 주세요.
+
 > 프로젝트 934186, 934187 각각에서 guest_daily_metric을 선택하고 traffic_class=production인 행만 사용해 주세요. service, day_kst, metric_key로 묶어 SUM(metric_count)를 구하세요. 처음 열기, 화면 진입, 버튼·콘텐츠 노출, 조작, 결과 및 오류를 구분해 최근 마감한 7일과 그 전 7일을 비교하세요. 골퍼 메이커는 reach_first_shot_after_practice / reach_practice_started, 바로얼라인은 reach_trial_to_workout / reach_trial_completed를 각 키의 합계 비율로 구하고 표본·빈 날짜를 표시하세요. 한 사람의 행동 순서, 고유 인원, 재방문율은 추정하지 마세요. 개인별 리플레이와 결합하지 마세요.
 
-운영 차트에서는 `traffic_class=qa`를 제외한다. 시험 수신은 이 조건을 반대로 적용한다. 사용자 수와 세션을 보는 기존 차트에서는 `guest_daily_metric`과 `reporting-only-golfer-maker`, `reporting-only-baro-align` 기술용 기기를 제외한다. Amplitude Data에서 집계 이벤트를 비활성 행동으로 지정하고 기술 기기가 신규 이용자 지표에 포함되는지도 확인한다. 이벤트 행 수로 횟수를 계산하지 않는다. 프로젝트의 이벤트 차단, 수신 지연, Wave의 권한 때문에 수집 API 응답과 화면 조회는 별도 검사한다. Portfolio에 별도로 쓰지 않는다.
+운영 차트에서는 `traffic_class=qa`를 제외한다. 시험 수신은 이 조건을 반대로 적용한다. 사용자 수와 세션을 보는 기존 차트에서는 `guest_live_metric`, `guest_daily_metric`과 `reporting-only-golfer-maker`, `reporting-only-baro-align` 기술용 기기를 제외한다. Amplitude Data에서 집계 이벤트를 비활성 행동으로 지정하고 기술 기기가 신규 이용자 지표에 포함되는지도 확인한다. 이벤트 행 수로 횟수를 계산하지 않는다. 프로젝트의 이벤트 차단, 수신 지연, Wave의 권한 때문에 수집 API 응답과 화면 조회는 별도 검사한다. Portfolio에 별도로 쓰지 않는다.

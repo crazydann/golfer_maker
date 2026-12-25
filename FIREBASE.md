@@ -194,3 +194,7 @@ Pages QA에서 Firestore 규칙과 Firebase JS SDK는 데모 프로젝트에서 
 ## 비회원 합계와 Wave
 
 v71.2, 바로얼라인 v8.36부터 기존 일별 전체 합계를 유지하면서 비회원으로 사용한 시점의 증가분을 `pilotTotals/{app}/days/{day}/guestCounters/{metric}`에도 집계한다. 두 경로를 더하면 중복된다. 이 경로는 새 규칙을 게시한 후 작동한다. 설정과 검증은 [Wave 전송 안내](docs/guest-wave.md)를 따른다. `pilotOperators/wave`는 운영자만 관리하고 앱에서는 접근하지 않는다.
+
+골퍼 메이커 v71.3과 바로얼라인 v8.37부터 `guest-live.yml`이 두 앱의 당일 누계를 읽는다. 이미 비회원 일별 전송을 연결했다면 같은 규칙과 `WAVE_READER_TOKEN`을 사용한다. 앱에서 누계 전송을 위해 쓰기나 인증을 추가할 필요가 없다. 약 5분마다 갱신을 시도하되 지표 종류가 많아지면 읽기 간격을 늘린다. `guest-wave.yml`은 전날 마감치를 계속 전송한다.
+
+Firestore의 무료 할당량은 두 앱의 온라인 기능과 집계가 함께 쓴다. [사용량](https://console.firebase.google.com/project/golfer-maker-mvp/firestore/usage)에서 읽기·쓰기와 저장량을 함께 확인한다. Spark 한도에 가까워지면 먼저 당일 누계 예약을 중지하고 수동 갱신을 반복하지 않는다. 무료 한도를 넘으면 동작이 중단될 수 있다. 이미 누락된 브라우저 쓰기는 서버 재전송으로 복원할 수 없다.

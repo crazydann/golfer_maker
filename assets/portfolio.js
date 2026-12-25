@@ -79,7 +79,7 @@ const GolfPortfolio = (() => {
     typeof GolfViews !== 'undefined' ? GolfViews : null
   const replayStates = ['ready', 'starting', 'restricted', 'unavailable', 'off']
   const product = {
-    version: '71.2',
+    version: '71.3',
     views,
     service: 'golfer-maker', path: '/golfer_maker/',
     // Official Browser SDK autocapture and reviewed feature flag keys.

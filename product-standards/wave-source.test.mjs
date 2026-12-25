@@ -151,3 +151,19 @@ test('Wave uses guest-only daily sums separately from human counts and browser f
   }
   assert.ok(report.interpretation.some(line => line.includes('traffic_class=qa')))
 })
+
+test('Wave takes a daily maximum for live guest counts and never mixes them into browser funnels', () => {
+  const source = waveSource()
+  const live = source.server_live
+  const daily = source.server_aggregate
+  assert.equal(live.event, 'guest_live_metric')
+  assert.equal(live.measure, 'MAX(metric_count)')
+  assert.equal(live.service, source.service)
+  assert.deepEqual(live.production_filter, daily.production_filter)
+  assert.deepEqual(live.dimensions, daily.dimensions)
+  assert.deepEqual(live.fields, [...daily.fields, 'as_of_kst'])
+  assert.ok(live.interpretation.some(line => line.includes('as_of_kst')))
+  assert.ok(live.interpretation.some(line => line.includes(daily.event)))
+  assert.ok(!source.events.some(row => row.name === live.event))
+  assert.ok(!Object.values(source.funnels).flat().includes(live.event))
+})

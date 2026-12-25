@@ -1,0 +1,36 @@
+name: Guest intraday totals to Amplitude
+on:
+  schedule:
+    - cron: '2-59/5 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: guest-intraday
+  cancel-in-progress: false
+jobs:
+  snapshot:
+    # A fork or a future private repository must not start a billable runner.
+    if: github.repository == 'crazydann/golfer_maker' && github.ref == 'refs/heads/main' && toJSON(github.event.repository.private) == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/*.py
+            /assets/firebase-config.js
+            /firestore.rules
+      - name: Check guest-only transport without credentials
+        run: python3 -m unittest tools.wave_live_test tools.wave_export_test
+      - name: Send changed KST guest totals for both projects
+        env:
+          WAVE_READER_TOKEN: ${{ secrets.WAVE_READER_TOKEN }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            python3 -m tools.wave_live --refresh
+          else
+            python3 -m tools.wave_live
+          fi

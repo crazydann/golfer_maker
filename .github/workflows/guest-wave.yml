@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   export:
-    if: github.ref == 'refs/heads/main' && inputs.mode != 'qa'
+    if: github.repository == 'crazydann/golfer_maker' && github.ref == 'refs/heads/main' && toJSON(github.event.repository.private) == 'false' && inputs.mode != 'qa'
     runs-on: ubuntu-24.04
     timeout-minutes: 28
     steps:
@@ -51,7 +51,7 @@ jobs:
             python3 -m tools.wave_export --days "$DAYS"
           fi
   qa:
-    if: github.ref == 'refs/heads/main' && inputs.mode == 'qa'
+    if: github.repository == 'crazydann/golfer_maker' && github.ref == 'refs/heads/main' && toJSON(github.event.repository.private) == 'false' && inputs.mode == 'qa'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     strategy:

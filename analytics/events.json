@@ -281,7 +281,7 @@
     {"name": "ad_reward_granted", "status": "planned", "group": "광고", "trigger": "보상형 광고 완료 확인 후 보상이 실제 반영됨", "proposedProperties": ["placement_id", "impression_ref", "reward_type"], "guard": "도입 시 적용. 동영상 완료만으로 보상 지급으로 간주하지 않는다."}
   ],
   "automatic": {
-    "delivery": "앱 이벤트 목록(events)과 별개다. 공식 Browser SDK 자동 수집 플러그인이 만든 표준 이벤트와 참여 안내 이벤트는 vendor/amplitude/client.js의 standardFields·noticeOptions 허용 필드 검사를 통과한 경우에만 같은 HTTP V2 경로로 나간다. 앱 이벤트 수와 합산하지 않는다. 3차 안내부터 참여 후 이벤트에는 전송부가 platform=Web, ip=$remote, user_agent, language를 붙인다. 일시 실패한 참여 후 이벤트는 이메일 없이 이 브라우저에 앱별 200건·7일까지 두었다가 같은 참여의 다음 세션에서 같은 insert_id로 다시 보낸다. 실험·가이드·설문 SDK 신호($exposure 포함)는 다시 보내지 않는다.",
+    "delivery": "앱 이벤트 목록(events)과 별개다. 공식 Browser SDK 자동 수집 플러그인이 만든 표준 이벤트와 참여 안내 이벤트는 vendor/amplitude/client.js의 standardFields·noticeOptions 허용 필드 검사를 통과한 경우에만 같은 HTTP V2 경로로 나간다. 앱 이벤트 수와 합산하지 않는다. 참여 후 이벤트에는 전송부가 platform=Web, user_agent, language를 붙인다. IP 필드와 IP 기반 위치 조회 요청은 재전송을 포함해 제외한다. 일시 실패한 참여 후 이벤트는 이메일 없이 이 브라우저에 앱별 200건·7일까지 두었다가 같은 참여의 다음 세션에서 같은 insert_id로 다시 보낸다. 실험·가이드·설문 SDK 신호($exposure 포함)는 다시 보내지 않는다.",
     "notice": [
       {
         "name": "pilot_notice_viewed",

@@ -109,6 +109,36 @@ test('a member row is kept without the email and carries it again only for the s
   assert.equal(resent[0].user_id, email)
 })
 
+test('upgrade preserves old retry IDs without sending an IP or requesting location', async t => {
+  let now = 1700000000000
+  t.mock.method(Date, 'now', () => now)
+  for (const uid of [undefined, member]) {
+    const b = browser()
+    const first = b.page(uid)
+    assert.ok(first.client.setConsent(true))
+    first.client.activate()
+    assert.equal(await first.send(), false)
+    await b.drain()
+    const saved = b.stored()
+    const original = saved.rows.find(row => row.event_type === 'client_error_observed')
+    assert.ok(original && !Object.hasOwn(original, 'ip'))
+    original.ip = '$remote'
+    const injected = { ...original, insert_id: crypto.randomUUID(), ip: '192.0.2.1' }
+    const nested = { ...original, insert_id: crypto.randomUUID(),
+      event_properties: { ...original.event_properties, ip: '$remote' } }
+    saved.rows.push(injected, nested)
+    b.map.set(retryKey, JSON.stringify(saved))
+    now += 60000
+    b.status = 200
+    b.page(uid).client.activate()
+    await b.drain()
+    const events = b.delivered()
+    assert.equal(events.filter(e => e.insert_id === original.insert_id).length, 1)
+    assert.ok(events.every(e => !Object.hasOwn(e, 'ip') && !Object.hasOwn(e.event_properties, 'ip')))
+    assert.ok(!events.some(e => e.insert_id === injected.insert_id || e.insert_id === nested.insert_id))
+  }
+})
+
 test('a changed verified address, receipt revision or legacy queue cannot attach old events to a new session', async t => {
   let now = 1700000000000
   t.mock.method(Date, 'now', () => now)

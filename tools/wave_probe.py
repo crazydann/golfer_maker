@@ -3,7 +3,6 @@ Only this test's verified increments go to the server-side QA sender.
 """
 import argparse
 import json
-import re
 import shutil
 from collections import Counter
 from datetime import datetime
@@ -110,7 +109,8 @@ def verify(browser, app, day):
     page.goto(base,wait_until='domcontentloaded')
     ready(1)
     entry = committed['counters'].copy()
-    for key in ['event_first_open','event_page_open','event_screen_viewed','event_control_viewed','event_content_viewed']:
+    for key in ['event_first_open','event_page_open','event_service_opened','event_screen_viewed',
+                'event_control_viewed','event_content_viewed']:
         assert entry[key] > 0, key
     assert entry['event_ui_clicked'] == 0
     steps = (['[data-do=trialShot]','#near-hit','#popup [data-do=customizePlayer]'] if golf else
@@ -132,7 +132,7 @@ def verify(browser, app, day):
         raise RuntimeError(errors[0])
     if total != sent['counters'] or sent['guestCounters'] != total:
         raise RuntimeError('Counter stream mismatch')
-    assert total['event_first_open'] == 1 and total['event_page_open'] == 2
+    assert total['event_first_open'] == 1 and total['event_page_open'] == total['event_service_opened'] == 2
     assert total['event_ui_clicked'] == len(steps) and total['event_page_exited'] == 1
     outcome = 'event_shot_played' if golf else 'event_trial_completed'
     assert total[outcome] == 1
@@ -146,11 +146,28 @@ def verify(browser, app, day):
     if not rejected and committed['guestCounters'] != total:
         raise RuntimeError('Guest counter commits are incomplete')
     print(f"::notice::{app} first open before any tap: controls={entry['event_control_viewed']}, content={entry['event_content_viewed']}")
-    print(f"::notice::{app} incl reload: first_open=1 page_open=2 taps={len(steps)} screens={total['event_screen_viewed']} "
+    print(f"::notice::{app} incl reload: first_open=1 page_open=2 service_opened=2 taps={len(steps)} screens={total['event_screen_viewed']} "
           f"controls={total['event_control_viewed']} content={total['event_content_viewed']} {outcome}=1 exit=1")
     if rejected:
         print('::warning::guestCounters HTTP 403. QA uses only this guest probe’s verified counter increments. Publish rules.')
     return total if rejected else committed['guestCounters'], bool(rejected)
+
+
+def send_verified(app, day, values, now):
+    # Use a fixed reporting slot for this isolated probe, never the browser's
+    # visit time. A midnight crossing requires a fresh probe on the new day.
+    local = now.astimezone(KST)
+    if local.date() != day or not values:
+        raise wave.DeliveryError('Missing or stale QA increments. Repeat the probe.')
+    slot = local.replace(minute=local.minute // 5 * 5, second=0, microsecond=0)
+    daily = wave.deliver(app, day, values, qa=True)
+    live = wave.deliver(app, day, values, qa=True, as_of=slot)
+    if daily != len(values) or live != len(values):
+        raise wave.DeliveryError('Incomplete QA receipt')
+    print(f"::notice::{app} {day} KST traffic_class=qa Firestore confirmed {len(values)} metrics. "
+          f"Daily Amplitude HTTP 200 events_ingested={daily} expected={len(values)} increments={sum(values.values())}")
+    print(f"::notice::{app} {slot:%Y-%m-%d %H:%M} KST traffic_class=qa live snapshot "
+          f"Amplitude HTTP 200 events_ingested={live} expected={len(values)}")
 
 
 def main():
@@ -164,9 +181,7 @@ def main():
         browser = pw.chromium.launch(executable_path=shutil.which('google-chrome') or shutil.which('chromium'))
         values, blocked = verify(browser, args.app, day)
         browser.close()
-    confirmed = wave.deliver(args.app,day,values,qa=True)
-    print(f"::notice::{args.app} {day} KST traffic_class=qa Firestore confirmed {len(values)} metrics. "
-          f"Amplitude HTTP 200 events_ingested={confirmed} expected={len(values)} increments={sum(values.values())}")
+    send_verified(args.app, day, values, datetime.now(KST))
     if blocked:
         raise SystemExit('Production guestCounters unavailable. Publish Firestore rules and verify again.')
 

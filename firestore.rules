@@ -23,9 +23,9 @@ service cloud.firestore {
     }
 
     // Shared daily counters for both apps. No document per person, session
-    // or event. Public increments are best-effort statistics: clients cannot
+    // or event. Public increments are best-effort statistics: regular clients cannot
     // get/list counters, but the transform response can echo a numeric total.
-    match /pilotTotals/{app}/days/{day}/counters/{metric} {
+    match /pilotTotals/{app}/days/{day}/{bucket}/{metric} {
       // BEGIN generated metrics (node tools/pilot-metrics.mjs --write)
       function golfMetric() {
         return metric.matches('^(event|reach)_(activity_previewed|age_over_three|arena_cancelled|arena_declined|arena_invited|arena_matched|arena_refunded|arena_reserved|arena_save_failed|arena_score_sent|arena_settled|arena_stats_hidden|arena_stats_shared)$')
@@ -115,12 +115,23 @@ service cloud.firestore {
 
       function dailyIncrement(previous) {
         let data = request.resource.data;
-        return day == string(int((request.time.toMillis() + 32400000) / 86400000))
+        return bucket in ['counters', 'guestCounters']
+          && day == string(int((request.time.toMillis() + 32400000) / 86400000))
           && data.keys().hasOnly(['count']) && data.count is int
           && data.count > previous && data.count <= previous + 500
           && ((app == 'golf' && golfMetric()) || (app == 'baro' && baroMetric()));
       }
 
+      // One dedicated technical reader, never an app member. Only the
+      // project operator (IAM) can bind/rotate it. No access to other totals.
+      function exportReader() {
+        let today = int((request.time.toMillis() + 32400000) / 86400000);
+        return bucket == 'guestCounters' && app in ['golf','baro']
+          && day.matches('^[0-9]{5}$') && int(day) <= today && int(day) >= today - 5
+          && request.auth != null && request.auth.token.firebase.sign_in_provider == 'anonymous'
+          && get(/databases/$(database)/documents/pilotOperators/wave).data.uid == request.auth.uid;
+      }
+      allow list: if exportReader();
       allow create: if dailyIncrement(0);
       allow update: if dailyIncrement(resource.data.count);
     }

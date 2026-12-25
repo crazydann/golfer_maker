@@ -240,6 +240,36 @@ assert.equal(c.uid, third.uid, 'Google sign-up should preserve the linked guest 
     const doc = await request(admin, path, 200)
     assert.deepEqual(doc.fields, { count: { integerValue: '501' } })
   }
+  // Verify the separate stream, narrowly bound service identity and rotation.
+  const reader = await anonymous()
+  const binding = '/pilotOperators/wave'
+  const group = (app, day = today) => folder(app, day).replace('/counters', '/guestCounters')
+  const key = group('golf') + '/event_first_open'
+  await commit(admin, 200, remove(key), remove(binding))
+  await commit(null, 200, bump(key), bump(group('baro') + '/content_today'))
+  await commit(null, 200, bump(key))
+  await commit(null, 403, bump(key.replace('guestCounters', 'other')))
+  await commit(null, 403, bump(group('baro') + '/event_not_registered'))
+  await commit(null, 403, bump(group('golf', today - 1) + '/event_page_open'))
+  await commit(null, 403, put(key, {count: 3, uid: 'extra'}))
+  await request(reader, group('golf'), 403)
+  await commit(admin, 200, put(binding, {uid: reader.uid}))
+  for (const client of [null, guest, a, reader]) {
+    await commit(client, 403, put(binding, {uid: guest.uid}))
+    await request(client, binding, 403)
+    await request(client, folder('golf'), 403)
+    await request(client, key, 403)
+    await request(client, group('golf', today - 6), 403)
+    await request(client, group('baro', today + 1), 403)
+    if (client !== reader) await request(client, group('baro'), 403)
+    await commit(client, 403, remove(key))
+  }
+  const docs = await request(await refresh(reader), group('golf') + '?pageSize=500&mask.fieldPaths=count', 200)
+  assert.equal(docs.documents.find(doc => doc.name.endsWith('/event_first_open')).fields.count.integerValue, '2')
+  await request(reader, group('baro'), 200)
+  await request(reader, group('golf', today - 5), 200)
+  await commit(admin, 200, remove(binding))
+  await request(reader, group('golf'), 403)
   console.log('PASS fixed daily public counters, atomic increments, no client reads, IDs or arbitrary fields')
 }
 

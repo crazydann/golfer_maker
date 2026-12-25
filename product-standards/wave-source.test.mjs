@@ -152,6 +152,18 @@ test('Wave uses guest-only daily sums separately from human counts and browser f
   assert.ok(report.interpretation.some(line => line.includes('traffic_class=qa')))
 })
 
+test('Wave keeps exact-day anonymous browser cohorts outside SDK user paths', () => {
+  const source = waveSource()
+  const report = source.guest_retention
+  assert.equal(report.basis, 'Asia/Seoul')
+  assert.equal(report.cohort, 'guest_new_browser')
+  assert.equal(report.returning, 'guest_returning_browser')
+  assert.deepEqual(report.days, { 1: 'guest_retained_d1', 7: 'guest_retained_d7', 28: 'guest_retained_d28' })
+  assert.ok(source.server_aggregate.groups.guest)
+  assert.ok(report.rules.some(line => line.includes('D+n')))
+  assert.ok(!source.events.some(row => row.name === report.cohort))
+})
+
 test('Wave takes a daily maximum for live guest counts and never mixes them into browser funnels', () => {
   const source = waveSource()
   const live = source.server_live

@@ -1,5 +1,5 @@
 // Public product counters. No SDK, auth, URL, event properties, per-person
-// records or persisted queue. The only local visit marker is a boolean.
+// records or persisted queue. First/last guest day numbers stay in this browser.
 'use strict'
 const ProductTotals = (() => {
   const database = 'projects/golfer-maker-mvp/databases/(default)/documents'
@@ -16,16 +16,20 @@ const ProductTotals = (() => {
   function install(win, product, app, eligible, send, isGuest = () => false) {
     const doc = win.document
     const marker = 'product.opened.' + app
+    const guestDays = 'product.guestDays.' + app
     const preference = 'product.totals.off.' + app
     const reached = new Set()
     let active = false, background = false, started = false, last = 0, day, current, ageTaps = 0
     let panel, depth = 0
     let guest = false, frame, scrolled, refresh, stopStorage = false
+    let dayRevision = 0
     // Route at observation time, never by whoever is logged in when the timer fires.
     // Keep the existing overall counter and the guest-only subset independent:
     // an old rule or transient rejection on one must not lose or duplicate the other.
     const all = stream('counters')
     const guests = stream('guestCounters')
+    // Separate commit so pre-retention rules cannot reject ordinary events.
+    const retention = stream('guestCounters', 2)
     const allowed = () => {
       try {
         return !stopStorage && win.navigator.globalPrivacyControl !== true &&
@@ -33,9 +37,17 @@ const ProductTotals = (() => {
       } catch { return false }
     }
     const visible = () => active && !background && !doc.hidden && allowed()
+    function forgetDays() {
+      dayRevision++
+      try {
+        if (win.localStorage.getItem(guestDays)) win.localStorage.removeItem(guestDays)
+      } catch { /* No storage access. */ }
+    }
     const clear = () => {
       all.discard()
       guests.discard()
+      retention.discard()
+      forgetDays()
       last = 0
       reached.clear()
       current = null
@@ -43,7 +55,7 @@ const ProductTotals = (() => {
       active = false
       views?.stop()
     }
-    function stream(collection) {
+    function stream(collection, limitKiB = 29) {
       const pending = new Map()
       let timer, retry = 0, generation = 0, inFlight = 0
       function discard() {
@@ -69,7 +81,7 @@ const ProductTotals = (() => {
         if (!pending.size || win.navigator.onLine === false) return
 
         // The browser limits *all* outstanding keepalive bodies to 64 KiB.
-        // Each stream gets 30 KiB including earlier requests still in flight.
+        // 29 + 29 + 2 KiB, including earlier requests still in flight.
         // Approved ASCII keys and paths make string length equal to byte length.
         const batch = []
         const writes = []
@@ -82,7 +94,7 @@ const ProductTotals = (() => {
             updateTransforms: [{ fieldPath: 'count', increment: { integerValue: String(amount) } }],
           })
           bytes += write.length + (writes.length ? 1 : 0)
-          if (bytes + inFlight > 30 * 1024) break
+          if (bytes + inFlight > limitKiB * 1024) break
           batch.push([key, amount])
           writes.push(write)
           if (value === amount) pending.delete(key)
@@ -119,6 +131,37 @@ const ProductTotals = (() => {
     function flush() {
       void all.flush()
       void guests.flush()
+      void retention.flush()
+    }
+    // Only a newly written first-open marker proves the acquisition day.
+    // A legacy or member-only first open gives no proof of a previous guest
+    // day. Establish a baseline without classifying that day as a return.
+    function observeGuestDay(newBrowser = false) {
+      const observed = day, revision = dayRevision
+      function update() {
+        if (revision !== dayRevision || day !== observed || !allowed()) return
+        try {
+          const raw = win.localStorage.getItem(guestDays)
+          const prior = raw ? JSON.parse(raw) : null
+          const known = Number.isSafeInteger(prior?.last) && prior.last > 0
+          if (known && prior.last >= day) return
+          const first = !raw && newBrowser ? day :
+            known && Number.isSafeInteger(prior.first) && prior.first > 0 && prior.first <= prior.last ? prior.first : null
+          win.localStorage.setItem(guestDays, JSON.stringify({ first, last: day }))
+          if (first === day) retention.bump('guest_new_browser')
+          else if (known) retention.bump('guest_returning_browser')
+          if (first !== null && [1, 7, 28].includes(day - first)) retention.bump('guest_retained_d' + (day - first))
+          if (background) void retention.flush()
+        } catch { /* No reliable local day, so don't estimate a return. */ }
+      }
+      // Serialize simultaneous same-origin tabs where the Web Locks API exists.
+      try {
+        if (win.navigator.locks?.request) {
+          void win.navigator.locks.request(guestDays, update).catch(update)
+          return
+        }
+      } catch { /* Storage may still work in an isolated webview. */ }
+      update()
     }
     function bump(key) {
       all.bump(key)
@@ -139,6 +182,7 @@ const ProductTotals = (() => {
       if (day !== dayOf(now)) {
         all.discard()
         guests.discard()
+        retention.discard()
         day = dayOf(now)
         last = 0
       }
@@ -152,6 +196,7 @@ const ProductTotals = (() => {
         views?.stop()
         ageTaps = 0
         event('session_started')
+        if (guest && started) observeGuestDay()
       }
       last = now
     }
@@ -179,7 +224,7 @@ const ProductTotals = (() => {
     function paint() {
       frame = null
       if (!visible() || doc.querySelector('#consent-center[open],#participation-recovery[open]')) return
-      if (guest !== isGuest()) windowAt(Date.now())
+      if (guest !== isGuest() || day !== dayOf(Date.now())) windowAt(Date.now())
       screen()
       if (current) views?.sync(current, refresh)
       refresh = false
@@ -190,9 +235,13 @@ const ProductTotals = (() => {
       if (!frame) frame = win.requestAnimationFrame(paint)
     }
     function start() {
-      if (!allowed()) { if (active) clear(); return }
+      if (!allowed()) {
+        if (active) clear()
+        else if (isGuest()) forgetDays()
+        return
+      }
       if (doc.hidden || background) return
-      if (!active || guest !== isGuest()) {
+      if (!active || guest !== isGuest() || day !== dayOf(Date.now())) {
         active = true
         windowAt(Date.now())
         if (!started) {
@@ -200,12 +249,15 @@ const ProductTotals = (() => {
           event('page_open')
           event('service_opened')
           if (win.navigator.standalone || win.matchMedia?.('(display-mode: standalone)').matches) event('standalone_opened')
+          let first = false
           try {
             if (!win.localStorage.getItem(marker)) {
               win.localStorage.setItem(marker, '1')
+              first = true
               event('first_open')
             }
           } catch { /* The tab still works without a persistent first-open marker. */ }
+          if (guest) observeGuestDay(first)
         }
         requestPaint(true)
       }

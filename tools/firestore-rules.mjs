@@ -248,6 +248,14 @@ assert.equal(c.uid, third.uid, 'Google sign-up should preserve the linked guest 
   await commit(admin, 200, remove(key), remove(binding))
   await commit(null, 200, bump(key), bump(group('baro') + '/content_today'))
   await commit(null, 200, bump(key))
+  for (const app of ['golf', 'baro']) {
+    for (const name of ['new_browser', 'returning_browser', 'retained_d1', 'retained_d7', 'retained_d28']) {
+      await commit(null, 200, bump(group(app) + '/guest_' + name))
+    }
+    await commit(null, 403, bump(folder(app) + '/guest_retained_d1'))
+    await commit(null, 403, bump(group(app) + '/guest_retained_d31'))
+    await commit(null, 403, bump(group(app) + '/guest_browser_123'))
+  }
   await commit(null, 403, bump(key.replace('guestCounters', 'other')))
   await commit(null, 403, bump(group('baro') + '/event_not_registered'))
   await commit(null, 403, bump(group('golf', today - 1) + '/event_page_open'))

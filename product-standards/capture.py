@@ -267,9 +267,11 @@ class Receiver:
                 assert set(write["update"]) == {"name"} and write["updateMask"] == {"fieldPaths": []}
                 match = re.fullmatch(
                     r"projects/golfer-maker-mvp/databases/\(default\)/documents/pilotTotals/" +
-                    APP + r"/days/\d+/(counters|guestCounters)/((?:event|action|screen|view|content|reach|visit|jobtap|jobview|jobarea)_[A-Za-z0-9_]+)",
+                    APP + r"/days/\d+/(counters|guestCounters)/((?:event|action|screen|view|content|reach|visit|jobtap|jobview|jobarea)_[A-Za-z0-9_]+|guest_(?:new_browser|returning_browser|retained_d1|retained_d7|retained_d28))",
                     write["update"]["name"])
                 assert match, "Unexpected metric or destination"
+                if match[2].startswith("guest_"):
+                    assert match[1] == "guestCounters"
                 assert GOLF or not match[2].startswith(("jobtap_", "jobview_", "jobarea_"))
                 delta = int(write["updateTransforms"][0]["increment"]["integerValue"])
                 assert 1 <= delta <= 500
@@ -990,7 +992,8 @@ def daily_guest_totals(browser):
 
     def finish(visit):
         page.evaluate("window.dispatchEvent(new Event('pagehide'))")
-        until(page, lambda: guest["event_page_exited"] == visit and guest == all_counts,
+        until(page, lambda: guest["event_page_exited"] == visit and
+              guest == all_counts + Counter(guest_new_browser=1),
               "Guest and all-visitor totals did not reconcile")
         assert guest["event_page_open"] == visit and guest["event_first_open"] == 1
 
@@ -1018,7 +1021,7 @@ def daily_guest_totals(browser):
     page.tap(trial)
     page.evaluate("window.dispatchEvent(new Event('pagehide'))")
     page.wait_for_timeout(450)
-    assert guest == all_counts == before, "Totals sent with aggregation turned off"
+    assert guest == before == all_counts + Counter(guest_new_browser=1), "Totals sent with aggregation turned off"
     assert not receiver.calls and not receiver.notice_calls and not receiver.errors, receiver.errors
     context.close()
     print(SERVICE, "verified guest-only counts, first open, impressions, local opt-out and no direct analytics")

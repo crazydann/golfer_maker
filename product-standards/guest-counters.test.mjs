@@ -5,12 +5,13 @@ import totals from '../vendor/amplitude/totals.js'
 
 // No network, clock waits, Firebase, or Analytics SDK. Keep both destinations
 // separate even in tests: adding their values together double-counts guests.
-async function browser({ app = 'golf', member = false, report = () => 200, storage = new Map(), gpc = false } = {}) {
+async function browser({ app = 'golf', member = false, report = () => 200, storage = new Map(),
+  gpc = false, eligible = true, locks } = {}) {
   const listeners = new Map()
   const requests = []
   const env = {
-    navigator: { onLine: true, globalPrivacyControl: gpc },
-    localStorage: { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v) },
+    navigator: { onLine: true, globalPrivacyControl: gpc, locks },
+    localStorage: { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k) },
     document: { addEventListener() {}, querySelector() { return null } },
     addEventListener: (k, fn) => listeners.set(k, fn),
     MutationObserver: class { observe() {} },
@@ -18,7 +19,7 @@ async function browser({ app = 'golf', member = false, report = () => 200, stora
     setTimeout: fn => fn, clearTimeout() {},
     requestAnimationFrame: fn => queueMicrotask(fn),
   }
-  let eligible = true, onView, onSection
+  let onView, onSection
   const product = {
     screen: () => 'home', screens: new Set(['home']),
     events: new Set(['ui_clicked', 'control_viewed', 'content_viewed', 'screen_viewed', 'session_started',
@@ -37,7 +38,7 @@ async function browser({ app = 'golf', member = false, report = () => 200, stora
     const { writes } = JSON.parse(init.body)
     const scope = writes[0].update.name.split('/').at(-2)
     requests.push({ url, init, scope, writes })
-    const status = await report(scope)
+    const status = await report(scope, writes.map(w => w.update.name.split('/').at(-1)))
     return { ok: status === 200, status }
   }
   const instrument = totals.install(env, product, app, () => eligible, send, () => !member)
@@ -58,6 +59,7 @@ async function browser({ app = 'golf', member = false, report = () => 200, stora
     member(value) { member = value; instrument.start() },
     preference(value) { eligible = value; listeners.get('consentchange')() },
     hide() { listeners.get('pagehide')() },
+    resume() { listeners.get('pageshow')() },
   }
 }
 
@@ -72,8 +74,8 @@ for (const app of ['golf', 'baro']) {
     room.hide()
     room.hide()
     const guest = room.sum('guestCounters')
-    assert.deepEqual(guest, room.sum('counters'))
-    assert.equal(room.requests.length, 2)
+    assert.deepEqual(guest, { ...room.sum('counters'), guest_new_browser: 1 })
+    assert.equal(room.requests.length, 3)
     for (const key of ['event_first_open', 'screen_home', 'event_control_viewed', 'view_id_trialQuick',
       'content_today', 'reach_ui_clicked', 'action_other', 'event_page_exited']) assert.equal(guest[key], 1, key)
     assert.equal(guest.event_ui_clicked, 3)
@@ -91,8 +93,123 @@ for (const app of ['golf', 'baro']) {
     reload.hide()
     assert.equal(reload.sum('guestCounters').event_page_open, 1)
     assert.equal(reload.sum('guestCounters').event_first_open, undefined)
+    assert.deepEqual(reload.sum('guestCounters'), reload.sum('counters'))
+  })
+
+  test(app + ': exact guest return days use only first and last local KST days, not visit IDs', async t => {
+    const storage = new Map()
+    const first = Date.parse('2026-12-01T23:59:59+09:00')
+    let now = first
+    t.mock.method(Date, 'now', () => now)
+    const days = 'product.guestDays.' + app
+    const origin = Math.floor((first + 32400000) / 86400000)
+    for (const offset of [0, 1, 2, 6, 7, 8, 27, 28, 29]) {
+      now = offset ? first + 1000 + (offset - 1) * 86400000 : first
+      const r = await browser({ app, storage })
+      r.hide()
+      const wanted = offset === 0 ? { guest_new_browser: 1 } : { guest_returning_browser: 1 }
+      if ([1,7,28].includes(offset)) wanted['guest_retained_d' + offset] = 1
+      assert.deepEqual(r.sum('guestCounters'), { ...r.sum('counters'), ...wanted })
+      assert.deepEqual(JSON.parse(storage.get(days)), { first: origin, last: origin + offset })
+      const reload = await browser({ app, storage })
+      reload.hide()
+      assert.deepEqual(reload.sum('guestCounters'), reload.sum('counters'))
+    }
+    assert.deepEqual([...storage.keys()].sort(), [days, 'product.opened.' + app])
   })
 }
+
+test('legacy first-open marker never starts a new cohort, app keys are independent', async t => {
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const storage = new Map([['product.opened.golf', '1']])
+  for (let i = 0; i < 2; i++) {
+    const legacy = await browser({ storage })
+    legacy.hide()
+    assert.deepEqual(legacy.sum('guestCounters'), i === 0 ? legacy.sum('counters')
+      : { ...legacy.sum('counters'), guest_returning_browser: 1 })
+    assert.equal(JSON.parse(storage.get('product.guestDays.golf')).first, null)
+    now += 86400000
+  }
+  const other = await browser({ storage, app: 'baro' })
+  other.hide()
+  assert.equal(other.sum('guestCounters').guest_new_browser, 1)
+})
+
+test('resume and foreground interaction on a new day each account for that day only once', async t => {
+  let now = Date.parse('2026-12-01T23:59:59+09:00')
+  t.mock.method(Date, 'now', () => now)
+  const r = await browser()
+  r.hide()
+  now += 1000
+  r.resume()
+  r.hide()
+  r.resume()
+  r.flush()
+  now += 6 * 86400000
+  r.note('trial_completed')
+  r.hide()
+  assert.equal(r.sum('guestCounters').guest_new_browser, 1)
+  assert.equal(r.sum('guestCounters').guest_returning_browser, 2)
+  assert.equal(r.sum('guestCounters').guest_retained_d1, 1)
+  assert.equal(r.sum('guestCounters').guest_retained_d7, 1)
+})
+
+test('an older rule can reject just the retention batch, leaving normal events intact', async () => {
+  const denied = []
+  const r = await browser({ report: (scope, keys) => {
+    if (!keys.some(k => k.startsWith('guest_'))) return 200
+    denied.push([scope, keys])
+    return 403
+  } })
+  r.flush()
+  await settle()
+  r.flush()
+  assert.deepEqual(denied, [['guestCounters', ['guest_new_browser']]])
+  assert.equal(r.sum('guestCounters').event_page_open, 1)
+  assert.equal(r.sum('counters').event_page_open, 1)
+})
+
+test('same-day tabs share a local day lock and opting out cancels a pending lock', async () => {
+  const storage = new Map()
+  const waiting = []
+  const locks = { request: (name, fn) => new Promise(resolve => waiting.push(() => resolve(fn()))) }
+  const first = await browser({ storage, locks })
+  const second = await browser({ storage, locks })
+  first.hide()
+  waiting.shift()()
+  waiting.shift()()
+  second.hide()
+  assert.equal(first.sum('guestCounters').guest_new_browser, 1)
+  assert.deepEqual(second.sum('guestCounters'), second.sum('counters'))
+  const stopped = await browser({ storage, locks })
+  stopped.preference(false)
+  waiting.shift()()
+  stopped.hide()
+  assert.ok(!storage.has('product.guestDays.golf'))
+  assert.deepEqual(stopped.requests, [])
+})
+
+test('no day history or retention calls for members, GPC, stop preference or decline', async () => {
+  for (const options of [{member:true}, {gpc:true}, {eligible:false}, {stop:true}]) {
+    const storage = new Map(options.stop ? [['product.totals.off.golf', '1']] : [])
+    const r = await browser({ storage, ...options })
+    r.hide()
+    assert.deepEqual(r.sum('guestCounters'), {})
+    assert.ok(!storage.has('product.guestDays.golf'))
+  }
+  const storage = new Map()
+  const r = await browser({ storage })
+  assert.ok(storage.has('product.guestDays.golf'))
+  r.preference(false)
+  assert.ok(!storage.has('product.guestDays.golf'))
+  r.flush()
+  assert.deepEqual(r.requests, [])
+  r.preference(true)
+  r.hide()
+  assert.deepEqual(r.sum('guestCounters'), r.sum('counters'))
+  assert.equal(JSON.parse(storage.get('product.guestDays.golf')).first, null)
+})
 
 test('switching roles cannot move pending counts, exposures or prior funnel steps', async () => {
   const r = await browser()
@@ -123,6 +240,8 @@ test('switching roles cannot move pending counts, exposures or prior funnel step
   assert.equal(member.sum('guestCounters').event_trial_to_workout, undefined)
   assert.equal(member.sum('guestCounters').event_first_open, undefined)
   assert.equal(member.sum('guestCounters').event_workout_started, 1)
+  assert.equal(member.sum('guestCounters').guest_new_browser, undefined)
+  assert.equal(member.sum('guestCounters').guest_returning_browser, undefined)
 })
 
 test('guest path denial cannot interrupt existing counters or initiate retries', async () => {
@@ -130,7 +249,7 @@ test('guest path denial cannot interrupt existing counters or initiate retries',
   r.flush()
   await settle()
   r.flush()
-  assert.equal(r.requests.length, 2)
+  assert.equal(r.requests.length, 3)
   assert.equal(r.sum('counters').event_first_open, 1)
 })
 

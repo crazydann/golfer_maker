@@ -41,6 +41,18 @@ class IntradayTest(unittest.TestCase):
         self.assertEqual(len(ids), 8)
         self.assertEqual(live.boundary(AT.astimezone(timezone.utc)+timedelta(minutes=4, seconds=59)), AT)
 
+    def test_cohorts_have_no_browser_key_or_original_date(self):
+        totals = {f"guest_{k}": 3 for k in ("retained_d1", "retained_d7", "retained_d28", "new_browser", "returning_browser")}
+        for app in wave.PROJECTS:
+            for instant in (AT, None):
+                rows = wave.build(app, AT.date(), totals, as_of=instant)
+                self.assertEqual({r["event_properties"]["metric_key"] for r in rows}, set(totals))
+                self.assertEqual({r["event_properties"]["metric_group"] for r in rows}, {"guest"})
+                self.assertEqual(len({r["device_id"] for r in rows}), 1)
+                self.assertNotIn("2026-12-25", json.dumps(rows))
+                with self.assertRaises(ValueError):
+                    wave.build(app, AT.date(), {"guest_retained_user123": 1}, as_of=instant)
+
     def test_only_guest_aggregate_and_fixed_read_time(self):
         response = io.BytesIO(json.dumps([{"result":{"aggregateFields":{
             "rows":{"integerValue":"2"},"total":{"integerValue":"3"}}}}, {"readTime":"end"}]).encode())

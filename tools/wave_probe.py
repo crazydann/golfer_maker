@@ -36,7 +36,12 @@ def decode(app, day, raw):
         kinds.add(bucket)
     if len(kinds) != 1:
         raise ValueError('mixed buckets')
-    return kinds.pop(), rows
+    kind = kinds.pop()
+    if any(key.startswith("guest_") for key in rows):
+        if kind != "guestCounters" or rows != {"guest_new_browser": 1}:
+            raise ValueError("unexpected retention dimensions on first use")
+        return "retention", rows
+    return kind, rows
 
 
 def verify(browser, app, day):
@@ -47,7 +52,7 @@ def verify(browser, app, day):
                               reduced_motion='reduce', timezone_id='Asia/Seoul')
     page = ctx.new_page()
     pending, errors = {}, []
-    committed = {'counters':Counter(), 'guestCounters':Counter()}
+    committed = {'counters':Counter(), 'guestCounters':Counter(), 'retention':Counter()}
     sent = {k:Counter() for k in committed}
     rejected = Counter()
 
@@ -141,6 +146,15 @@ def verify(browser, app, day):
         assert sum(n for k,n in total.items() if k.startswith(group)) == total[key]
     # A pure test visitor can verify the transport even if the operator has
     # not yet enabled guestCounters. Never infer guest counts for real visits.
+    if sent["retention"] != {"guest_new_browser": 1}:
+        raise RuntimeError("Missing or duplicate first guest day")
+    retained = committed["retention"]
+    if rejected.pop(("retention", 403), 0) == 1 and not retained:
+        print("::warning::Retention-only guest_new_browser rejected (403). Publish updated rules. Excluded from QA exports.")
+    elif retained != sent["retention"]:
+        raise RuntimeError("Incomplete guest day receipt")
+    else:
+        print(f"::notice::{app} guest_new_browser=1, same-day reload did not increment it again")
     if rejected and (set(rejected) != {('guestCounters',403)} or committed['guestCounters']):
         raise RuntimeError('Firestore rejected all or part of a counter batch')
     if not rejected and committed['guestCounters'] != total:
@@ -150,7 +164,7 @@ def verify(browser, app, day):
           f"controls={total['event_control_viewed']} content={total['event_content_viewed']} {outcome}=1 exit=1")
     if rejected:
         print('::warning::guestCounters HTTP 403. QA uses only this guest probe’s verified counter increments. Publish rules.')
-    return total if rejected else committed['guestCounters'], bool(rejected)
+    return (total if rejected else committed['guestCounters']) + retained, bool(rejected)
 
 
 def send_verified(app, day, values, now):

@@ -85,6 +85,7 @@ service cloud.firestore {
           || metric.matches('^(content)_(player_preview|player_skills|player_start|player_traits|player_trial|practice|preferences|putt_controls|putt_result|records|relay_intro|retake_controls|review_advice|review_navigation|rival_options|schedule_tabs)$')
           || metric.matches('^(content)_(season_summary|shot_bag|shot_book|shot_controls|shot_result|signup_intro|signup_steps|sound_options|story_cover|story_goals|swing_controls|task_recommendation|task_upcoming|today|tour_adjustment|tour_course)$')
           || metric.matches('^(content)_(tour_map|tour_options|tour_shot_options|tour_specialties|training_action|training_picker|training_progress|training_rhythm|training_roadmap|trip_options|weekly_focus|weekly_forecast|weekly_plan|weekly_result)$')
+          || metric.matches('^(guest)_(new_browser|retained_d1|retained_d28|retained_d7|returning_browser)$')
           || metric.matches('^(jobtap|jobview)_(caddie_requested|cafe_add|cafe_remove|cafe_retry|cafe_serve|drive_aim|drive_hit|drive_next|drive_nudge|drive_power|drive_review|hole_aim|hole_club|hole_shot|picker_add|picker_remove|picker_start|picker_swap)$')
           || metric.matches('^(jobtap|jobview)_(picker_undo|putt_hit|putt_length|putt_line|tap_accept|tap_again|tap_back|tap_buy|tap_cancel|tap_category|tap_effects|tap_equip|tap_exit|tap_finish|tap_fit|tap_golf|tap_item|tap_log|tap_preview|tap_purchase)$')
           || metric.matches('^(jobtap|jobview)_(tap_rates|tap_select|tap_skin|tap_sound|tap_start|tap_store|tap_trial|tap_work|wedge_assist|wedge_polish|wedge_swipe|wedge_tap)$')
@@ -113,7 +114,8 @@ service cloud.firestore {
           || metric.matches('^(content)_(app_notice|audio_options|backup_options|caddie|camera_check|club_offer|competition_result|course_map|demo_instructions|demo_options|exercise_demo|exercise_library|golfer_selection|hole_intro|hole_result)$')
           || metric.matches('^(content)_(library_empty|library_filters|library_tile|monthly_report|outfit_choices|outfit_preview|preview_tile|profile_options|progress_chart|progress_map|rest_guide|result_details|resume_prompt|routine_details)$')
           || metric.matches('^(content)_(routine_preview|routine_reasons|routine_step|routine_summary|routine_tip|schedule|scorecard|settings_header|shot_notice|swing_gauge|swing_preview|today|tour_challenge|tour_competition|tour_course|tour_dialog)$')
-          || metric.matches('^(content)_(tour_profile|tour_result|training_calendar|trial_demo|trial_plan|trial_timer|weekly_check|weekly_overview|workout_feedback|workout_header|workout_instructions|workout_options|workout_summary|workout_timer)$');
+          || metric.matches('^(content)_(tour_profile|tour_result|training_calendar|trial_demo|trial_plan|trial_timer|weekly_check|weekly_overview|workout_feedback|workout_header|workout_instructions|workout_options|workout_summary|workout_timer)$')
+          || metric.matches('^(guest)_(new_browser|retained_d1|retained_d28|retained_d7|returning_browser)$');
       }
       // END generated metrics
 
@@ -121,6 +123,7 @@ service cloud.firestore {
         let data = request.resource.data;
         return bucket in ['counters', 'guestCounters']
           && day == string(int((request.time.toMillis() + 32400000) / 86400000))
+          && (!metric.matches('^guest_.*') || bucket == 'guestCounters')
           && data.keys().hasOnly(['count']) && data.count is int
           && data.count > previous && data.count <= previous + 500
           && ((app == 'golf' && golfMetric()) || (app == 'baro' && baroMetric()));

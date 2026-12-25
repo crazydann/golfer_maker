@@ -135,6 +135,7 @@ export function waveSource() {
         view: '등록된 조작 요소 노출 횟수',
         action: '클릭 횟수. 배경과 미분류 탭도 포함한다.',
         content: '콘텐츠 영역 노출 횟수',
+        guest: '앱별 비회원 브라우저의 첫 이용일과 재방문일 집계. 같은 날 반복 실행을 제외한다.',
         ...(golf ? {
           jobtap: '미니게임의 등록된 조작 횟수. club_job_action과 중복되므로 합산하지 않는다.',
           jobview: '미니게임의 등록된 조작 요소 노출 횟수',
@@ -156,6 +157,19 @@ export function waveSource() {
         '운영 자료에서 traffic_class=qa를 제외한다. 행 수, 기기 수, 사용자 수, 세션 수를 행동 횟수로 쓰지 않는다. 앱별 공통 집계용 기기를 사용자 통계에서 제외한다.',
         '비율은 같은 날짜 범위에서 두 키의 합계를 각각 구해 앞의 값을 뒤의 값으로 나눈다. 분모가 없거나 수신이 확인되지 않으면 계산하지 않는다.',
         'first_open은 이 브라우저 저장 공간의 첫 실행 표식이다. 개인을 연결하거나 비회원 재방문을 추론하지 않는다. 회원 포함 전체 합계 및 상세 참여 이벤트와 합산하지 않는다.',
+      ],
+    },
+    guest_retention: {
+      basis: 'Asia/Seoul',
+      cohort: 'guest_new_browser',
+      returning: 'guest_returning_browser',
+      days: { 1: 'guest_retained_d1', 7: 'guest_retained_d7', 28: 'guest_retained_d28' },
+      rules: [
+        '운영 마감일 집계에서 앱별 D+n일의 guest_retained_dn을 D일의 guest_new_browser로 나눈다. 같은 날짜끼리 나누지 않는다.',
+        '시작일과 복귀일 모두 집계가 정상인 완전한 날짜만 사용한다. 누락과 미경과, 분모 0은 계산에서 제외한다.',
+        '기존 이용자는 최초 날짜를 알 수 없어 분모에서 제외한다. 로그인 전환, 브라우저 변경, 저장소 초기화로 동일인이 다르게 집계될 수 있다.',
+        '상세 참여자의 리텐션은 visitor_type=guest, identity_scope=guest_app을 양쪽에 적용해 session_started로 따로 본다. 앱별 난수는 최대 30일간 유지된다.',
+        '전체 집계와 상세 참여군은 겹친다. 합계에서 개선 대상을 찾고 참여군의 경로와 동의한 세션 리플레이에서 원인 가설을 확인한다.',
       ],
     },
     // Retain legacy dashboards' schema. No default guest identifiers.

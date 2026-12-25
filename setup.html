@@ -58,7 +58,7 @@
   <h1>온라인 멤버십 열기</h1>
   <p>프로젝트 소유자가 한 번만 설정합니다. 친구들은 게임 링크만 받으면 됩니다. 이 페이지에서는 로그인 정보나 키를 입력받지 않습니다.</p>
   <p>골퍼 메이커와 바로얼라인은 <code>golfer-maker-mvp</code>의 계정을 공유합니다. 앱마다 로그인과 서비스 가입을 따로 진행합니다.</p>
-  <p>골퍼 메이커 v71.2와 바로얼라인 v8.36의 <a href="#wave">비회원 일별 집계 연동</a>을 위해 <a href="#rules">두 앱 공통 규칙</a>을 한 번 게시하세요. <a href="#duels">이전 골퍼 대결명 등록</a>은 이미 마쳤다면 반복할 필요가 없습니다.</p>
+  <p>골퍼 메이커 v71.4의 <a href="#wave">비회원 재방문 집계</a>를 시작하려면 <a href="#rules">두 앱 공통 규칙</a>을 한 번 더 게시하세요. 기존 Wave 연결과 <a href="#duels">이전 골퍼 대결명 등록</a>은 유지됩니다.</p>
   <p id="configured"></p>
   <section id="email">
     <small>기존 게임 업데이트 · 이메일 가입</small>
@@ -77,6 +77,7 @@
   </section>
   <section id="rules">
     <h2>2. 두 앱의 통합 보안 규칙 게시</h2>
+    <p><b>v71.4 · 비회원 재방문</b><br>이전 규칙에서도 기존 노출과 행동은 계속 집계됩니다. 새 규칙은 <code>guestCounters</code>에만 첫 방문·재방문과 첫 방문 후 정확히 1일·7일·28일째 재방문 횟수를 허용합니다. 한국 날짜 기준이며 브라우저별로 항목당 하루 한 번 셉니다.</p>
     <p><b>두 앱의 일별 이용 횟수 집계</b><br>아래 통합본을 먼저 게시하세요. <code>pilotTotals</code>에 로그인 없이 정해진 항목의 횟수만 더할 수 있습니다. 사용자·세션 번호와 입력 내용은 저장하지 않습니다. 게시 전 방문은 소급 집계되지 않습니다.</p>
     <p>운영자는 Cloud Shell의 최신 저장소에서 <code class="command">python3 tools/pilot_totals.py --summary</code>를 실행하면 한국 시간 기준 오늘의 이용 요약을 볼 수 있습니다. 명령 끝에 <code>--days 7</code> 또는 <code>--days 28</code>을 붙이면 해당 기간의 합계와 전환율을 함께 봅니다. 기간이 길면 Firestore 읽기 횟수도 늘어납니다. <code>--summary</code>를 빼면 항목별 CSV가 출력됩니다. 공개 쓰기 요청이 반복되면 수치가 부풀 수 있고 사용량 한도에 도달하면 일부 기록이 빠질 수 있습니다.</p>
     <p>골퍼 메이커 v66 · 바로얼라인 v8.28의 회원 참여 안내 3판, v58의 전체 골퍼와 대결명, v51부터 제공한 공개 카드와 초대, v56 운영자 명단 권한은 유지됩니다.</p>
@@ -105,7 +106,7 @@
     <small>AMPLITUDE WAVE · 운영자 설정</small>
     <h2>두 앱의 비회원 합계 연결</h2>
     <p>기본 집계가 켜져 있으면 첫 방문부터 공개 화면의 노출과 조작을 합산합니다. 개인별 이동 경로나 계정 정보는 보내지 않습니다. 두 앱의 당일 누계를 약 5분 간격으로 확인하고, 다음 날 오전 1시 23분에 전날 합계를 따로 전송하도록 예약합니다. 모두 한국 시간 기준입니다.</p>
-    <p><b>이미 연결했다면 다시 설정할 필요가 없습니다.</b> <a target="_blank" rel="noreferrer" href="https://github.com/crazydann/golfer_maker/actions/workflows/guest-live.yml">오늘의 누계 확인</a>에서 Run workflow → main을 선택해 직접 갱신할 수 있습니다. 예약 지연이나 읽기 한도 보호로 갱신이 늦어질 수 있습니다.</p>
+    <p><b>이미 연결했다면 위의 통합 규칙만 새로 게시하세요.</b> 시크릿과 Cloud Shell 설정은 그대로 사용합니다. <a target="_blank" rel="noreferrer" href="https://github.com/crazydann/golfer_maker/actions/workflows/guest-live.yml">오늘의 누계 확인</a>에서 Run workflow → main을 선택해 직접 갱신할 수 있습니다. 예약 지연이나 읽기 한도 보호로 갱신이 늦어질 수 있습니다.</p>
     <h3>처음 연결할 때</h3>
     <ol>
       <li>위 <a href="#rules">통합 규칙</a>을 백업과 비교한 뒤 게시하세요. 두 앱이 쓰는 <code>guestCounters</code>와 전용 읽기 권한이 추가됩니다.</li>
@@ -116,6 +117,7 @@
     <p>GitHub CLI에 로그인한 상태라면 <code>--manual</code>을 빼고 실행해 시크릿을 직접 저장할 수 있습니다. <a target="_blank" rel="noreferrer" href="https://github.com/crazydann/golfer_maker/actions/workflows/guest-wave.yml">자동 전송 확인</a>에서 Run workflow → check를 실행하면 전송 없이 권한을 검사합니다.</p>
     <details><summary>분석과 복구 방법</summary>
       <p>Wave에서 <code>traffic_class=production</code>만 골라 <code>service</code>, <code>day_kst</code>, <code>metric_key</code>별로 보세요. 오늘은 <code>guest_live_metric</code>의 <code>MAX(metric_count)</code>와 집계 시각 <code>as_of_kst</code>를 확인하세요. 마감일은 <code>guest_daily_metric</code>의 <code>SUM(metric_count)</code>를 사용하세요. 두 수치나 회원 포함 전체 합계를 서로 더하면 중복됩니다.</p>
+      <p>첫 방문일을 D로 잡고, D+7일의 <code>guest_retained_d7</code>을 D일의 <code>guest_new_browser</code>로 나누면 같은 브라우저의 7일차 재방문율입니다. 아직 마감되지 않은 날짜와 수신이 확인되지 않은 날짜는 제외하세요.</p>
       <p>자동 전송의 Run workflow → qa는 두 앱의 시험 방문으로 누계와 일별 전송을 모두 검사합니다. 검증 행에는 <code>traffic_class=qa</code>가 붙습니다.</p>
       <p>규칙을 게시한 날부터 쌓인 비회원 수치는 export 모드로 최근 마감일 5일분까지 재전송할 수 있습니다. <a href="https://github.com/crazydann/golfer_maker/blob/main/docs/guest-wave.md" target="_blank" rel="noreferrer">검증 및 권한 관리 안내</a></p>
     </details>
@@ -231,6 +233,8 @@
           !rules.includes('match /pilotTotals/{app}/days/{day}/{bucket}/{metric}') ||
           !rules.includes('function golfMetric()') || !rules.includes('function baroMetric()') ||
           !rules.includes("bucket in ['counters', 'guestCounters']") ||
+          !rules.includes("!metric.matches('^guest_.*') || bucket == 'guestCounters'") ||
+          (rules.match(/retained_d28/g) || []).length !== 2 ||
           !rules.includes('pilotOperators/wave).data.uid == request.auth.uid') ||
           !rules.includes('allow update: if dailyIncrement(resource.data.count);') ||
           !rules.includes('email_verified') || !rules.includes("'password'") ||

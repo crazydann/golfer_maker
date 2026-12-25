@@ -164,7 +164,7 @@ if __name__ == "__main__":
         browser = pw.chromium.launch(executable_path=which("chromium"))
         try:
             for marker in ("match /pilotTotals/{app}/days/{day}/{bucket}/{metric}",
-                           "function golfMetric()", "function baroMetric()",
+                           "function golfMetric()", "function baroMetric()", "retained_d28",
                            "bucket in ['counters', 'guestCounters']", "pilotOperators/wave).data.uid == request.auth.uid",
                            "allow update: if dailyIncrement(resource.data.count);",
                            "match /services/baro-align/workouts/", "match /services/golfer-maker/arena/",

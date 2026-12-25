@@ -70,6 +70,7 @@ def check(browser, *, live=False, missing=False, stale=None):
     page.locator("#copy:enabled").wait_for()
     page.locator("#rules").filter(has_text="바로얼라인").wait_for()
     guidance = page.locator("#rules").inner_text()
+    assert "pilotTotals" in guidance and "python3 tools/pilot_totals.py" in guidance
     assert "골퍼 메이커 v66" in guidance and "v58" in guidance and "v51" in guidance
     assert "20261219-pilot-v3" in guidance and "20261217-pilot-v2" in guidance
     duels = page.locator("#duels")
@@ -159,7 +160,10 @@ if __name__ == "__main__":
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=which("chromium"))
         try:
-            for marker in ("match /services/baro-align/workouts/", "match /services/golfer-maker/arena/",
+            for marker in ("match /pilotTotals/{app}/days/{day}/counters/{metric}",
+                           "function golfMetric()", "function baroMetric()",
+                           "allow update: if dailyIncrement(resource.data.count);",
+                           "match /services/baro-align/workouts/", "match /services/golfer-maker/arena/",
                            "match /services/golfer-maker/arenaStats/", "match /services/golfer-maker/arenaClock/",
                            "match /services/golfer-maker/golfers/", "match /services/golfer-maker/arenaInvites/",
                            "match /services/golfer-maker/duelKeys/{uid}",

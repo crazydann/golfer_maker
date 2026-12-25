@@ -254,6 +254,19 @@ class Receiver:
         wire = unquote(request.url) + json.dumps(request.headers) + json.dumps(payload)
         assert not any(value in wire for value in (PRIVATE, MEMBER, CARD, WORKOUT_TIME, "SyntheticGolfer391")), \
             "Sensitive fixture data or source UID in request"
+        if request.url == "https://firestore.googleapis.com/v1/projects/golfer-maker-mvp/databases/(default)/documents:commit":
+            assert request.method == "POST" and "referer" not in request.headers
+            assert not {"authorization","cookie"} & set(request.headers)
+            assert set(payload) == {"writes"} and payload["writes"]
+            for write in payload["writes"]:
+                assert set(write) == {"update", "updateMask", "updateTransforms"}
+                assert set(write["update"]) == {"name"} and write["updateMask"] == {"fieldPaths": []}
+                assert re.fullmatch(r"projects/golfer-maker-mvp/databases/\(default\)/documents/pilotTotals/" +
+                  APP + r"/days/\d+/counters/(event|action|screen|view|content|reach|visit)_[A-Za-z0-9_]+", write["update"]["name"])
+                delta = int(write["updateTransforms"][0]["increment"]["integerValue"])
+                assert 1 <= delta <= 500
+                assert write["updateTransforms"] == [{"fieldPath":"count", "increment":{"integerValue":str(delta)}}]
+            return route.fulfill(json={}, headers=headers)
         # The only reviewed occurrence is the top-level member HTTP V2 user_id.
         expected = len(payload["events"]) if request.url == ENDPOINT and not self.guest and not anonymous else 0
         assert unquote(wire).count(EMAIL) == expected, "Unexpected member email outside Analytics user_id"
@@ -522,7 +535,14 @@ class ConsentForm:
         self.launcher.tap()
         self.check_dialog()
 
+    def review(self):
+        # Detailed analytics is optional for guests. Exercise the real settings
+        # dialog and its controls without generating unrelated navigation taps.
+        if not self.dialog.is_visible():
+            self.page.evaluate("window.ConsentCenter.open()")
+
     def check_dialog(self):
+        self.review()
         self.dialog.wait_for()
         assert self.dialog.evaluate("el => !!el.closest('.amp-private')")
         self.check_width()
@@ -597,6 +617,7 @@ class ConsentForm:
             document.documentElement.scrollWidth <= innerWidth""")
 
     def prepare(self):
+        self.review()
         self.all.tap()
         assert all(item.is_checked() for item in self.required)
         assert not self.step("overseas").is_checked() and not self.step("age").is_checked()
@@ -854,10 +875,7 @@ def golf_participation_recovery(browser):
         if fault != "returning":
             ui.check_unselected()
             assert not receiver.calls
-            if fault == "network":
-                assert not receiver.notices
-            else:
-                until(page, lambda: receiver.notice_types() >= NOTICE_SEEN, "Missing anonymous notice")
+            assert not receiver.notices and not receiver.notice_calls
             ui.save()
         if fault == "controls":
             page.locator("#popup[open] #signup-guide").wait_for()
@@ -982,13 +1000,7 @@ def guest_entry(browser, query="", standalone=False):
     ui = ConsentForm(page)
     ui.check_unselected()
     assert not receiver.calls and page.url == base + query
-    if private:
-        # This browser refused before. Notice steps must wait for participation.
-        assert not receiver.notices and not receiver.notice_calls, "Notice counted after a refusal"
-    else:
-        until(page, lambda: receiver.notice_types() >= NOTICE_SEEN, "Missing anonymous notice")
-        assert {e["event_properties"]["entry_type"] for e in receiver.notices} == {"sms_link" if sms else "unmarked"}
-        assert len({(e["device_id"], e["session_id"]) for e in receiver.notices}) == 1
+    assert not receiver.notices and not receiver.notice_calls
     assert ui.all.evaluate("""input => {
         const target = input.closest('label') || input
         const b = target.getBoundingClientRect()
@@ -1012,15 +1024,12 @@ def guest_entry(browser, query="", standalone=False):
         assert not page.evaluate("window.guestRegistrations || localStorage.getItem('gm.guest-entry.v1')")
         assert "익명 방문" in ui.dialog.inner_text()
     assert not receiver.calls, "Traffic while only drafting consent"
-    if not private:
-        until(page, lambda: {"all", "age", "overseas"} <= {e["event_properties"]["choice_id"] for e in receiver.notices
-                                                           if e["event_type"] == "pilot_notice_choice_changed"},
-              "Missing anonymous notice choices")
+    assert not receiver.notices and not receiver.calls
     ui.finish("accept")
-    if not private:
-        until(page, lambda: "pilot_notice_decided" in receiver.notice_types(), "Missing anonymous decision")
-        decided = [e for e in receiver.notices if e["event_type"] == "pilot_notice_decided"]
-        assert [e["event_properties"]["decision"] for e in decided] == ["accepted"]
+    until(page, lambda: any(e["event_type"] == "pilot_notice_decided" for e in receiver.held), "Deferred choice missing")
+    assert [e["event_properties"]["decision"] for e in receiver.held if e["event_type"] == "pilot_notice_decided"] == ["accepted"]
+    assert {"all","age","overseas"} <= {e["event_properties"]["choice_id"] for e in receiver.held
+                                      if e["event_type"] == "pilot_notice_choice_changed"}
     choice = page.evaluate("JSON.parse(localStorage.getItem('portfolio.guest.v5'))")
     if GOLF:
         # Playwright's wait_for_function may evaluate a string inside the page,
@@ -1047,10 +1056,9 @@ def guest_entry(browser, query="", standalone=False):
         assert notice_clicks(receiver.held) == expected
         assert {(e["device_id"], e["session_id"]) for e in receiver.held} == {(opened["device_id"], opened["session_id"])}
     else:
-        # The notice and the first session are one device, one session, one numbering.
-        assert (opened["device_id"], opened["session_id"]) == (receiver.notices[0]["device_id"], receiver.notices[0]["session_id"])
-        assert opened["event_id"] > max(e["event_id"] for e in receiver.notices)
-        assert not receiver.held
+        assert not receiver.notices and receiver.held
+        assert {(e["device_id"], e["session_id"]) for e in receiver.held} == {(opened["device_id"], opened["session_id"])}
+        assert opened["event_id"] > max(e["event_id"] for e in receiver.held)
     assert receiver.properties("service_opened")[0]["entry_context"] == "pilot_start"
     assert page.evaluate("!JSON.stringify([localStorage, sessionStorage]).includes('pilot_start')")
     if private:
@@ -1070,13 +1078,10 @@ def guest_entry(browser, query="", standalone=False):
           "Missing guest capture with remote recording enabled")
     link = opened["device_id"] + "/" + str(opened["session_id"])
     assert {key for key, _ in receiver.frames} == {link}
-    if continued:
-        # v66: under the projects' settings the recording began at the notice
-        # and was uploaded only after joining, as part of the same session.
-        until(page, lambda: "시범 서비스 테스트 참여" in {t.strip() for t in receiver.snapshot if isinstance(t, str)},
-              "The notice recording was not continued")
-    # A continued recording took its full snapshot at the notice: later content arrives as additions.
-    shown = lambda: receiver.snapshot | (receiver.additions if continued else set())
+    # Recording starts after joining. Neither the notice nor its pre-grant
+    # snapshots are part of the product replay.
+    assert "시범 서비스 테스트 참여" not in {t.strip() for t in receiver.snapshot if isinstance(t, str)}
+    shown = lambda: receiver.snapshot | receiver.additions
     until(page, lambda: {PUBLIC_LABEL, ("range", "37")} <= shown(), "Missing readable controls in guest snapshot")
     if GOLF:
         assert len(receiver.properties("signup_guide_viewed")) == 1
@@ -1198,9 +1203,7 @@ def guest_controls(browser, legacy):
 
     expires = choice()["until"][PEER]
     ui.decline()
-    until(page, lambda: notice_clicks(receiver.notices) and "pilot_notice_decided" in receiver.notice_types(),
-          "Missing declined decision")
-    assert notice_clicks(receiver.notices) == ["decline"], "Refusal or deletion request counted incorrectly"
+    assert not receiver.notices and not receiver.held, "Refusal sent"
     assert not receiver.calls, "Traffic after refusing or opening a deletion draft"
     assert choice()[PEER] == 15 and not choice()["link"]
     ui.back()
@@ -1341,16 +1344,10 @@ def check_notice_clicks(ui, receiver):
     ui.prepare()
     expected = ["other", "background", "accept", "policy", "policy", "policy", "details", "transfer", "details",
                 "all", "terms", "stats", "replay", "engage", "marketing", "link", "all", "age", "overseas"]
-    if receiver.guest:
-        until(page, lambda: len(notice_clicks(receiver.notices)) >= len(expected) and
-              any(e["event_properties"].get("choice_id") == "overseas" for e in receiver.notices),
-              "Missing anonymous notice choices")
-        assert notice_clicks(receiver.notices) == expected, notice_clicks(receiver.notices)
-    else:
-        assert not receiver.notices and not receiver.notice_calls, "Anonymous notice traffic for a member"
+    assert not receiver.notices and not receiver.notice_calls and not receiver.held
     assert not receiver.calls, "Premature participation traffic"
     ui.finish("accept")
-    steps = receiver.notices if receiver.guest else receiver.held
+    steps = receiver.held
     until(page, lambda: len(notice_clicks(steps)) > len(expected) and
           any(e["event_type"] == "pilot_notice_decided" for e in steps), "Missing notice click or decision")
     assert notice_clicks(steps) == expected + ["accept"], notice_clicks(steps)
@@ -1379,11 +1376,7 @@ def sdk_autocapture(browser, guest):
             }""", [MEMBER, GOLF])
         ui = ConsentForm(page)
         ui.check_unselected()
-        if guest:
-            until(page, lambda: receiver.notice_types() >= NOTICE_SEEN, "Missing anonymous notice")
-        else:
-            page.wait_for_timeout(400)
-            assert not receiver.notices and not receiver.notice_calls, "Notice counted for a member"
+        assert not receiver.notices and not receiver.notice_calls
         check_notice_clicks(ui, receiver)
 
         def standard(name):
@@ -1400,7 +1393,7 @@ def sdk_autocapture(browser, guest):
             assert all(e["user_id"] == EMAIL for e in receiver.held)
         else:
             opened = next(e for e in receiver.events if e["event_type"] == "service_opened")
-            assert (opened["device_id"], opened["session_id"]) == (receiver.notices[0]["device_id"], receiver.notices[0]["session_id"])
+            assert {(e["device_id"], e["session_id"]) for e in receiver.held} == {(opened["device_id"], opened["session_id"])}
         if GOLF:
             if guest:
                 dismiss_signup_guide(page)

@@ -404,24 +404,21 @@ test(`${service} · a first-visit notice continues as the participant's session 
   client.notice.blocked(3)
   client.notice.decide('accepted')
   await settle()
-  const notice = sent.filter(e => e.event_properties.screen_id === 'pilot_notice')
-  assert.deepEqual(notice.map(e => e.event_type),
-    ['pilot_notice_viewed', A + 'Page Viewed', 'pilot_notice_choice_changed', 'pilot_notice_blocked_tap', 'pilot_notice_decided'])
-  // Before the decision nothing identifies the browser: no user, device details or IP lookup.
-  for (const e of notice) {
-    assert.equal(e.user_id, undefined)
-    assert.equal(e.event_properties.visitor_type, 'anonymous')
-    assert.equal(e.event_properties.identity_scope, 'anonymous')
-    for (const key of ['ip', 'platform', 'user_agent', 'language']) assert.ok(!(key in e), key)
-  }
-  assert.equal(new Set(notice.map(e => e.device_id)).size, 1)
-  assert.deepEqual(notice.map(e => e.event_id), [1, 2, 3, 4, 5])
-  assert.equal(notice[4].event_properties.decision, 'accepted')
-  // The participation keeps the notice's device and session, and its numbering.
+  assert.deepEqual(sent, [], 'Review and checkbox interactions never send before participation')
   advance(1000)
   assert.ok(client.setConsent(true, true))
   client.activate()
   await settle()
+  const notice = sent.filter(e => e.event_properties.screen_id === 'pilot_notice')
+  assert.deepEqual(notice.map(e => e.event_type),
+    ['pilot_notice_viewed', A + 'Page Viewed', 'pilot_notice_choice_changed', 'pilot_notice_blocked_tap', 'pilot_notice_decided'])
+  for (const e of notice) {
+    assert.equal(e.user_id, undefined)
+    assert.equal(e.event_properties.visitor_type, 'guest')
+  }
+  assert.equal(new Set(notice.map(e => e.device_id)).size, 1)
+  assert.deepEqual(notice.map(e => e.event_id), [1, 2, 3, 4, 5])
+  assert.equal(notice[4].event_properties.decision, 'accepted')
   const opened = events('service_opened')[0]
   assert.equal(opened.device_id, notice[0].device_id)
   assert.equal(opened.session_id, notice[0].session_id)
@@ -450,12 +447,11 @@ for (const member of [false, true]) {
     assert.deepEqual(fresh.map(e => e.event_type), ['pilot_notice_viewed', A + 'Page Viewed', 'pilot_notice_decided'])
     assert.deepEqual(fresh.map(e => e.event_id), [1, 2, 3])
     assert.ok(fresh.every(e => e.device_id === opened.device_id))
-    if (member) assert.equal(events('pilot_notice_choice_changed').length, 0)
-    else assert.notEqual(events('pilot_notice_choice_changed')[0].device_id, opened.device_id)
+    assert.equal(events('pilot_notice_choice_changed').length, 0)
   })
 }
 
-test(`${service} · failed storage leaves the first notice able to record a later decline`, async t => {
+test(`${service} · failed storage and decline discard the draft`, async t => {
   const { client, events, env } = fixture(t)
   const view = client.choice()
   client.notice.start({ open: true, isConnected: true })
@@ -465,8 +461,8 @@ test(`${service} · failed storage leaves the first notice able to record a late
   client.notice.decide('declined')
   client.notice.stop()
   await settle()
-  assert.deepEqual(events('pilot_notice_decided').map(e => e.event_properties.decision), ['accepted','declined'])
-  assert.equal(events('pilot_notice_viewed').length, 1)
+  assert.equal(events('pilot_notice_decided').length, 0)
+  assert.equal(events('pilot_notice_viewed').length, 0)
   assert.equal(events('service_opened').length, 0)
 })
 
@@ -494,7 +490,7 @@ test(`${service} · a full deferred queue still ends with a decision after a fai
   assert.ok(events('service_opened')[0].event_id > 64)
 })
 
-test(`${service} · a held notice recording ends for good when the page leaves its clean route`, async t => {
+test(`${service} · a guest cannot start any recorder on a clean route or an invitation before opting in`, async t => {
   const starts = [], stops = []
   const replay = {
     start(options) { starts.push(options); return Promise.resolve(true) },
@@ -505,20 +501,15 @@ test(`${service} · a held notice recording ends for good when the page leaves i
   client.notice.start({ open: true, isConnected: true })
   await settle()
   await settle()
-  const held = starts[0]
-  assert.equal(held?.hold, true)
-  assert.equal(held.allowed(), true)
-  // An invitation route opens under the notice: everything held is discarded.
+  assert.deepEqual(starts, [])
   env.location.hash = golf ? '#club=12345678' : '#invite=demo'
   env.dispatchEvent(new Event('hashchange'))
   await settle()
-  assert.equal(held.allowed(), false)
-  assert.deepEqual(stops, [{ deviceId: held.deviceId, sessionId: held.sessionId }])
-  // Back on a clean route, the stopped recording stays closed. The session that
-  // continues the notice records anew instead of adopting it.
+  assert.deepEqual(starts, [])
+  assert.deepEqual(stops, [])
   env.location.hash = ''
   env.dispatchEvent(new Event('hashchange'))
-  assert.equal(held.allowed(), false)
+  assert.deepEqual(starts, [])
   client.notice.decide('accepted')
   assert.ok(client.setConsent(true, true))
   client.activate()
@@ -526,8 +517,7 @@ test(`${service} · a held notice recording ends for good when the page leaves i
   await settle()
   const later = starts.find(options => !options.hold)
   assert.ok(later)
-  assert.equal(later.deviceId, held.deviceId)
-  assert.equal(held.allowed(), false)
+  assert.equal(starts.length, 1)
 })
 
 test(`${service} · a first-visit notice that ends without joining discards its ID`, async t => {
@@ -538,7 +528,7 @@ test(`${service} · a first-visit notice that ends without joining discards its 
   values.set(declinedKey, '20261219-pilot-v3')
   await settle()
   const first = sent.filter(e => e.event_properties.screen_id === 'pilot_notice')
-  assert.deepEqual(first.map(e => e.event_type), ['pilot_notice_viewed', A + 'Page Viewed', 'pilot_notice_decided'])
+  assert.deepEqual(first, [])
   // A later participation on the same page starts from a new ID.
   advance(1000)
   client.notice.start({ open: true, isConnected: true })
@@ -547,8 +537,8 @@ test(`${service} · a first-visit notice that ends without joining discards its 
   client.activate()
   await settle()
   const opened = sent.find(e => e.event_type === 'service_opened')
-  assert.notEqual(opened.device_id, first[0].device_id)
-  assert.notEqual(opened.session_id, first[0].session_id)
+  assert.ok(opened.device_id)
+  assert.deepEqual(sent.filter(e => e.event_type === 'pilot_notice_decided').map(e => e.event_properties.decision), ['accepted'])
 })
 
 test(`${service} · members and declined browsers hold notice steps until they join`, async t => {
@@ -592,9 +582,8 @@ test(`${service} · members and declined browsers hold notice steps until they j
   exit.client.notice.start({ open: true, isConnected: true })
   exit.env.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: true }))
   await settle()
-  const [left] = exit.events('pilot_notice_exited')
-  assert.equal(left.event_properties.page_state, 'cached')
-  assert.equal(left.keepalive, true)
+  assert.equal(exit.events('pilot_notice_exited').length, 0)
+  assert.deepEqual(exit.sent, [])
 })
 
 test(`${service} · flags use the assignment ID, track their own exposure and can stop autocapture`, async t => {

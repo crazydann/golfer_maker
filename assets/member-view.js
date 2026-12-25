@@ -144,6 +144,7 @@ const MemberView = (() => {
     : ''
   const link = () => `<button class="secondary full" data-do="member"${member ? ' data-amp-block' : ''}>${icon('golf', 20)}${label()}</button>
     ${usageLink('secondary full')}
+    ${window.ConsentCenter?.totalsSetting?.(usage) || ''}
     ${legal()}`
   const creator = () => `<div id="member-intro"><button data-do="member"${member ? ' data-amp-block' : ''}>${icon('golf', 19)}
     <span>${member ? member.nickname + ' · 내 멤버십' : '가입 · 로그인 · 골퍼 불러오기'}</span>${icon('chevron', 16)}</button>
@@ -681,7 +682,7 @@ const MemberView = (() => {
     // changes. Keeping its key across redraws also prevents double counting.
     const element = $('member-card')
     cardVisits.set(element, visit)
-    if (!$('consent-center')?.open && window.ConsentCenter?.pending(usage)) usageInfo()
+    if (!usage.isGuest() && !$('consent-center')?.open && window.ConsentCenter?.pending(usage)) usageInfo()
     observeMilestone(element, visit, () => {
       usage.record('member_card_viewed')
       if (visit.created) usage.record('membership_activated')
@@ -725,7 +726,7 @@ const MemberView = (() => {
   const isGuest = () => !owner && !member && (!user || !onScreen())
   function requireParticipation() {
     if (pauseIfUnavailable()) return true
-    if (locked || usage.consent() || !window.ConsentCenter?.pending(usage)) return false
+    if (locked || usage.isGuest() || usage.consent() || !window.ConsentCenter?.pending(usage)) return false
     // The shared client defers notices behind open dialogs. A withdrawal
     // must also pause a training or match dialog without discarding it.
     if (!document.hidden && !$('consent-center')?.open) usageInfo()

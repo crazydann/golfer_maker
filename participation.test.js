@@ -52,7 +52,7 @@ function fixture() {
 }
 
 for (const step of ['member-name', 'email-verification']) {
-  test('leaving ' + step + ' requires a fresh guest grant without enrolling the account', async () => {
+  test('leaving ' + step + ' resumes local play without granting detailed analytics', async () => {
     const { view, usage, backend, popup, notice, join } = fixture()
     if (step === 'email-verification') backend.pendingEmail = () => 'pending@example.test'
     await view.open()
@@ -64,7 +64,7 @@ for (const step of ['member-name', 'email-verification']) {
     popup.dispatchEvent(new Event('close'))
     assert.equal(view.profile(), undefined)
     assert.equal(usage.isGuest(), true)
-    assert.equal(notice.open, true)
+    assert.equal(notice.open, false)
     assert.equal(usage.consent(), false)
     assert.ok(join())
     assert.equal(usage.consent(), true)
@@ -128,22 +128,23 @@ test('closing login keeps the original grant only until authentication succeeds'
   assert.ok(usage.consent())
   finish('demo')
   await login
-  assert.ok(notice.open && usage.isGuest())
+  assert.ok(!notice.open && usage.isGuest())
   assert.equal(usage.consent(), false)
 })
 
-test('withdrawal blocks actions in an open dialog even before the storage notification', () => {
-  const { window, popup, notice, store, join } = fixture()
+test('a removed guest grant disables detailed tracking while keeping local play open', () => {
+  const { window, popup, notice, store, usage, join } = fixture()
   popup.open = true
   const attempt = () => window.dispatchEvent(new Event('click', { cancelable: true }))
   assert.ok(attempt(), 'a valid local receipt allows offline play')
   store.clear()
-  assert.equal(attempt(), false)
-  assert.equal(notice.open, true)
+  assert.ok(attempt())
+  assert.equal(usage.consent(), false)
+  assert.equal(notice.open, false)
   for (const type of ['consentchange', 'pageshow']) {
     notice.open = false
     window.dispatchEvent(new Event(type))
-    assert.equal(notice.open, true)
+    assert.equal(notice.open, false)
     assert.equal(popup.open, true)
   }
   assert.ok(join())

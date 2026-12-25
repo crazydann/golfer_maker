@@ -201,8 +201,10 @@ function matchHolePlayed(mode, me) {
 // Do not assign the result of an asynchronous action to a later account.
 function sameAudience() {
   const member = MemberView.profile()?.uid
-  const allowed = usage.consent()
-  return () => allowed && member === MemberView.profile()?.uid
+  const detailed = usage.consent()
+  const counting = usage.counting?.()
+  return () => (detailed || (counting && usage.counting?.())) &&
+    detailed === usage.consent() && member === MemberView.profile()?.uid
 }
 function shareOutcome() {
   const current = sameAudience()
@@ -263,7 +265,7 @@ function observeMilestone(element, key, report, active = () => popup.open) {
       if (coveredMilestones.delete(item) && !coveredMilestones.size) coverChanges.disconnect()
       return
     }
-    if (document.hidden || !active() || (usage.configured && !usage.deliveryReady()) ||
+    if (document.hidden || !active() || (usage.configured && !usage.deliveryReady() && !usage.counting?.()) ||
         !GolfViews.visible(window, entry)) {
       if (!coveredMilestones.size) coverChanges.observe(document.body, {
         subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'open', 'inert', 'class', 'style'],
@@ -1614,12 +1616,23 @@ const actions = {
     renderCareer()
   },
   cancel: () => popup.close(),
-  reset: startSeason,
+  reset: () => startSeason(),
   roll: rollPlayer,
   select: selectOption,
   older: () => stepAge(1),
   younger: () => stepAge(-1),
   begin: requestStart,
+  trialShot: () => {
+    if (!canTryShot() || !validPlayerName()) return
+    Clubhouse.trial(g.create(draft), startSeason)
+  },
+  customizePlayer: () => {
+    if (!creating) return
+    popup.close()
+    const heading = $('creator-title')
+    heading.focus({ preventScroll: true })
+    heading.scrollIntoView({ block: 'start', behavior: reducedMotion.matches ? 'instant' : 'smooth' })
+  },
 }
 function closePopup() {
   MemberView.dismissSignup()
@@ -1809,6 +1822,10 @@ window.addEventListener('online', creatorViewed)
 document.addEventListener('visibilitychange', creatorViewed)
 document.addEventListener('close', creatorViewed, true)
 
+function canTryShot() {
+  return creating === 'new' && !hasSeason && savedSnapshot == null
+}
+
 function openCreator(mode) {
   if (mode === 'replace' && Arena.beforeRestart()) return
   Induction.reset()
@@ -1846,10 +1863,11 @@ function openCreator(mode) {
     </div>
     <section class="panel builder">
       ${welcome}
-      ${mode === 'new' ? MemberView.creator() : ''}
+      ${canTryShot() && !invited ? Clubhouse.tryPlayer() : ''}
+      ${invited ? MemberView.creator() : ''}
       <div class="section-top">
         <span class="draft-preview" aria-hidden="true"><img id="draft-portrait" alt=""></span>
-        <h2>${mode === 'legacy' ? '선수 등록' : '나의 골퍼 만들기'}</h2>
+        <h2 id="creator-title" tabindex="-1">${mode === 'legacy' ? '선수 등록' : '나의 골퍼 만들기'}</h2>
         <button class="shuffle" data-do="roll">${icon('dice', 20)} 무작위</button>
       </div>
       ${invited ? '' : look}
@@ -1858,14 +1876,18 @@ function openCreator(mode) {
           <span>${icon('pencil', 21)}<input id="golfer-name" aria-label="선수 이름" autocomplete="off"
           maxlength="6" spellcheck="false" placeholder="이름 입력" value="${draft.name}" /></span>
         </label>
-        <div class="age-field"><span>실제 나이 <small id="age-bonus"></small></span>
+        <div class="age-field"><span>선수 나이 <small id="age-bonus"></small></span>
           <span class="age-input">
             <button data-do="younger" aria-label="한 살 줄이기">${icon('minus', 19)}</button>
-            <select id="golfer-age" aria-label="실제 나이">
-              ${Array.from({ length: 63 }, (_, i) => `<option value="${18 + i}">${18 + i}세</option>`).join('')}
-            </select>
+            <span class="age-select">
+              <select id="golfer-age" aria-label="선수 나이" aria-describedby="age-hint">
+                ${Array.from({ length: 63 }, (_, i) => `<option value="${18 + i}">${18 + i}세</option>`).join('')}
+              </select>
+              ${icon('down', 18)}
+            </span>
             <button data-do="older" aria-label="한 살 늘리기">${icon('plus', 19)}</button>
           </span>
+          <label id="age-hint" for="golfer-age">나이를 눌러 목록에서 선택</label>
         </div>
       </div>
       <div class="gender-line">성별 ${choices('gender', '성별')}</div>
@@ -1883,6 +1905,7 @@ function openCreator(mode) {
       ${mode !== 'legacy' ? Induction.buttons() :
         '<small>이전 기록과 능력치는 그대로 유지돼요. 성격 효과는 지금부터 적용돼요.</small>'}
       ${invited ? '' : start}
+      ${mode === 'new' && !invited ? MemberView.creator() : ''}
     </section>`
   bindLook('golfer-look', draft, $('athlete'))
   $('golfer-name').addEventListener('input', (e) => {
@@ -1968,22 +1991,29 @@ function selectOption(index, day, field) {
   drawPlayer()
 }
 
-function requestStart() {
+function validPlayerName() {
   const name = $('golfer-name')
   draft.name = name.value.normalize().trim()
   if (!draft.name || g.normalizePlayer(draft).name !== draft.name) {
     name.setCustomValidity('한글, 영문, 숫자, 공백으로 1~6자 이름을 입력하세요.')
     name.reportValidity()
-    return
+    return false
   }
+  return true
+}
+
+function requestStart() {
+  if (!validPlayerName()) return
   if (creating === 'replace') resetDialog()
   else startSeason()
 }
 
-function startSeason() {
+function startSeason(firstShot) {
+  if (firstShot && (!canTryShot() || staleSeason())) return location.reload()
   if (creating === 'replace' && (staleSeason() || Arena.unsettled())) return location.reload()
   const nextYear = state.phase === 'end' && creating === 'replace'
   const newGolfer = creating !== 'legacy'
+  let shotMilestones
   Routine.reset(true)
   if (creating === 'legacy') {
     state.player = g.normalizePlayer(draft)
@@ -1993,11 +2023,21 @@ function startSeason() {
   } else {
     if (state.phase === 'end') archiveSeason()
     const lesson = state.lesson
-    state = g.create(draft)
+    state = g.create(firstShot?.player ?? draft)
     PlayerStats.begin(state)
     if (draftGoal) Journey.choose(state, draftGoal)
     Induction.apply(state)
     if (lesson) state.lesson = lesson
+    if (firstShot) {
+      // Only an explicit start saves the trial. Use the original shot clock,
+      // including when Korean midnight has passed on the result screen.
+      const { target, now, position } = firstShot
+      shotMilestones = activityMilestones(now)
+      const receipt = Club.hit(state, target.day, position, now)
+      Training.practice(state, now, 'near')
+      Journey.remember(state, target, receipt)
+      Club.collect(state)
+    }
   }
   creating = null
   if (newGolfer) restoredSeason = false
@@ -2005,6 +2045,7 @@ function startSeason() {
   line = 0
   const saved = save()
   if (saved && newGolfer) usage.record('golfer_created')
+  if (saved) shotMilestones?.()
   renderCareer()
   if (saved && nextYear) nextSeasonStarted()
   scrollToStart()

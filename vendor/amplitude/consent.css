@@ -112,3 +112,8 @@ body:has(#consent-center[open]) { overflow:hidden }
   #consent-center .cc-wrap { overflow:visible }
   #consent-center .cc-actions { max-height:none }
 }
+
+.cc-totals { display:flex; gap:12px; padding:14px 0; align-items:flex-start; text-align:left; line-height:1.5; font-weight:600; }
+.cc-totals input { flex:none; margin:2px 0 0; width:22px; height:22px; accent-color:#25896c; }
+.cc-totals small { display:block; margin-top:4px; font-size:.9rem; font-weight:400; opacity:.86; }
+#consent-center [data-consent=continue] { min-height:44px; margin:4px 0 0; background:transparent; color:inherit; }

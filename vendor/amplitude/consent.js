@@ -10,7 +10,15 @@ window.ConsentCenter = (() => {
   const check = (key, label, hint = '', link = '') => `<div class="cc-row">
     <label><input type="checkbox" data-choice="${key}"><span>${label}${hint ? `<small>${hint}</small>` : ''}</span></label>${link}
   </div>`
-  let modal
+  let modal, bound
+  function bind(usage) { bound = usage }
+  function totalsSetting(usage) {
+    if (!usage?.available?.()) return ''
+    return `<label class="cc-totals amp-private">
+      <input type="checkbox" data-product-totals ${usage.counting() ? 'checked' : ''}>
+      <span>기능별 이용 횟수 집계<small>화면 노출과 조작 횟수를 하루 단위로 합산해요. 계정과 입력 내용은 포함하지 않아요. 상세 분석 참여와 별개예요.</small></span>
+    </label>`
+  }
 
   function decline(usage) {
     open(usage)
@@ -19,7 +27,7 @@ window.ConsentCenter = (() => {
     return !!action
   }
 
-  function open(usage) {
+  function open(usage = bound) {
     if (modal?.open) return
     const initial = usage?.choice?.()
     if (!initial) return
@@ -65,13 +73,14 @@ window.ConsentCenter = (() => {
       el.innerHTML = `<div class="cc-wrap">
         <strong class="cc-service">${name}</strong>
         <h2 id="cc-title" tabindex="-1" autofocus>${title}</h2>
-        <p id="cc-intro">이 앱의 테스트를 시작하려면 참여 안내를 다시 확인하고 모든 항목에 동의해 주세요.</p>
+        <p id="cc-intro">${initial.guest ? '상세 분석에 참여하지 않아도 계속 이용할 수 있어요.' : '이 앱의 테스트를 시작하려면 참여 안내를 다시 확인하고 모든 항목에 동의해 주세요.'}</p>
         ${withdrawn && saved ? '<p>이 기기에서 이 앱의 새 분석 정보 전송을 중단했어요.</p>' : ''}
         ${saved ? '' : '<p class="cc-error" role="alert">결정을 저장하지 못했어요. 저장 공간과 계정을 확인하고 다시 시도해 주세요.</p>'}
         ${deletionRequest()}
         ${links()}
       </div>
-      <div class="cc-actions">${button('back','참여 안내 다시 보기')}</div>`
+      <div class="cc-actions">${button('back','참여 안내 다시 보기')}${initial.guest ? button('continue','비회원으로 계속하기') : ''}</div>`
+      if (initial.guest) get('continue').onclick = () => el.close()
       get('back').onclick = () => {
         const latest = usage.choice()
         if (latest) render(latest)
@@ -96,10 +105,8 @@ window.ConsentCenter = (() => {
           ${fresh ? '' : '<button type="button" data-consent="close" aria-label="참여 설정 닫기">×</button>'}
         </div>
         <h2 id="cc-title" tabindex="-1" autofocus>${fresh ? '시범 서비스 테스트 참여' : '시범 서비스 참여 설정'}</h2>
-        <p id="cc-intro">${fresh ? '사용자 행동을 추적해 서비스를 개선하는 비영리 시범 서비스입니다. 화면 이용과 가상 광고·팝업에 대한 실제 반응을 분석해요. 모든 항목에 동의해야 참여할 수 있어요.' : '아래 항목에 동의해 이 앱의 테스트에 참여 중이에요. 철회하면 이 앱의 이용과 새 정보 전송이 중단돼요.'}${guest ? '' : ' <b>인증된 로그인 이메일을 분석용 사용자 ID로 그대로 보내요.</b>'}</p>
-        ${!fresh ? '' : view.notice === 'anonymous'
-          ? '<p class="cc-state" data-consent="anonymous">결정 전에도 이 안내에서 누른 곳의 종류와 선택한 항목, 참여 여부를 저장하지 않는 임시 번호로 보내요. 참여하면 같은 번호로 이 화면부터 이어서 기록하고, 참여하지 않으면 번호를 버려요.</p>'
-          : '<p class="cc-state" data-consent="deferred">이 안내에서 누른 곳의 종류와 선택한 항목, 참여 여부는 참여할 때만 함께 보내요. 참여하지 않으면 보내지 않아요.</p>'}
+        <p id="cc-intro">${fresh ? '사용자 행동을 추적해 서비스를 개선하는 비영리 시범 서비스입니다. 화면 이용과 가상 광고·팝업에 대한 실제 반응을 분석해요. 상세 분석에 참여하려면 아래 항목을 확인해 주세요.' : '아래 항목에 동의해 이 앱의 테스트에 참여 중이에요. 철회하면 새 정보 전송이 중단돼요.'}${guest ? '' : ' <b>인증된 로그인 이메일을 분석용 사용자 ID로 그대로 보내요.</b>'}</p>
+        ${!fresh ? ''          : '<p class="cc-state" data-consent="deferred">이 안내에서 누른 곳의 종류와 선택한 항목, 참여 여부는 참여할 때만 함께 보내요. 참여하지 않으면 보내지 않아요.</p>'}
         ${guest && here === 'golf' && fresh ? '<p class="cc-state">참여하면 가입 전에도 전체 골퍼에 익명 방문 1건이 표시돼요. 목록에는 방문일만 보이고 회원은 등록 시각도 조회할 수 있어요. 임시 계정과 방문 기록은 Firebase에 최대 1년 보관해요.</p>' : ''}
         ${receipt}
         ${fresh ? '' : deletionRequest()}
@@ -147,9 +154,11 @@ window.ConsentCenter = (() => {
       <div class="cc-actions">
         <p class="cc-error" role="alert" hidden></p>
         <div class="cc-pair">${button('decline',fresh ? '참여하지 않기' : '참여 철회')}${fresh ? button('accept','동의하고 참여하기') : ''}</div>
+        ${fresh && guest ? button('continue','설정 변경 없이 돌아가기') : ''}
         <p data-note>${guest ? '이 브라우저에서 ' + expiry + ' · ' : ''}설정에서 철회 가능</p>
       </div>`
 
+      if (get('continue')) get('continue').onclick = () => el.close()
       const warning = el.querySelector('.cc-error')
       const error = () => {
         warning.hidden = false
@@ -222,9 +231,8 @@ window.ConsentCenter = (() => {
     render(initial)
     document.body.append(el)
     el.showModal()
-    // The sender measures a first decision anonymously, or keeps it in memory
-    // until participation starts, or not at all, depending on the visitor.
+    // Review steps stay in memory until the user accepts.
     if (initial.pending) usage.notice?.start(el)
   }
-  return { open, pending, decline, links }
+  return { open, pending, decline, links, bind, totalsSetting }
 })()

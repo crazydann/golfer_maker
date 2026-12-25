@@ -292,12 +292,13 @@ for (const [first, second] of [['golf', 'baro'], ['baro', 'golf']]) {
     peer.client.notice.start({ open: true, isConnected: true })
     peer.client.notice.decide('accepted')
     await settle()
-    const notice = peer.sent.filter(e => e.event_properties.screen_id === 'pilot_notice')
-    assert.equal(notice.at(-1).event_type, 'pilot_notice_decided')
+    assert.deepEqual(peer.sent, [])
     assert.ok(peer.client.choice().save(linked, true))
     b.flush()
     // The notice continues as the shared session of both apps.
     const shared = (await record(peer, 'guest_linked')).device_id
+    const notice = peer.sent.filter(e => e.event_properties.screen_id === 'pilot_notice')
+    assert.equal(notice.at(-1).event_type, 'pilot_notice_decided')
     assert.equal(shared, notice[0].device_id)
     assert.equal((await record(a, 'guest_linked')).device_id, shared)
     assert.notEqual(shared, own)

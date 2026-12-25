@@ -76,6 +76,9 @@ def check(page, receiver, visitor):
     expect("replay_started")
     expect("replay_snapshot_sent")
     expect("performance_measured", metric_id="first_screen")
+    expect("control_viewed", action_id="do:trialShot")
+    # The regular create button is now below the preview on small screens.
+    page.locator("[data-do=begin]").evaluate("el => el.scrollIntoView({block:'center', behavior:'instant'})")
     expect("control_viewed", action_id="do:begin")
     page.tap("[data-do=begin]")
     expect("control_viewed", **primary, action_id="do:near", season_origin="new", intro_state="incomplete")

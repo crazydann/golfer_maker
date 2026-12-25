@@ -75,6 +75,19 @@ def review_guest_consent(page):
                    usage.consent() && usage.marketingEnabled()
         }"""), "The participant must only grant permission for this app"
 
+    # Fresh visitors can play an entire trial before reviewing any optional
+    # settings. Both the aggregate counter and SDK requests are isolated.
+    assert not dialog.count() and page.evaluate("!usage.consent() && usage.counting()")
+    page.tap('[data-do=trialShot]')
+    page.tap('#near-hit')
+    page.locator('#trial-start').wait_for()
+    assert not page.evaluate("localStorage.getItem(saveKey)") and not dialog.count()
+    page.tap('#popup [data-do=customizePlayer]')
+    page.wait_for_function("""() => ['event_first_open','event_practice_started','event_shot_played',
+          'event_first_shot_after_practice','action_do_trialShot','screen_trial_near']
+        .every(key => qaTotals.includes(key))""")
+    assert page.evaluate("qaEvents") == []
+    page.evaluate("window.ConsentCenter.open()")
     dialog.wait_for()
     guide = page.locator("#popup[open] #signup-guide")
     assert not guide.count() and page.evaluate("localStorage.getItem('gm.signup-guide.v1') === null")
@@ -94,10 +107,13 @@ def review_guest_consent(page):
     assert accept.is_disabled() and decline.is_enabled()
     page.keyboard.press("Escape")
     assert dialog.is_visible() and not dialog.locator("[data-consent=close]").count()
-    page.evaluate("window.qaClicks = []")
+    dialog.locator('[data-consent=continue]').tap()
+    dialog.wait_for(state="hidden")
+    assert page.evaluate("!usage.consent() && usage.counting()")
+    page.evaluate("window.ConsentCenter.open()")
     decline.tap()
     paused()
-    assert page.evaluate("window.qaClicks") == ["decline"]
+    assert page.evaluate("qaEvents") == [] and not page.evaluate("usage.counting()")
     assert page.evaluate("localStorage.getItem('gm.signup-guide.v1') === null")
     back.tap()
     participate()
@@ -115,17 +131,21 @@ def review_guest_consent(page):
     dialog.wait_for(state="hidden")
     # The entry and close controls of participation settings are private.
     assert page.evaluate("window.qaClicks") == ["do:settings"], "Missing, duplicate or private app click"
-    page.evaluate("delete window.qaClicks")
     assert page.evaluate("usage.marketingEnabled()")
     page.tap('#popup [data-do=usageInfo]')
     decline.tap()
     paused()
+    dialog.locator('[data-consent=continue]').tap()
+    dialog.wait_for(state="hidden")
     page.reload()
+    page.locator('[data-do=trialShot]').wait_for()
+    assert not dialog.count() and not page.evaluate('usage.counting()')
+    page.evaluate("window.ConsentCenter.open()")
     all_options.wait_for()
     assert not page.evaluate("usage.consent()")
     participate()
     assert not guide.count()
-    print("PASS pilot participation, one-time signup guide, per-app isolation, withdrawal and re-entry")
+    print("PASS instant guest trial, aggregate counts, optional analytics, one-time signup guide, per-app isolation, withdrawal and re-entry")
 
 
 def check(browser):

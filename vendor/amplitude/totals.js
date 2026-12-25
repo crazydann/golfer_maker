@@ -1,0 +1,264 @@
+// Public product counters. No SDK, auth, URL, event properties, per-person
+// records or persisted queue. The only local visit marker is a boolean.
+'use strict'
+const ProductTotals = (() => {
+  const database = 'projects/golfer-maker-mvp/databases/(default)/documents'
+  const endpoint = 'https://firestore.googleapis.com/v1/' + database + ':commit'
+  const dayOf = ms => Math.floor((ms + 32400000) / 86400000)
+  const normalize = id => id.replace(/[^a-zA-Z0-9_]/g, '_')
+  const pageEvents = new Set(['service_opened', 'session_started', 'session_backgrounded', 'session_resumed',
+    'page_exited', 'standalone_opened', 'screen_viewed', 'screen_exited', 'control_viewed', 'content_viewed',
+    'creator_viewed', 'scroll_depth_reached'])
+  const extras = new Set(['first_open', 'page_open', 'control_changed', 'scroll', 'control_disabled',
+    'first_shot_after_practice', 'started_after_home', 'completed_after_home', 'started_after_creator',
+    'trial_to_workout', 'age_over_three', 'depth_25', 'depth_50', 'depth_75', 'depth_100'])
+
+  function install(win, product, app, eligible, send) {
+    const doc = win.document
+    const marker = 'product.opened.' + app
+    const preference = 'product.totals.off.' + app
+    const reached = new Set()
+    const pending = new Map()
+    let active = false, background = false, started = false, last = 0, day, current, ageTaps = 0
+    let panel, depth = 0
+    let timer, frame, scrolled, refresh, stopStorage = false, retry = 0
+    const allowed = () => {
+      try {
+        return !stopStorage && win.navigator.globalPrivacyControl !== true &&
+          !win.localStorage.getItem(preference) && eligible()
+      } catch { return false }
+    }
+    const visible = () => active && !background && !doc.hidden && allowed()
+    const clear = () => {
+      win.clearTimeout(timer)
+      timer = null
+      pending.clear()
+      reached.clear()
+      current = null
+      ageTaps = 0
+      active = false
+      views?.stop()
+    }
+    function schedule() {
+      if (timer || !pending.size || win.navigator.onLine === false) return
+      timer = win.setTimeout(flush, retry || 6000)
+    }
+    function bump(key, amount = 1) {
+      pending.set(key, (pending.get(key) || 0) + amount)
+    }
+    // Commit each key at most once per request. A count is the only field.
+    // Ambiguous transport failures must not double increment. Retry explicit
+    // quota rejections within this day, never replay on another page/account.
+    function flush() {
+      win.clearTimeout(timer)
+      timer = null
+      if (!allowed()) return clear()
+      if (day !== dayOf(Date.now())) { pending.clear(); return }
+      if (!pending.size || win.navigator.onLine === false) return
+      const batch = [...pending].sort(([a], [b]) => a.localeCompare(b)).slice(0, 90)
+      const writes = batch.map(([key, value]) => {
+        const amount = Math.min(500, value)
+        if (value === amount) pending.delete(key)
+        else pending.set(key, value - amount)
+        return {
+          update: { name: database + '/pilotTotals/' + app + '/days/' + day + '/counters/' + key },
+          updateMask: { fieldPaths: [] },
+          updateTransforms: [{ fieldPath: 'count', increment: { integerValue: String(amount) } }],
+        }
+      })
+      const sentDay = day
+      try {
+        send(endpoint, { method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer',
+          redirect: 'error', cache: 'no-store', keepalive: true,
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({writes}) })
+          .then(response => {
+            if (response.ok) retry = 0
+            if (response.status !== 429 || day !== sentDay || !active || !allowed()) return
+            for (const [key, value] of batch) bump(key, Math.min(500, value))
+            retry = Math.min(120000, (retry || 6000) * 2)
+            schedule()
+          }).catch(() => {})
+      } catch { /* A blocked request must never interrupt the app. */ }
+      if (pending.size && background) flush()
+      else schedule()
+    }
+    function count(prefix, id, once) {
+      const key = normalize(id)
+      bump(prefix + '_' + key)
+      if (once && !reached.has(once + '_' + key)) {
+        reached.add(once + '_' + key)
+        bump(once + '_' + key)
+      }
+      schedule()
+    }
+    function event(name) {
+      if (product.events.has(name) || extras.has(name)) count('event', name, 'reach')
+    }
+    function windowAt(now) {
+      if (day !== dayOf(now)) {
+        pending.clear()
+        day = dayOf(now)
+        last = 0
+      }
+      if (!last || now - last >= 1800000 || now < last) {
+        reached.clear()
+        current = null
+        views?.stop()
+        ageTaps = 0
+        event('session_started')
+      }
+      last = now
+    }
+    function screen() {
+      const id = product.screen(doc)
+      if (!product.screens.has(id) || current === id) return
+      if (current) event('screen_exited')
+      current = id
+      depth = 0
+      count('screen', id, 'visit')
+      event('screen_viewed')
+      if (id === 'creator') event('creator_viewed')
+    }
+    const views = product.views?.observe(win, product, visible, info => {
+      if (!visible() || !product.actions.has(info.action_id)) return
+      windowAt(Date.now())
+      count('view', info.action_id)
+      event('control_viewed')
+    }, info => {
+      if (!visible() || !product.views.sections.includes(info.section_id)) return
+      windowAt(Date.now())
+      count('content', info.section_id)
+      event('content_viewed')
+    })
+    function paint() {
+      frame = null
+      if (!visible() || doc.querySelector('#consent-center[open],#participation-recovery[open]')) return
+      screen()
+      if (current) views?.sync(current, refresh)
+      refresh = false
+    }
+    function requestPaint(recheck = false) {
+      if (!active || background || doc.hidden) return
+      refresh ||= recheck
+      if (!frame) frame = win.requestAnimationFrame(paint)
+    }
+    function start() {
+      if (!allowed()) { if (active) clear(); return }
+      if (doc.hidden || background) return
+      if (!active) {
+        active = true
+        windowAt(Date.now())
+        if (!started) {
+          started = true
+          event('page_open')
+          event('service_opened')
+          if (win.navigator.standalone || win.matchMedia?.('(display-mode: standalone)').matches) event('standalone_opened')
+          try {
+            if (!win.localStorage.getItem(marker)) {
+              win.localStorage.setItem(marker, '1')
+              event('first_open')
+            }
+          } catch { /* The tab still works without a persistent first-open marker. */ }
+        }
+        requestPaint(true)
+      }
+    }
+    function note(name, detail) {
+      if (!product.events.has(name) || pageEvents.has(name) || doc.hidden || background) return
+      start()
+      if (!active) return
+      windowAt(Date.now())
+      screen()
+      event(name)
+      if (name === 'ui_clicked') {
+        const id = detail?.action_id
+        count('action', product.actions.has(id) ? id : detail?.click_target === 'background' ? 'background' : 'other')
+        if (detail?.click_target === 'disabled') event('control_disabled')
+      }
+      if (name === 'control_activated' && ['do:older','do:younger'].includes(detail?.action_id) && ++ageTaps === 4)
+        event('age_over_three')
+      if (name === 'workout_started' && reached.has('visit_home')) event('started_after_home')
+      if (name === 'workout_started' && reached.has('reach_trial_completed')) event('trial_to_workout')
+      if (name === 'workout_completed' && reached.has('reach_started_after_home')) event('completed_after_home')
+      if (name === 'golfer_created' && reached.has('visit_creator')) event('started_after_creator')
+      if (name === 'shot_played' && reached.has('reach_practice_started') && !reached.has('reach_first_shot_after_practice')) event('first_shot_after_practice')
+    }
+    function hide() {
+      if (background) return
+      background = true
+      if (!active) return
+      event('session_backgrounded')
+      event('page_exited')
+      flush()
+    }
+    function resume() {
+      if (doc.hidden) return
+      const wasHidden = background
+      background = false
+      start()
+      if (!active) return
+      if (wasHidden) {
+        windowAt(Date.now())
+        event('session_resumed')
+        requestPaint(true)
+      }
+    }
+    const observer = new win.MutationObserver(changes => {
+      requestPaint(changes.some(m => m.removedNodes.length || m.attributeName === 'open' || m.attributeName === 'hidden'))
+    })
+    observer.observe(doc.body, { childList: true, subtree: true, attributes: true,
+      attributeFilter: ['open','hidden','inert','aria-hidden','data-r','aria-pressed','disabled','aria-disabled','data-do','data-g'] })
+    win.addEventListener('resize', () => requestPaint(true))
+    doc.addEventListener('transitionend', () => requestPaint(true), true)
+    doc.addEventListener('animationend', () => requestPaint(true), true)
+    doc.addEventListener('change', e => {
+      if (e.isTrusted && visible() && e.target.matches?.('input[type=range],select,input[type=checkbox],input[type=radio]') &&
+          !e.target.closest('form,.amp-private,[data-private],#membership,#accountPanel,#consent-center')) {
+        windowAt(Date.now())
+        event('control_changed')
+      }
+    }, true)
+    doc.addEventListener('scroll', e => {
+      if (!e.isTrusted || !visible()) return
+      const el = e.target === doc ? doc.scrollingElement : e.target
+      if (!el || el.closest?.('form,input,textarea,select,[contenteditable],.amp-private,[data-private],#membership,#accountPanel,#consent-center,#participation-recovery,#golf-operator')) return
+      const overlay = doc.querySelector('dialog[open],#sheet:not([hidden]),#play:not([hidden]),#golf:not([hidden])')
+      if (overlay && !overlay.contains(el)) return
+      if (!scrolled) { windowAt(Date.now()); screen(); event('scroll') }
+      win.clearTimeout(scrolled)
+      scrolled = win.setTimeout(() => { scrolled = null; requestPaint(true) }, 200)
+      const max = el.scrollHeight - el.clientHeight
+      if (!(max > 1 && el.clientHeight > 0 && el.scrollTop > 0)) return
+      const next = product.views?.panel?.(doc)
+      if (next !== panel) { panel = next; depth = 0 }
+      const pct = Math.floor((el.scrollTop + 1) * 100 / max)
+      while (depth < 100 && depth + 25 <= pct) {
+        depth += 25
+        event('scroll_depth_reached')
+        event('depth_' + depth)
+      }
+    }, {capture:true, passive:true})
+    win.addEventListener('pagehide', hide)
+    win.addEventListener('pageshow', resume)
+    win.addEventListener('consentchange', start)
+    win.addEventListener('storage', start)
+    win.addEventListener('online', flush)
+    doc.addEventListener('visibilitychange', () => doc.hidden ? hide() : resume())
+    doc.addEventListener('change', e => {
+      if (!e.isTrusted || !e.target.matches?.('[data-product-totals]')) return
+      try {
+        if (e.target.checked) win.localStorage.removeItem(preference)
+        else win.localStorage.setItem(preference, '1')
+      } catch { stopStorage = true }
+      start()
+      e.target.checked = allowed()
+    }, true)
+    win.queueMicrotask(start)
+    return { note, start, allowed, control(el, info) {
+      if (visible()) { windowAt(Date.now()); screen(); views?.tap(el, info, current) }
+    } }
+  }
+  return { install }
+})()
+if (typeof window !== 'undefined') window.ProductTotals = ProductTotals
+if (typeof module !== 'undefined') module.exports = ProductTotals

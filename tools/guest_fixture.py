@@ -96,14 +96,22 @@ def isolate_analytics(page):
             })
             window.ProductReplay = {start: async () => false, stop() {}}
             window.ProductEngagement = {start: () => ({forward() {}, visible() {}})}
+            window.qaTotals = []
+            window.qaEvents = []
+            window.qaClicks = []
             const original = window.fetch.bind(window)
             window.fetch = async (resource, options) => {
                 const url = new URL(resource?.url || resource, location.href)
-                // Published QA opts in to inspecting click payloads only.
-                // Resolve locally, so even the live PWA never sends test taps.
-                if (window.qaClicks && url.href === 'https://api2.amplitude.com/2/httpapi' &&
+                // Resolve in memory even with an installed service worker.
+                if (url.href === 'https://firestore.googleapis.com/v1/projects/golfer-maker-mvp/databases/(default)/documents:commit' &&
                     options?.method === 'POST') {
+                    const { writes } = JSON.parse(options.body)
+                    window.qaTotals.push(...writes.map(w => w.update.name.split('/').at(-1)))
+                    return new Response('{}', {status: 200})
+                }
+                if (url.href === 'https://api2.amplitude.com/2/httpapi' && options?.method === 'POST') {
                     for (const { event_type, event_properties: p } of JSON.parse(options.body).events) {
+                        window.qaEvents.push(event_type)
                         if (event_type === 'pilot_notice_clicked') window.qaClicks.push(p.notice_target)
                         if (event_type === 'ui_clicked') window.qaClicks.push(p.action_id || p.click_target)
                     }
@@ -119,19 +127,7 @@ def isolate_analytics(page):
 def guest_page(browser, **options):
     """Isolate gameplay from participation without granting any permissions."""
     page = browser.new_page(**options)
-    isolate_amplitude(page)
-    page.add_init_script("""
-        if (window === window.top && location.origin === 'https://crazydann.github.io' &&
-            ['/golfer_maker/', '/golfer_maker/index.html'].includes(location.pathname)) {
-            // These games advance the clock by days. Do not fabricate or
-            // renew a 24h opt-in. Release and onboarding test the real dialog.
-            let center
-            Object.defineProperty(window, 'ConsentCenter', {
-                get: () => center,
-                set: api => { center = {...api, pending: () => false, open() {}} }
-            })
-        }
-    """)
+    isolate_analytics(page)
     return page
 
 

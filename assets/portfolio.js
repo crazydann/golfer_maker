@@ -25,8 +25,8 @@ const GolfPortfolio = (() => {
     '#today-tasks': 'tasks', '.record-menu': 'records', '.growth-heading': 'growth',
     '.bio': 'player', '.preferences': 'settings', '.pin-grid': 'markers',
     '.game-guide': 'guide', '#shot-hit': 'shot', '#putt-hit': 'putt',
-    // The trip and daily games share a button ID but have different layouts.
-    '.closest:not(.daily-pin) #near-hit': 'trip_near', '#near-hit': 'near',
+    // Same green controls, but a trial has no season until the player accepts.
+    '.trial-green #near-hit': 'trial_near', '.closest:not(.daily-pin) #near-hit': 'trip_near', '#near-hit': 'near',
     '.lesson-option': 'lesson', '#swing-play': 'swing', '.studio': 'swing_studio', '.retake': 'retake',
     '[data-do=buy]': 'shop',
     '[data-do=roll]': 'tournament', '[data-do=choice]': 'choice',
@@ -79,7 +79,7 @@ const GolfPortfolio = (() => {
     typeof GolfViews !== 'undefined' ? GolfViews : null
   const replayStates = ['ready', 'starting', 'restricted', 'unavailable', 'off']
   const product = {
-    version: '70.2',
+    version: '71.0',
     views,
     service: 'golfer-maker', path: '/golfer_maker/',
     // Official Browser SDK autocapture and reviewed feature flag keys.
@@ -207,7 +207,7 @@ const GolfPortfolio = (() => {
       do:golfPlayer do:golfContact do:golfFind do:golfRefresh do:golfVisits do:golfVisitsMore do:golfMore do:golfClear do:golfInvite do:golfAdd do:golfPlayGhost do:golfSave do:golfHide
       do:golfBack do:golfRetry do:golfNext do:golfListMe do:golfNotNow id:golf-share-stats id:golf-share-ghost
       do:ghostHub do:ghostResume do:ghostBoard
-      do:memberGuideStart do:memberGuideLater
+      do:memberGuideStart do:memberGuideLater do:trialShot do:customizePlayer id:trial-start
       do:member do:arenaHub do:arenaFriend do:arenaShareStats do:arenaPublic do:arenaWeekly do:arenaJoin do:arenaDetail
       do:arenaConfirm do:arenaCancel do:arenaDecline do:arenaPlay do:arenaSubmit do:arenaReview do:arenaRanks
       do:clubJobs do:clubStore

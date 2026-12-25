@@ -122,7 +122,7 @@ class EngagementReceiver(Receiver):
     def serve(self, route):
         req = route.request
         url = urlsplit(req.url)
-        if req.url.startswith((ORIGIN + SCOPE, CONFIG)) or req.url == ENDPOINT:
+        if req.url.startswith((ORIGIN + SCOPE, CONFIG, "https://firestore.googleapis.com/v1/")) or req.url == ENDPOINT:
             return super().intercept(route)
         assert PRIVATE not in unquote(req.url) + json.dumps(req.headers)
         headers = {"Access-Control-Allow-Origin": ORIGIN, "Access-Control-Allow-Methods": "GET",

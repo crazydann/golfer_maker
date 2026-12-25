@@ -23,8 +23,7 @@ def check(browser):
         service_workers="allow" if offline else "block",
     )
     isolate_analytics(page)
-    # Use the production participation flow on Pages. Keep this synthetic user
-    # and every outgoing signal in the disposable test browser.
+    # Synthetic guest play stays in the disposable test browser on Pages.
     page.context.route("**/*", lambda route: (
         route.continue_() if route.request.method == "GET" and route.request.url.startswith(SITE)
         else route.abort()
@@ -38,15 +37,7 @@ def check(browser):
     response = page.goto(SITE)
     assert response and response.ok, "Cannot load the published game"
     if urlsplit(SITE).hostname == "crazydann.github.io":
-        dialog = page.locator("#consent-center[open]")
-        dialog.locator('[data-choice="all"]').tap()
-        dialog.locator('[data-consent="age"]').tap()
-        dialog.locator('[data-consent="overseas"]').tap()
-        dialog.locator('[data-consent="accept"]').tap()
-        dialog.wait_for(state="hidden")
-        assert page.evaluate("usage.consent()")
-        page.tap("#popup[open] #signup-guide [data-do=memberGuideLater]")
-        page.locator("#popup[open]").wait_for(state="hidden")
+        assert not page.locator('dialog[open]').count() and not page.evaluate("usage.consent()")
     page.evaluate("document.fonts.ready")
     page.locator('#creator [data-do="begin"]').scroll_into_view_if_needed()
     page.tap("#creator [data-do=begin]")

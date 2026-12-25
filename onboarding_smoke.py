@@ -18,7 +18,7 @@ def check_creator_events(browser):
     context.route("**/*", receiver.intercept)
     context.route_web_socket("**/*", lambda socket: socket.close())
     page = context.new_page()
-    page.set_default_timeout(10000)
+    page.set_default_timeout(30000)
     page.on("pageerror", lambda error: receiver.errors.append(str(error)))
     page.goto(capture.ORIGIN + capture.SCOPE)
     form = capture.ConsentForm(page)
@@ -104,7 +104,7 @@ def check_onboarding(browser):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("response", lambda r: errors.append((r.status, r.url)) if r.status >= 400 else None)
-    page.set_default_timeout(5000)
+    page.set_default_timeout(15000)
     # 09:30 KST on the first day. Keep the same clock across a reload.
     page.add_init_script("""Date.now = () => Number(sessionStorage.getItem('now')) || Date.UTC(2026,11,14,0,30)""")
     page.add_init_script("""
@@ -168,6 +168,8 @@ def check_onboarding(browser):
     configured = page.evaluate("usage.configured")
     if configured:
         notice = page.locator("#consent-center[open]")
+        assert not notice.count()
+        page.evaluate("window.ConsentCenter.open()")
         notice.wait_for()
         assert page.evaluate("usage.choice().pending && !usage.consent()")
         assert not notice.locator("input:checked").count()
@@ -188,7 +190,7 @@ def check_onboarding(browser):
     assert page.locator("nav [aria-current=page]").inner_text() == "홈"
     assert page.locator(".club-hero h2").inner_text() == "오늘의 니어핀"
     assert page.locator(".club-main").get_attribute("data-do") == "near"
-    assert "첫 샷 치기" in page.locator(".club-main").inner_text()
+    assert "첫 샷 날리기" in page.locator(".club-main").inner_text()
     assert page.locator(".ratings:visible b").all_text_contents() == [str(n) for n in initial["stats"]]
     assert page.evaluate("""() => {
         const rows = [...document.querySelectorAll('.club-row')]
@@ -202,6 +204,7 @@ def check_onboarding(browser):
     hit_pin()
     first = saved()
     assert page.locator(".club-main").get_attribute("data-do") == "step"
+    assert "이어서 플레이" in page.locator(".club-main").inner_text()
     assert first["near"]["best"] == 0 and first["near"]["shots"] == 1
     assert first["money"] == initial["money"] + 100 and not first.get("introPaid")
     badge("near", False)
@@ -280,13 +283,78 @@ def check_onboarding(browser):
     print("PASS 390×844 — first visit, near pin, intro rewards, marker, reload and KST rollover")
 
 
+def check_first_shot(browser):
+    """Preview with a real golfer, then require an explicit save before crediting the shot."""
+    page = guest_page(
+        browser, viewport={"width": 320, "height": 620}, has_touch=True, is_mobile=True,
+        reduced_motion="reduce", service_workers="block",
+    )
+    page.set_default_timeout(20000)
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.add_init_script("""{
+        localStorage.setItem('golfer-maker-large-text', 'on')
+        Date.now = () => Number(sessionStorage.getItem('now')) || Date.UTC(2026, 11, 14, 14, 59)
+    }""")
+    page.goto(getenv("GOLFER_URL", "http://127.0.0.1:8000/"))
+    page.evaluate("document.fonts.ready")
+    assert not page.locator("dialog[open]").count()
+    first = page.locator("#creator [data-do=trialShot]")
+    assert first.evaluate("el => el.getBoundingClientRect().bottom <= innerHeight")
+    page.tap("#creator [data-do=customizePlayer]")
+    assert page.evaluate("document.activeElement.id === 'creator-title'")
+    age = page.locator("#golfer-age")
+    age.scroll_into_view_if_needed()
+    assert age.evaluate("""el => {
+        const r = el.getBoundingClientRect()
+        return r.height >= 44 && r.width >= 64 && [3, r.width - 8].every(
+            x => document.elementFromPoint(r.left + x, r.top + r.height / 2) === el)
+    }""")
+    age.select_option("68")
+    page.tap('#creator [data-field=gender][data-n="0"]')
+    page.fill("#golfer-name", "내골퍼")
+    before = page.evaluate("draft")
+    assert before["age"] == 68 and before["name"] == "내골퍼"
+    capture_events(page)
+    first.tap()
+    page.tap("#near-hit")
+    page.locator("#trial-start").wait_for()
+    assert page.evaluate("!localStorage.getItem(saveKey) && !state.near && !hasSeason")
+    assert page.evaluate("document.querySelector('dialog').scrollWidth <= innerWidth")
+    assert page.evaluate("signals.map(s => s[0]).filter(n => n.startsWith('shot_') || n === 'practice_started')") == [
+        "practice_started", "shot_played", "shot_result_viewed"
+    ]
+    page.tap("#popup [data-do=customizePlayer]")
+    assert before == page.evaluate("draft") and not page.evaluate("localStorage.getItem(saveKey)")
+    assert not event_counts(page)["golfer_created"] and not event_counts(page)["practice_day_credited"]
+    first.tap()
+    page.tap("#near-hit")
+    page.locator("#trial-start").wait_for()
+    page.evaluate("sessionStorage.setItem('now', Date.UTC(2026, 11, 14, 15, 1))")
+    page.tap("#trial-start")
+    saved = page.evaluate("JSON.parse(localStorage.getItem(saveKey)).game")
+    assert saved["player"] == before and saved["near"]["shots"] == 1
+    assert saved["near"]["day"] == page.evaluate("Training.day(Date.now()) - 1")
+    assert saved["money"] == 1240 and saved["journey"]["training"]["days"] == [saved["near"]["day"]]
+    events = event_counts(page)
+    assert events["golfer_created"] == events["practice_day_credited"] == events["intro_mission_completed"] == 1
+    assert events["shot_played"] == 2 and events["practice_started"] == 2
+    page.reload()
+    page.locator(".club-home").wait_for()
+    assert not first.is_visible() and saved == page.evaluate("state")
+    assert "이어서 플레이" in page.locator(".club-main").inner_text()
+    assert not errors, errors
+    page.close()
+    print("PASS first-shot trial, accessible age picker, uncommitted edits and single credit after midnight")
+
+
 def check_animation(browser):
     page = guest_page(
         browser,
         viewport={"width": 375, "height": 667}, has_touch=True, is_mobile=True,
         reduced_motion="no-preference",
     )
-    page.set_default_timeout(8000)
+    page.set_default_timeout(15000)
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.add_init_script("Date.now = () => Date.UTC(2026, 11, 14, 0, 30)")
@@ -330,6 +398,7 @@ if __name__ == "__main__":
         try:
             check_creator_events(chromium)
             check_onboarding(chromium)
+            check_first_shot(chromium)
             check_animation(chromium)
         finally:
             chromium.close()

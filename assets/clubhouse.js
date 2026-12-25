@@ -231,14 +231,22 @@ const Clubhouse = (() => {
   }
   const badge = (id) =>
     `<div class="new-pin">${marker(id, 43)}<span>${Club.markers[id][0]} 마커 획득${id === 5 ? ' · +100 G' : ''}</span></div>`
-  function near(trip) {
-    if (state.phase !== 'plan') return
-    const target = trip ? Journey.tee(state, trip.i, trip.duo) : Club.target(state, Date.now())
+  const tryPlayer = () => `<div class="try-player">
+        <button class="primary" data-do="trialShot">첫 샷 날리기 ${icon('arrow', 22)}</button>
+        <button data-do="customizePlayer">직접 꾸미기 ${icon('down', 18)}</button>
+        <small>먼저 한 타 쳐 보고 키울 선수를 정하세요.</small>
+      </div>`
+  function near(trip, trial) {
+    // The creator's practice green uses the same controls and scoring as
+    // today's challenge, with its own unsaved golfer until the user starts.
+    const golfer = trial?.game ?? state
+    if (golfer.phase !== 'plan') return
+    const target = trip ? Journey.tee(state, trip.i, trip.duo) : Club.target(golfer, Date.now())
     if (!target) return
     const resort = trip && Journey.courses[trip.i]
     const limit = target.limit ?? 3
     const { hole, center, width, distance, day } = target
-    if (!trip && state.near?.day > day) {
+    if (!trip && golfer.near?.day > day) {
       show(
         '니어핀 도전',
         '<p>오늘보다 나중에 기록된 샷이 있어요. 기기의 날짜와 시간을 확인해 주세요.</p>' + back(),
@@ -246,7 +254,7 @@ const Clubhouse = (() => {
       return
     }
     const retry = popup.open && popup.querySelector('.near-result:not([hidden]), #putt-result:not([hidden])')
-    const today = state.near?.day === day ? state.near : null
+    const today = golfer.near?.day === day ? golfer.near : null
     const card = trip && Journey.card(state, hole)
     const last = trip ? (card?.last?.duo === trip.duo ? card.last.error : null) : today?.last
     const reference = Number.isFinite(last) ? Club.aimAt(target, last) : null
@@ -302,8 +310,8 @@ const Clubhouse = (() => {
         </div>
       </details>`
       view = Field.open(
-        'closest pin-landscape daily-pin',
-        '오늘의 니어핀',
+        'closest pin-landscape daily-pin' + (trial ? ' trial-green' : ''),
+        trial ? '첫 샷 체험' : '오늘의 니어핀',
         `${Field.header(
           '01',
           '니어핀 · 3 m 이내' + info,
@@ -339,8 +347,8 @@ const Clubhouse = (() => {
       view &&
       ApproachScene.create(view, () => {
         hit.disabled = false
-        DailyActions.paint(root)
-      })
+        if (!trial) DailyActions.paint(root)
+      }, golfer)
     const present = () => root.isConnected && popup.open
     // Start within five taps of the zone. Timed play keeps its own moving
     // needle, so switching modes doesn't erase a carefully adjusted shot.
@@ -435,15 +443,15 @@ const Clubhouse = (() => {
     hit.onclick = () => {
       if (fired || !present()) return
       if (staleSeason()) return location.reload()
-      const previous = Club.owned(state)
-      const previousBest = state.near?.record
+      const previous = Club.owned(golfer)
+      const previousBest = golfer.near?.record
       const now = Date.now()
       const milestones = activityMilestones(now)
       const receipt = trip
         ? Journey.play(state, hole, trip.duo, position)
-        : Club.hit(state, day, position, now)
+        : Club.hit(golfer, day, position, now)
       if (!receipt) {
-        near()
+        near(undefined, trial)
         findExpired()
         return
       }
@@ -457,17 +465,17 @@ const Clubhouse = (() => {
       fired = true
       shotPlayed()
       cancelAnimationFrame(frame)
-      if (!trip) {
+      if (!trial && !trip) {
         Training.practice(state, now, 'near')
         Journey.remember(state, target, receipt)
         Club.collect(state)
       }
-      if (save()) {
+      if (!trial && save()) {
         if (trip) usage.record('journey_completed')
         else milestones()
       }
-      render()
-      const unlocked = newMarkers(previous)
+      if (!trial) render()
+      const unlocked = trial ? [] : newMarkers(previous)
       const { error, best, prize } = receipt
       const miss = Math.abs(error)
       const won = miss <= limit
@@ -492,7 +500,18 @@ const Clubhouse = (() => {
         if (paint) paint(Swing.duration)
         find('.near-play').hidden = true
         result.hidden = false
-        result.innerHTML = trip
+        result.innerHTML = trial
+          ? `<h3>${feedback}</h3>
+            <div class="field-figures">
+              <span>핀까지<b>${metres(miss)}</b></span>
+              <span>시작 보상<b>+${prize} G</b></span>
+            </div>
+            <p>지금 시작하면 이 선수의 첫 샷과 보상이 저장돼요.</p>
+            <div class="near-options"><div class="near-end">
+              <button class="secondary" data-do="customizePlayer">직접 꾸미기</button>
+              <button class="primary field-button" id="trial-start">육성 시작</button>
+            </div></div>`
+          : trip
           ? GolfStory.roundResult(hole, trip.duo, receipt)
           : `<h3>${feedback}</h3>
           <div class="field-figures">
@@ -516,7 +535,11 @@ const Clubhouse = (() => {
             `<div class="near-distance field-summary">${metres(distance + error)} · ${offset(error)}</div>`,
           )
         shotResultViewed()
-        GolfStory.keepShot(result, target, receipt, !!trip)
+        if (trial) {
+          find('#trial-start').onclick = () => {
+            if (present()) trial.start({ target, now, position, player: golfer.player })
+          }
+        } else GolfStory.keepShot(result, target, receipt, !!trip)
         const putt = find('.near-putt')
         if (putt) {
           putt.onclick = () => {
@@ -537,7 +560,7 @@ const Clubhouse = (() => {
       }
       if (view) {
         root.querySelectorAll('.field-utility').forEach((el) => (el.hidden = true))
-        return approach.play(ApproachModel.near(state, distance, error), finish)
+        return approach.play(ApproachModel.near(golfer, distance, error), finish)
       }
       scene(error)
       if (reducedMotion.matches || !paint) return finish()
@@ -775,6 +798,8 @@ const Clubhouse = (() => {
     collectionLink,
     badge,
     metres,
+    tryPlayer,
+    trial: (game, start) => near(undefined, { game, start }),
     trip: (i, duo) => near({ i, duo }),
     actions: { clubhouse: open, clubGroup, clubMission, clubRound, near: () => near(), markers: collection, equip },
   }

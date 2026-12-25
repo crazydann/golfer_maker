@@ -1,5 +1,21 @@
 # 골퍼 메이커 분석 계약
 
+## 골퍼 메이커 71.0과 바로얼라인 8.35부터 적용하는 기준
+
+- 기본 화면은 바로 열린다. 새 게스트에게 임시 계정이나 분석 ID를 부여하지 않는다. 아래 이전 버전의 첫 방문 안내, 참여 전 전송 및 안내 녹화 규칙은 종료했다. 상세 분석을 따로 선택한 사람의 기록만 Amplitude에 들어간다. 참여 안내 이탈률은 이 자료로 추정할 수 없다.
+- 두 앱의 일별 합계는 골퍼 메이커 저장소에서 Cloud Shell로 `python3 tools/pilot_totals.py YYYY-MM-DD`를 실행해 CSV로 읽는다. 회원을 포함하므로 Amplitude 건수와 합산하지 않는다. 한국 날짜와 앱별로 집계하며 첫 실행은 이 버전부터 브라우저 저장 공간마다 한 번이다. 탭이 바뀌거나 30분간 활동이 없거나 날짜가 바뀌면 새 관찰 구간이다. 재접속자·고유 인원·기기 간 여정은 알 수 없다.
+- `event_`는 행동 횟수, `screen_`은 화면 진입, `view_`와 `content_`는 실제 보인 조작과 영역, `action_`은 클릭 횟수다. 반복 렌더는 다시 세지 않는다. `reach_`와 `visit_`는 구간 안에서 해당 행동·화면을 한 번이라도 만난 횟수다. 기본 정보에는 시간, 입력값, 운동 내용, 클릭 좌표, 임의 텍스트를 넣지 않는다.
+- 바로얼라인 홈 이후 정규 운동 시작과 완료는 reach_started_after_home 및 reach_completed_after_home을 visit_home으로 나눈다. 한 동작 체험은 정규 기록에서 제외한다. reach_trial_to_workout은 체험 완료 후 운동을 시작한 구간이다. 골퍼 메이커는 reach_shot_played / reach_screen_viewed, reach_first_shot_after_practice / reach_practice_started, reach_started_after_creator / visit_creator 및 reach_age_over_three를 비교한다. 선수 생성은 저장 성공이 기준이다.
+- 네트워크 차단, 할당량, 종료, 집계 중지와 거절로 누락될 수 있다. 인증 없는 누적 쓰기는 위조할 수 있으므로 보상이나 개인별 평가에 쓰지 않는다. 앱 사용 차단 없이 실패한 요청은 폐기하며 서버가 429를 명시한 경우만 같은 날 열린 탭에서 다시 시도한다.
+
+
+## 첫 샷 체험과 직접 꾸미기
+
+- 신규 생성 화면의 `player_trial` 영역에서 `do:trialShot`을 누르면 `trial_near` 화면으로 이동한다. `practice_started`, `shot_played`, `shot_result_viewed`를 이 순서대로 확인한다. 일일 도전 `near`와 분리해 집계한다.
+- `do:customizePlayer`로 설정을 계속 바꾸거나 결과에서 `id:trial-start`를 누를 수 있다. 일반 생성 화면의 `do:begin`과 체험 결과의 `id:trial-start`는 모두 시작 선택이다. 둘 중 어느 경로든 기기 저장이 성공해야 `golfer_created`를 기록한다. 체험을 저장해도 샷을 두 번 세지 않는다.
+- 나이 조작은 `do:younger`, `do:older`의 반복 횟수와 `id:golfer-age` 목록 사용을 비교한다. 분석에 선택한 나이와 선수 이름은 쓰지 않는다. 홈 추천은 `opportunity_selected` 중 `surface=home_primary`와 후속 활동 완료를 비교한다.
+- 보고서와 같은 세션별 시작률과 소요시간은 상세 분석에 참여한 범위 안에서만 비교한다. 식별자 없는 합계에서는 진입·선택·완료의 횟수를 비교한다. 두 모집단을 합산해 고유 사용자나 전환율로 해석하지 않는다.
+
 ## v70.1 Web Experiment와 모바일 앱 전환
 
 - `head`에서 `consentOptions`를 `consentRequired: true`, `consentStatus: "denied"`로 설정한 직후 프로젝트별 `https://cdn.amplitude.com/script/{키}.experiment.js`를 동기 실행한다. 전용 태그는 Analytics를 추가로 초기화하지 않는다. 참여와 현재 화면을 확인한 뒤 같은 인스턴스에 `setConsentStatus('granted')`를 호출한다.

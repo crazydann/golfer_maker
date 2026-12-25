@@ -58,7 +58,7 @@
   <h1>온라인 멤버십 열기</h1>
   <p>프로젝트 소유자가 한 번만 설정합니다. 친구들은 게임 링크만 받으면 됩니다. 이 페이지에서는 로그인 정보나 키를 입력받지 않습니다.</p>
   <p>골퍼 메이커와 바로얼라인은 <code>golfer-maker-mvp</code>의 계정을 공유합니다. 앱마다 로그인과 서비스 가입을 따로 진행합니다.</p>
-  <p>v58로 업데이트했다면 <a href="#rules">통합 규칙 게시</a>와 <a href="#duels">이전 골퍼 대결명 등록</a>을 진행하세요.</p>
+  <p>골퍼 메이커 v71.0과 바로얼라인 v8.35의 일별 집계를 위해 <a href="#rules">두 앱 공통 규칙</a>을 한 번 게시하세요. <a href="#duels">이전 골퍼 대결명 등록</a>은 이미 마쳤다면 반복할 필요가 없습니다.</p>
   <p id="configured"></p>
   <section id="email">
     <small>기존 게임 업데이트 · 이메일 가입</small>
@@ -77,7 +77,9 @@
   </section>
   <section id="rules">
     <h2>2. 두 앱의 통합 보안 규칙 게시</h2>
-    <p><b>골퍼 메이커 v66 · 바로얼라인 v8.28</b><br>회원의 시범 서비스 참여 안내 3판을 받으려면 두 앱을 업데이트하기 전에 아래 통합본으로 갱신하세요. v58의 전체 골퍼와 대결명, v51부터 제공한 공개 카드와 초대, v56 운영자 명단 권한은 유지됩니다.</p>
+    <p><b>두 앱의 일별 이용 횟수 집계</b><br>아래 통합본을 먼저 게시하세요. <code>pilotTotals</code>에 로그인 없이 정해진 항목의 횟수만 더할 수 있습니다. 사용자·세션 번호와 입력 내용은 저장하지 않습니다. 게시 전 방문은 소급 집계되지 않습니다.</p>
+    <p>운영자는 Cloud Shell의 최신 저장소에서 <code class="command">python3 tools/pilot_totals.py --summary</code>를 실행하면 한국 시간 기준 오늘의 이용 요약을 볼 수 있습니다. 명령 끝에 <code>--days 7</code> 또는 <code>--days 28</code>을 붙이면 해당 기간의 합계와 전환율을 함께 봅니다. 기간이 길면 Firestore 읽기 횟수도 늘어납니다. <code>--summary</code>를 빼면 항목별 CSV가 출력됩니다. 공개 쓰기 요청이 반복되면 수치가 부풀 수 있고 사용량 한도에 도달하면 일부 기록이 빠질 수 있습니다.</p>
+    <p>골퍼 메이커 v66 · 바로얼라인 v8.28의 회원 참여 안내 3판, v58의 전체 골퍼와 대결명, v51부터 제공한 공개 카드와 초대, v56 운영자 명단 권한은 유지됩니다.</p>
     <p>두 앱이 함께 쓰는 프로젝트는 <code>golfer-maker-mvp</code>입니다. 회원 동의 버전은 <code>20261219-pilot-v3</code>입니다. 업데이트 전에 열려 있던 앱은 <code>20261217-pilot-v2</code> 결정을 저장할 수 있지만 3판 결정을 바꾸지 못합니다.</p>
     <ol>
       <li><a href="https://console.firebase.google.com/project/golfer-maker-mvp/firestore/rules" target="_blank" rel="noreferrer">Firestore 규칙 탭</a>에서 <b>(default)</b>를 확인하고 기존 규칙 전체를 별도 파일에 저장하세요.</li>
@@ -207,6 +209,9 @@
       const response = await fetch('./firestore.rules', { cache: 'no-store' })
       const rules = await response.text()
       if (!response.ok || !rules.startsWith("rules_version = '2';") ||
+          !rules.includes('match /pilotTotals/{app}/days/{day}/counters/{metric}') ||
+          !rules.includes('function golfMetric()') || !rules.includes('function baroMetric()') ||
+          !rules.includes('allow update: if dailyIncrement(resource.data.count);') ||
           !rules.includes('email_verified') || !rules.includes("'password'") ||
           !rules.includes('match /services/golfer-maker/members/') ||
           !rules.includes('match /services/golfer-maker/takenNames/') ||

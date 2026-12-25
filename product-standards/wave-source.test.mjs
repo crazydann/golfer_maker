@@ -24,9 +24,10 @@ test('Wave source follows live definitions, public heatmap keys and funnel event
   const golf = source.service === 'golfer-maker'
   const base = 'https://crazydann.github.io/' + (golf ? 'golfer_maker/' : 'baro-align/')
   assert.equal(source.heatmaps.home, base)
-  assert.equal(Object.keys(source.heatmaps).length, golf ? 25 : 8)
+  assert.equal(Object.keys(source.heatmaps).length, golf ? 26 : 10)
   if (golf) {
     assert.equal(source.heatmaps.lesson, base + 'lesson')
+    assert.equal(source.heatmaps.trial_near, base + 'trial_near')
     assert.equal(source.heatmaps.near, base + 'near')
     assert.equal(source.heatmaps.trip_near, base + 'trip_near')
   }

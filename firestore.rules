@@ -22,6 +22,109 @@ service cloud.firestore {
       return signedIn() && request.auth.uid == uid;
     }
 
+    // Shared daily counters for both apps. No document per person, session
+    // or event. Public increments are best-effort statistics: clients cannot
+    // get/list counters, but the transform response can echo a numeric total.
+    match /pilotTotals/{app}/days/{day}/counters/{metric} {
+      // BEGIN generated metrics (node tools/pilot-metrics.mjs --write)
+      function golfMetric() {
+        return metric.matches('^(event|reach)_(activity_previewed|age_over_three|arena_cancelled|arena_declined|arena_invited|arena_matched|arena_refunded|arena_reserved|arena_save_failed|arena_score_sent|arena_settled|arena_stats_hidden|arena_stats_shared)$')
+          || metric.matches('^(event|reach)_(arena_sync_failed|audio_preferences_changed|audio_preferences_failed|auth_finished|auth_screen_viewed|auth_started|client_error_observed|cloud_save_failed|cloud_save_finished|cloud_save_started|club_caddie_changed)$')
+          || metric.matches('^(event|reach)_(club_equipment_changed|club_group_viewed|club_job_action|club_job_cancelled|club_job_completed|club_job_control_viewed|club_job_feedback|club_job_load_failed|club_job_save_failed|club_job_started|club_job_viewed)$')
+          || metric.matches('^(event|reach)_(club_mission_achieved_viewed|club_mission_viewed|club_notes_viewed|club_round_viewed|clubhouse_viewed|coaching_plan_chosen|coaching_step_completed|completed_after_home|content_viewed|control_activated)$')
+          || metric.matches('^(event|reach)_(control_changed|control_disabled|control_viewed|creator_viewed|daily_challenge_completed|daily_challenge_started|daily_hole_completed|daily_lesson_answered|daily_series_completed|decisive_shot_played|depth_100)$')
+          || metric.matches('^(event|reach)_(depth_25|depth_50|depth_75|duel_roster_failed|duel_roster_listed|favorite_changed|field_practice_credited|field_save_failed|field_session_cancelled|field_session_started|field_snapshot_saved|first_open)$')
+          || metric.matches('^(event|reach)_(first_shot_after_practice|focus_selected|form_recovery_offered|form_restored|friend_accepted|friend_comparison_viewed|friend_filter_selected|friend_link_prepared|friend_pin_changed|friend_pin_save_failed)$')
+          || metric.matches('^(event|reach)_(friend_relation_changed|friend_relation_failed|friend_request_seen|friend_request_sent|friend_search_finished|friendship_confirmed|gear_purchased|ghost_hub_viewed|ghost_result_viewed|ghost_reward_claimed)$')
+          || metric.matches('^(event|reach)_(ghost_save_failed|ghost_settled|golfer_comparison_viewed|golfer_created|golfer_creation_cancelled|golfer_directory_empty|golfer_directory_failed|golfer_directory_loaded|golfer_history_failed|golfer_history_listed)$')
+          || metric.matches('^(event|reach)_(golfer_invited|golfer_listing_offered|golfer_option_changed|golfer_profile_hidden|golfer_profile_published|golfer_publish_failed|golfer_quick_suggested|golfer_search_applied|golfer_sort_changed|growth_reviewed)$')
+          || metric.matches('^(event|reach)_(guest_match_login_cancelled|guest_match_login_continued|guest_match_warning_viewed|guest_season_link_requested|hole_completed|install_prompt_resolved|install_prompt_viewed|interaction_blocked|intro_mission_completed)$')
+          || metric.matches('^(event|reach)_(intro_reward_claimed|invitation_preference_failed|invitation_preference_saved|invite_opened|journey_completed|leaderboard_viewed|link_round_completed|link_round_created|link_round_joined|logout_requested)$')
+          || metric.matches('^(event|reach)_(marker_equipped|match_created|match_entry_failed|match_hole_played|match_invitation_failed|match_invitation_sent|match_invite_viewed|match_joined|match_plan_submitted|match_result_viewed|match_save_failed)$')
+          || metric.matches('^(event|reach)_(match_setup_viewed|match_turn_rematch_sent|match_turn_viewed|member_card_viewed|membership_activated|membership_created|membership_offer_opened|membership_offer_viewed|next_season_started|nickname_change_failed)$')
+          || metric.matches('^(event|reach)_(nickname_changed|nickname_checked|online_filter_selected|online_round_completed|online_status_viewed|operation_failed|opportunity_selected|page_exited|page_open|password_reset_requested|performance_measured)$')
+          || metric.matches('^(event|reach)_(pilot_training_home_viewed|play_style_advanced|play_style_blocked|play_style_selected|play_styles_viewed|player_stats_viewed|practice_day_credited|practice_load_failed|practice_retried|practice_started)$')
+          || metric.matches('^(event|reach)_(relay_completed|relay_link_accepted|relay_link_declined|relay_link_rejected|relay_loan_created|relay_lobby_viewed|relay_save_failed|relay_shot_saved|relay_started|rematch_started|replay_snapshot_sent|replay_started)$')
+          || metric.matches('^(event|reach)_(replay_unavailable|restore_finished|rivalry_turn_viewed|rivalry_viewed|schedule_changed|schedule_slot_completed|score_sync_failed|score_sync_finished|screen_exited|screen_viewed|scroll|scroll_depth_reached)$')
+          || metric.matches('^(event|reach)_(season_completed|season_save_failed|service_opened|session_backgrounded|session_resumed|session_started|setting_changed|setting_save_failed|share_cancelled|share_failed|share_finished|shop_offer_viewed)$')
+          || metric.matches('^(event|reach)_(shot_played|shot_result_viewed|shot_setup_cancelled|shot_setup_changed|signature_saved|signature_used|signup_completed|signup_guide_dismissed|signup_guide_started|signup_guide_viewed|skill_level_changed)$')
+          || metric.matches('^(event|reach)_(standalone_opened|started_after_creator|started_after_home|story_decision_applied|survey_response_delivery|swing_playback_changed|swing_viewed|tour_comparison_viewed|tour_dna_viewed|tour_entry_blocked)$')
+          || metric.matches('^(event|reach)_(tour_hole_completed|tour_invite_accepted|tour_invite_created|tour_invite_declined|tour_invite_rejected|tour_invite_viewed|tour_load_failed|tour_lobby_viewed|tour_putt_played|tour_read_opened|tour_result_viewed)$')
+          || metric.matches('^(event|reach)_(tour_review_viewed|tour_round_completed|tour_round_exited|tour_round_resumed|tour_round_started|tour_save_failed|tour_setup_changed|tour_setup_viewed|tour_shot_played|tour_specialty_selected|tour_training_opened)$')
+          || metric.matches('^(event|reach)_(tour_trajectory_replayed|tournament_completed|tournament_entered|training_claimed|training_clock_blocked|training_ready_seen|training_started|trial_to_workout|ui_clicked|visitor_page_failed|visitor_page_loaded)$')
+          || metric.matches('^(event|reach)_(weekly_reward_claimed)$')
+          || metric.matches('^(screen|visit)_(activity|arena_detail|arena_hub|arena_inbox|arena_setup|choice|club_group|club_jobs|club_mission|club_round|clubhouse|creator|daily|dialog|email_login|email_recovery|email_signup|external_browser_help)$')
+          || metric.matches('^(screen|visit)_(field_duel|friends|ghost_board|ghost_hub|golf_directory|golf_profile|golf_publication|growth|guide|home|induction|lesson|lounge_rivals|markers|membership|near|online_list|online_round|play_styles|player)$')
+          || metric.matches('^(screen|visit)_(player_stats|putt|records|relay|retake|settings|shop|shot|signup_guide|signup_guide_external|social|story|swing|swing_studio|tasks|tour_board|tour_dna|tour_hub|tour_invite|tour_play|tour_review|tour_setup)$')
+          || metric.matches('^(screen|visit)_(tour_share|tournament|training|trial_near|trip_near|weekly)$')
+          || metric.matches('^(action|view)_(background|data_aim|data_club|data_quick_club|data_retake|data_shape|data_step|do_abandon|do_album|do_answer|do_applyPreset|do_arenaCancel|do_arenaConfirm|do_arenaDecline|do_arenaDetail|do_arenaFriend)$')
+          || metric.matches('^(action|view)_(do_arenaHub|do_arenaInbox|do_arenaJoin|do_arenaPlay|do_arenaPublic|do_arenaRanks|do_arenaReview|do_arenaShareStats|do_arenaSubmit|do_arenaWeekly|do_auto|do_autoSwing|do_begin|do_bestShot|do_buy|do_cancel)$')
+          || metric.matches('^(action|view)_(do_checkInfo|do_choice|do_choosePreset|do_clear|do_close|do_clubGroup|do_clubJobs|do_clubMission|do_clubRound|do_clubStore|do_clubhouse|do_coach|do_conclude|do_confirm|do_customizePlayer|do_dayReport|do_dayTab)$')
+          || metric.matches('^(action|view)_(do_dreams|do_edit|do_editFavorite|do_equip|do_fieldAim|do_fieldClub|do_fieldConfirm|do_fieldCopy|do_fieldCourse|do_fieldDaily|do_fieldDuel|do_fieldExit|do_fieldNotes|do_fieldRetry|do_fieldReturn|do_fieldShape)$')
+          || metric.matches('^(action|view)_(do_fieldSnapshot|do_fieldStrike|do_filmYear|do_friendCopy|do_friendCourse|do_friendDelete|do_friendDuel|do_friendFocus|do_friendJoin|do_friendMerge|do_friendPaste|do_friendPlan|do_friendPlanFocus|do_friendPlay)$')
+          || metric.matches('^(action|view)_(do_friendRead|do_friendRemove|do_friendRoom|do_friendSend|do_friendSetup|do_friendShare|do_friendStart|do_friendSubmit|do_friends|do_gateCopy|do_gateLater|do_ghostBoard|do_ghostHub|do_ghostResume|do_golfAdd)$')
+          || metric.matches('^(action|view)_(do_golfBack|do_golfBrowse|do_golfClear|do_golfContact|do_golfFind|do_golfGhosts|do_golfHide|do_golfInvite|do_golfListMe|do_golfMore|do_golfNext|do_golfNotNow|do_golfPlayGhost|do_golfPlayer|do_golfPublish)$')
+          || metric.matches('^(action|view)_(do_golfQuick|do_golfRefresh|do_golfRetry|do_golfSave|do_golfSort|do_golfVisits|do_golfVisitsMore|do_growth|do_guide|do_highlight|do_home|do_induction|do_inductionBack|do_inductionClear|do_inductionConfirm)$')
+          || metric.matches('^(action|view)_(do_inductionPick|do_install|do_invite|do_invitePlay|do_inviteRoster|do_journey|do_lesson|do_lifeDone|do_lifeSlot|do_lifeStart|do_loungeRivals|do_manageLife|do_markers|do_member|do_memberBenefits|do_memberGuideLater)$')
+          || metric.matches('^(action|view)_(do_memberGuideStart|do_menuBack|do_moveWorkout|do_musicVolume|do_near|do_newYear|do_older|do_online|do_onlineCreate|do_onlineDelete|do_onlineFilter|do_onlineFocus|do_onlineInvite|do_onlineJoin|do_onlinePlay)$')
+          || metric.matches('^(action|view)_(do_onlineReject|do_onlineRemove|do_onlineRoom|do_onlineShare|do_pickDream|do_pickLife|do_player|do_playerStats|do_practice|do_preview|do_proceed|do_putt|do_records|do_relay|do_relayAccept|do_relayCopy)$')
+          || metric.matches('^(action|view)_(do_relayDecline|do_relayNew|do_relayNext|do_relayPaste|do_relayPlay|do_relayRead|do_relayResume|do_relayShare|do_repairSlot|do_replay|do_replayFavorite|do_reset|do_rest|do_restart|do_roll|do_saveLook|do_schedule)$')
+          || metric.matches('^(action|view)_(do_select|do_selectDay|do_set|do_settings|do_shop|do_shot|do_shotBook|do_signature|do_skillPick|do_skip|do_sleepHours|do_social|do_socialAccept|do_socialAdd|do_socialBack|do_socialBlock|do_socialClub|do_socialConfirm)$')
+          || metric.matches('^(action|view)_(do_socialCopy|do_socialDecline|do_socialDelete|do_socialFilter|do_socialFind|do_socialJoin|do_socialMore|do_socialNative|do_socialPass|do_socialPin|do_socialPlayer|do_socialRecent|do_socialRefresh|do_socialRelay)$')
+          || metric.matches('^(action|view)_(do_socialRequest|do_socialResume|do_socialRoom|do_socialSend|do_socialShare|do_socialShareRoom|do_sound|do_statsPreview|do_step|do_storyPage|do_storyPlay|do_storyReplay|do_studio|do_talk|do_task|do_textSize)$')
+          || metric.matches('^(action|view)_(do_toSlot|do_todayTab|do_todayTasks|do_toggleFavorite|do_tour|do_tourAccept|do_tourAim|do_tourBoard|do_tourClub|do_tourCopy|do_tourDNA|do_tourDecline|do_tourDetails|do_tourHub|do_tourLine|do_tourNext|do_tourPace)$')
+          || metric.matches('^(action|view)_(do_tourPutt|do_tourRead|do_tourResume|do_tourReview|do_tourReviewHole|do_tourReviewMotion|do_tourReviewStage|do_tourReviewTrain|do_tourRoute|do_tourScorecard|do_tourSend|do_tourSetup|do_tourShape|do_tourShare)$')
+          || metric.matches('^(action|view)_(do_tourStart|do_tourStrike|do_tourStyle|do_trainClaim|do_trainNext|do_trainStart|do_trainStylePick|do_trainStyles|do_training|do_travel|do_trialShot|do_tripShot|do_update|do_volume|do_weekTab|do_yearOffer)$')
+          || metric.matches('^(action|view)_(do_younger|id_golf_share_ghost|id_golf_share_stats|id_golfer_age|id_golfer_look|id_near_aim|id_near_hit|id_near_less|id_near_mode|id_near_more|id_near_skip|id_putt_aim|id_putt_back|id_putt_hit|id_putt_next)$')
+          || metric.matches('^(action|view)_(id_putt_power|id_putt_record|id_putt_reset|id_putt_restart|id_putt_retry|id_putt_tip|id_recorded_putt|id_retake_range|id_saved_look|id_shot_again|id_shot_aim|id_shot_analysis|id_shot_bag|id_shot_equip)$')
+          || metric.matches('^(action|view)_(id_shot_hit|id_shot_notes|id_shot_putt|id_shot_ready|id_shot_register|id_shot_reset|id_shot_retry|id_swing_compare|id_swing_play|id_swing_slow|id_swing_time|id_trial_start|other|summary|ui_fieldSkip|ui_lookPreset)$')
+          || metric.matches('^(action|view)_(ui_nearPutt|ui_retakeAdjust|ui_retakeBack|ui_retakeShot|ui_retakeSwap|ui_studioBack|ui_studioLayer|ui_studioMoment|ui_studioPlay|ui_studioRate|ui_studioSeek|ui_swingMoment)$')
+          || metric.matches('^(content)_(activities|activity_goals|arena_options|arena_overview|arena_rewards|arena_standings|club_activities|club_standings|daily_board|daily_course|daily_picker|daily_timeline|dialog_header|directory_intro|directory_sort)$')
+          || metric.matches('^(content)_(duel_options|duel_result|first_week|friend_comparison|friendly_courses|friendly_formats|friendly_strategy|friends_inbox|friends_list|friends_options|friends_overview|game_guide|golfer|golfer_card|growth)$')
+          || metric.matches('^(content)_(lounge_options|more|near_controls|near_result|online_filters|online_intro|online_players|online_status|play_styles|play_together|player_builder|player_condition|player_drills|player_equipment|player_look)$')
+          || metric.matches('^(content)_(player_preview|player_skills|player_start|player_traits|player_trial|practice|preferences|putt_controls|putt_result|records|relay_intro|retake_controls|review_advice|review_navigation|rival_options|schedule_tabs)$')
+          || metric.matches('^(content)_(season_summary|shot_bag|shot_book|shot_controls|shot_result|signup_intro|signup_steps|sound_options|story_cover|story_goals|swing_controls|task_recommendation|task_upcoming|today|tour_adjustment|tour_course)$')
+          || metric.matches('^(content)_(tour_map|tour_options|tour_shot_options|tour_specialties|training_action|training_picker|training_progress|training_rhythm|training_roadmap|trip_options|weekly_focus|weekly_forecast|weekly_plan|weekly_result)$');
+      }
+      function baroMetric() {
+        return metric.matches('^(event|reach)_(age_over_three|auth_finished|auth_screen_viewed|auth_started|backup_cancelled|backup_failed|backup_finished|baro_tour_caddie_changed|baro_tour_club_upgraded|baro_tour_entered|baro_tour_map_aimed|baro_tour_outfit_changed)$')
+          || metric.matches('^(event|reach)_(baro_tour_play_finished|baro_tour_play_resumed|baro_tour_play_started|baro_tour_shot_taken|baro_tour_workout_selected|calendar_export_failed|calendar_export_finished|camera_check_completed|camera_check_failed)$')
+          || metric.matches('^(event|reach)_(camera_check_interrupted|camera_check_started|client_error_observed|cloud_save_failed|cloud_save_finished|cloud_save_started|completed_after_home|content_viewed|control_activated|control_changed|control_disabled)$')
+          || metric.matches('^(event|reach)_(control_viewed|demo_control_used|demo_guide_viewed|depth_100|depth_25|depth_50|depth_75|first_open|first_shot_after_practice|library_discovery_used|library_favorite_changed|logout_requested|membership_activated)$')
+          || metric.matches('^(event|reach)_(page_exited|page_open|password_reset_requested|performance_measured|pilot_first_login_home_viewed|progress_report_viewed|records_comparison_failed|records_comparison_finished|records_removal_failed|records_removal_finished)$')
+          || metric.matches('^(event|reach)_(records_removal_started|reminder_change_finished|replay_snapshot_sent|replay_started|replay_unavailable|restore_failed|restore_finished|restore_started|routine_previewed|routine_selection_changed|routine_suggestion_resolved)$')
+          || metric.matches('^(event|reach)_(schedule_change_finished|screen_exited|screen_viewed|scroll|scroll_depth_reached|service_opened|session_backgrounded|session_resumed|session_started|setting_changed|signup_completed|standalone_opened|started_after_creator)$')
+          || metric.matches('^(event|reach)_(started_after_home|survey_response_delivery|trial_cancelled|trial_completed|trial_pause_changed|trial_started|trial_to_workout|ui_clicked|voice_preview_requested|weekly_check_finished|weekly_check_incomplete)$')
+          || metric.matches('^(event|reach)_(weekly_recap_viewed|workout_completed|workout_exit_selected|workout_feedback_advanced|workout_feedback_resolved|workout_feedback_updated|workout_navigation_applied|workout_partial_saved|workout_pause_changed)$')
+          || metric.matches('^(event|reach)_(workout_recovery_resolved|workout_recovery_viewed|workout_rest_extended|workout_result_viewed|workout_resumed|workout_save_failed|workout_started)$')
+          || metric.matches('^(screen|visit)_(account|closet|email_login|email_recovery|email_signup|exercises|home|round|settings|sheet|stats|tour|trial|trial_result|workout)$')
+          || metric.matches('^(action|view)_(background|data_cam_check|data_check|data_check_back|data_ck|data_close|data_compare|data_continue_workout|data_day|data_end_workout|data_ex|data_example|data_favorite|data_freeze|data_gender|data_goal)$')
+          || metric.matches('^(action|view)_(data_golf|data_late|data_learn|data_libf|data_log_date|data_lslow|data_lstep|data_lv|data_min|data_mode|data_muscle|data_muscles|data_period|data_plan|data_planstart|data_plead|data_pmin|data_rate|data_routine)$')
+          || metric.matches('^(action|view)_(data_start|data_trend|data_uncaddie|id_accountOpen|id_backupIn|id_backupOut|id_bigGo|id_birthYear|id_bkNow|id_camBtn|id_camQuick|id_camSheet|id_checkAgain|id_demoClear|id_exerciseQuery|id_figBtn|id_figBtn2)$')
+          || metric.matches('^(action|view)_(id_gSwing|id_home|id_icsBtn|id_lostDel|id_lostOut|id_next|id_pause|id_planTime|id_quit|id_rateHold|id_resetProg|id_restMore|id_saveCheck|id_savedOnly|id_settingsLink|id_skip|id_swCam|id_swNotify|id_swSound)$')
+          || metric.matches('^(action|view)_(id_swVoice|id_tipFull|id_tipOk|id_tourReset|id_trialPause|id_trialQuick|id_trialReturn|id_trialStart|id_upNo|id_upYes|id_voiceBtn|id_voxSel|id_voxTry|id_warnOk|id_wipe|id_wipeAll|other|route_exercises)$')
+          || metric.matches('^(action|view)_(route_home|route_stats|route_tour|section_alignment_help|section_det|section_feedback|section_library|section_mng|section_month|section_more|section_options|section_prefs|section_routine_options|section_routine_reason)$')
+          || metric.matches('^(action|view)_(section_sound|section_workout_details|tour_aimL|tour_aimR|tour_caddie|tour_close|tour_closet|tour_club|tour_course|tour_cpast|tour_cresult|tour_cresume|tour_cstart|tour_dno|tour_dyes|tour_finish|tour_five)$')
+          || metric.matches('^(action|view)_(tour_gender|tour_home|tour_intro|tour_mull|tour_new|tour_next|tour_part|tour_pick|tour_resume|tour_sfx|tour_stage|tour_swatch|tour_swing|tour_tapin|tour_test|tour_up|tour_wait|tour_wear|tour_workout)$')
+          || metric.matches('^(content)_(app_notice|audio_options|backup_options|caddie|camera_check|club_offer|competition_result|course_map|demo_instructions|demo_options|exercise_demo|exercise_library|golfer_selection|hole_intro|hole_result)$')
+          || metric.matches('^(content)_(library_empty|library_filters|library_tile|monthly_report|outfit_choices|outfit_preview|preview_tile|profile_options|progress_chart|progress_map|rest_guide|result_details|resume_prompt|routine_details)$')
+          || metric.matches('^(content)_(routine_preview|routine_reasons|routine_step|routine_summary|routine_tip|schedule|scorecard|settings_header|shot_notice|swing_gauge|swing_preview|today|tour_challenge|tour_competition|tour_course|tour_dialog)$')
+          || metric.matches('^(content)_(tour_profile|tour_result|training_calendar|trial_demo|trial_plan|trial_timer|weekly_check|weekly_overview|workout_feedback|workout_header|workout_instructions|workout_options|workout_summary|workout_timer)$');
+      }
+      // END generated metrics
+
+      function dailyIncrement(previous) {
+        let data = request.resource.data;
+        return day == string(int((request.time.toMillis() + 32400000) / 86400000))
+          && data.keys().hasOnly(['count']) && data.count is int
+          && data.count > previous && data.count <= previous + 500
+          && ((app == 'golf' && golfMetric()) || (app == 'baro' && baroMetric()));
+      }
+
+      allow create: if dailyIncrement(0);
+      allow update: if dailyIncrement(resource.data.count);
+    }
+
     // Only the member can synchronize their choices across the two services.
     // Each service has a separate pilot choice. Zero means no participation.
     // A grant covers stats (1), replay (2), engagement (4) and promotions (8).

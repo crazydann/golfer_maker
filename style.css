@@ -569,6 +569,35 @@ body:not(.planning) #schedule {
 .start-buttons {
   gap: 16px;
 }
+.try-player {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding-block: 8px 15px;
+  border-bottom: 1px solid var(--rule);
+}
+.try-player .primary {
+  gap: 7px;
+  min-height: 54px;
+  padding-inline: 8px;
+  border-radius: 14px;
+  color: #112a20;
+  background: linear-gradient(109deg, #f6e1b8, #ffefcc 42%, #e8c88e);
+  box-shadow: inset 0 1px #fff8e2, 0 7px 24px #06161444;
+}
+.try-player [data-do=customizePlayer] {
+  gap: 6px;
+  color: var(--green);
+}
+.try-player small {
+  grid-column: 1 / -1;
+  text-align: center;
+  color: var(--muted);
+}
+.basics {
+  align-items: flex-start;
+}
 .basics > *,
 .age-field > span:first-child,
 .gender-line,
@@ -616,12 +645,39 @@ body:not(.planning) #schedule {
   gap: 8px;
   justify-content: space-between;
 }
+.basics .age-field {
+  min-width: 162px;
+}
+.age-select {
+  position: relative;
+  flex: 1;
+  height: 100%;
+  background: #a0e2c61a;
+  color: var(--ink);
+}
+.age-select .glyph {
+  position: absolute;
+  right: 5px;
+  top: calc(50% - 9px);
+  pointer-events: none;
+  color: var(--green);
+}
 .age-input select {
   appearance: none;
-  flex: 1;
+  width: 100%;
+  height: 100%;
+  padding: 0 20px 0 2px;
   text-align: center;
   text-align-last: center;
   font-weight: 690;
+}
+#age-hint {
+  display: block;
+  color: var(--muted);
+  margin-top: 5px;
+  font-size: .84rem;
+  text-align: center;
+  cursor: pointer;
 }
 .age-input button {
   min-width: 46px;
@@ -2132,8 +2188,8 @@ dialog::backdrop {
   .basics label > span .glyph {
     display: none;
   }
-  .age-input button {
-    min-width: 41px;
+  .try-player .primary .glyph {
+    display: none;
   }
   .age-input select {
     font-size: 1rem;

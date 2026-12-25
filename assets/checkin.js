@@ -109,7 +109,7 @@ const Checkin = (() => {
         ? '오늘 최고 ' + Clubhouse.metres(state.near.best)
         : '핀에서 3 m 안에 붙여 보세요.',
       summary: played ? '최고 ' + Clubhouse.metres(state.near.best) : target.distance + ' m',
-      cta: played ? '다시 치기' : newPlayer ? '첫 샷 치기' : '샷 치기',
+      cta: played ? '다시 치기' : newPlayer ? '첫 샷 날리기' : '샷 치기',
     }
     const lesson = {
       action: 'lesson',
@@ -143,7 +143,7 @@ const Checkin = (() => {
           ? [k === 0 ? '수면 포함' : '', detail || '일정 확인'].filter(Boolean).join(' · ')
           : koreaTime(at, now) + '에 확인',
       summary: !p.stats ? '선택 필요' : estimate || '확인하기',
-      cta: !ready ? countdown(at - now) : p.stats ? '확인하기' : '선택 필요',
+      cta: !ready ? countdown(at - now) : p.stats ? '이어서 플레이' : '선택 필요',
     }
     const { primary, session, repair } = status
     if (repair) {
@@ -165,7 +165,7 @@ const Checkin = (() => {
         tag: job ? '개인 훈련<i></i>완료 확인' : '개인 훈련<i></i>1분 복습',
         tip: session.readyCount > 1 ? '종목별로 확인하면 실전에 반영돼요.' : job ? `확인하면 ${skill.name} Lv.${row.level + Number(!job.restore)} 효과가 적용돼요.`
           : `배운 Lv.${row.level}은 그대로예요. 1분이면 회복돼요.`,
-        cta: job ? '훈련 결과 보기' : '복습하러 가기',
+        cta: job ? '성장 보상 받기' : '복습하러 가기',
       }
     }
     function invitation() {

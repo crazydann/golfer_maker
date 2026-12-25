@@ -2,6 +2,7 @@
 // Exercise the project rules with local guest, federated and password identities.
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
+import { metrics as pilotMetrics } from './pilot-metrics.mjs'
 
 // Give CI the failing check and call site without publishing request headers.
 process.on('uncaughtExceptionMonitor', error => {
@@ -194,6 +195,53 @@ const r = profile('파왕' + run, '11' + run + '3')
 const s = profile('감각' + run, '11' + run + '4')
 const [a, b, c] = await Promise.all([google(), google(), google(third)])
 assert.equal(c.uid, third.uid, 'Google sign-up should preserve the linked guest seat')
+
+// Exercise the production transform wire shape, including the empty update
+// mask that preserves the previous count. Only emulator IAM can read it.
+{
+  const today = Math.floor((Date.now() + 32400000) / 86400000)
+  const folder = (app, day = today) => '/pilotTotals/' + app + '/days/' + day + '/counters'
+  const golf = folder('golf') + '/event_page_open'
+  const baro = folder('baro') + '/view_other'
+  const bump = (path, n = 1) => ({
+    update: { name: base + path },
+    updateMask: { fieldPaths: [] },
+    updateTransforms: [{ fieldPath: 'count', increment: { integerValue: String(n) } }],
+  })
+  const admin = { token: 'owner' }
+  await commit(admin, 200, remove(golf), remove(baro))
+  await commit(null, 200, bump(golf), bump(baro, 500))
+  await commit(null, 200, bump(golf, 500), bump(baro))
+  // One full frontend batch, exercising the final alternatives in the rules.
+  const keys = pilotMetrics('golf').content.slice(-90)
+  assert.equal(keys.length, 90)
+  await commit(null, 200, ...keys.map(id => bump(folder('golf') + '/content_' + id.replace(/[^a-zA-Z0-9_]/g, '_'))))
+  for (const client of [null, guest, a]) {
+    await request(client, golf, 403)
+    await request(client, folder('baro'), 403)
+    await commit(client, 403, remove(golf))
+    await commit(client, 403, bump(golf, 501))
+    await commit(client, 403, bump(golf, 0))
+    await commit(client, 403, bump(golf, -1))
+    await commit(client, 403, put(golf, { count: 502, uid: 'unexpected' }))
+    await commit(client, 403, bump(golf), bump(folder('baro') + '/event_not_registered'))
+  }
+  const empty = folder('baro') + '/content_today'
+  await commit(admin, 200, remove(empty))
+  await commit(null, 403, bump(empty, 501))
+  await commit(null, 403, put(empty, { count: '1' }))
+  await commit(null, 403, put(empty, { count: 1, label: 'forbidden' }))
+  await commit(null, 403, bump(folder('baro') + '/screen_golf_directory'))
+  await commit(null, 403, bump(folder('other') + '/screen_home'))
+  for (const day of [today - 1, today + 1, '0' + today]) {
+    await commit(null, 403, bump(folder('golf', day) + '/event_page_open'))
+  }
+  for (const path of [golf, baro]) {
+    const doc = await request(admin, path, 200)
+    assert.deepEqual(doc.fields, { count: { integerValue: '501' } })
+  }
+  console.log('PASS fixed daily public counters, atomic increments, no client reads, IDs or arbitrary fields')
+}
 
 // A verified email claim from an unrelated provider in the shared project
 // doesn't make it an approved sign-in method.

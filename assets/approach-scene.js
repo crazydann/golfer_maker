@@ -70,10 +70,10 @@ const ApproachScene = (() => {
     c.restore()
   }
 
-  function create(view, ready) {
+  function create(view, ready, golfer = state) {
     const { canvas, ctx: c } = view
-    const player = g.normalizePlayer(state.player)
-    const renderGolfer = FieldPlayer.create(player, SwingMotion.form(player, state))
+    const player = g.normalizePlayer(golfer.player)
+    const renderGolfer = FieldPlayer.create(player, SwingMotion.form(player, golfer))
     let course,
       green,
       aim = 0,

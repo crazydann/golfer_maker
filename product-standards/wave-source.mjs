@@ -104,12 +104,18 @@ export function waveSource() {
       autocapture_excluded: registry.automatic.excluded_fields,
       flags: [...(product.flags || [])].sort(),
     },
-    // A decline can be the very first press. Only immediate anonymous steps
-    // include both outcomes. Deferred steps are available only after joining.
+    // Retain legacy dashboards' schema. No default guest identifiers.
+    daily_totals: {
+      source: 'Google Cloud Firestore · golfer_maker/tools/pilot_totals.py',
+      denominator: 'reach_screen_viewed',
+      metrics: golf ? ['visit_creator', 'reach_started_after_creator', 'reach_age_over_three', 'reach_practice_started', 'reach_first_shot_after_practice', 'reach_shot_played']
+        : ['visit_home', 'reach_trial_started', 'reach_trial_completed', 'reach_trial_to_workout', 'reach_started_after_home', 'reach_completed_after_home'],
+      scope: '한국 날짜별 횟수와 탭 내 최초 도달 합계다. 상세 분석 참여자도 포함하므로 Amplitude 원시 이벤트 수와 합산하지 않는다. 개인별 방문·재방문 지표로 사용할 수 없다.',
+    },
     anonymous_notice: {
       events: notice,
       funnel: ['pilot_notice_viewed', 'pilot_notice_decided'],
-      scope: 'screen_id=pilot_notice와 visitor_type=anonymous인 안내 노출 중 같은 device_id·session_id에서 결정을 누른 비율이다. pilot_notice_clicked의 notice_target은 누른 대상이다. pilot_notice_choice_changed·pilot_notice_blocked_tap·pilot_notice_decided와 합산하지 않는다. 항목 변경 없는 즉시 거절도 포함한다. 저장 실패로 여러 결정을 누른 경우 event_id 순서상 마지막 결정으로 집계한다.',
+      scope: '과거 visitor_type=anonymous 자료용이다. 골퍼 71.0, 바로 8.35부터 기본 이용자에게 안내를 띄우지 않는다. pilot_notice_clicked와 결정은 자발적 참여가 확인된 세션에서만 해석하고 거절률을 추정하지 않는다.',
     },
     funnels: Object.fromEntries(Object.entries(paths).map(([key,[events]]) => [key, events])),
     funnel_scope: Object.fromEntries(Object.entries(paths).map(([key,[,scope]]) => [key, scope])),

@@ -164,6 +164,8 @@ def check(browser):
     def recommendation(action):
         marked(lead)
         assert page.locator(lead).get_attribute("data-do") == action
+        if action == "training" and training()["readyCount"]:
+            assert "성장 보상 받기" in page.locator(lead).inner_text()
         marked(first)
         assert page.locator(first).get_attribute("data-do") == action
 

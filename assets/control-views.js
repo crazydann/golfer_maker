@@ -12,7 +12,8 @@ const GolfViews = (() => {
     ['#signup-guide .signup-cover', 'signup_intro'], ['#signup-guide ol', 'signup_steps'],
     ['#creator .scouting', 'player_preview'], ['#creator .builder .section-top', 'player_builder'],
     ['#creator .look-control', 'player_look'], ['#creator .customize > summary', 'player_traits'],
-    ['#creator .start-buttons', 'player_start'], ['.induction-options', 'first_week'],
+    ['#creator .start-buttons', 'player_start'], ['#creator .try-player', 'player_trial'],
+    ['.induction-options', 'first_week'],
     ['#popup .dialog-head', 'dialog_header'], ['.task-first', 'task_recommendation'],
     ['.task-later', 'task_upcoming'], ['.schedule-tabs', 'schedule_tabs'],
     ['.day-strip', 'daily_picker'], ['.timeline .life-entry', 'daily_timeline'],
@@ -113,6 +114,7 @@ const GolfViews = (() => {
       online_round: '#friend-tee',
       training: '.training-focus,.training-action',
       near: '.near-play,.near-result,.field-utility',
+      trial_near: '.near-play,.near-result,.field-utility',
       trip_near: '.near-play,.near-result,.field-utility',
       shot: '.field-bottom,.field-utility',
       putt: '.field-bottom,.field-utility',
@@ -130,7 +132,7 @@ const GolfViews = (() => {
       }
       if (id === 'shot') return root.querySelector('#approach-bag:not([hidden])') ? 'bag'
         : !!root.querySelector('#shot-result:not([hidden])')
-      if (id === 'near' || id === 'trip_near') return !!root.querySelector('.near-result:not([hidden])')
+      if (id === 'near' || id === 'trip_near' || id === 'trial_near') return !!root.querySelector('.near-result:not([hidden])')
       if (id === 'putt') return !!root.querySelector('#putt-result:not([hidden])')
       if (id === 'field_duel') return !!root.querySelector('.fd-outcome')
     }

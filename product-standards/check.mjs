@@ -171,7 +171,7 @@ export function validate({events, properties, components, actual, baseline, chan
     section_id: golf ? [
       'today', 'golfer', 'activities', 'play_together', 'practice',
       'more', 'signup_intro', 'signup_steps', 'player_preview', 'player_builder',
-      'player_look', 'player_traits', 'player_start', 'first_week', 'dialog_header',
+      'player_look', 'player_traits', 'player_start', 'player_trial', 'first_week', 'dialog_header',
       'task_recommendation', 'task_upcoming', 'schedule_tabs', 'daily_picker', 'daily_timeline',
       'weekly_focus', 'weekly_plan', 'weekly_forecast', 'activity_goals', 'player_condition',
       'player_drills', 'player_skills', 'player_equipment', 'training_rhythm', 'training_picker',
@@ -191,7 +191,7 @@ export function validate({events, properties, components, actual, baseline, chan
       'today', 'routine_preview', 'workout_options', 'weekly_overview', 'exercise_library',
       'library_filters', 'app_notice', 'routine_summary', 'routine_tip', 'preview_tile',
       'resume_prompt', 'library_tile', 'library_empty', 'routine_details', 'routine_step',
-      'routine_reasons', 'exercise_demo', 'demo_options', 'demo_instructions', 'camera_check',
+      'routine_reasons', 'exercise_demo', 'demo_options', 'demo_instructions', 'trial_demo', 'trial_timer', 'trial_plan', 'camera_check',
       'schedule', 'weekly_check', 'progress_chart', 'monthly_report', 'progress_map',
       'training_calendar', 'settings_header', 'profile_options', 'audio_options', 'backup_options',
       'workout_header', 'workout_timer', 'workout_instructions', 'rest_guide', 'workout_feedback',

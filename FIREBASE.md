@@ -190,3 +190,7 @@ GOLFER_EMULATOR=1 npx --yes firebase-tools@15.40.0 emulators:exec \
 ```
 
 Pages QA에서 Firestore 규칙과 Firebase JS SDK는 데모 프로젝트에서 실행합니다. 회원 테스트는 에뮬레이터에만 전달하는 테스트 계정으로 로그인합니다. 공개 주소에서는 운영 데이터를 쓰지 않고 Chromium과 WebKit으로 게스트 동선과 모의 경기, 설치 안내를 확인합니다. 운영자 화면 검사는 Pages QA에서만 Firebase Auth의 공개 설정을 읽어 승인된 도메인 상태를 표시합니다. 실제 로그인 제공자, 팝업, 운영 규칙과 할당량은 프로젝트 소유자의 별도 확인이 필요합니다.
+
+## 비회원 합계와 Wave
+
+v71.2, 바로얼라인 v8.36부터 기존 일별 전체 합계를 유지하면서 비회원으로 사용한 시점의 증가분을 `pilotTotals/{app}/days/{day}/guestCounters/{metric}`에도 집계한다. 두 경로를 더하면 중복된다. 이 경로는 새 규칙을 게시한 후 작동한다. 설정과 검증은 [Wave 전송 안내](docs/guest-wave.md)를 따른다. `pilotOperators/wave`는 운영자만 관리하고 앱에서는 접근하지 않는다.

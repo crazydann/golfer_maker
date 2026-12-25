@@ -718,6 +718,7 @@ const ProductUsage = (() => {
       env.sessionStorage.removeItem(service + '.analytics.v2.visit')
     }
     function clearGuest({ restoredMember } = {}) {
+      totals?.flush?.()
       env.document?.querySelector?.('#consent-center[open]')?.close()
       deferredNotice?.disconnect()
       deferredNotice = null
@@ -2234,6 +2235,7 @@ const ProductUsage = (() => {
     function activate() {
       if (pageExited) return
       try {
+        totals?.start()
         const uid = account()
         recognized(uid)
         scheduleNotice()
@@ -2457,7 +2459,7 @@ const ProductUsage = (() => {
         totals = env.ProductTotals?.install(env, product, here, () => {
           const id = account()
           return id === guest ? !declinedHere() : !!id && authorized(id)
-        }, plainFetch)
+        }, plainFetch, usage.isGuest)
       } catch { /* Optional counters never gate play. */ }
       listenClicks(env)
       env.document.addEventListener('click', interaction, true)

@@ -4,13 +4,17 @@ import test from 'node:test'
 import { metricFunction, metrics } from './pilot-metrics.mjs'
 
 const rules = readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8')
-const scope = rules.split('match /pilotTotals/{app}/days/{day}/counters/{metric} {')[1].split('\n    }')[0]
+const scope = rules.split('match /pilotTotals/{app}/days/{day}/{bucket}/{metric} {')[1].split('\n    }')[0]
 
 test('public counters allow only bounded increments to the current KST day', () => {
   assert.deepEqual(scope.match(/allow [^;]+;/g), [
+    'allow list: if exportReader();',
     'allow create: if dailyIncrement(0);',
     'allow update: if dailyIncrement(resource.data.count);',
   ])
+  assert.ok(scope.includes("bucket in ['counters', 'guestCounters']"))
+  assert.ok(scope.includes("bucket == 'guestCounters'"))
+  assert.ok(scope.includes("pilotOperators/wave).data.uid == request.auth.uid"))
   assert.ok(scope.includes('day == string(int((request.time.toMillis() + 32400000) / 86400000))'))
   assert.ok(scope.includes("data.keys().hasOnly(['count']) && data.count is int"))
   assert.ok(scope.includes('data.count > previous && data.count <= previous + 500'))
@@ -32,6 +36,10 @@ for (const app of ['golf', 'baro']) {
     }
     assert.equal(accepts('screen_golf_directory'), app === 'golf')
     assert.equal(accepts('screen_exercises'), app === 'baro')
+    assert.equal(accepts('jobtap_drive_hit'), app === 'golf')
+    assert.equal(accepts('jobview_tap_work'), app === 'golf')
+    assert.equal(accepts('jobarea_store'), app === 'golf')
+    assert.equal(accepts('jobtap_arbitrary'), false)
     // The CI release checkout contains only golfer_maker. Validate both
     // descriptors together when developing with the sibling app.
     if (app === 'baro' && !existsSync(new URL('../../baro-align/vendor/account/portfolio.js', import.meta.url))) return

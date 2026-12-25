@@ -104,6 +104,46 @@ export function waveSource() {
       autocapture_excluded: registry.automatic.excluded_fields,
       flags: [...(product.flags || [])].sort(),
     },
+    // The emitter runs on the server. Keep daily summaries separate from
+    // browser events, user journeys, session funnels and recorded sessions.
+    server_aggregate: {
+      event: 'guest_daily_metric',
+      service: registry.service,
+      fields: ['service', 'day_kst', 'metric_key', 'metric_group', 'metric_name', 'metric_count', 'traffic_class'],
+      production_filter: { traffic_class: 'production', service: registry.service },
+      measure: 'SUM(metric_count)',
+      dimensions: ['service', 'day_kst', 'metric_key'],
+      groups: {
+        event: '행동 발생 횟수',
+        reach: '행동을 한 번 이상 기록한 탭 이용 구간 수',
+        screen: '화면 진입 횟수',
+        visit: '화면이 열린 탭 이용 구간 수',
+        view: '등록된 조작 요소 노출 횟수',
+        action: '클릭 횟수. 배경과 미분류 탭도 포함한다.',
+        content: '콘텐츠 영역 노출 횟수',
+        ...(golf ? {
+          jobtap: '미니게임의 등록된 조작 횟수. club_job_action과 중복되므로 합산하지 않는다.',
+          jobview: '미니게임의 등록된 조작 요소 노출 횟수',
+          jobarea: '미니게임의 화면 영역 노출 횟수',
+        } : {}),
+      },
+      examples: ['event_first_open', 'event_page_open', 'event_ui_clicked', 'event_control_viewed',
+        'event_content_viewed', 'event_page_exited', ...(golf
+          ? ['screen_creator', 'view_do_trialShot', 'action_do_trialShot', 'event_shot_played',
+            'jobtap_tap_start', 'jobview_tap_start', 'jobarea_play']
+          : ['screen_home', 'view_id_trialQuick', 'action_id_trialQuick', 'event_trial_completed'])],
+      ratios: golf
+        ? { shot_per_viewing_interval: ['reach_shot_played', 'reach_screen_viewed'],
+          shot_after_practice: ['reach_first_shot_after_practice', 'reach_practice_started'] }
+        : { trial_completion: ['reach_trial_completed', 'reach_trial_started'],
+          workout_after_trial: ['reach_trial_to_workout', 'reach_trial_completed'] },
+      interpretation: [
+        '한국 시간으로 마감된 날의 비회원 합계다. metric_key는 metric_group과 metric_name을 밑줄로 잇는다. 조작 ID의 기호는 밑줄로 바꾼다.',
+        '운영 자료에서 traffic_class=qa를 제외한다. 행 수, 기기 수, 사용자 수, 세션 수를 행동 횟수로 쓰지 않는다. 앱별 공통 집계용 기기를 사용자 통계에서 제외한다.',
+        '비율은 같은 날짜 범위에서 두 키의 합계를 각각 구해 앞의 값을 뒤의 값으로 나눈다. 분모가 없거나 수신이 확인되지 않으면 계산하지 않는다.',
+        'first_open은 이 브라우저 저장 공간의 첫 실행 표식이다. 개인을 연결하거나 비회원 재방문을 추론하지 않는다. 회원 포함 전체 합계 및 상세 참여 이벤트와 합산하지 않는다.',
+      ],
+    },
     // Retain legacy dashboards' schema. No default guest identifiers.
     daily_totals: {
       source: 'Google Cloud Firestore · golfer_maker/tools/pilot_totals.py',

@@ -72,9 +72,14 @@ def permitted(app):
     return re.compile("|".join(expressions))
 
 
-def read(token, app, day, instant):
-    folder = f"{ROOT}/{app}/days/{(day - date(1970, 1, 1)).days}/counters/"
-    options = {"mask.fieldPaths": "count", "pageSize": 500, "readTime": instant}
+def read(token, app, day, instant, *, guest=False):
+    if app not in ("golf", "baro"):
+        raise ValueError()
+    bucket = "guestCounters" if guest else "counters"
+    folder = f"{ROOT}/{app}/days/{(day - date(1970, 1, 1)).days}/{bucket}/"
+    options = {"mask.fieldPaths": "count", "pageSize": 500}
+    if instant is not None:
+        options["readTime"] = instant
     accepted = permitted(app)
     totals = {}
     while True:
@@ -93,7 +98,7 @@ def read(token, app, day, instant):
         for doc in page.get("documents", []):
             key = doc["name"].removeprefix(folder)
             count = doc["fields"]["count"]["integerValue"]
-            if (key == doc["name"] or key in totals or not accepted.fullmatch(key)
+            if (not doc["name"].startswith(folder) or key in totals or not accepted.fullmatch(key)
                     or not re.fullmatch("[1-9][0-9]{0,18}", count)):
                 raise ValueError()
             totals[key] = int(count)

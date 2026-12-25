@@ -4,6 +4,7 @@ import gzip
 import json
 import re
 import uuid
+from collections import Counter
 from hashlib import sha256
 from pathlib import Path
 from shutil import which
@@ -181,6 +182,7 @@ class Receiver:
         heatmaps = heatmaps or production
         self.scope = ("guest" if guest else "member") + ("_linked" if linked else "_app")
         self.events = []
+        self.totals = {"counters": Counter(), "guestCounters": Counter()}
         self.heatmaps = heatmaps
         self.min_ms = min_ms
         self.interactions = []
@@ -258,14 +260,21 @@ class Receiver:
             assert request.method == "POST" and "referer" not in request.headers
             assert not {"authorization","cookie"} & set(request.headers)
             assert set(payload) == {"writes"} and payload["writes"]
+            assert len({write["update"]["name"].rsplit("/", 1)[0] for write in payload["writes"]}) == 1, \
+                "Keep guest writes independent of the existing daily total"
             for write in payload["writes"]:
                 assert set(write) == {"update", "updateMask", "updateTransforms"}
                 assert set(write["update"]) == {"name"} and write["updateMask"] == {"fieldPaths": []}
-                assert re.fullmatch(r"projects/golfer-maker-mvp/databases/\(default\)/documents/pilotTotals/" +
-                  APP + r"/days/\d+/counters/(event|action|screen|view|content|reach|visit)_[A-Za-z0-9_]+", write["update"]["name"])
+                match = re.fullmatch(
+                    r"projects/golfer-maker-mvp/databases/\(default\)/documents/pilotTotals/" +
+                    APP + r"/days/\d+/(counters|guestCounters)/((?:event|action|screen|view|content|reach|visit|jobtap|jobview|jobarea)_[A-Za-z0-9_]+)",
+                    write["update"]["name"])
+                assert match, "Unexpected metric or destination"
+                assert GOLF or not match[2].startswith(("jobtap_", "jobview_", "jobarea_"))
                 delta = int(write["updateTransforms"][0]["increment"]["integerValue"])
                 assert 1 <= delta <= 500
                 assert write["updateTransforms"] == [{"fieldPath":"count", "increment":{"integerValue":str(delta)}}]
+                self.totals[match[1]][match[2]] += delta
             return route.fulfill(json={}, headers=headers)
         # The only reviewed occurrence is the top-level member HTTP V2 user_id.
         expected = len(payload["events"]) if request.url == ENDPOINT and not self.guest and not anonymous else 0
@@ -961,6 +970,58 @@ def golf_member_welcome(browser):
     assert not receiver.properties("membership_created") and not receiver.errors, receiver.errors
     context.close()
     print(SERVICE, "verified member consent before welcome, delayed receipt and one activation across reload")
+
+
+def daily_guest_totals(browser):
+    """Validate the secondary guest breakdown without enabling personal analytics."""
+    context = browser.new_context(service_workers="block", viewport={"width": 390, "height": 844},
+                                  has_touch=True, is_mobile=True, reduced_motion="reduce")
+    receiver = Receiver(guest=True)
+    context.route("**/*", receiver.intercept)
+    context.route_web_socket("**/*", lambda socket: socket.close())
+    page = context.new_page()
+    page.on("pageerror", lambda error: receiver.errors.append(str(error)))
+    page.goto(ORIGIN + SCOPE)
+    trial = "[data-do=trialShot]" if GOLF else "#trialQuick"
+    page.locator(trial).first.wait_for()
+    assert not page.locator("#consent-center[open]").count()
+    assert not page.evaluate("localStorage.getItem('portfolio.guest.v5')")
+    all_counts, guest = receiver.totals["counters"], receiver.totals["guestCounters"]
+
+    def finish(visit):
+        page.evaluate("window.dispatchEvent(new Event('pagehide'))")
+        until(page, lambda: guest["event_page_exited"] == visit and guest == all_counts,
+              "Guest and all-visitor totals did not reconcile")
+        assert guest["event_page_open"] == visit and guest["event_first_open"] == 1
+
+    page.wait_for_timeout(400)
+    page.tap(trial)
+    page.locator("#near-hit" if GOLF else "#trialPause").wait_for()
+    page.wait_for_timeout(400)
+    finish(1)
+    assert guest["event_ui_clicked"] == guest["action_do_trialShot" if GOLF else "action_id_trialQuick"] == 1
+    assert guest["event_practice_started" if GOLF else "event_trial_started"] == 1
+    for prefix, event in (("view_", "control_viewed"), ("content_", "content_viewed"), ("screen_", "screen_viewed")):
+        assert sum(v for k, v in guest.items() if k.startswith(prefix)) == guest["event_" + event] > 0
+
+    page.reload()
+    page.locator(trial).first.wait_for()
+    finish(2)
+    before = guest.copy()
+    page.reload()
+    page.tap("[data-do=settings]" if GOLF else "#settingsLink")
+    preference = page.locator("[data-product-totals]")
+    assert preference.is_checked()
+    preference.uncheck()
+    # The settings screen changes the URL on Baro Align. Reopen the public entry.
+    page.goto(ORIGIN + SCOPE)
+    page.tap(trial)
+    page.evaluate("window.dispatchEvent(new Event('pagehide'))")
+    page.wait_for_timeout(450)
+    assert guest == all_counts == before, "Totals sent with aggregation turned off"
+    assert not receiver.calls and not receiver.notice_calls and not receiver.errors, receiver.errors
+    context.close()
+    print(SERVICE, "verified guest-only counts, first open, impressions, local opt-out and no direct analytics")
 
 
 def guest_entry(browser, query="", standalone=False):
@@ -1743,6 +1804,7 @@ if __name__ == "__main__":
             heatmap_layouts(chromium)
             transport_burst(chromium, True)
             transport_burst(chromium, False)
+            daily_guest_totals(chromium)
             guest_entry(chromium)
             guest_entry(chromium, standalone=True)
             guest_entry(chromium, "?via=sms")

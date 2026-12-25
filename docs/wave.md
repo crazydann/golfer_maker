@@ -1,8 +1,27 @@
 # Amplitude에서 개선 과제를 검증하는 방법
 
+## v71.2 비회원 행동과 노출을 비교하는 방법
+
+`mk-demo-golfer-maker`에서 `guest_daily_metric`의 `traffic_class=production`, `service=golfer-maker`만 남긴다. `day_kst`와 `metric_key`로 나눠 `SUM(metric_count)`를 계산한다. 처리 중인 당일은 제외한다. 전송 검증은 `traffic_class=qa`로 분리하고, 운영 규칙과 내보내기를 켜기 전의 빈 날짜를 0으로 채우지 않는다.
+
+|질문|확인할 키 또는 계산|
+|---|---|
+|첫 실행과 전체 페이지 열기 횟수는 얼마인가?|각각 `event_first_open`, `event_page_open`이다. 저장 공간 삭제와 재설치가 새 첫 실행으로 잡힐 수 있다.|
+|첫 샷 버튼은 얼마나 보이고 눌렸는가?|`view_do_trialShot`과 `action_do_trialShot`의 합계를 나란히 본다. 반복 탭은 포함되며 같은 화면의 반복 렌더는 제외된다.|
+|연습에 들어가서 샷까지 실행했는가?|`reach_first_shot_after_practice` 합계를 `reach_practice_started` 합계로 나눈다.|
+|선수 생성과 나이 선택 과정은 어떤가?|`reach_started_after_creator`, `reach_age_over_three`를 각각 `visit_creator`로 나눈다.|
+|모든 공개 화면에서 노출과 조작이 들어오는가?|`metric_group`별로 `screen`, `content`, `view`, `action`을 확인한다.|
+|미니게임에서 어떤 버튼을 보고 눌렀는가?|`jobarea_play`로 플레이 영역의 노출을 보고 `jobview_tap_start`와 `jobtap_tap_start`로 시작 버튼의 노출과 조작을 비교한다. `jobtap`은 `event_club_job_action`의 세부 항목이다. `action`이나 이벤트 횟수에 더하지 않는다.|
+
+### Wave 요청 예시
+
+> 최근 마감된 한국 날짜 7일과 직전 7일의 골퍼 메이커 비회원 지표를 비교해 줘. 프로젝트 934186에서 guest_daily_metric 중 traffic_class=production, service=golfer-maker만 선택하고 day_kst와 metric_key별로 metric_count의 합계를 구해 줘. 첫 샷 버튼 노출·클릭과 연습 후 샷 실행 비율을 위 기준으로 계산해 줘. 분자·분모와 수신된 날짜 수를 함께 표시해 줘. 수신 공백과 분모 0은 계산에서 제외하고, 근거가 충분한 화면에만 개선안과 부작용 지표를 제안해 줘.
+
+`guest_daily_metric`의 공통 기술 ID를 한 사람으로 세거나 개인별 퍼널과 리텐션, 리플레이에 연결하지 않는다. 이벤트 행 수는 전송된 지표 행 수다. 여러 집계값을 더해 사람 수나 클릭 수로 해석하지 않는다. 상세 분석과 전체 집계도 일부 겹친다. 아래 상세 분석 항목은 해당 시기의 참여 조건과 버전을 확인한 뒤 비교한다.
+
 ## 골퍼 메이커 71.0과 바로얼라인 8.35부터 적용하는 기준
 
-- 기본 화면은 바로 열린다. 새 게스트에게 임시 계정이나 분석 ID를 부여하지 않는다. 아래 이전 버전의 첫 방문 안내, 참여 전 전송 및 안내 녹화 규칙은 종료했다. 상세 분석을 따로 선택한 사람의 기록만 Amplitude에 들어간다. 참여 안내 이탈률은 이 자료로 추정할 수 없다.
+- 기본 화면은 바로 열린다. 새 게스트에게 임시 계정이나 분석 ID를 부여하지 않는다. 아래 이전 버전의 첫 방문 안내, 참여 전 전송 및 안내 녹화 규칙은 종료했다. 개인별 이벤트와 리플레이는 상세 분석을 따로 선택한 사람에게만 적용한다. 참여 안내 이탈률은 이 자료로 추정할 수 없다.
 - 두 앱의 일별 합계는 골퍼 메이커 저장소에서 Cloud Shell로 `python3 tools/pilot_totals.py YYYY-MM-DD`를 실행해 CSV로 읽는다. 회원을 포함하므로 Amplitude 건수와 합산하지 않는다. 한국 날짜와 앱별로 집계하며 첫 실행은 이 버전부터 브라우저 저장 공간마다 한 번이다. 탭이 바뀌거나 30분간 활동이 없거나 날짜가 바뀌면 새 관찰 구간이다. 재접속자·고유 인원·기기 간 여정은 알 수 없다.
 - `event_`는 행동 횟수, `screen_`은 화면 진입, `view_`와 `content_`는 실제 보인 조작과 영역, `action_`은 클릭 횟수다. 반복 렌더는 다시 세지 않는다. `reach_`와 `visit_`는 구간 안에서 해당 행동·화면을 한 번이라도 만난 횟수다. 기본 정보에는 시간, 입력값, 운동 내용, 클릭 좌표, 임의 텍스트를 넣지 않는다.
 - 바로얼라인 홈 이후 정규 운동 시작과 완료는 reach_started_after_home 및 reach_completed_after_home을 visit_home으로 나눈다. 한 동작 체험은 정규 기록에서 제외한다. reach_trial_to_workout은 체험 완료 후 운동을 시작한 구간이다. 골퍼 메이커는 reach_shot_played / reach_screen_viewed, reach_first_shot_after_practice / reach_practice_started, reach_started_after_creator / visit_creator 및 reach_age_over_three를 비교한다. 선수 생성은 저장 성공이 기준이다.

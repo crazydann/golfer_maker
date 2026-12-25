@@ -127,3 +127,27 @@ test('Wave separates participation boundaries, activation, visible actions and S
     assert.match(s.funnel_scope.training_claim,/training_ref/)
   }
 })
+
+test('Wave uses guest-only daily sums separately from human counts and browser funnels', () => {
+  const source = waveSource()
+  const report = source.server_aggregate
+  assert.equal(report.event, 'guest_daily_metric')
+  assert.equal(report.measure, 'SUM(metric_count)')
+  assert.deepEqual(report.production_filter, { traffic_class: 'production', service: source.service })
+  assert.deepEqual(report.fields.slice().sort(), ['day_kst', 'metric_count', 'metric_group', 'metric_key',
+    'metric_name', 'service', 'traffic_class'])
+  assert.deepEqual(report.dimensions, ['service', 'day_kst', 'metric_key'])
+  assert.ok(!source.events.some(row => row.name === report.event))
+  for (const group of ['jobtap', 'jobview', 'jobarea']) {
+    assert.equal(Object.hasOwn(report.groups, group), source.service === 'golfer-maker')
+  }
+  assert.ok(!Object.values(source.funnels).flat().includes(report.event))
+  const actions = source.actions.map(id => id.replace(/[^a-zA-Z0-9_]/g, '_'))
+  for (const key of [...report.examples, ...Object.values(report.ratios).flat()]) {
+    const [group, ...name] = key.split('_')
+    assert.ok(report.groups[group], key)
+    if (['action', 'view'].includes(group)) assert.ok(actions.includes(name.join('_')), key)
+    if (group === 'screen') assert.ok(source.screens.includes(name.join('_')), key)
+  }
+  assert.ok(report.interpretation.some(line => line.includes('traffic_class=qa')))
+})

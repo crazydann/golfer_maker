@@ -1,0 +1,70 @@
+name: Guest totals to Amplitude
+on:
+  schedule:
+    - cron: '23 16 * * *' # 01:23 KST, after the guest counter day closes
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Export a closed day, validate read access, or run a marked guest QA visit
+        type: choice
+        options: [check, export, qa]
+        default: check
+      days:
+        description: Closed KST days (manual recovery only)
+        type: choice
+        options: ['1','2','3','4','5']
+        default: '1'
+permissions:
+  contents: read
+concurrency:
+  group: guest-wave
+  cancel-in-progress: false
+jobs:
+  export:
+    if: github.ref == 'refs/heads/main' && inputs.mode != 'qa'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/*.py
+            /assets/firebase-config.js
+            /firestore.rules
+      - name: Validate transport contract without network
+        run: python3 -m unittest tools.pilot_totals_test tools.wave_export_test tools.activate_wave_test
+      - name: Read only guest totals and deliver closed days
+        env:
+          WAVE_READER_TOKEN: ${{ secrets.WAVE_READER_TOKEN }}
+          DAYS: ${{ inputs.days || '1' }}
+          MODE: ${{ inputs.mode || 'export' }}
+        run: |
+          if [[ -z "$WAVE_READER_TOKEN" ]]; then
+            echo '::error::Reader not connected. Complete setup.html#wave on the Golf site.'
+            exit 1
+          fi
+          if [[ "$MODE" == "export" ]]; then
+            python3 -m tools.wave_export --days "$DAYS" --send
+          else
+            python3 -m tools.wave_export --days "$DAYS"
+          fi
+  qa:
+    if: github.ref == 'refs/heads/main' && inputs.mode == 'qa'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [golf, baro]
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Verify aggregate receipts from a fresh published guest
+        run: |
+          python3 -m venv "$RUNNER_TEMP/browser"
+          source "$RUNNER_TEMP/browser/bin/activate"
+          pip install playwright==1.62.0
+          python3 -m tools.wave_probe "${{ matrix.app }}" --live

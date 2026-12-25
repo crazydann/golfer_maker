@@ -1,8 +1,26 @@
 # 골퍼 메이커 분석 계약
 
+## v71.2 비회원 일별 집계
+
+앱은 첫 실행부터 기존 전체 횟수와 비회원 횟수를 별도 요청으로 저장한다. 비회원 상태에서 발생한 횟수만 `pilotTotals/golf/days/{한국 날짜 번호}/guestCounters/{지표}`에 추가한다. 다른 앱이나 계정에 같은 식별자를 부여하지 않는다. 첫 실행 여부는 기존 브라우저 표식을 따른다. 게시 전 회원과 비회원이 섞인 과거 합계에서 비회원만 분리할 수 없다. 전송 거부·차단·중단 및 할당량으로 누락될 수 있다.
+
+마감된 한국 날짜별로 서버가 `guest_daily_metric`을 전송한다. 브라우저 분석 이벤트는 기존과 같이 `analytics/events.json`에서 관리하고, 서버 전용 계약은 `node product-standards/wave-source.mjs` 출력의 `server_aggregate`에서 확인한다.
+
+|속성|기준|
+|---|---|
+|`service`|골퍼 메이커는 `golfer-maker`이며 프로젝트 934186에만 전송한다.|
+|`day_kst`|집계 기준일. 이용자별 활동 시각을 저장하지 않는다.|
+|`traffic_class`|운영 분석은 `production`만 선택한다. `qa`는 전송 검증 전용이다.|
+|`metric_group`, `metric_name`, `metric_key`|그룹과 이름을 밑줄 하나로 잇는다. 예를 들어 `action`, `do_trialShot`, `action_do_trialShot`이다.|
+|`metric_count`|앱·날짜·키별 합계. 같은 키끼리만 더한다.|
+
+미니게임은 등록한 조작의 실행 횟수(`jobtap`), 조작 노출 횟수(`jobview`), 영역 노출 횟수(`jobarea`)를 구분한다. 각각 `event_club_job_action`, `event_club_job_control_viewed`, `event_club_job_viewed`의 세부 항목이다. 조작 종류와 영역은 앱에 등록된 값만 사용한다.
+
+전체 집계와 상세 참여 자료는 비회원 집계와 일부 겹친다. 세 종류를 합산하지 않는다. 앱별 공통 기술 ID는 이용자 수와 세션 차트에서 제외한다. 비회원 합계에는 인증·입력 영역, 이름, 개별 기기와 세션 정보, 주소, 클릭 좌표, 리플레이를 담지 않는다. 비회원이 명시적으로 상세 분석에 참여하면 기존 상세 분석 범위를 유지한다.
+
 ## 골퍼 메이커 71.0과 바로얼라인 8.35부터 적용하는 기준
 
-- 기본 화면은 바로 열린다. 새 게스트에게 임시 계정이나 분석 ID를 부여하지 않는다. 아래 이전 버전의 첫 방문 안내, 참여 전 전송 및 안내 녹화 규칙은 종료했다. 상세 분석을 따로 선택한 사람의 기록만 Amplitude에 들어간다. 참여 안내 이탈률은 이 자료로 추정할 수 없다.
+- 기본 화면은 바로 열린다. 새 게스트에게 임시 계정이나 분석 ID를 부여하지 않는다. 아래 이전 버전의 첫 방문 안내, 참여 전 전송 및 안내 녹화 규칙은 종료했다. 개인별 이벤트와 리플레이는 상세 분석을 따로 선택한 사람에게만 적용한다. 참여 안내 이탈률은 이 자료로 추정할 수 없다.
 - 두 앱의 일별 합계는 골퍼 메이커 저장소에서 Cloud Shell로 `python3 tools/pilot_totals.py YYYY-MM-DD`를 실행해 CSV로 읽는다. 회원을 포함하므로 Amplitude 건수와 합산하지 않는다. 한국 날짜와 앱별로 집계하며 첫 실행은 이 버전부터 브라우저 저장 공간마다 한 번이다. 탭이 바뀌거나 30분간 활동이 없거나 날짜가 바뀌면 새 관찰 구간이다. 재접속자·고유 인원·기기 간 여정은 알 수 없다.
 - `event_`는 행동 횟수, `screen_`은 화면 진입, `view_`와 `content_`는 실제 보인 조작과 영역, `action_`은 클릭 횟수다. 반복 렌더는 다시 세지 않는다. `reach_`와 `visit_`는 구간 안에서 해당 행동·화면을 한 번이라도 만난 횟수다. 기본 정보에는 시간, 입력값, 운동 내용, 클릭 좌표, 임의 텍스트를 넣지 않는다.
 - 바로얼라인 홈 이후 정규 운동 시작과 완료는 reach_started_after_home 및 reach_completed_after_home을 visit_home으로 나눈다. 한 동작 체험은 정규 기록에서 제외한다. reach_trial_to_workout은 체험 완료 후 운동을 시작한 구간이다. 골퍼 메이커는 reach_shot_played / reach_screen_viewed, reach_first_shot_after_practice / reach_practice_started, reach_started_after_creator / visit_creator 및 reach_age_over_three를 비교한다. 선수 생성은 저장 성공이 기준이다.

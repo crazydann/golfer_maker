@@ -16,7 +16,7 @@ window.ConsentCenter = (() => {
     if (!usage?.available?.()) return ''
     return `<label class="cc-totals amp-private">
       <input type="checkbox" data-product-totals ${usage.counting() ? 'checked' : ''}>
-      <span>기능별 이용 횟수 집계<small>화면 노출과 조작 횟수를 하루 단위로 합산해요. 계정과 입력 내용은 포함하지 않아요. 상세 분석 참여와 별개예요.</small></span>
+      <span>기능별 이용 횟수 집계<small>화면 노출과 조작 횟수를 합산해요. 비회원의 하루 합계는 미국의 분석 업체에도 보내요. 계정과 입력 내용은 제외해요.</small></span>
     </label>`
   }
 

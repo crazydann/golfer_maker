@@ -13,15 +13,19 @@ const ProductTotals = (() => {
     'first_shot_after_practice', 'started_after_home', 'completed_after_home', 'started_after_creator',
     'trial_to_workout', 'age_over_three', 'depth_25', 'depth_50', 'depth_75', 'depth_100'])
 
-  function install(win, product, app, eligible, send) {
+  function install(win, product, app, eligible, send, isGuest = () => false) {
     const doc = win.document
     const marker = 'product.opened.' + app
     const preference = 'product.totals.off.' + app
     const reached = new Set()
-    const pending = new Map()
     let active = false, background = false, started = false, last = 0, day, current, ageTaps = 0
     let panel, depth = 0
-    let timer, frame, scrolled, refresh, stopStorage = false, retry = 0
+    let guest = false, frame, scrolled, refresh, stopStorage = false
+    // Route at observation time, never by whoever is logged in when the timer fires.
+    // Keep the existing overall counter and the guest-only subset independent:
+    // an old rule or transient rejection on one must not lose or duplicate the other.
+    const all = stream('counters')
+    const guests = stream('guestCounters')
     const allowed = () => {
       try {
         return !stopStorage && win.navigator.globalPrivacyControl !== true &&
@@ -30,57 +34,95 @@ const ProductTotals = (() => {
     }
     const visible = () => active && !background && !doc.hidden && allowed()
     const clear = () => {
-      win.clearTimeout(timer)
-      timer = null
-      pending.clear()
+      all.discard()
+      guests.discard()
+      last = 0
       reached.clear()
       current = null
       ageTaps = 0
       active = false
       views?.stop()
     }
-    function schedule() {
-      if (timer || !pending.size || win.navigator.onLine === false) return
-      timer = win.setTimeout(flush, retry || 6000)
-    }
-    function bump(key, amount = 1) {
-      pending.set(key, (pending.get(key) || 0) + amount)
-    }
-    // Commit each key at most once per request. A count is the only field.
-    // Ambiguous transport failures must not double increment. Retry explicit
-    // quota rejections within this day, never replay on another page/account.
-    function flush() {
-      win.clearTimeout(timer)
-      timer = null
-      if (!allowed()) return clear()
-      if (day !== dayOf(Date.now())) { pending.clear(); return }
-      if (!pending.size || win.navigator.onLine === false) return
-      const batch = [...pending].sort(([a], [b]) => a.localeCompare(b)).slice(0, 90)
-      const writes = batch.map(([key, value]) => {
-        const amount = Math.min(500, value)
-        if (value === amount) pending.delete(key)
-        else pending.set(key, value - amount)
-        return {
-          update: { name: database + '/pilotTotals/' + app + '/days/' + day + '/counters/' + key },
-          updateMask: { fieldPaths: [] },
-          updateTransforms: [{ fieldPath: 'count', increment: { integerValue: String(amount) } }],
+    function stream(collection) {
+      const pending = new Map()
+      let timer, retry = 0, generation = 0, inFlight = 0
+      function discard() {
+        win.clearTimeout(timer)
+        timer = null
+        retry = 0
+        generation++
+        pending.clear()
+      }
+      function schedule() {
+        if (timer || !pending.size || win.navigator.onLine === false) return
+        timer = win.setTimeout(flush, retry || 6000)
+      }
+      function bump(key, amount = 1) {
+        pending.set(key, (pending.get(key) || 0) + amount)
+        schedule()
+      }
+      async function flush() {
+        win.clearTimeout(timer)
+        timer = null
+        if (!allowed()) return clear()
+        if (day !== dayOf(Date.now())) return discard()
+        if (!pending.size || win.navigator.onLine === false) return
+
+        // The browser limits *all* outstanding keepalive bodies to 64 KiB.
+        // Each stream gets 30 KiB including earlier requests still in flight.
+        // Approved ASCII keys and paths make string length equal to byte length.
+        const batch = []
+        const writes = []
+        let bytes = '{"writes":[]}'.length
+        for (const [key, value] of [...pending].sort(([a], [b]) => a.localeCompare(b))) {
+          const amount = Math.min(500, value)
+          const write = JSON.stringify({
+            update: { name: database + '/pilotTotals/' + app + '/days/' + day + '/' + collection + '/' + key },
+            updateMask: { fieldPaths: [] },
+            updateTransforms: [{ fieldPath: 'count', increment: { integerValue: String(amount) } }],
+          })
+          bytes += write.length + (writes.length ? 1 : 0)
+          if (bytes + inFlight > 30 * 1024) break
+          batch.push([key, amount])
+          writes.push(write)
+          if (value === amount) pending.delete(key)
+          else pending.set(key, value - amount)
+          if (writes.length === 90) break
         }
-      })
-      const sentDay = day
-      try {
-        send(endpoint, { method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer',
-          redirect: 'error', cache: 'no-store', keepalive: true,
-          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({writes}) })
-          .then(response => {
-            if (response.ok) retry = 0
-            if (response.status !== 429 || day !== sentDay || !active || !allowed()) return
-            for (const [key, value] of batch) bump(key, Math.min(500, value))
+        if (!writes.length) return // An outstanding request will make room.
+        const sent = generation
+        const body = '{"writes":[' + writes.join(',') + ']}'
+        inFlight += body.length
+        try {
+          const response = await send(endpoint, {
+            method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer',
+            redirect: 'error', cache: 'no-store', keepalive: true,
+            headers: { 'Content-Type': 'application/json' }, body,
+          })
+          // Only an explicit quota rejection is safe to retry. Never associate
+          // pending work with a new collection, day, or re-enabled preference.
+          if (sent !== generation || !active || !allowed()) return
+          if (response.ok) retry = 0
+          if (response.status === 429) {
             retry = Math.min(120000, (retry || 6000) * 2)
-            schedule()
-          }).catch(() => {})
-      } catch { /* A blocked request must never interrupt the app. */ }
-      if (pending.size && background) flush()
-      else schedule()
+            for (const [key, amount] of batch) bump(key, amount)
+          }
+        } catch { /* A blocked request must never interrupt the app. */ }
+        finally {
+          inFlight -= body.length
+          if (pending.size && background && !retry) void flush()
+          else schedule()
+        }
+      }
+      return { bump, flush, discard }
+    }
+    function flush() {
+      void all.flush()
+      void guests.flush()
+    }
+    function bump(key) {
+      all.bump(key)
+      if (guest) guests.bump(key)
     }
     function count(prefix, id, once) {
       const key = normalize(id)
@@ -89,18 +131,22 @@ const ProductTotals = (() => {
         reached.add(once + '_' + key)
         bump(once + '_' + key)
       }
-      schedule()
     }
     function event(name) {
       if (product.events.has(name) || extras.has(name)) count('event', name, 'reach')
     }
     function windowAt(now) {
       if (day !== dayOf(now)) {
-        pending.clear()
+        all.discard()
+        guests.discard()
         day = dayOf(now)
         last = 0
       }
-      if (!last || now - last >= 1800000 || now < last) {
+      const nextGuest = isGuest()
+      if (!last || now - last >= 1800000 || now < last || nextGuest !== guest) {
+        guest = nextGuest
+        win.clearTimeout(scrolled)
+        scrolled = null
         reached.clear()
         current = null
         views?.stop()
@@ -133,6 +179,7 @@ const ProductTotals = (() => {
     function paint() {
       frame = null
       if (!visible() || doc.querySelector('#consent-center[open],#participation-recovery[open]')) return
+      if (guest !== isGuest()) windowAt(Date.now())
       screen()
       if (current) views?.sync(current, refresh)
       refresh = false
@@ -145,7 +192,7 @@ const ProductTotals = (() => {
     function start() {
       if (!allowed()) { if (active) clear(); return }
       if (doc.hidden || background) return
-      if (!active) {
+      if (!active || guest !== isGuest()) {
         active = true
         windowAt(Date.now())
         if (!started) {
@@ -163,13 +210,27 @@ const ProductTotals = (() => {
         requestPaint(true)
       }
     }
+    // Embedded club controls belong to a separate document. Only their
+    // declared signals can have a breakdown, independent of raw click totals.
+    const jobs = new Map([
+      ['club_job_action', ['jobtap', 'job_control']],
+      ['club_job_control_viewed', ['jobview', 'job_control']],
+      ['club_job_viewed', ['jobarea', 'job_area']],
+    ])
     function note(name, detail) {
       if (!product.events.has(name) || pageEvents.has(name) || doc.hidden || background) return
+      const job = jobs.get(name)
+      const value = job && detail?.[job[1]]
+      if (job) {
+        const keys = product.eventOptions?.[name]?.[job[1]]
+        if (app !== 'golf' || typeof value !== 'string' || !Array.isArray(keys) || !keys.includes(value)) return
+      }
       start()
       if (!active) return
       windowAt(Date.now())
       screen()
       event(name)
+      if (job) count(job[0], value)
       if (name === 'ui_clicked') {
         const id = detail?.action_id
         count('action', product.actions.has(id) ? id : detail?.click_target === 'background' ? 'background' : 'other')
@@ -254,7 +315,7 @@ const ProductTotals = (() => {
       e.target.checked = allowed()
     }, true)
     win.queueMicrotask(start)
-    return { note, start, allowed, control(el, info) {
+    return { note, start, allowed, flush, control(el, info) {
       if (visible()) { windowAt(Date.now()); screen(); views?.tap(el, info, current) }
     } }
   }

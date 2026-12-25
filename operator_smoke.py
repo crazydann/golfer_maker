@@ -73,6 +73,9 @@ def check(browser, *, live=False, missing=False, stale=None):
     assert "pilotTotals" in guidance and "python3 tools/pilot_totals.py" in guidance
     assert "골퍼 메이커 v66" in guidance and "v58" in guidance and "v51" in guidance
     assert "20261219-pilot-v3" in guidance and "20261217-pilot-v2" in guidance
+    wave = page.locator("#wave").inner_text()
+    for clue in ("guestCounters", "WAVE_READER_TOKEN", "python3 tools/activate_wave.py --activate --manual", "SAVED"):
+        assert clue in wave
     duels = page.locator("#duels")
     for step in ("v58 통합 규칙", "친구 추가가 필요 없습니다", "고정 대결명", "재접속하지 않은 회원",
                  "서버에 저장본이나 경기 참가 기록", "대결함", "게스트 방문 기록"):
@@ -160,8 +163,9 @@ if __name__ == "__main__":
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=which("chromium"))
         try:
-            for marker in ("match /pilotTotals/{app}/days/{day}/counters/{metric}",
+            for marker in ("match /pilotTotals/{app}/days/{day}/{bucket}/{metric}",
                            "function golfMetric()", "function baroMetric()",
+                           "bucket in ['counters', 'guestCounters']", "pilotOperators/wave).data.uid == request.auth.uid",
                            "allow update: if dailyIncrement(resource.data.count);",
                            "match /services/baro-align/workouts/", "match /services/golfer-maker/arena/",
                            "match /services/golfer-maker/arenaStats/", "match /services/golfer-maker/arenaClock/",

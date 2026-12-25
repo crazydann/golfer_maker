@@ -38,6 +38,7 @@ export function metrics(app, baro = resolve(root, '../baro-align')) {
     'screen|visit': [...product.screens],
     'action|view': [...product.actions, 'other', 'background'],
     content: product.views.sections,
+    guest: ['new_browser','returning_browser','retained_d1','retained_d7','retained_d28'],
     ...(app === 'golf' && {
       'jobtap|jobview': product.eventOptions.club_job_action.job_control,
       jobarea: product.eventOptions.club_job_viewed.job_area,

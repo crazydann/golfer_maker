@@ -13,7 +13,7 @@ test('public counters allow only bounded increments to the current KST day', () 
     'allow update: if dailyIncrement(resource.data.count);',
   ])
   assert.ok(scope.includes("bucket in ['counters', 'guestCounters']"))
-  assert.ok(scope.includes("bucket == 'guestCounters'"))
+  assert.ok(scope.includes("!metric.matches('^guest_.*') || bucket == 'guestCounters'"))
   assert.ok(scope.includes("pilotOperators/wave).data.uid == request.auth.uid"))
   assert.ok(scope.includes('day == string(int((request.time.toMillis() + 32400000) / 86400000))'))
   assert.ok(scope.includes("data.keys().hasOnly(['count']) && data.count is int"))
@@ -34,6 +34,11 @@ for (const app of ['golf', 'baro']) {
       'view_other_email', 'action_somebody@example.test', 'event_document/id', 'event_first_open\n']) {
       assert.ok(!accepts(key), key)
     }
+    for (const key of ['new_browser','returning_browser','retained_d1','retained_d7','retained_d28']) {
+      assert.equal(accepts('guest_' + key), true)
+    }
+    assert.equal(accepts('guest_retained_d12'), false)
+    assert.equal(accepts('guest_device_123'), false)
     assert.equal(accepts('screen_golf_directory'), app === 'golf')
     assert.equal(accepts('screen_exercises'), app === 'baro')
     assert.equal(accepts('jobtap_drive_hit'), app === 'golf')

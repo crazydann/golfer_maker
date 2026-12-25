@@ -159,6 +159,7 @@ def check(browser):
     page.evaluate("offer()")
     tap(page, "#install")
     page.evaluate("""() => {
+        usage.counting = () => false
         usage.deliveryReady = () => false
         finish({outcome:'dismissed'})
     }""")

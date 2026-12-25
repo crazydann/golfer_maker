@@ -24,7 +24,7 @@
     if (installPrompt) {
       const prompt = installPrompt
       installPrompt = null
-      const current = usage.deliveryReady() && sameAudience()
+      const current = (usage.deliveryReady() || usage.counting?.()) && sameAudience()
       let decision = 'failed'
       try {
         await prompt.prompt()
@@ -35,7 +35,7 @@
       }
       // The result is a browser choice. Neither acceptance nor a button
       // press proves that the PWA was installed or subsequently opened.
-      if (current && current() && usage.deliveryReady()) usage.record('install_prompt_resolved', { decision })
+      if (current && current() && (usage.deliveryReady() || usage.counting?.())) usage.record('install_prompt_resolved', { decision })
       if (decision === 'accepted') markInstalled()
       if (decision !== 'failed') return
     }
@@ -64,7 +64,7 @@
   else checkOffline()
   window.AppUpdates.watch({
     // Installed clients compare integer cache generations, independent of the app release.
-    version: 74, probe: 'golfer-maker:check-assets', reply: 'golfer-maker:assets',
+    version: 75, probe: 'golfer-maker:check-assets', reply: 'golfer-maker:assets',
     register: () => navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' })
       .catch(error => {
         setOfflineStatus('오프라인 파일을 받지 못했어요. 온라인에서 다시 열어 주세요.')

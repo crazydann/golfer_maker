@@ -215,7 +215,7 @@
     "visible_ms"
   ],
   "protocol": {
-    "app_version": "71.0",
+    "app_version": "71.1",
     "event_id": "positive_sequence_in_session",
     "user_id": "verified_member_email_after_consent_omitted_for_guest",
     "session_id": "epoch_ms",

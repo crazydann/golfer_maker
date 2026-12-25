@@ -7,7 +7,7 @@ window.ClubJobs = (() => {
     !creating &&
     !!state.player &&
     !$('consent-center')?.open &&
-    !(usage.available() && window.ConsentCenter?.pending(usage))
+    !(usage.available() && !usage.isGuest() && window.ConsentCenter?.pending(usage))
   function link(now) {
     const day = state.clubJobs?.day
     const today = new Date(now + 9 * 3600000).toISOString().slice(0, 10)
@@ -58,7 +58,7 @@ window.ClubJobs = (() => {
     const activeFrame = () => !frame.hidden && !document.hidden && frame.isConnected &&
       frame.contentWindow === child && popup.open && permitted() && state === owner &&
       state.clubJobs === previous && state.money === balance
-    const viewReady = () => activeFrame() && usage.deliveryReady()
+    const viewReady = () => activeFrame() && (usage.deliveryReady() || usage.counting?.())
     // Clicks in the game belong to a separate document. Observe only this
     // same-origin frame, while its save and participation are still current.
     usage.observeClubClicks?.(frame, activeFrame)

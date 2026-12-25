@@ -45,9 +45,11 @@ def check(browser):
     expect(page.locator(HOME)).to_contain_text("오늘 60 G 더 벌기")
     # Observe the app's calls at the adapter boundary without live delivery.
     page.evaluate("""() => {
+        const realRecord = usage.record
         window.signals = []
         usage.record = (name, props) => {
             if (name?.startsWith('club_')) signals.push([name, props])
+            return realRecord(name, props)
         }
     }""")
     game = page.frame_locator("#popup #club-jobs")
@@ -170,6 +172,11 @@ def check(browser):
     page.locator("#club-jobs").wait_for(state="detached")
     expect(page.locator(".balance[data-do=shop]")).to_have_text("1,230 G")
     expect(page.locator(HOME)).to_contain_text("오늘 10 G 더 벌기")
+    if urlsplit(SITE).hostname == "crazydann.github.io":
+        page.wait_for_function("""() => ['event_club_job_viewed', 'event_club_job_control_viewed',
+            'event_club_job_action', 'event_club_job_completed', 'event_club_equipment_changed']
+            .every(k => qaTotals.includes(k))""")
+        assert not page.evaluate("usage.consent() || qaEvents.length")
     events = page.evaluate("signals")
     assert [props for name, props in events if name == "club_job_completed"] == [
         {"job_kind": kind, "job_reward": reward} for kind, reward in (

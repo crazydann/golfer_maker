@@ -152,11 +152,11 @@ const InviteGate = (() => {
         <button class="secondary full" data-do="close">확인</button></div>`)
     // Only the instructions are an impression. The post-match offer and
     // the browser's native prompt do not expose these steps.
-    if (!usage.deliveryReady()) return
+    if (!(usage.deliveryReady() || usage.counting?.())) return
     const steps = popup.querySelector('.install-steps')
     const current = sameAudience()
     observeMilestone(steps, steps, () => usage.record('install_prompt_viewed'),
-      () => popup.open && !$('consent-center')?.open && current() && usage.deliveryReady())
+      () => popup.open && !$('consent-center')?.open && current() && (usage.deliveryReady() || usage.counting?.()))
   }
 
   return {

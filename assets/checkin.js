@@ -209,6 +209,7 @@ const Checkin = (() => {
           ${lead.cta}${icon('arrow', 23)}
         </button>
         ${waiting ? `<button class="story-wait" ${attrs(slot)}>${icon('calendar', 17)} ${slot.label} · ${koreaTime(at, now)} <small class="confirm-slot">${slot.cta}</small></button>` : ''}
+        ${MemberView.guestParticipation()}
       </div>
       <div class="club-details">
         ${profile(target.day)}

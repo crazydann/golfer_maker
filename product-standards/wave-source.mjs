@@ -178,7 +178,7 @@ export function waveSource() {
       denominator: 'reach_screen_viewed',
       metrics: golf ? ['visit_creator', 'reach_started_after_creator', 'reach_age_over_three', 'reach_practice_started', 'reach_first_shot_after_practice', 'reach_shot_played']
         : ['visit_home', 'reach_trial_started', 'reach_trial_completed', 'reach_trial_to_workout', 'reach_started_after_home', 'reach_completed_after_home'],
-      scope: '한국 날짜별 횟수와 탭 내 최초 도달 합계다. 상세 분석 참여자도 포함하므로 Amplitude 원시 이벤트 수와 합산하지 않는다. 개인별 방문·재방문 지표로 사용할 수 없다.',
+      scope: '한국 날짜별 횟수와 탭 내 최초 도달 합계다. 운영자 전체 합계는 2026-12-26 전환일을 제외한다. 이후 비회원과 회원의 별도 집계를 합치며 비회원 재방문 전용 지표는 제외한다. 상세 분석 참여자도 포함하므로 Amplitude 원시 이벤트 수와 합산하지 않는다. 개인별 방문·재방문 지표로 사용할 수 없다.',
     },
     anonymous_notice: {
       events: notice,

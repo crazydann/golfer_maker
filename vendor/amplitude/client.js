@@ -2459,6 +2459,9 @@ const ProductUsage = (() => {
       experimentNeedsReload: () => webRetired && !!(permission(account()) & ENGAGE),
       choice, bindConsentCloud, setConsent, setReplay, activate, clearGuest, record, keyboardActivation, pointerActivation, observeClubClicks, onMemberGuideView, memberGuideSession,
       notice: noticeApi, flag: flagValue,
+      // The ordinary entry stays usable without opening a participation form.
+      // totals.allowed() also respects the local opt-out, GPC and withdrawal.
+      canOfferGuestParticipation: () => account() === guest && !permission(guest) && !!totals?.allowed(),
       counting: () => !!totals?.allowed(),
       reset() { forgetVerification(); lastSync = null; reset() } }
     if (configured && env.document) {

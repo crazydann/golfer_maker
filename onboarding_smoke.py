@@ -22,11 +22,25 @@ def check_creator_events(browser):
     page.on("pageerror", lambda error: receiver.errors.append(str(error)))
     page.goto(capture.ORIGIN + capture.SCOPE)
     form = capture.ConsentForm(page)
-    form.check_dialog()
     guide = page.locator("#popup[open] #signup-guide")
+    offer = page.locator('.guest-participation[data-do="usageInfo"]:visible')
+    assert page.locator('[data-do=trialShot]').is_visible()
+    assert not form.dialog.count() and not guide.count()
+    assert offer.count() == 1 and offer.evaluate("""el => {
+        const rect = el.getBoundingClientRect()
+        return rect.top >= 0 && rect.bottom <= innerHeight && rect.height >= 44 && el.scrollWidth <= el.clientWidth
+    }""")
+    offer.tap()
+    form.dialog.wait_for()
+    form.check_unselected()
+    form.finish("continue")
+    assert not receiver.events and not page.evaluate("usage.consent()")
+    offer.tap()
+    form.dialog.wait_for()
     assert not receiver.events and not guide.count()
     form.save()
     guide.wait_for()
+    assert not offer.count()
     assert guide.evaluate("el => el.scrollWidth <= el.clientWidth && el.closest('dialog').matches(':modal')")
     # A mobile banner must not cover the sticky dialog header.
     page.locator("#popup .dialog-head [data-do=close]").tap(trial=True)
@@ -47,11 +61,12 @@ def check_creator_events(browser):
 
     page.reload()
     capture.until(page, lambda: len(receiver.properties("creator_viewed")) == 2, "Fresh creator after reload")
-    assert not guide.count()
+    assert not guide.count() and not offer.count()
     page.tap("[data-do=begin]")
     capture.until(page, lambda: receiver.properties("golfer_created"), "First successful save")
     assert len(receiver.properties("golfer_created")) == 1
     assert len(receiver.properties("creator_viewed")) == 2
+    assert not offer.count()
     check_returning_signup(page)
     assert not receiver.errors, receiver.errors
     context.close()

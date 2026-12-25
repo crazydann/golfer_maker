@@ -55,6 +55,7 @@ def verify(browser, app, day):
     committed = {'counters':Counter(), 'guestCounters':Counter(), 'retention':Counter()}
     sent = {k:Counter() for k in committed}
     rejected = Counter()
+    documents = Counter()
 
     def request(req):
         if req.url == ENDPOINT and req.method == 'POST':
@@ -87,6 +88,7 @@ def verify(browser, app, day):
             for result, n in zip(results, rows.values(), strict=True):
                 assert result.get('updateTime') and int(result['transformResults'][0]['integerValue']) >= n
             committed[kind].update(rows)
+            documents[kind] += len(rows)
         except Exception:
             errors.append('incomplete commit receipt')
         finally:
@@ -99,13 +101,14 @@ def verify(browser, app, day):
 
     def settle(key, expected):
         for _ in range(80):
-            if not pending and committed['counters'][key] >= expected and sent['guestCounters'][key] >= expected:
+            if not pending and committed['guestCounters'][key] >= expected:
                 return
             page.wait_for_timeout(250)
         raise RuntimeError(f'Unconfirmed {key}: outstanding={len(pending)}, errors={len(errors)}, rejected={len(rejected)}')
 
     def ready(opens):
         page.locator('[data-do=trialShot]' if golf else '#trialQuick').first.wait_for()
+        page.locator('.guest-participation' if golf else '#guestAnalysis').first.wait_for()
         assert not page.locator('#consent-center[open],#signup-guide').count()
         assert not page.evaluate('window.ProductReplay || localStorage.getItem("portfolio.guest.v5")')
         page.wait_for_timeout(8200)
@@ -113,7 +116,7 @@ def verify(browser, app, day):
 
     page.goto(base,wait_until='domcontentloaded')
     ready(1)
-    entry = committed['counters'].copy()
+    entry = committed['guestCounters'].copy()
     for key in ['event_first_open','event_page_open','event_service_opened','event_screen_viewed',
                 'event_control_viewed','event_content_viewed']:
         assert entry[key] > 0, key
@@ -132,10 +135,10 @@ def verify(browser, app, day):
     page.reload(wait_until='domcontentloaded')
     ready(2)
     ctx.close()
-    total = committed['counters']
+    total = committed['guestCounters']
     if errors:
         raise RuntimeError(errors[0])
-    if total != sent['counters'] or sent['guestCounters'] != total:
+    if sent['counters'] or committed['counters'] or sent['guestCounters'] != total:
         raise RuntimeError('Counter stream mismatch')
     assert total['event_first_open'] == 1 and total['event_page_open'] == total['event_service_opened'] == 2
     assert total['event_ui_clicked'] == len(steps) and total['event_page_exited'] == 1
@@ -144,8 +147,7 @@ def verify(browser, app, day):
     for group, key in [('screen_', 'event_screen_viewed'),('action_', 'event_ui_clicked'),
                        ('view_', 'event_control_viewed'),('content_', 'event_content_viewed')]:
         assert sum(n for k,n in total.items() if k.startswith(group)) == total[key]
-    # A pure test visitor can verify the transport even if the operator has
-    # not yet enabled guestCounters. Never infer guest counts for real visits.
+    # Older published rules may reject only the isolated retention counter.
     if sent["retention"] != {"guest_new_browser": 1}:
         raise RuntimeError("Missing or duplicate first guest day")
     retained = committed["retention"]
@@ -155,16 +157,13 @@ def verify(browser, app, day):
         raise RuntimeError("Incomplete guest day receipt")
     else:
         print(f"::notice::{app} guest_new_browser=1, same-day reload did not increment it again")
-    if rejected and (set(rejected) != {('guestCounters',403)} or committed['guestCounters']):
-        raise RuntimeError('Firestore rejected all or part of a counter batch')
-    if not rejected and committed['guestCounters'] != total:
-        raise RuntimeError('Guest counter commits are incomplete')
+    if rejected:
+        raise RuntimeError('Firestore rejected a counter batch')
+    print(f"::notice::{app} guest-only verified documents={documents['guestCounters']} member writes=0")
     print(f"::notice::{app} first open before any tap: controls={entry['event_control_viewed']}, content={entry['event_content_viewed']}")
     print(f"::notice::{app} incl reload: first_open=1 page_open=2 service_opened=2 taps={len(steps)} screens={total['event_screen_viewed']} "
           f"controls={total['event_control_viewed']} content={total['event_content_viewed']} {outcome}=1 exit=1")
-    if rejected:
-        print('::warning::guestCounters HTTP 403. QA uses only this guest probe’s verified counter increments. Publish rules.')
-    return (total if rejected else committed['guestCounters']) + retained, bool(rejected)
+    return total + retained
 
 
 def send_verified(app, day, values, now):
@@ -193,11 +192,9 @@ def main():
     day = datetime.now(KST).date()
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=shutil.which('google-chrome') or shutil.which('chromium'))
-        values, blocked = verify(browser, args.app, day)
+        values = verify(browser, args.app, day)
         browser.close()
     send_verified(args.app, day, values, datetime.now(KST))
-    if blocked:
-        raise SystemExit('Production guestCounters unavailable. Publish Firestore rules and verify again.')
 
 
 if __name__ == '__main__':

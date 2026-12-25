@@ -20,6 +20,24 @@
   line-height: 1.5;
 }
 #member-intro small { font-size: .82rem; }
+.guest-participation {
+  grid-column: 1 / -1;
+  width: 100%;
+  color: var(--green);
+  font-size: .88rem;
+  word-break: keep-all;
+  text-wrap: balance;
+  line-height: 1.45;
+}
+.guest-participation span:first-child {
+  flex: none;
+  color: var(--muted);
+  font-size: .8rem;
+  padding: 2px 7px;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+}
+.club-hero .guest-participation { margin-top: 6px; }
 #member-card, .member-cover, .member-choice {
   padding: clamp(14px, 4vw, 24px);
   border-radius: 18px;

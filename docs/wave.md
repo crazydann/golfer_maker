@@ -1,5 +1,9 @@
 # Amplitude에서 개선 과제를 검증하는 방법
 
+## v71.5 비회원 첫 화면에서 첫 샷까지
+
+> 두 프로젝트에서 비회원의 오늘 행동은 `guest_live_metric`의 `traffic_class=production`만 선택해 서비스·한국 날짜·metric_key별 MAX(metric_count)로 봐 줘. 마감일에는 `guest_daily_metric`의 SUM(metric_count)를 써 줘. 첫 실행, 화면·버튼·콘텐츠 노출, 클릭, 골퍼 메이커 첫 샷과 바로얼라인 체험 완료를 구분해 줘. 총량을 인원이나 개인별 경로로 바꾸지 말고, 화면별 노출 대비 조작이 적은 곳을 찾아 줘. 상세 참여 표본에서는 visitor_type별 경로와 Replay로 원인을 검토하고 표본의 한계를 표시해 줘. 상세 이벤트에는 비회원 합계에 포함된 행동이 있어 둘을 더하지 마.
+
 ## v71.4 비회원이 첫 방문 후 다시 이용한 비율
 
 > 프로젝트 934186에서 `guest_daily_metric` 중 `service=golfer-maker`, `traffic_class=production`만 선택해 줘. `day_kst`와 `metric_key`별 `SUM(metric_count)`를 계산해 줘. 첫 방문일 D의 `guest_new_browser`를 분모로 하고 D+1일의 `guest_retained_d1`, D+7일의 `guest_retained_d7`, D+28일의 `guest_retained_d28`을 각각 분자로 삼아 줘. 첫 방문일별로 분자·분모와 재방문율을 보여 줘. 각 기간이 마감된 날짜만 비교하고 분모가 없거나 수신을 확인할 수 없는 경우 미확인으로 남겨 줘. `guest_returning_browser`는 당일 재방문 추이로만 보여 줘.

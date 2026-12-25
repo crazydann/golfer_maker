@@ -19,6 +19,10 @@ from urllib.parse import urlencode
 ROOT = "projects/golfer-maker-mvp/databases/(default)/documents/pilotTotals"
 KST = timezone(timedelta(hours=9))
 RULES = Path(__file__).resolve().parents[1] / "firestore.rules"
+CSV_HEADER = "date_kst,app,metric,count"
+# Before this KST day, counters included guests. From the next day onward,
+# members and guests use disjoint buckets. The transition day cannot be split.
+CUTOVER_KST = date(2026, 12, 26)
 
 COMMON = (
     ("페이지를 열었을 때 첫 실행 표식 생성", "event_first_open", "event_page_open", ""),
@@ -107,6 +111,18 @@ def read(token, app, day, instant, *, guest=False):
         options["pageToken"] = page["nextPageToken"]
 
 
+def overall(token, app, day, instant):
+    if day == CUTOVER_KST:
+        raise ValueError("Overlapping counter formats on cutover day")
+    counts = read(token, app, day, instant)
+    if day < CUTOVER_KST:
+        return counts
+    guests = read(token, app, day, instant, guest=True)
+    combined = Counter(counts)
+    combined.update({key: value for key, value in guests.items() if not key.startswith("guest_")})
+    return combined
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="두 앱의 한국 시간 기준 일별 이용 횟수를 CSV로 출력합니다.")
     parser.add_argument("day", nargs="?", type=date.fromisoformat,
@@ -117,6 +133,16 @@ def main(argv=None):
     args = parser.parse_args(argv)
     day = args.day
     try:
+        dates = [day - timedelta(days=offset) for offset in range(args.days - 1, -1, -1)]
+        first = dates[0]
+        if CUTOVER_KST in dates:
+            dates.remove(CUTOVER_KST)
+            print(f"{CUTOVER_KST} · 집계 방식 전환일은 비회원 기록이 중복될 수 있어 전체 집계에서 제외합니다.",
+                  file=sys.stdout if args.summary else sys.stderr)
+            if not dates:
+                if not args.summary:
+                    print(CSV_HEADER)
+                return 0
         token = subprocess.check_output(["gcloud", "auth", "print-access-token"],
                                         text=True, stderr=subprocess.DEVNULL, timeout=90).strip()
         if not token:
@@ -124,9 +150,8 @@ def main(argv=None):
         now = datetime.now(timezone.utc) - timedelta(seconds=3)
         instant = now.isoformat(timespec="microseconds").replace("+00:00", "Z")
         period = {}
-        for offset in range(args.days - 1, -1, -1):
-            current = day - timedelta(days=offset)
-            period[current] = {app: read(token, app, current, instant) for app in ("golf", "baro")}
+        for current in dates:
+            period[current] = {app: overall(token, app, current, instant) for app in ("golf", "baro")}
     except (OSError, OverflowError, subprocess.SubprocessError, http.client.HTTPException, ValueError,
             KeyError, TypeError, IndexError, AttributeError):
         print("집계를 확인하지 못했습니다. 최신 통합 규칙과 Cloud Shell 읽기 권한을 확인하세요.",
@@ -137,7 +162,7 @@ def main(argv=None):
         for results in period.values():
             for app, totals in results.items():
                 combined[app].update(totals)
-        label = str(day) if args.days == 1 else f"{min(period)} ~ {day}"
+        label = str(day) if args.days == 1 else f"{first} ~ {day}"
         print(summary(label, combined))
         if args.days > 1:
             for app, title in (("golf", "골퍼 메이커"), ("baro", "바로얼라인")):
@@ -145,7 +170,7 @@ def main(argv=None):
                 if missing:
                     print(f"{title} · 수신 기록이 없는 날 {', '.join(missing)}")
         return 0
-    print("date_kst,app,metric,count")
+    print(CSV_HEADER)
     for current, results in period.items():
         for app, totals in results.items():
             if not totals:

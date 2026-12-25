@@ -3,8 +3,8 @@ import test from 'node:test'
 import { setImmediate as settle } from 'node:timers/promises'
 import totals from '../vendor/amplitude/totals.js'
 
-// No network, clock waits, Firebase, or Analytics SDK. Keep both destinations
-// separate even in tests: adding their values together double-counts guests.
+// No network, clock waits, Firebase, or Analytics SDK. Assert the destination
+// for every observation, including attempts rejected by the mock transport.
 async function browser({ app = 'golf', member = false, report = () => 200, storage = new Map(),
   gpc = false, eligible = true, locks } = {}) {
   const listeners = new Map()
@@ -56,6 +56,7 @@ async function browser({ app = 'golf', member = false, report = () => 200, stora
   return {
     product, requests, sum, ...instrument,
     show: () => { onView({ action_id: 'id:trialQuick' }); onSection({ section_id: 'today' }) },
+    online(value) { env.navigator.onLine = value; if (value) listeners.get('online')() },
     member(value) { member = value; instrument.start() },
     preference(value) { eligible = value; listeners.get('consentchange')() },
     hide() { listeners.get('pagehide')() },
@@ -63,24 +64,37 @@ async function browser({ app = 'golf', member = false, report = () => 200, stora
   }
 }
 
+function guestOnly(room, retention = {}) {
+  const guest = room.sum('guestCounters')
+  assert.deepEqual(room.sum('counters'), {})
+  assert.deepEqual(Object.fromEntries(Object.entries(guest).filter(([k]) => k.startsWith('guest_'))), retention)
+  assert.equal(guest.event_page_open, 1)
+  return guest
+}
+
 for (const app of ['golf', 'baro']) {
-  test(app + ': guest first open, views, taps, exit and reload mirror the overall counts', async () => {
+  test(app + ': first open, views, taps, exit and reload write only to the current role', async () => {
     const storage = new Map()
     const room = await browser({ app, storage })
-    room.show()
-    for (let i = 0; i < 2; i++) room.note('ui_clicked', { action_id: 'id:trialQuick', value: 'private' })
-    room.note('ui_clicked', { action_id: 'private', click_target: 'other' })
-    room.note('private')
-    room.hide()
-    room.hide()
-    const guest = room.sum('guestCounters')
-    assert.deepEqual(guest, { ...room.sum('counters'), guest_new_browser: 1 })
-    assert.equal(room.requests.length, 3)
+    const member = await browser({ app, member: true })
+    for (const visitor of [room, member]) {
+      visitor.show()
+      for (let i = 0; i < 2; i++) visitor.note('ui_clicked', { action_id: 'id:trialQuick', value: 'private' })
+      visitor.note('ui_clicked', { action_id: 'private', click_target: 'other' })
+      visitor.note('private')
+      visitor.hide()
+      visitor.hide()
+    }
+    const guest = guestOnly(room, { guest_new_browser: 1 })
+    assert.deepEqual(member.sum('guestCounters'), {})
+    assert.deepEqual(guest, { ...member.sum('counters'), guest_new_browser: 1 })
+    assert.equal(room.requests.length, 2)
+    assert.equal(member.requests.length, 1)
     for (const key of ['event_first_open', 'screen_home', 'event_control_viewed', 'view_id_trialQuick',
       'content_today', 'reach_ui_clicked', 'action_other', 'event_page_exited']) assert.equal(guest[key], 1, key)
     assert.equal(guest.event_ui_clicked, 3)
     assert.equal(guest.action_id_trialQuick, 2)
-    for (const { url, init, scope, writes } of room.requests) {
+    for (const { url, init, scope, writes } of [...room.requests, ...member.requests]) {
       assert.equal(url, 'https://firestore.googleapis.com/v1/projects/golfer-maker-mvp/databases/(default)/documents:commit')
       assert.equal(init.credentials, 'omit')
       assert.equal(init.referrerPolicy, 'no-referrer')
@@ -91,9 +105,8 @@ for (const app of ['golf', 'baro']) {
     }
     const reload = await browser({ app, storage })
     reload.hide()
-    assert.equal(reload.sum('guestCounters').event_page_open, 1)
-    assert.equal(reload.sum('guestCounters').event_first_open, undefined)
-    assert.deepEqual(reload.sum('guestCounters'), reload.sum('counters'))
+    assert.equal(guestOnly(reload).event_first_open, undefined)
+    assert.equal(reload.requests.length, 1)
   })
 
   test(app + ': exact guest return days use only first and last local KST days, not visit IDs', async t => {
@@ -109,11 +122,11 @@ for (const app of ['golf', 'baro']) {
       r.hide()
       const wanted = offset === 0 ? { guest_new_browser: 1 } : { guest_returning_browser: 1 }
       if ([1,7,28].includes(offset)) wanted['guest_retained_d' + offset] = 1
-      assert.deepEqual(r.sum('guestCounters'), { ...r.sum('counters'), ...wanted })
+      guestOnly(r, wanted)
       assert.deepEqual(JSON.parse(storage.get(days)), { first: origin, last: origin + offset })
       const reload = await browser({ app, storage })
       reload.hide()
-      assert.deepEqual(reload.sum('guestCounters'), reload.sum('counters'))
+      guestOnly(reload)
     }
     assert.deepEqual([...storage.keys()].sort(), [days, 'product.opened.' + app])
   })
@@ -126,8 +139,7 @@ test('legacy first-open marker never starts a new cohort, app keys are independe
   for (let i = 0; i < 2; i++) {
     const legacy = await browser({ storage })
     legacy.hide()
-    assert.deepEqual(legacy.sum('guestCounters'), i === 0 ? legacy.sum('counters')
-      : { ...legacy.sum('counters'), guest_returning_browser: 1 })
+    guestOnly(legacy, i === 0 ? {} : { guest_returning_browser: 1 })
     assert.equal(JSON.parse(storage.get('product.guestDays.golf')).first, null)
     now += 86400000
   }
@@ -166,8 +178,8 @@ test('an older rule can reject just the retention batch, leaving normal events i
   await settle()
   r.flush()
   assert.deepEqual(denied, [['guestCounters', ['guest_new_browser']]])
-  assert.equal(r.sum('guestCounters').event_page_open, 1)
-  assert.equal(r.sum('counters').event_page_open, 1)
+  guestOnly(r, { guest_new_browser: 1 })
+  assert.equal(r.requests.length, 2)
 })
 
 test('same-day tabs share a local day lock and opting out cancels a pending lock', async () => {
@@ -181,7 +193,7 @@ test('same-day tabs share a local day lock and opting out cancels a pending lock
   waiting.shift()()
   second.hide()
   assert.equal(first.sum('guestCounters').guest_new_browser, 1)
-  assert.deepEqual(second.sum('guestCounters'), second.sum('counters'))
+  guestOnly(second)
   const stopped = await browser({ storage, locks })
   stopped.preference(false)
   waiting.shift()()
@@ -207,7 +219,9 @@ test('no day history or retention calls for members, GPC, stop preference or dec
   assert.deepEqual(r.requests, [])
   r.preference(true)
   r.hide()
-  assert.deepEqual(r.sum('guestCounters'), r.sum('counters'))
+  assert.deepEqual(r.sum('counters'), {})
+  assert.deepEqual(r.sum('guestCounters'), {event_session_started: 1, reach_session_started: 1,
+    event_session_backgrounded: 1, reach_session_backgrounded: 1, event_page_exited: 1, reach_page_exited: 1})
   assert.equal(JSON.parse(storage.get('product.guestDays.golf')).first, null)
 })
 
@@ -221,10 +235,12 @@ test('switching roles cannot move pending counts, exposures or prior funnel step
   r.note('workout_completed')
   r.flush()
   const guest = r.sum('guestCounters')
-  const all = r.sum('counters')
-  assert.equal(all.event_workout_started, 1)
-  assert.equal(all.event_trial_to_workout, undefined)
-  assert.equal(all.event_control_viewed, 2)
+  const signedIn = r.sum('counters')
+  assert.equal(signedIn.event_workout_started, 1)
+  assert.equal(signedIn.event_trial_to_workout, undefined)
+  assert.equal(signedIn.event_control_viewed, 1)
+  assert.equal(signedIn.event_trial_completed, undefined)
+  assert.equal(signedIn.event_first_open, undefined)
   assert.equal(guest.event_control_viewed, 1)
   assert.equal(guest.event_trial_completed, 1)
   assert.equal(guest.event_workout_started, undefined)
@@ -237,6 +253,8 @@ test('switching roles cannot move pending counts, exposures or prior funnel step
   member.member(false)
   member.note('workout_started')
   member.hide()
+  assert.equal(member.sum('counters').event_workout_started, undefined)
+  assert.equal(member.sum('counters').event_trial_completed, 1)
   assert.equal(member.sum('guestCounters').event_trial_to_workout, undefined)
   assert.equal(member.sum('guestCounters').event_first_open, undefined)
   assert.equal(member.sum('guestCounters').event_workout_started, 1)
@@ -244,13 +262,13 @@ test('switching roles cannot move pending counts, exposures or prior funnel step
   assert.equal(member.sum('guestCounters').guest_returning_browser, undefined)
 })
 
-test('guest path denial cannot interrupt existing counters or initiate retries', async () => {
+test('guest path denial never falls back to member counters or initiates retries', async () => {
   const r = await browser({ report: scope => scope === 'guestCounters' ? 403 : 200 })
   r.flush()
   await settle()
   r.flush()
-  assert.equal(r.requests.length, 3)
-  assert.equal(r.sum('counters').event_first_open, 1)
+  assert.equal(r.requests.length, 2)
+  assert.equal(guestOnly(r, { guest_new_browser: 1 }).event_first_open, 1)
 })
 
 test('only the rejected path retries after 429, even after a role change', async () => {
@@ -262,7 +280,8 @@ test('only the rejected path retries after 429, even after a role change', async
   r.member(true)
   r.note('trial_completed')
   r.hide()
-  assert.equal(r.sum('counters').event_first_open, 1)
+  assert.equal(r.sum('counters').event_first_open, undefined)
+  assert.equal(r.sum('counters').event_trial_completed, 1)
   assert.equal(r.sum('guestCounters').event_first_open, 2) // one failed request, one retry
   assert.equal(r.sum('guestCounters').event_trial_completed, undefined)
 })
@@ -275,6 +294,8 @@ test('opt-out cancels pending and late retries on both paths, GPC blocks both', 
   let release
   const blocked = new Promise(resolve => { release = resolve })
   const r = await browser({ report: () => blocked })
+  r.member(true)
+  r.note('ui_clicked')
   r.flush()
   r.note('workout_started')
   r.preference(false)
@@ -285,9 +306,52 @@ test('opt-out cancels pending and late retries on both paths, GPC blocks both', 
   r.flush()
   for (const scope of ['counters', 'guestCounters']) {
     const sum = r.sum(scope)
-    assert.equal(sum.event_first_open, 1)
+    assert.equal(sum.event_first_open, scope === 'guestCounters' ? 1 : undefined)
+    assert.equal(sum.event_ui_clicked, scope === 'counters' ? 1 : undefined)
     assert.equal(sum.event_workout_started, undefined)
     assert.equal(sum.event_trial_completed, undefined)
+  }
+})
+
+test('reconnecting after a role change sends each queued observation only to its original bucket', async () => {
+  const r = await browser()
+  r.online(false)
+  r.show()
+  r.note('ui_clicked', { action_id: 'id:trialQuick' })
+  r.flush()
+  r.member(true)
+  r.note('workout_started')
+  r.flush()
+  assert.deepEqual(r.requests, [])
+  r.online(true)
+  await settle()
+  r.flush()
+  assert.equal(r.sum('guestCounters').action_id_trialQuick, 1)
+  assert.equal(r.sum('guestCounters').event_control_viewed, 1)
+  assert.equal(r.sum('guestCounters').event_workout_started, undefined)
+  assert.equal(r.sum('counters').event_workout_started, 1)
+  assert.equal(r.sum('counters').event_ui_clicked, undefined)
+  assert.equal(r.sum('counters').event_control_viewed, undefined)
+})
+
+test('a foreground flush drains a burst beyond both Firestore batch and increment limits', async () => {
+  const r = await browser()
+  for (let i = 0; i < 120; i++) {
+    const key = 'button_' + i
+    r.product.actions.add(key)
+    r.note('ui_clicked', { action_id: key })
+  }
+  for (let i = 0; i < 501; i++) r.note('ui_clicked', { action_id: 'id:trialQuick' })
+  r.flush()
+  await settle()
+  const totals = guestOnly(r, { guest_new_browser: 1 })
+  assert.equal(totals.event_ui_clicked, 621)
+  assert.equal(totals.action_id_trialQuick, 501)
+  assert.equal(totals.reach_ui_clicked, 1)
+  for (let i = 0; i < 120; i++) assert.equal(totals['action_button_' + i], 1)
+  for (const { writes } of r.requests) {
+    assert.ok(writes.length <= 90)
+    for (const write of writes) assert.ok(Number(write.updateTransforms[0].increment.integerValue) <= 500)
   }
 })
 
@@ -295,10 +359,13 @@ test('concurrent keepalive bodies stay under 64 KiB and drain on hide', async ()
   let release
   const blocked = new Promise(resolve => { release = resolve })
   const r = await browser({ report: () => blocked })
-  for (let i = 0; i < 270; i++) {
-    const key = 'many_' + i
-    r.product.events.add(key)
-    r.note(key)
+  for (const member of [false, true]) {
+    r.member(member)
+    for (let i = 0; i < 270; i++) {
+      const key = 'many_' + i
+      r.product.events.add(key)
+      r.note(key)
+    }
   }
   r.flush()
   r.hide()
@@ -312,8 +379,8 @@ test('concurrent keepalive bodies stay under 64 KiB and drain on hide', async ()
   }
 })
 
-test('club controls and areas accept only the signal-specific allowlist, without duplicating raw taps', async () => {
-  const r = await browser()
+for (const member of [false, true]) test('club controls and areas use only their own allowlist, member=' + member, async () => {
+  const r = await browser({ member })
   const options = r.product.eventOptions = {
     club_job_action: { job_control: ['wedge_assist'] },
     club_job_control_viewed: { job_control: ['tap_work'] },
@@ -331,13 +398,12 @@ test('club controls and areas accept only the signal-specific allowlist, without
   r.note('club_job_action', { job_control: 'tap_work' })
   r.note('club_job_control_viewed', { job_area: 'fit' })
   r.hide()
-  for (const scope of ['counters', 'guestCounters']) {
-    const sum = r.sum(scope)
-    assert.deepEqual(Object.fromEntries(Object.entries(sum).filter(([k]) => /^job/.test(k))),
-      { jobtap_wedge_assist: 1, jobview_tap_work: 1, jobarea_fit: 1 })
-    for (const name of Object.keys(options)) assert.equal(sum['event_' + name], 1)
-    assert.equal(sum.event_ui_clicked, undefined)
-    assert.equal(sum.event_control_viewed, undefined)
-  }
+  assert.deepEqual(r.sum(member ? 'guestCounters' : 'counters'), {})
+  const sum = r.sum(member ? 'counters' : 'guestCounters')
+  assert.deepEqual(Object.fromEntries(Object.entries(sum).filter(([k]) => /^job/.test(k))),
+    { jobtap_wedge_assist: 1, jobview_tap_work: 1, jobarea_fit: 1 })
+  for (const name of Object.keys(options)) assert.equal(sum['event_' + name], 1)
+  assert.equal(sum.event_ui_clicked, undefined)
+  assert.equal(sum.event_control_viewed, undefined)
   for (const request of r.requests) assert.equal(request.init.body.includes('secret'), false)
 })

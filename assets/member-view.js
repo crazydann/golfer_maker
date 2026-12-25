@@ -142,6 +142,11 @@ const MemberView = (() => {
     ? `<button class="${style} amp-private" data-do="usageInfo" aria-haspopup="dialog">시범 서비스 참여 설정
       <b>${usage.consent() ? '켜짐' : '꺼짐'}</b></button>`
     : ''
+  const guestParticipation = () => usage.canOfferGuestParticipation?.()
+    ? `<button type="button" class="guest-participation amp-private" data-do="usageInfo" aria-haspopup="dialog">
+        <span>선택</span><span>가입 없이 행동 분석과 화면 녹화에 참여</span>${icon('chevron', 16)}
+      </button>`
+    : ''
   const link = () => `<button class="secondary full" data-do="member"${member ? ' data-amp-block' : ''}>${icon('golf', 20)}${label()}</button>
     ${usageLink('secondary full')}
     ${window.ConsentCenter?.totalsSetting?.(usage) || ''}
@@ -749,6 +754,9 @@ const MemberView = (() => {
     event.stopImmediatePropagation()
   }
   function paintUsage() {
+    for (const offer of document.querySelectorAll('.guest-participation')) {
+      offer.hidden = !usage.canOfferGuestParticipation?.()
+    }
     for (const status of document.querySelectorAll('[data-do="usageInfo"] b')) {
       status.textContent = usage.consent() ? '켜짐' : '꺼짐'
     }
@@ -1126,9 +1134,13 @@ const MemberView = (() => {
     else usage.activate()
     popup.addEventListener('close', () => {
       if (!popup.open && $('auth-password')) $('auth-password').value = ''
-      if (!popup.open) requireParticipation()
+      if (!popup.open) {
+        paintUsage()
+        requireParticipation()
+      }
     })
     window.addEventListener('storage', event => {
+      paintUsage()
       if (event.key === session || event.key === null) {
         usage.clearGuest()
         hideAndReload()
@@ -1154,7 +1166,7 @@ const MemberView = (() => {
     },
     updating: () => !!(busy || task || syncing || timeout || conflict),
     profile: () => member, api: () => service, localOwner: () => owner, isGuest,
-    creator, changed, open, link, listen, honor, prepare, pauseIfUnavailable,
+    creator, guestParticipation, changed, open, link, listen, honor, prepare, pauseIfUnavailable,
     offerSignup, dismissSignup,
     actions: {
       memberGuideStart: startSignup, memberGuideLater: () => { dismissSignup(); popup.close() },

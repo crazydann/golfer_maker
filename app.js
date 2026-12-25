@@ -1864,6 +1864,7 @@ function openCreator(mode) {
     <section class="panel builder">
       ${welcome}
       ${canTryShot() && !invited ? Clubhouse.tryPlayer() : ''}
+      ${canTryShot() ? MemberView.guestParticipation() : ''}
       ${invited ? MemberView.creator() : ''}
       <div class="section-top">
         <span class="draft-preview" aria-hidden="true"><img id="draft-portrait" alt=""></span>

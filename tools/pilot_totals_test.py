@@ -23,6 +23,71 @@ def page(app, key, amount="4", more=False):
 @patch.object(pilot.subprocess, "check_output", return_value="private")
 @patch.object(pilot.http.client, "HTTPSConnection")
 class PilotTotalsTest(unittest.TestCase):
+    def test_last_legacy_day_reads_combined_counters_only(self, connection, auth):
+        with patch.object(pilot, "read", return_value={"event_page_open": 9}) as reads, \
+                redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(pilot.main(["2026-12-25"]), 0)
+        self.assertEqual(reads.call_count, 2)
+        self.assertTrue(all(not call.kwargs.get("guest") for call in reads.call_args_list))
+        self.assertEqual(out.getvalue().splitlines()[1:], [
+            "2026-12-25,golf,event_page_open,9", "2026-12-25,baro,event_page_open,9",
+        ])
+
+    def test_cutover_day_explains_exclusion_without_reading_either_bucket(self, connection, auth):
+        for mode in ([], ["--summary"]):
+            with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(pilot.main(["2026-12-26", *mode]), 0)
+            message = out.getvalue() if mode else err.getvalue()
+            self.assertIn("2026-12-26", message)
+            self.assertIn("전환일", message)
+            self.assertIn("제외", message)
+            if not mode:
+                self.assertEqual(out.getvalue(), "date_kst,app,metric,count\n")
+        auth.assert_not_called()
+        connection.assert_not_called()
+
+    def test_split_day_counts_both_roles_once_at_the_same_snapshot(self, connection, auth):
+        def split(token, app, day, instant, *, guest=False):
+            if guest:
+                return {"event_page_open": 3, "event_first_open": 1, "guest_new_browser": 1,
+                        "guest_returning_browser": 2, "guest_retained_d1": 2}
+            return {"event_page_open": 5, "event_shot_played": 4} if app == "golf" else {}
+
+        with patch.object(pilot, "read", side_effect=split) as reads, redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(pilot.main(["2026-12-27"]), 0)
+        self.assertEqual(reads.call_count, 4)
+        self.assertEqual(len({call.args[3] for call in reads.call_args_list}), 1)
+        self.assertEqual(out.getvalue().splitlines()[1:], [
+            "2026-12-27,golf,event_first_open,1", "2026-12-27,golf,event_page_open,8",
+            "2026-12-27,golf,event_shot_played,4", "2026-12-27,baro,event_first_open,1",
+            "2026-12-27,baro,event_page_open,3",
+        ])
+
+    def test_summary_spanning_cutover_weights_only_comparable_days(self, connection, auth):
+        def split(token, app, day, instant, *, guest=False):
+            self.assertNotEqual(day.day, 26)
+            if day.day == 25:
+                self.assertFalse(guest)
+                return {"event_page_open": 8, "event_first_open": 2}
+            if day.day == 27:
+                return {"event_page_open": 3, "event_first_open": 1} if guest else {"event_page_open": 1}
+            return {}
+
+        with patch.object(pilot, "read", side_effect=split) as reads, redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(pilot.main(["2026-12-27", "--summary", "--days", "7"]), 0)
+        self.assertEqual(reads.call_count, 14)  # 2 apps x (5 legacy days + 2 buckets on Dec 27)
+        self.assertEqual(len({call.args[3] for call in reads.call_args_list}), 1)
+        self.assertIn("2026-12-26 · 집계 방식 전환일", out.getvalue())
+        self.assertIn("2026-12-21 ~ 2026-12-27", out.getvalue())
+        self.assertEqual(out.getvalue().count("3 / 12 (25.0%)"), 2)
+
+    def test_failed_guest_read_does_not_publish_partial_member_counts(self, connection, auth):
+        with patch.object(pilot, "read", side_effect=[{"event_page_open": 1}, ValueError()]), \
+                redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(pilot.main(["2026-12-27"]), 1)
+        self.assertEqual(out.getvalue(), "")
+        self.assertIn("확인하지 못했습니다", err.getvalue())
+
     def test_summary_uses_window_counts_and_ux_targets(self, connection, auth):
         totals = {
             "golf": {"reach_screen_viewed": 63, "reach_shot_played": 27, "event_shot_played": 97,

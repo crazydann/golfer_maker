@@ -524,7 +524,7 @@ class ConsentForm:
         self.page = page
         self.dialog = page.locator('#consent-center[open]')
         self.settings = page.locator('[data-do="settings"]' if GOLF else '#settingsLink')
-        self.launcher = page.locator('[data-do="usageInfo"]' if GOLF else '#baroUsage')
+        self.launcher = page.locator('#popup [data-do="usageInfo"]' if GOLF else '#baroUsage')
         self.all = self.dialog.locator('[data-choice="all"]')
         self.stats, self.replay, self.engage, self.marketing, self.link = (
             self.dialog.locator(f'[data-choice="{purpose}"]')
@@ -988,13 +988,16 @@ def daily_guest_totals(browser):
     page.locator(trial).first.wait_for()
     assert not page.locator("#consent-center[open]").count()
     assert not page.evaluate("localStorage.getItem('portfolio.guest.v5')")
+    offer = ".guest-participation" if GOLF else "#guestAnalysis"
+    page.locator(offer).wait_for()
     all_counts, guest = receiver.totals["counters"], receiver.totals["guestCounters"]
 
     def finish(visit):
         page.evaluate("window.dispatchEvent(new Event('pagehide'))")
         until(page, lambda: guest["event_page_exited"] == visit and
-              guest == all_counts + Counter(guest_new_browser=1),
-              "Guest and all-visitor totals did not reconcile")
+              guest["guest_new_browser"] == 1,
+              "Guest counter stream incomplete")
+        assert not all_counts, "Guest totals were also written into member counters"
         assert guest["event_page_open"] == visit and guest["event_first_open"] == 1
 
     page.wait_for_timeout(400)
@@ -1018,10 +1021,12 @@ def daily_guest_totals(browser):
     preference.uncheck()
     # The settings screen changes the URL on Baro Align. Reopen the public entry.
     page.goto(ORIGIN + SCOPE)
+    page.locator(trial).first.wait_for()
+    assert not page.locator(offer).is_visible()
     page.tap(trial)
     page.evaluate("window.dispatchEvent(new Event('pagehide'))")
     page.wait_for_timeout(450)
-    assert guest == before == all_counts + Counter(guest_new_browser=1), "Totals sent with aggregation turned off"
+    assert guest == before and not all_counts, "Totals sent with aggregation turned off"
     assert not receiver.calls and not receiver.notice_calls and not receiver.errors, receiver.errors
     context.close()
     print(SERVICE, "verified guest-only counts, first open, impressions, local opt-out and no direct analytics")
@@ -1062,6 +1067,9 @@ def guest_entry(browser, query="", standalone=False):
     page.goto(base + query)
     page.evaluate("document.fonts.ready")
     ui = ConsentForm(page)
+    if continued:
+        page.locator(".guest-participation" if GOLF else "#guestAnalysis").first.tap()
+        ui.dialog.wait_for()
     ui.check_unselected()
     assert not receiver.calls and page.url == base + query
     assert not receiver.notices and not receiver.notice_calls

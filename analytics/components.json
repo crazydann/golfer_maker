@@ -716,8 +716,8 @@
       "handler:cancel": {"count": 1, "exclude": "참여 확인 불가 안내를 우회하지 않도록 닫기 방지"},
       "id:member-listing": {"count": 1, "exclude": "회원가입 화면의 닉네임 공개 선택과 입력값은 분석에서 제외"},
       "do:usageInfo": {
-        "count": 1,
-        "exclude": "설정과 멤버십에서 분석 참여 설정을 여는 행동은 제외"
+        "count": 2,
+        "exclude": "첫 샷·홈의 비회원 선택 안내, 설정과 멤버십에서 분석 참여 설정을 여는 행동은 제외"
       },
       "unkeyed:a": {
         "count": 2,

@@ -23,10 +23,9 @@ const ProductTotals = (() => {
     let panel, depth = 0
     let guest = false, frame, scrolled, refresh, stopStorage = false
     let dayRevision = 0
-    // Route at observation time, never by whoever is logged in when the timer fires.
-    // Keep the existing overall counter and the guest-only subset independent:
-    // an old rule or transient rejection on one must not lose or duplicate the other.
-    const all = stream('counters')
+    // Each observation belongs to one bucket, even if the role changes before
+    // flush or retry. Opting in to detailed analytics does not change guest status.
+    const members = stream('counters')
     const guests = stream('guestCounters')
     // Separate commit so pre-retention rules cannot reject ordinary events.
     const retention = stream('guestCounters', 2)
@@ -44,7 +43,7 @@ const ProductTotals = (() => {
       } catch { /* No storage access. */ }
     }
     const clear = () => {
-      all.discard()
+      members.discard()
       guests.discard()
       retention.discard()
       forgetDays()
@@ -102,7 +101,7 @@ const ProductTotals = (() => {
           if (writes.length === 90) break
         }
         if (!writes.length) return // An outstanding request will make room.
-        const sent = generation
+        const sent = generation, overflow = pending.size > 0
         const body = '{"writes":[' + writes.join(',') + ']}'
         inFlight += body.length
         try {
@@ -122,14 +121,16 @@ const ProductTotals = (() => {
         } catch { /* A blocked request must never interrupt the app. */ }
         finally {
           inFlight -= body.length
-          if (pending.size && background && !retry) void flush()
+          // Drain overflow from a large burst as soon as there is room. New
+          // observations alone still coalesce on the normal six-second timer.
+          if (pending.size && (background || (overflow && sent === generation)) && !retry) void flush()
           else schedule()
         }
       }
       return { bump, flush, discard }
     }
     function flush() {
-      void all.flush()
+      void members.flush()
       void guests.flush()
       void retention.flush()
     }
@@ -164,8 +165,7 @@ const ProductTotals = (() => {
       update()
     }
     function bump(key) {
-      all.bump(key)
-      if (guest) guests.bump(key)
+      (guest ? guests : members).bump(key)
     }
     function count(prefix, id, once) {
       const key = normalize(id)
@@ -180,7 +180,7 @@ const ProductTotals = (() => {
     }
     function windowAt(now) {
       if (day !== dayOf(now)) {
-        all.discard()
+        members.discard()
         guests.discard()
         retention.discard()
         day = dayOf(now)

@@ -207,12 +207,16 @@ const TrainingView = (() => {
     if (!keys[index] || keys[index].stamp !== stamp) keys[index] = { stamp }
     return keys[index]
   }
+  // A skill's timer survives save clones. Parallel skills can share a start
+  // time, so use both locally. Only the detailed adapter’s scoped ID may leave.
+  const trainingContext = job => ({ trainingKey: job.start * skills.length + job.index })
+
   function watchAction({ job, lost }, index) {
     const log = state.journey?.training
     const behind = popup.querySelector('.training-behind')
     if (job?.ready) {
       observeMilestone(popup.querySelector('[data-do=trainClaim]:enabled'), milestoneKey('ready', index, job.end),
-        () => usage.record('training_ready_seen'))
+        () => usage.record('training_ready_seen', trainingContext(job)))
     } else if (behind) {
       // Once per opened panel, however often the clock or plan refreshes.
       observeMilestone(behind, $('training'), () => usage.record('training_clock_blocked'))
@@ -345,7 +349,7 @@ const TrainingView = (() => {
     const draft = trainingDraft()
     if (displayed !== day(now) || !Training.start(draft, index, now)) return open()
     if (!commitAction(draft, '[data-do=trainStart]')) return
-    usage.record('training_started')
+    usage.record('training_started', trainingContext(draft.journey.training.jobs.at(-1)))
     playCue('start')
     render()
     open(index)
@@ -390,7 +394,7 @@ const TrainingView = (() => {
     const result = Training.claim(draft, now, index)
     if (!result) return open()
     if (!commitAction(draft, '[data-do=trainClaim]')) return
-    usage.record('training_claimed')
+    usage.record('training_claimed', trainingContext(rows[result.index].job))
     if (!result.restore) usage.record('skill_level_changed')
     milestones()
     guideAfterClaim()

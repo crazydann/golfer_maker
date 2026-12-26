@@ -45,8 +45,6 @@ def check_training_guide(browser):
     page.evaluate("""() => {
         actions.training()
         for (let i = 0; i < 5; i++) actions.trainStart(i, Training.day(now))
-        window.now += 60000
-        actions.skillPick(0)
     }""")
 
     def collect(index):
@@ -57,6 +55,15 @@ def check_training_guide(browser):
     def close():
         page.tap("#popup [data-do=close]")
         page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))")
+
+    # Five simultaneous skills must not collapse into one attempt.
+    capture.until(page, lambda: len(receiver.properties("training_started")) == 5,
+                  "Missing parallel starts")
+    attempts = {p["training_id"] for p in receiver.properties("training_started")}
+    assert len(attempts) == 5
+    # Let the asynchronous records leave this authenticated session before
+    # advancing the fixture clock by the full member verification lifetime.
+    page.evaluate("window.now += 60000; actions.skillPick(0)")
 
     # Neither a new session nor another dialog can inherit a prior result.
     collect(0)

@@ -25,7 +25,7 @@ const Putting = (() => {
     const camera = 4 + 2 * distance
     const halfCup = clamp(0.061 - (distance - 3.5) * 0.002, 0.042, 0.074)
     function draw() {
-      if (!image || !view.present()) return
+      if (!c || !image || !view.present()) return
       const w = canvas.width,
         h = canvas.height
       const compact = canvas.clientHeight <= 700

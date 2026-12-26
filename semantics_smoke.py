@@ -39,6 +39,11 @@ def check(browser):
             assert isinstance(name, str), signal
             if name == "shot_setup_changed":
                 assert details == [None], signal
+            elif name in {"training_started", "training_ready_seen", "training_claimed"}:
+                # This spy observes the local adapter input. The HTTP check in
+                # exposure_smoke validates only the grant-specific ID leaves it.
+                assert len(details) == 1 and set(details[0]) == {"trainingKey"}
+                assert type(details[0]["trainingKey"]) is int and details[0]["trainingKey"] > 0
             elif name == "ui_clicked":
                 # On the published origin the guest counter also sees public
                 # clicks. Never accept free text or element attributes.
@@ -106,6 +111,8 @@ def check(browser):
     tap("#schedule [data-do=training]")
     tap(claim)
     expect(training_ready_seen=1, training_claimed=1, skill_level_changed=1, practice_day_credited=1)
+    assert len({signal[1]["trainingKey"] for signal in page.evaluate("window.signals")
+                if signal[0] in {"training_started", "training_ready_seen", "training_claimed"}}) == 1
     tap(close)
 
     page.evaluate("""() => {

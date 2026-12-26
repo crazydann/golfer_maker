@@ -54,7 +54,8 @@ function readSeason() {
   try {
     savedSnapshot = localStorage.getItem(saveKey)
     const saved = JSON.parse(savedSnapshot)
-    if (saved?.game && saved.game.week >= 1 && saved.game.week <= 12) {
+    if (savedSnapshot !== null) {
+      if (!CloudSeason.playable(saved?.game)) throw Error('invalid season')
       if (Array.isArray(saved.graduates))
         graduates = saved.graduates.map((s) => ({
           ...s,

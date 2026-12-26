@@ -9,6 +9,39 @@ from playwright.sync_api import sync_playwright
 from tools.guest_fixture import capture_events, event_counts, fail_next_season_write, guest_page, isolate_analytics
 
 
+def check_first_shot_fallback(browser):
+    """A browser without canvas buffers or resize observers still supports a first shot."""
+    capture = import_module("product-standards.capture")
+    receiver = capture.Receiver(guest=True)
+    context = browser.new_context(service_workers="block", viewport={"width": 375, "height": 667},
+                                  has_touch=True, is_mobile=True)
+    context.route("**/*", receiver.intercept)
+    context.route_web_socket("**/*", lambda socket: socket.close())
+    page = context.new_page()
+    page.on("pageerror", lambda error: receiver.errors.append(str(error)))
+    page.add_init_script("""
+        delete window.ResizeObserver
+        HTMLCanvasElement.prototype.getContext = () => null
+    """)
+    page.goto(capture.ORIGIN + capture.SCOPE)
+    page.tap("[data-do=trialShot]")
+    page.tap("#near-hit")
+    page.tap("#trial-start")
+    page.locator(".club-home").wait_for()
+    assert page.evaluate("state.near.shots") == 1
+    # An interrupted save must never be fed into the home header or replaced
+    # while reading. Keep the original available for recovery.
+    page.evaluate("localStorage.setItem(saveKey, JSON.stringify({game: {week: 1}}))")
+    page.reload()
+    page.locator("#creator [data-do=begin]").wait_for()
+    assert page.evaluate("JSON.parse(localStorage.getItem(saveKey))") == {"game": {"week": 1}}
+    assert page.locator("#save-status").text_content()
+    assert not receiver.errors, receiver.errors
+    assert not receiver.totals["guestCounters"]["event_client_error_observed"]
+    context.close()
+    print("PASS first-shot fallback and incomplete saved game")
+
+
 def check_creator_events(browser):
     # Serve the app and intercept Analytics locally, including the real guest form.
     capture = import_module("product-standards.capture")
@@ -411,6 +444,7 @@ if __name__ == "__main__":
     with sync_playwright() as playwright:
         chromium = playwright.chromium.launch(executable_path=which("chromium"))
         try:
+            check_first_shot_fallback(chromium)
             check_creator_events(chromium)
             check_onboarding(chromium)
             check_first_shot(chromium)

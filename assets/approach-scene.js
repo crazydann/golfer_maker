@@ -73,7 +73,7 @@ const ApproachScene = (() => {
   function create(view, ready, golfer = state) {
     const { canvas, ctx: c } = view
     const player = g.normalizePlayer(golfer.player)
-    const renderGolfer = FieldPlayer.create(player, SwingMotion.form(player, golfer))
+    const renderGolfer = c && FieldPlayer.create(player, SwingMotion.form(player, golfer))
     let course,
       green,
       aim = 0,
@@ -177,7 +177,7 @@ const ApproachScene = (() => {
       canvas.dataset.phase = t >= 1 ? 'rest' : 'landing'
     }
     function draw() {
-      if (!course || !green || !view.present()) return
+      if (!c || !course || !green || !view.present()) return
       if (shot && time >= Swing.impact + arrival * 0.584) {
         drawGreen()
       } else {

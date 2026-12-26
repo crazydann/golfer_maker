@@ -1,5 +1,11 @@
 # Amplitude에서 개선 과제를 검증하는 방법
 
+## v71.6 훈련 회차별 수령과 스윙 복귀
+
+> 골퍼 메이커 934186에서 v71.6 이후의 상세 참여 세션과 일반 비회원 기본 집계를 분리해 줘. 상세 참여 표본의 training_started, training_ready_seen, training_claimed를 training_id별로 연결한다. 서로 다른 기술을 같은 순간 시작해도 별개로 센다. 준비 버튼을 실제로 본 경우만 ready가 생기므로 시작 대비 수령, 준비 확인 대비 수령을 나눠 본다. swing과 swing_studio의 screen_exited는 기존 화면 관찰기가 닫기와 화면 변경 때 직전 화면명으로 한 번 보낸다. 같은 세션의 다음 연습 진입과 샷을 대조한다. 회차값이 없는 행은 따로 집계하고 개인별 값은 출력하지 마. 24시간, 7일, 28일별로 표본과 누락을 명시해 줘.
+>
+> 비회원은 traffic_class=production으로 제한하고 service, day_kst, metric_key별로 오늘은 guest_live_metric에서 MAX(metric_count), 마감일은 guest_daily_metric에서 SUM(metric_count)를 계산해 줘. 두 수치를 더하거나 행 수를 방문자 수로 쓰지 마. event_page_open 대비 event_client_error_observed와 event_shot_played 변화를 보여 줘. 리플레이와 사용자 수 차트에서는 두 집계 이벤트 및 자동 점검을 제외해 줘.
+
 ## v71.5 비회원 첫 화면에서 첫 샷까지
 
 > 두 프로젝트에서 비회원의 오늘 행동은 `guest_live_metric`의 `traffic_class=production`만 선택해 서비스·한국 날짜·metric_key별 MAX(metric_count)로 봐 줘. 마감일에는 `guest_daily_metric`의 SUM(metric_count)를 써 줘. 첫 실행, 화면·버튼·콘텐츠 노출, 클릭, 골퍼 메이커 첫 샷과 바로얼라인 체험 완료를 구분해 줘. 총량을 인원이나 개인별 경로로 바꾸지 말고, 화면별 노출 대비 조작이 적은 곳을 찾아 줘. 상세 참여 표본에서는 visitor_type별 경로와 Replay로 원인을 검토하고 표본의 한계를 표시해 줘. 상세 이벤트에는 비회원 합계에 포함된 행동이 있어 둘을 더하지 마.

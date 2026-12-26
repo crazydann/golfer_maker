@@ -18,6 +18,7 @@ const narrative = x => typeof x === 'string' && x.trim().length >= 4
 // A second argument at any other delivery site must fail the check.
 const payloads = {
   'vendor/amplitude/client.js': {
+    client_error_observed: '{ error_group, error_source }',
     survey_response_delivery: '{ outcome }',
     scroll_depth_reached: '{ depth_pct: step }',
     replay_snapshot_sent: '{ duration_band: duration(s) }',
@@ -38,7 +39,14 @@ const payloads = {
     club_equipment_changed: '{ equipment_change: change }',
   },
   'pwa.js': { install_prompt_resolved: '{ decision }' },
+  'assets/training-view.js': {
+    training_started: 'trainingContext(draft.journey.training.jobs.at(-1))',
+    training_ready_seen: 'trainingContext(job)',
+    training_claimed: 'trainingContext(rows[result.index].job)',
+  },
   'app.js': {
+    workout_started: '{ workoutKey: P.t0 }', workout_resumed: '{ workoutKey: P.t0 }',
+    workout_save_failed: '{ finished: !entry.partial && !entry.cut }',
     weekly_check_finished: '{ outcome }', schedule_change_finished: '{ outcome }', reminder_change_finished: '{ outcome }',
     opportunity_selected: 'control',
     setting_changed: '{ setting_id: setting, option_id: option }',
@@ -130,6 +138,7 @@ export function validate({events, properties, components, actual, baseline, chan
   const placement = golf ? ['surface', 'has_dot', 'control_state', 'season_origin', 'intro_state'] :
     ['surface', 'control_state']
   const views = {
+    client_error_observed: ['error_group', 'error_source'],
     service_opened: ['entry_context'],
     scroll_depth_reached: ['depth_pct'], performance_measured: ['metric_id', 'duration_band'],
     survey_response_delivery: ['outcome'], replay_snapshot_sent: ['duration_band'],
@@ -142,6 +151,9 @@ export function validate({events, properties, components, actual, baseline, chan
   }
   const contracts = golf ? {
     ...views, opportunity_selected: placement,
+    training_started: ['training_id'],
+    training_ready_seen: ['training_id'],
+    training_claimed: ['training_id'],
     install_prompt_resolved: ['decision'], nickname_checked: ['outcome'],
     club_job_viewed: ['job_area'], club_job_action: ['job_control'], club_job_control_viewed: ['job_control'], club_job_feedback: ['job_kind'],
     club_job_started: ['job_kind'], club_job_cancelled: ['job_kind'], club_job_completed: ['job_kind', 'job_reward'],
@@ -159,8 +171,25 @@ export function validate({events, properties, components, actual, baseline, chan
     tour_shot_played: ['half', 'hole_index', 'par', 'shot_route'], tour_putt_played: ['half', 'hole_index', 'putt_mode'], tour_comparison_viewed: ['result_band'],
   } : {
     ...views, weekly_check_finished: ['outcome'], schedule_change_finished: ['outcome'], reminder_change_finished: ['outcome'],
+    workout_started: ['workout_session_id'],
+    workout_resumed: ['workout_session_id'],
+    workout_completed: ['workout_session_id'],
+    workout_result_viewed: ['workout_session_id'],
+    workout_exit_selected: ['workout_session_id'],
+    workout_partial_saved: ['workout_session_id'],
+    workout_save_failed: ['workout_session_id'],
+    screen_viewed: ['workout_session_id'],
+    session_resumed: ['workout_session_id'],
+    screen_exited: ['workout_session_id', 'exit_reason'],
+    session_backgrounded: ['replay_state', 'workout_session_id', 'exit_reason'],
+    page_exited: ['replay_state', 'page_state', 'workout_session_id', 'exit_reason'],
   }
   const allowed = {
+    error_group: ['storage_access', 'missing_value', 'type', 'reference', 'network', 'abort', 'syntax', 'other'],
+    error_source: ['script', 'rejection'],
+    exit_reason: ['completed', 'user_aborted', 'backgrounded'],
+    training_id: 'attempt_digest',
+    workout_session_id: 'attempt_digest',
     entry_context: ['pilot_start'],
     surface: ['home_primary', 'home_other', 'navigation', 'dialog', 'screen'],
     autocapture_state: ['loading', 'ready', 'off'],

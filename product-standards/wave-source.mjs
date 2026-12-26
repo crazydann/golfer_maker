@@ -25,14 +25,16 @@ function readAdapter() {
 
 export function waveSource() {
   const product = readAdapter()
-  const screens = [...product.screens].sort()
+  const screens = [...product.screens, ...(product.detailedScreens || [])].sort()
   const maps = golf ? screens : [...screens, 'routine', 'exercise_demo', 'workout_controls']
   const heatmaps = Object.fromEntries(maps.map(view => [view, pageFor(view)]).filter(([,url]) => url !== 'about:blank'))
   const events = registry.events.filter(e => e.status === 'defined').map(({ name, group, trigger, guard, properties = [] }) => {
     const options = product.eventOptions[name] || {}
     const fields = Object.keys(options)
     if (properties.length !== fields.length || fields.some(key => !properties.includes(key) ||
-        !Array.isArray(defined[key]) || !options[key].length || !options[key].every(value => defined[key].includes(value)) ||
+        (defined[key] === 'attempt_digest' ? options[key] !== 'attempt_digest' :
+          !Array.isArray(defined[key]) || !Array.isArray(options[key]) || !options[key].length ||
+          !options[key].every(value => defined[key].includes(value))) ||
         (name === 'ui_clicked' && JSON.stringify(options[key]) !== JSON.stringify(defined[key])))) {
       throw Error('Wave properties do not match the release adapter for ' + name)
     }
@@ -194,6 +196,9 @@ export function waveSource() {
       {event:'membership_activated', visitor_type:'member', meaning:'앱별 신규 회원 활성화 조건 도달'},
     ],
     interpretation: [
+      '일반 비회원은 service·day_kst·metric_key별 traffic_class=production에서 당일 guest_live_metric은 MAX(metric_count), 마감 guest_daily_metric은 SUM(metric_count)로 본다. 두 이벤트와 자동 점검을 SDK 사용자·세션·리플레이 분석에서 제외한다.',
+      golf ? 'training_id는 한 훈련 회차에만 쓰는 값이다. 시작·준비 확인·수령을 같은 회차로 묶는다. swing·swing_studio의 screen_exited 뒤 다음 연습을 본다.' :
+        'workout_session_id는 한 운동 회차에만 쓰는 값이다. workout_result는 결과 화면이다. exit_reason=backgrounded는 복귀할 수 있어 포기로 세지 않는다. user_aborted만 직접 중단이다.',
       '골퍼 메이커 70.0과 바로얼라인 8.32부터 control_viewed는 세션·screen_id·action_id당 최초 1회다. surface, control_state, has_dot은 최초 노출 상태만 나타낸다. 가입 완료는 signup_completed로 측정하며 membership_activated와 합산하지 않는다.',
       '골퍼 메이커 70.0과 바로얼라인 8.33부터 page_exited는 숨김과 pagehide 중 첫 신호로 센다. hidden에는 다른 앱으로 잠시 이동한 경우도 포함되므로 종료 확정으로 보지 않는다. 바로얼라인 8.32까지는 pagehide만 집계한다.',
       '골퍼 메이커 70.0과 바로얼라인 8.32부터 ui_clicked의 click_method에 700ms 이내 입력과 주 입력 장치 종류를 사용한다. 사용자 기종이나 터치 비율의 변화를 이전 버전과 구분한다.',

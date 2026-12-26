@@ -251,7 +251,11 @@ const ProductUsage = (() => {
   }
 
   function create(product, config, currentMember, env, guestReady, verifiedEmail) {
-    const { service, path, events, actions, screens, screen, action } = product
+    const { service, path, events, actions, action } = product
+    // Keep the fixed public counter vocabulary independent of detailed views.
+    const screen = product.detailedScreen || product.screen
+    const screens = product.detailedScreens ? new Set([...product.screens, ...product.detailedScreens]) : product.screens
+    const detailProduct = product.detailedScreens ? { ...product, screen, screens } : product
     const { projectKey, region } = config || {}
     const configured = typeof projectKey === 'string' && /^[a-zA-Z0-9_-]+$/.test(projectKey) &&
       !projectKey.startsWith('AIza') && Object.hasOwn(endpoints, region) &&
@@ -1248,7 +1252,10 @@ const ProductUsage = (() => {
         if (key === 'screen_id' && screens.has(value)) continue
         if ((controls.has(name) || name === 'ui_clicked') && key === 'action_id' && actions.has(value)) continue
         const options = product.eventOptions?.[name]
-        if (!options || !Object.hasOwn(options, key) || !options[key].includes(value)) return false
+        if (!options || !Object.hasOwn(options, key)) return false
+        if (options[key] === 'attempt_digest') {
+          if (typeof value !== 'string' || !/^[a-f0-9]{64}$/.test(value)) return false
+        } else if (!options[key].includes(value)) return false
       }
       return true
     }
@@ -1372,6 +1379,7 @@ const ProductUsage = (() => {
     }
     function forgetFailed(restoredMember) {
       retryEpoch++
+      workout = null
       // A silent restoration may leave a member batch waiting. Only
       // resendFailed can claim it after fresh consent and an exact owner match.
       if (restoredMember && usage.localParticipation(restoredMember) && !read(restoredMember)?.dirty) {
@@ -2026,6 +2034,44 @@ const ProductUsage = (() => {
       },
     })
     let pilotView, surveySource
+    // Correlate one attempt within a single verified grant, including reloads.
+    // Neither the local job key nor an account or exercise goes in properties.
+    // A missing Web Crypto API must not drop the original product event.
+    function attemptId(s, key) {
+      if (!Number.isSafeInteger(key) || key < 1) return
+      const owner = retryOwner(s)
+      if (!owner) return
+      return userId(s.uid === guest ? s.device : s.uid, env.crypto || globalThis.crypto,
+        'attempt:v1:' + service + ':' + owner + ':' + key).catch(() => undefined)
+    }
+    let workout
+    function attemptContext(s, name, detail, view, options) {
+      const fields = product.eventOptions?.[name]
+      if (fields?.training_id) return attemptId(s, detail?.trainingKey)
+      if (!fields?.workout_session_id) return
+      const owner = retryOwner(s)
+      if (name === 'workout_started' || name === 'workout_resumed') {
+        const id = attemptId(s, detail?.workoutKey)
+        workout = id && { id, uid: s.uid, owner, epoch: retryEpoch }
+      }
+      if (!workout || workout.epoch !== retryEpoch || workout.uid !== s.uid || workout.owner !== owner) return
+      const leaving = name === 'screen_exited' || name === 'page_exited' || name === 'session_backgrounded'
+      const player = view === 'workout' || view === 'workout_result'
+      // A help sheet temporarily hides the player. Never interpret opening it
+      // as quitting, or attach a stale attempt to an unrelated recovery card.
+      if (!player && !(leaving && view === 'sheet' && env.document?.querySelector?.('#play:not([hidden])'))) return
+      if (name === 'workout_exit_selected') workout.reason = 'user_aborted'
+      if (name === 'workout_completed' || name === 'workout_result_viewed' ||
+          (name === 'workout_save_failed' && detail?.finished === true)) workout.reason = 'completed'
+      const id = workout.id
+      if (leaving) {
+        const reason = workout.reason || (view === 'workout_result' ? 'completed' :
+          name !== 'screen_exited' ? 'backgrounded' : null)
+        if (reason) options.exit_reason = reason
+        if (name === 'screen_exited' && (view === 'workout_result' || reason === 'user_aborted')) workout = null
+      }
+      return id
+    }
     // Count reviewed outcomes only. No event payload or visitor key leaves
     // this adapter for unregistered visitors. Detailed delivery stays gated.
     let totals
@@ -2092,7 +2138,7 @@ const ProductUsage = (() => {
         if (!native && detail && product.eventOptions?.[name]) {
           for (const [key, allowed] of Object.entries(product.eventOptions[name])) {
             const value = Object.hasOwn(detail, key) ? detail[key] : undefined
-            if (allowed.includes(value)) options[key] = value
+            if (Array.isArray(allowed) && key !== 'exit_reason' && allowed.includes(value)) options[key] = value
           }
         }
         if (name === 'control_activated' || name === 'ui_clicked') options.autocapture_state = autocaptureState(s)
@@ -2105,6 +2151,7 @@ const ProductUsage = (() => {
           if (screens?.has(id)) props.screen_id = id
           else if (name === 'screen_exited' || name === 'screen_viewed' || controls.has(name)) return false
         }
+        const attempt = !native && attemptContext(s, name, detail, props.screen_id, options)
         // Capture the source before a tap or an identity lookup can move the UI.
         // In particular, screen_exited refers to the old screen, not the new DOM.
         const destination = !native && !survey && name !== 'ui_clicked' && !passive.has(name) && experience?.sdk && eligible(s) &&
@@ -2113,7 +2160,10 @@ const ProductUsage = (() => {
         const webCrypto = env.crypto || globalThis.crypto
         // Let synchronous logout, account changes and withdrawal cancel an
         // event before it leaves the page, then validate the live identity.
-        await Promise.resolve()
+        if (attempt) {
+          const id = await attempt
+          if (id) options[here === 'golf' ? 'training_id' : 'workout_session_id'] = id
+        } else await Promise.resolve()
         if (revision !== version || !current(s)) return false
         if (promotion && (!toGuides || destination !== experience || !eligible(s, true) ||
             !(permission(uid) & MARKETING) || screen(env.document) !== s.screen)) return false
@@ -2272,7 +2322,7 @@ const ProductUsage = (() => {
             resendFailed(s)
           }
           if (env.document) {
-            views = product.views?.observe(env, product, () => current(s) && Date.now() - s.last < 1800000,
+            views = product.views?.observe(env, detailProduct, () => current(s) && Date.now() - s.last < 1800000,
               control => void usage.record('control_viewed', control),
               section => void usage.record('content_viewed', section))
             observer = new env.MutationObserver(changes => {
@@ -2532,7 +2582,22 @@ const ProductUsage = (() => {
       env.addEventListener('online', () => { forgetVerification(); lastSync = null; activate() })
       env.addEventListener('hashchange', activate)
       // The replay SDK flushes on pagehide. On revocation/reset we abort it immediately.
-      function reportError() { void usage.record('client_error_observed') }
+      function reportError(e) {
+        // A fixed classification only. Never send arbitrary error strings,
+        // stack frames, URLs or rejection objects (even as truncated text).
+        let error_group = 'other'
+        const error_source = e?.type === 'unhandledrejection' ? 'rejection' : 'script'
+        try {
+          const err = error_source === 'rejection' ? e.reason : e.error
+          if (err?.name === 'SecurityError' || err?.name === 'QuotaExceededError') error_group = 'storage_access'
+          else if (err?.name === 'TypeError') error_group = /\b(null|undefined)\b/i.test(err.message) ? 'missing_value' : 'type'
+          else if (err?.name === 'ReferenceError') error_group = 'reference'
+          else if (err?.name === 'NetworkError') error_group = 'network'
+          else if (err?.name === 'AbortError') error_group = 'abort'
+          else if (err?.name === 'SyntaxError') error_group = 'syntax'
+        } catch { /* a thrown object may have inaccessible properties */ }
+        void usage.record('client_error_observed', { error_group, error_source })
+      }
       env.addEventListener('error', reportError)
       env.addEventListener('unhandledrejection', reportError)
       function finishView(e) {

@@ -1,4 +1,5 @@
 """Exercise public impressions in a browser without sending data or loading an SDK."""
+import re
 import sys
 from pathlib import Path
 from shutil import which
@@ -165,7 +166,39 @@ def check_training(page, receiver):
     assert controls("trainStart") == ["enabled"]
     assert controls("trainClaim") == ["disabled"]
     assert len(receiver.properties("training_ready_seen")) == 1
+    page.tap("#training [data-do=trainClaim]:enabled")
+    until(page, lambda: receiver.properties("training_claimed"), "Missing saved training result")
+    starts = [p["training_id"] for p in receiver.properties("training_started")]
+    assert len(set(starts)) == len(starts) == 2 and all(re.fullmatch(r"[0-9a-f]{64}", key) for key in starts)
+    assert receiver.properties("training_ready_seen")[0]["training_id"] == starts[0]
+    assert receiver.properties("training_claimed")[0]["training_id"] == starts[0]
+    assert all("trainingKey" not in event["event_properties"] for event in receiver.events)
     page.tap("#popup .dialog-head [data-do=close]")
+
+
+def check_swing_exits(page, receiver):
+    from capture import until
+
+    def count(name, screen):
+        return sum(p.get("screen_id") == screen for p in receiver.properties(name))
+
+    for start, screen, close, target in (
+        ("preview", "swing", "[data-do=skip]", "home"),
+        ("studio", "swing_studio", "[data-do=close]", "home"),
+        ("studio", "swing_studio", ".studio-back", "story"),
+    ):
+        visits = count("screen_viewed", screen)
+        exits = count("screen_exited", screen)
+        returned = count("screen_viewed", target)
+        page.evaluate("key => actions[key]()", start)
+        until(page, lambda: count("screen_viewed", screen) == visits + 1, "Missing review view")
+        page.tap("#popup " + close)
+        until(page, lambda: count("screen_viewed", target) == returned + 1, "Missing return from review")
+        until(page, lambda: count("screen_exited", screen) == exits + 1, "Missing review exit")
+    page.tap("#popup .dialog-head [data-do=close]")
+    until(page, lambda: count("screen_exited", "story") == 1, "Missing story exit")
+    assert count("screen_exited", "swing") == 1 and count("screen_exited", "swing_studio") == 2
+
 
 
 def check_frame(browser):
@@ -184,6 +217,7 @@ def check_frame(browser):
     dismiss_signup_guide(page)
     page.tap("[data-do=begin]")
     check_training(page, receiver)
+    check_swing_exits(page, receiver)
     page.tap(".club-list [data-do=clubJobs]")
     game = page.frame_locator("#club-jobs")
 

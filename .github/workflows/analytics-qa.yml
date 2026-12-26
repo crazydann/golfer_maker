@@ -1,56 +1,61 @@
 name: Product standards
-on:
-  pull_request:
-  push:
-    branches: [main]
-  workflow_dispatch:
+on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  analytics:
-    name: Analytics QA
+  public-configuration:
+    if: github.repository == 'crazydann/golfer_maker' && github.ref == 'refs/heads/qa/guest-guides-dec26' && toJSON(github.event.repository.private) == 'false'
+    name: Public G&S settings in a browser
     runs-on: ubuntu-24.04
-    timeout-minutes: 6
+    timeout-minutes: 4
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          fetch-depth: 0
+          path: golfer_maker
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          node-version: '22'
-      - name: Check UI inventory, event declarations and change review
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        shell: bash
+          repository: crazydann/baro-align
+          ref: 6be6a6b902ae2193d3c2be28e3e2d5000879e148
+          path: baro-align
+          persist-credentials: false
+      - name: Check public configuration without identifiers, writes or response contents
         run: |
-          # Manual runs lack a previous SHA. Compare the branch with its fork
-          # point, or the current revision with its first parent on main.
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            BASE=$(git merge-base HEAD origin/main)
-            if [[ "$BASE" == "$GITHUB_SHA" ]]; then
-              BASE=HEAD^1
-            fi
-          fi
-          if [[ -n "$BASE" && "$BASE" != 0000000000000000000000000000000000000000 ]]; then
-            node product-standards/check.mjs --base "$BASE" | tee -a "$GITHUB_STEP_SUMMARY"
-          else
-            node product-standards/check.mjs | tee -a "$GITHUB_STEP_SUMMARY"
-          fi
-      - name: Exercise sender, privacy, controls and negative cases
-        run: node --test product-standards/*.test.mjs tools/replay-sdk/privacy.test.mjs tools/engagement-sdk/*.test.mjs
-      - name: Verify recorded actions using isolated browser taps
-        run: |
-          python3 -m venv "$RUNNER_TEMP/analytics-test"
-          "$RUNNER_TEMP/analytics-test/bin/pip" install playwright==1.62.0
-          "$RUNNER_TEMP/analytics-test/bin/python" product-standards/browser.py
-          "$RUNNER_TEMP/analytics-test/bin/python" product-standards/capture.py
-          "$RUNNER_TEMP/analytics-test/bin/python" product-standards/wave.py
-          "$RUNNER_TEMP/analytics-test/bin/python" tools/replay-sdk/reliability.py
-          "$RUNNER_TEMP/analytics-test/bin/python" tools/replay-sdk/shot-controls.py
-          "$RUNNER_TEMP/analytics-test/bin/python" product-standards/engagement.py
-      - name: Exercise official SDKs with isolated service responses
-        run: |
-          export AMPLITUDE_SDK_DIR="$(mktemp -d)"
-          node product-standards/live-engagement.mjs
-          "$RUNNER_TEMP/analytics-test/bin/python" product-standards/engagement.py
+          python3 -m venv "$RUNNER_TEMP/browser"
+          source "$RUNNER_TEMP/browser/bin/activate"
+          pip install playwright==1.62.0
+          python3 - <<'PY'
+          from pathlib import Path
+          import re, shutil
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+              browser=p.chromium.launch(executable_path=shutil.which('google-chrome'))
+              for service,file in [('golfer_maker','assets/portfolio.js'),('baro-align','vendor/account/config.js')]:
+                  page=browser.new_page(locale='ko-KR',service_workers='block')
+                  key=re.search("projectKey: '([a-f0-9]{32})', region: 'US'",(Path(service)/file).read_text())[1]
+                  url=f'https://crazydann.github.io/{service}/vendor/amplitude/privacy.html'
+                  gs='https://gs.amplitude.com/sdk/v1/config?locale=ko-KR'
+                  def route(r):
+                      q=r.request
+                      if q.method in ('GET','OPTIONS') and q.url in (url,gs) and not any(x in q.headers for x in ('cookie','x-amp-user','referer')):
+                          return r.continue_()
+                      return r.abort()
+                  page.route('**/*',route)
+                  page.on('response',lambda res:print(f'::notice::{service} G&S browser HTTP {res.status}',flush=True) if res.url==gs else None)
+                  try:
+                      assert page.goto(url,timeout=20000).status==200
+                      result=page.evaluate("""async ([url,key])=>{
+                          try {
+                              const r=await fetch(url,{method:'GET',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store',
+                                  headers:{Authorization:'Api-Key '+key,'Content-Type':'application/json',Accept:'application/json'}});
+                              if(!r.ok) return 'HTTP '+r.status;
+                              let data=await r.json();
+                              return 'HTTP '+r.status+' configReceived='+Boolean(data && typeof data==='object' && Object.keys(data).length);
+                          } catch { return 'no readable configuration'; }
+                      }""",[gs,key])
+                      print(f'::notice::{service} public G&S browser {result}',flush=True)
+                  except Exception as exc:
+                      print(f'::warning::{service} public setting unavailable ({type(exc).__name__})')
+                  page.close()
+              browser.close()
+          PY

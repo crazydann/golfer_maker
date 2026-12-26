@@ -10,16 +10,20 @@ const CloudSeason = (() => {
         (typeof value === 'string' && /[<>]/.test(value))) throw Error('invalid')
     return value
   }
+  // Accept legacy seasons without a player, but reject incomplete saves
+  // before the home screen reads the wallet and training plan.
+  function playable(x) {
+    return !!x && Number.isInteger(x.week) && x.week >= 1 && x.week <= 12 &&
+      ['plan','round','summary','choice','podium','end'].includes(x.phase) &&
+      Array.isArray(x.stats) && x.stats.length === 4 && x.stats.every(n => Number.isInteger(n) && n >= 0 && n <= 100) &&
+      Number.isFinite(x.energy) && Number.isFinite(x.money) &&
+      [x.plan, x.weeks, x.owned, x.results, x.round].every(Array.isArray)
+  }
   function parse(data, uid) {
     if (typeof data !== 'string' || data.length > 700000) throw Error('invalid')
     const save = JSON.parse(data, safe)
     const { game: x, graduates, rooms } = save
-    if (save.version !== 1 || !x || !Array.isArray(graduates) ||
-        !Number.isInteger(x.week) || x.week < 1 || x.week > 12 ||
-        !['plan','round','summary','choice','podium','end'].includes(x.phase) ||
-        !Array.isArray(x.stats) || x.stats.length !== 4 || !x.stats.every(n => Number.isInteger(n) && n >= 0 && n <= 100) ||
-        !Number.isFinite(x.energy) || !Number.isFinite(x.money) ||
-        ![x.plan, x.weeks, x.owned, x.results, x.round].every(Array.isArray) ||
+    if (save.version !== 1 || !playable(x) || !Array.isArray(graduates) ||
         (x.player && engine.normalizePlayer(x.player).name !== x.player.name) ||
         !games.valid(rooms) || rooms.some(r => r.uid !== uid)) throw Error('invalid')
     return { game: x, graduates, rooms }
@@ -94,6 +98,6 @@ const CloudSeason = (() => {
       throw error
     }
   }
-  return { parse, pack, decision, journal, recover, replace }
+  return { playable, parse, pack, decision, journal, recover, replace }
 })()
 if (typeof module !== 'undefined') module.exports = CloudSeason

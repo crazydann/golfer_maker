@@ -191,6 +191,12 @@ const Field = (() => {
     const get = (selector) => root.querySelector(selector)
     const canvas = get('canvas')
     const ctx = canvas.getContext('2d')
+    // iOS can decline a new canvas when the tab runs out of graphics memory.
+    // Keep the actual controls and scoring available over a still course.
+    if (!ctx) {
+      const course = kind === 'putting' ? 'green' : 'lake'
+      canvas.style.background = `center / cover url("assets/field/${course}.webp")`
+    }
     let maxY = 1
     const controls = get('.putt-controls, .approach-controls')
     let frame,
@@ -200,7 +206,7 @@ const Field = (() => {
       alive = true
     const present = () => alive && root.isConnected && popup.open
     function resize() {
-      if (!present() || !canvas.clientWidth) return
+      if (!ctx || !present() || !canvas.clientWidth || !canvas.clientHeight) return
       const w = canvas.clientWidth,
         h = canvas.clientHeight
       if (controls?.offsetHeight && !root.classList.contains('playing'))
@@ -210,8 +216,12 @@ const Field = (() => {
       canvas.height = Math.round(h * ratio)
       draw?.()
     }
-    const resizeObserver = new ResizeObserver(resize)
-    resizeObserver.observe(canvas)
+    const resizeObserver = window.ResizeObserver && new ResizeObserver(resize)
+    function watchSize() {
+      if (resizeObserver) resizeObserver.observe(canvas)
+      else window.addEventListener('resize', resize)
+    }
+    watchSize()
     resize()
 
     function stop() {
@@ -226,7 +236,8 @@ const Field = (() => {
       if (!alive) return
       alive = false
       stop()
-      resizeObserver.disconnect()
+      if (resizeObserver) resizeObserver.disconnect()
+      else window.removeEventListener('resize', resize)
       if (current?.root === root) current = null
     }
     const animate = (duration, renderFrame, done) => {
@@ -235,7 +246,7 @@ const Field = (() => {
         stop()
         if (present()) done()
       }
-      if (reducedMotion.matches) return end()
+      if (!ctx || reducedMotion.matches) return end()
       root.classList.add('playing')
       const skip = get('.field-skip')
       skip.hidden = false
@@ -272,7 +283,7 @@ const Field = (() => {
       current?.destroy()
       alive = true
       current = view
-      resizeObserver.observe(canvas)
+      watchSize()
       resize()
     }
     const view = {

@@ -1,5 +1,6 @@
 // The coast is painted on the scenic backdrop. Keep movement on one transparent layer above it.
 ;(() => {
+  if (!window.ResizeObserver || !window.Path2D) return
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d')
   if (!ctx) return

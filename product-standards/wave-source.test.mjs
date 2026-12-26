@@ -68,6 +68,11 @@ test('Wave limits property values to the per-event adapter contract', () => {
   for (const row of source.events) {
     assert.deepEqual(row.fields.filter(f => f !== 'action_id'),Object.keys(row.options))
     for (const [field,values] of Object.entries(row.options)) {
+      if (values === 'attempt_digest') {
+        assert.equal(field, source.service === 'golfer-maker' ? 'training_id' : 'workout_session_id')
+        assert.equal(source.event_properties[field], 'attempt_digest')
+        continue
+      }
       assert.ok(values.length && values.every(v => source.event_properties[field].includes(v)), row.name + '.' + field)
     }
   }

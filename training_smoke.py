@@ -58,6 +58,12 @@ def check_training_guide(browser):
         page.tap("#popup [data-do=close]")
         page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))")
 
+    # Five simultaneous skills must not collapse into one attempt.
+    capture.until(page, lambda: len(receiver.properties("training_started")) == 5,
+                  "Missing parallel starts")
+    attempts = {p["training_id"] for p in receiver.properties("training_started")}
+    assert len(attempts) == 5
+
     # Neither a new session nor another dialog can inherit a prior result.
     collect(0)
     page.evaluate("usage.reset(); usage.activate()")

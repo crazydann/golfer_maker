@@ -1,5 +1,13 @@
 # 골퍼 메이커 분석 계약
 
+## v71.6 훈련 회차별 수령과 스윙 복귀
+
+상세 참여 표본의 training_started, training_ready_seen, training_claimed를 training_id별로 연결한다. 서로 다른 기술을 같은 순간 시작해도 별개로 센다. 준비 버튼을 실제로 본 경우만 ready가 생기므로 시작 대비 수령, 준비 확인 대비 수령을 나눠 본다. swing과 swing_studio의 screen_exited는 기존 화면 관찰기가 닫기와 화면 변경 때 직전 화면명으로 한 번 보낸다. 같은 세션의 다음 연습 진입과 샷을 대조한다.
+
+허용된 상세 분석에서만 앱·참여 범위·회차를 분리한 64자리 값을 계산한다. 원래 시각이나 동작, 운동·신체 기록, 훈련 상세, 사용자 정보는 회차 속성에 포함하지 않는다. 원래 키가 없거나 참여가 바뀐 회차는 연결을 강제하지 않는다. 리플레이와 계정·입력 보호는 그대로 둔다.
+
+두 앱 모두 client_error_observed에는 발생 시점의 허용된 screen_id와 error_source(script, rejection), error_group을 보낸다. 예외 원문·스택·주소·입력값을 보내지 않는다. 일반 비회원은 기존 횟수만 센다. 오류 분류만으로 발생 원인을 단정하지 않는다.
+
 ## v71.4 비회원 브라우저 재방문
 
 [최신 공통 규칙](https://crazydann.github.io/golfer_maker/setup.html#rules)을 게시한 뒤 비회원 전용 `guestCounters`에서만 아래 `metric_key`를 집계한다. 별도 쓰기 요청을 사용하므로 이전 규칙에서 거부되더라도 기존 행동·노출 집계는 유지된다. 기존 `guest_live_metric`과 `guest_daily_metric`에 `metric_group=guest`로 포함되며 브라우저 SDK 이벤트 이름을 추가하지 않는다.

@@ -24,6 +24,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         shell: bash
         run: |
+          exec > >(tee "$RUNNER_TEMP/log.txt") 2>&1
           # Manual runs lack a previous SHA. Compare the branch with its fork
           # point, or the current revision with its first parent on main.
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
@@ -41,6 +42,7 @@ jobs:
         run: node --test product-standards/*.test.mjs tools/replay-sdk/privacy.test.mjs tools/engagement-sdk/*.test.mjs
       - name: Verify recorded actions using isolated browser taps
         run: |
+          exec > >(tee "$RUNNER_TEMP/log.txt") 2>&1
           python3 -m venv "$RUNNER_TEMP/analytics-test"
           "$RUNNER_TEMP/analytics-test/bin/pip" install playwright==1.62.0
           "$RUNNER_TEMP/analytics-test/bin/python" product-standards/browser.py
@@ -51,6 +53,73 @@ jobs:
           "$RUNNER_TEMP/analytics-test/bin/python" product-standards/engagement.py
       - name: Exercise official SDKs with isolated service responses
         run: |
+          exec > >(tee "$RUNNER_TEMP/log.txt") 2>&1
           export AMPLITUDE_SDK_DIR="$(mktemp -d)"
           node product-standards/live-engagement.mjs
           "$RUNNER_TEMP/analytics-test/bin/python" product-standards/engagement.py
+
+      - name: Isolated test diagnostics
+        if: failure()
+        run: |
+          tail -9 "$RUNNER_TEMP/log.txt" | cut -c1-200 | sed -e 's/^/::error::/'
+
+  local-release:
+    name: Isolated mobile checks (${{ matrix.group }})
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qa/wave-training-716'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        group:
+          - 'tour_smoke.py'
+          - 'member_smoke.py exposure_smoke.py'
+          - 'smoke.py'
+          - 'onboarding_smoke.py calendar_smoke.py install_smoke.py operator_smoke.py'
+          - 'training_smoke.py look_smoke.py signature_smoke.py'
+          - 'daily_smoke.py coaching_smoke.py favorites_smoke.py'
+          - 'friendly_smoke.py induction_smoke.py invite_smoke.py'
+          - 'journey_smoke.py ghost_smoke.py relay_smoke.py'
+          - 'directory_smoke.py arena_smoke.py social_smoke.py'
+          - 'dots_smoke.py field_smoke.py field_duel_smoke.py'
+          - 'jobs_smoke.py clubhouse_smoke.py rival_smoke.py'
+          - 'player_stats_smoke.py tour_review_smoke.py online_smoke.py semantics_smoke.py'
+          - 'upgrade'
+
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          ref: bb8543870a3bba9069c537250ef232a8854fa12f
+      - name: Test unmodified candidate against localhost
+        env:
+          GOLFER_URL: http://127.0.0.1:8029/
+          GROUP: ${{ matrix.group }}
+        shell: bash
+        run: |
+          exec > >(tee "$RUNNER_TEMP/log.txt") 2>&1
+          set -eu
+          python3 -m venv "$RUNNER_TEMP/pw"
+          source "$RUNNER_TEMP/pw/bin/activate"
+          pip install playwright==1.62.0
+          ln -s "$(command -v google-chrome)" "$RUNNER_TEMP/pw/bin/chromium"
+          python3 -m http.server 8029 --bind 127.0.0.1 > "$RUNNER_TEMP/localhost.log" 2>&1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl -fsS --retry 4 --retry-connrefused "$GOLFER_URL" -o /dev/null
+          if [[ "$GROUP" == upgrade ]]; then
+            python tools/check_upgrade.py
+            python tools/check_release.py
+            exit 0
+          fi
+          for suite in $GROUP; do
+            echo "$suite"
+            python "$suite"
+          done
+
+      - name: Isolated test diagnostics
+        if: failure()
+        run: |
+          tail -9 "$RUNNER_TEMP/log.txt" | cut -c1-200 | sed -e 's/^/::error::/'

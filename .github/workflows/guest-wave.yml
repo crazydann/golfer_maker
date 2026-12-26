@@ -38,7 +38,8 @@ jobs:
       - name: Read only guest totals and deliver closed days
         env:
           WAVE_READER_TOKEN: ${{ secrets.WAVE_READER_TOKEN }}
-          DAYS: ${{ inputs.days || '1' }}
+          # Reconcile the previous two closed days even when a scheduled run was missed.
+          DAYS: ${{ github.event_name == 'schedule' && '2' || inputs.days || '1' }}
           MODE: ${{ inputs.mode || 'export' }}
         run: |
           if [[ -z "$WAVE_READER_TOKEN" ]]; then

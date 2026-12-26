@@ -67,6 +67,10 @@ def build(app, day, totals, *, qa=False, as_of=None):
     if type(day) is not date:
         raise ValueError("Expected a calendar date")
     kind = "qa" if qa else "production"
+    # A new QA visit must not be silently deduplicated against an earlier test
+    # on the same KST day. Re-running a job in the same run stays idempotent.
+    run = os.getenv("GITHUB_RUN_ID", "") if qa else ""
+    tag = f"{kind}-{run}" if re.fullmatch(r"[0-9]{1,20}", run) else kind
     allowed = source.permitted(app)
     # Fixed day markers, never a visit timestamp. QA may run before noon.
     stamp = int(datetime(day.year, day.month, day.day, 0 if qa else 12, tzinfo=source.KST).timestamp() * 1000)
@@ -85,7 +89,7 @@ def build(app, day, totals, *, qa=False, as_of=None):
         events.append({
             "event_type": TYPE, "device_id": "reporting-only-" + service,
             "session_id": -1, "time": stamp,
-            "insert_id": f"guest-v1-{app}-{kind}-{day.isoformat()}-{key}",
+            "insert_id": f"guest-v1-{app}-{tag}-{day.isoformat()}-{key}",
             "event_properties": {
                 "service": service, "day_kst": day.isoformat(), "traffic_class": kind,
                 "metric_key": key, "metric_group": group, "metric_name": metric,
@@ -97,7 +101,7 @@ def build(app, day, totals, *, qa=False, as_of=None):
             # overlapping windows reuse the same ID. Daily totals stay separate.
             event = events[-1]
             event["event_type"] = "guest_live_metric"
-            event["insert_id"] = f"live-v1-{app}-{kind}-{day.isoformat()}-{key}-{value}"
+            event["insert_id"] = f"live-v1-{app}-{tag}-{day.isoformat()}-{key}-{value}"
             event["event_properties"]["as_of_kst"] = as_of.isoformat(timespec="minutes")
     return events
 
@@ -138,17 +142,21 @@ def export(token, today, days, send):
             try:
                 totals = source.read(token, app, day, None, guest=True)
                 if send:
-                    deliver(app, day, totals)
+                    if deliver(app, day, totals) != len(totals):
+                        raise DeliveryError("Incomplete daily receipt")
                 else:
                     build(app, day, totals)
             except DeliveryError as error:
-                print(day, app, str(error), file=sys.stderr)
+                print(day, app, str(error).split(",")[0], file=sys.stderr)
                 failed = True
             except (ValueError, TypeError, KeyError, IndexError, AttributeError, OSError, http.client.HTTPException):
                 print(day, app, "Check Firestore access, data schema or network", file=sys.stderr)
                 failed = True
             else:
-                print(day, app, "closed-day export checked" if send else "validated without uploading")
+                status = "validated without uploading"
+                if send:
+                    status = "HTTP 200 · events_ingested matched all batches" if totals else "empty · no upload"
+                print(f"::notice::{day} {app} guest_daily_metric production · {status}")
     return 1 if failed else 0
 
 

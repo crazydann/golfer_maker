@@ -147,16 +147,14 @@ def verify(browser, app, day):
     for group, key in [('screen_', 'event_screen_viewed'),('action_', 'event_ui_clicked'),
                        ('view_', 'event_control_viewed'),('content_', 'event_content_viewed')]:
         assert sum(n for k,n in total.items() if k.startswith(group)) == total[key]
-    # Older published rules may reject only the isolated retention counter.
+    # First-visit coverage is now required. A rules regression cannot be green.
     if sent["retention"] != {"guest_new_browser": 1}:
         raise RuntimeError("Missing or duplicate first guest day")
     retained = committed["retention"]
-    if rejected.pop(("retention", 403), 0) == 1 and not retained:
-        print("::warning::Retention-only guest_new_browser rejected (403). Publish updated rules. Excluded from QA exports.")
-    elif retained != sent["retention"]:
+    if retained != sent["retention"] or rejected.get(("retention", 403)):
+        print(f"::error::{app} guest_new_browser was not confirmed. Check published Firestore rules.")
         raise RuntimeError("Incomplete guest day receipt")
-    else:
-        print(f"::notice::{app} guest_new_browser=1, same-day reload did not increment it again")
+    print(f"::notice::{app} guest_new_browser=1, same-day reload did not increment it again")
     if rejected:
         raise RuntimeError('Firestore rejected a counter batch')
     print(f"::notice::{app} guest-only verified documents={documents['guestCounters']} member writes=0")
@@ -198,4 +196,14 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except Exception as error:
+        # Browser exception messages may contain URLs. Expose only source
+        # locations and error classes in public Actions annotations.
+        import traceback
+        frames = [f for f in traceback.extract_tb(error.__traceback__) if f.filename == __file__]
+        where = frames[-1] if frames else None
+        step = f"{where.name}:{where.lineno}" if where else "guest QA"
+        print(f"::error::{step} failed ({type(error).__name__})")
+        raise SystemExit(1) from None

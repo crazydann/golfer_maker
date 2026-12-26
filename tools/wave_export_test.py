@@ -38,6 +38,24 @@ class ExportTest(unittest.TestCase):
                     day_kst='2024-10-04', traffic_class='production',service=service,metric_count=totals[metric]))
         self.assertEqual(len(keys), 2)
 
+    def test_separate_qa_visits_and_stable_retries_leave_production_unchanged(self):
+        def row(run_id, qa):
+            with patch.dict(wave.os.environ, GITHUB_RUN_ID=run_id):
+                return wave.build('golf',DAY,{'event_first_open':1},qa=qa)[0]
+        self.assertNotEqual(row('101',True)['insert_id'],row('102',True)['insert_id'])
+        self.assertEqual(row('101',True),row('101',True))
+        self.assertEqual(row('101',False),row('102',False))
+        self.assertEqual(row('private',True),row('',True))
+
+    def test_failed_or_empty_export_never_claims_receipt(self):
+        with patch.object(wave.source,'read',side_effect=[{'event_page_open':3},{}]), \
+             patch.object(wave,'deliver',return_value=0),redirect_stdout(io.StringIO()) as out, \
+             redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(wave.export('credential',DAY,1,True),1)
+            self.assertNotIn('HTTP 200',out.getvalue())
+            self.assertIn('empty',out.getvalue())
+            self.assertIn('Incomplete daily receipt',err.getvalue())
+
     def test_allowlist_fails_before_send(self):
         with patch.object(wave,'post') as post:
             for name, value in [('event_first_open',v) for v in (0,-1,True,1.5,'3',2**53)]+[
@@ -63,7 +81,7 @@ class ExportTest(unittest.TestCase):
 
     def test_only_closed_guest_days_no_aggregation_from_mixed_data(self):
         with patch.object(wave.source,'read',return_value={'event_page_open':3}) as read, \
-             patch.object(wave,'deliver') as send, redirect_stdout(io.StringIO()) as out:
+             patch.object(wave,'deliver',return_value=1) as send, redirect_stdout(io.StringIO()) as out:
             self.assertEqual(wave.export('credential',DAY,5,True),0)
             self.assertEqual(send.call_count,10)
             for call in read.call_args_list:

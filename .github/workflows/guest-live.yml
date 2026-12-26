@@ -3,8 +3,16 @@ on:
   schedule:
     - cron: '2-59/5 * * * *'
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Refresh totals, use the schedule logic, or verify a same-day first visit after QA
+        type: choice
+        options: [refresh, compare, verify]
+        default: refresh
 permissions:
   contents: read
+  actions: read
+  checks: read
 concurrency:
   group: guest-intraday
   cancel-in-progress: false
@@ -25,12 +33,23 @@ jobs:
             /firestore.rules
       - name: Check guest-only transport without credentials
         run: python3 -m unittest tools.wave_live_test tools.wave_export_test
+      - name: Read verified snapshot times from the last successful run
+        if: github.event_name == 'schedule' || inputs.mode == 'compare'
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -m tools.wave_checkpoint
       - name: Send changed KST guest totals for both projects
         env:
+          SINCE_GOLF: ${{ steps.previous.outputs.golf || 'unavailable' }}
+          SINCE_BARO: ${{ steps.previous.outputs.baro || 'unavailable' }}
+          MODE: ${{ inputs.mode }}
           WAVE_READER_TOKEN: ${{ secrets.WAVE_READER_TOKEN }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            python3 -m tools.wave_live --refresh
-          else
+          if [[ "$GITHUB_EVENT_NAME" == schedule || "$MODE" == compare ]]; then
             python3 -m tools.wave_live
+          elif [[ "$MODE" == verify ]]; then
+            python3 -m tools.wave_live --verify-first-visit
+          else
+            python3 -m tools.wave_live --refresh
           fi
